@@ -21,7 +21,7 @@ struct Lump {
 
 class Frozen {
  public:
-  static constexpr int maxLumps = 64, maxCells = 2000000, maxKnobs = 64 * 360, maxCorners = 420000, perLump = 360;
+  static constexpr int maxLumps = 240, maxCells = 2000000, maxKnobs = maxLumps * 360, maxCorners = 420000, perLump = 360;
   Lump lump[maxLumps];
   real fill[maxCells], warm[maxCells];  // share of ice, 0..1; degrees, never above zero
   real soft[maxCells];                  // the same share, smoothed: the shape that is seen and touched

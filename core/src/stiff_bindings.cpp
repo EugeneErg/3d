@@ -101,8 +101,11 @@ EXPORT float advance(float time, int maxSteps) {
   real dt = time / real(n), done = 0;
   for (int i = 0; i < n && i < maxSteps; i++) {
     water.step(world, dt, heatPace);
-    elastic.step(world, dt);
-    world.step(dt);
+    // What lies between something soft and something heavy is told by both how to move, and must not wait long for the other's
+    // word: at full steps a cube sank through the board that carried it.
+    const int parts = elastic.solids ? 2 : 1;
+    elastic.substeps = 16 / parts;
+    for (int k = 0; k < parts; k++) { elastic.step(world, dt / real(parts)); world.step(dt / real(parts)); }
     done += dt;
   }
   return done;

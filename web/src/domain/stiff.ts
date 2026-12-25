@@ -47,6 +47,8 @@ export interface Stuff {
   readonly conductivity: number;
   /** Poisson's ratio: how much it thins when stretched. Only for matter that bends visibly. */
   readonly poisson?: number;
+  /** Fracture toughness, Pa m^(1/2): what a crack has to overcome to go on. */
+  readonly toughness?: number;
   readonly melting?: number;
   readonly meltingHeat?: number;
   /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
@@ -62,18 +64,18 @@ const graniteStructure: Structure = {
   ],
 };
 export const granite: Stuff = {
-  name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7,
+  name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7, toughness: 1.7e6,
   friction: 0.7, bounce: 0.25, heatCapacity: 790, conductivity: 2.8,
 };
 export const ice: Stuff = {
   name: "Лёд", look: "clear", color: [0.94, 0.97, 1],
   // 918 kg/m3 of pure ice less the bubbles
-  optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6,
+  optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6, toughness: 1.1e5,
   friction: 0.12, bounce: 0.2, heatCapacity: 2100, conductivity: 2.2, melting: 273.15, meltingHeat: 3.34e5, thaws: true,
 };
 /** Window glass. Its strength is that of a sheet with ordinary scratches, far below that of the bonds. */
 export const glass: Stuff = {
-  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 2.5e7,
+  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 2.5e7, toughness: 7.5e5,
   friction: 0.4, bounce: 0.3, heatCapacity: 840, conductivity: 1,
 };
 /** The same glass with silver on one side. */

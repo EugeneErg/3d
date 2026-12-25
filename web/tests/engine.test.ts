@@ -187,3 +187,17 @@ test("two mirrors face to face open windows in windows, each eye thrown back by 
   assert.ok(Math.abs(first.seat.position[0] - (2 * 1.676 - 0.9)) < 1e-3, `eye behind the first mirror: ${first.seat.position[0]}`);
   assert.ok(Math.abs(second.seat.position[0] - (2 * 0.124 - first.seat.position[0])) < 1e-3, "and thrown back again by the second");
 });
+
+test("a board on rubber carries a heavy cube, and all of it stays put", async () => {
+  const engine = await openStiff(scenes.rubber);
+  const lowest = () => {  // of the board and of the cube: the first and the second body
+    const { corners } = engine.shapes(), low = [9, 9], side = [0, 0];
+    for (let i = 0; i < 72 * cornerSize; i += cornerSize) { const k = i < 36 * cornerSize ? 0 : 1; low[k] = Math.min(low[k]!, corners[i + 1]!); side[k] = Math.max(side[k]!, Math.abs(corners[i + 2]! - 0.45)); }
+    return { low, side };
+  };
+  for (let i = 0; i < 600; i++) engine.advance(1 / 60, 1);
+  const { low, side } = lowest(), [board, cube] = low[0]! < low[1]! ? low : [low[1], low[0]];
+  assert.ok(board! > 0.57, `the board lies on the column: ${board}`);
+  assert.ok(cube! - board! > 0.045, `the cube stands on the board, 5 cm thick: ${cube! - board!}`);
+  assert.ok(Math.max(...side) < 0.13, `nothing slid aside: ${side}`);
+});

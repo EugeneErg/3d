@@ -1356,10 +1356,12 @@ const Vec3 u = a.v - b.v;
     for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) for (int x = 0; x < l.n[0]; x++) {
       const int e = l.at(x, j, k);
       share_[e - l.first] = -1;
-      if (frozen.fill[e] < real(0.3)) continue;
+      if (frozen.fill[e] <= 0) continue;
       const Vec3 c = l.middle(x, j, k);
       real nearest = 1e30f;
       for (int s = 0; s < seeds; s++) { const Vec3 d = c - seed[s]; const real q = dot(d, d); if (q < nearest) nearest = q, share_[e - l.first] = short(s); }
+      // Thin cells of the skin belong to a block too, though they carry nothing: left to nobody, they held halves together.
+      if (frozen.fill[e] < real(0.3)) continue;
       const int own = share_[e - l.first];
       weight[own] += frozen.fill[e];
       centre[own] += c * frozen.fill[e];
@@ -1367,7 +1369,7 @@ const Vec3 u = a.v - b.v;
       for (int a = 0; a < 3; a++) {
         if (!at[a]) continue;
         const int o = share_[e - l.first - step[a]];
-        if (o < 0 || o == own) continue;
+        if (o < 0 || o == own || frozen.fill[e - step[a]] < real(0.3)) continue;
         const int u = o < own ? o : own, v = own + o - u;
         if (link[u][v] < 0) { if (links >= most * 14) continue; link[u][v] = links; bondOf[links++] = {u, v, {}, Polyhedron::unit(seed[v] - seed[u]), 0, 0}; }
         Bond& b = bondOf[link[u][v]];
@@ -1395,7 +1397,31 @@ const Vec3 u = a.v - b.v;
       const Vec3 a = force * (1 / all.volume), turn = inverse(all.inertia()) * torque;
       for (int s = 0; s < seeds; s++) stress.load[s].force = stress.load[s].force - (a + cross(turn, stress.place[s] - c)) * (weight[s] * cell);
     }
-    if (!crack(stuff[body[i].stuff].tensile)) { body[i].borne = contact[targetContact].total; return; }
+    int cuts = crack(stuff[body[i].stuff].tensile);
+    // Under the bitten place cracks run down along the force, as far as c = (chi P / K)^(2/3) (Lawn, Evans and Marshall 1980; chi
+    // of a blunt blow is taken as 0.05). A crack that has gone through a good part of the block goes on by itself, and the
+    // block falls in two. Strength alone does not tell this: large blocks break easier than small ones.
+    Vec3 press;
+    for (int k = 0; k < felt; k++) if (length(feel[k].at - hit) < real(0.02) && dot(feel[k].force, feel[k].force) > dot(press, press)) press = feel[k].force;
+    const real load = length(press);
+    if (load > 0) {
+      const Vec3 way = press * (1 / load), side = Polyhedron::unit(cross(way, abs(way.x) < real(0.6) ? Vec3{1, 0, 0} : Vec3{0, 1, 0})), other = cross(way, side);
+      real deep = 0;  // how far the block goes along the force
+      for (real t = l.h; t < 2 * body[i].radius && frozen.full(l, hit + way * t) > real(0.5); t += l.h) deep = t;
+      const real first = uniform() * real(3.14159);
+      for (int k = 0; k < 4; k++) {
+        const real q = real(0.05) * load / (real(k + 1) * stuff[body[i].stuff].toughness), length_ = q > 0 ? exp(log(q) * real(0.6667)) : real(0);
+        if (length_ < deep * real(0.35)) break;
+        const real angle = first + (k == 0 ? real(0) : k == 1 ? real(1.4) : k == 2 ? real(0.7) : real(2.2));
+        const Vec3 n = side * cosine(angle) + other * cosine(angle - real(1.5708));
+        for (int e = 0; e < links; e++) {
+          const int a = bondOf[e].a, b = bondOf[e].b;
+          if (weight[a] <= 0 || weight[b] <= 0 || stress.beam[e].stretch <= 0) continue;
+          if (dot(stress.place[a] - hit, n) * dot(stress.place[b] - hit, n) < 0) stress.cut(e), cuts++;
+        }
+      }
+    }
+    if (!cuts) { body[i].borne = contact[targetContact].total; return; }
     broken++;
     // Cells hang together within a block and through links that held.
     for (int k = 0; k < links; k++) if (stress.beam[k].stretch <= 0) link[bondOf[k].a][bondOf[k].b] = -1;
@@ -1425,6 +1451,19 @@ const Vec3 u = a.v - b.v;
     }
     parted(i, [&](int a, int b) { const int u = share_[a - l.first], v = share_[b - l.first]; return u == v || u < 0 || v < 0 || link[u < v ? u : v][u < v ? v : u] >= 0; }, 6, true);
   }
+ public:
+  // A lump too small for cells goes on as a grain of the same mass. Returns what is too fine even for that, m3.
+  real pellet(int i) {
+    const Body b = body[i];
+    const real v = frozen.volume(b.lump);
+    remove(i);
+    const int g = v > real(5e-8) ? addBall(b.stuff, b.x, real(0.62035) * exp(log(v) / 3), b.v) : -1;
+    if (g < 0) return v;
+    body[g].w = b.w; body[g].q = b.q; body[g].temperature = b.temperature; body[g].angular = true;
+    return 0;
+  }
+
+ private:
   int crack(real bearable) {
     int cuts = 0;
     for (int round = 0; round < 14; round++) {
@@ -1522,8 +1561,8 @@ const Vec3 u = a.v - b.v;
       if (m < 0 && small > 0) {
         // A splinter too small for cells of its own is a grain; only melt goes on as water.
         const Vec3 at = whole.x + turned * (where * (1 / small));
-        const int g = broken_ ? addBall(whole.stuff, at, real(0.62035) * exp(log(small) / 3), whole.at(at - whole.x)) : -1;
-        if (g < 0) crumbs += small; else body[g].temperature = whole.temperature, body[g].w = whole.w;
+        const int g = broken_ || small > real(5e-8) ? addBall(whole.stuff, at, real(0.62035) * exp(log(small) / 3), whole.at(at - whole.x)) : -1;
+        if (g < 0) crumbs += small; else body[g].temperature = whole.temperature, body[g].w = whole.w, body[g].angular = true;
       }
       if (m < 0) continue;
       Body& c = body[b];
@@ -1538,8 +1577,10 @@ const Vec3 u = a.v - b.v;
     body[i].borne = 0;
     body[i].calm = 0;
     if (size_[largest] < least) {
-      crumbs += frozen.volume(own);
+      const real rest_ = frozen.volume(own);
       remove(i);
+      const int g = rest_ > (broken_ ? real(0) : real(5e-8)) ? addBall(whole.stuff, whole.x, real(0.62035) * exp(log(rest_) / 3), whole.v) : -1;
+      if (g < 0) crumbs += rest_; else body[g].temperature = whole.temperature, body[g].w = whole.w, body[g].angular = true;
     } else weigh(i);
     return crumbs;
   }
@@ -1572,14 +1613,15 @@ const Vec3 u = a.v - b.v;
       const real f = frozen.fill[o] * ratio;
       if (f <= 0) continue;
       const Vec3 y = (back(ra, b.x + rb * two.middle(p, q, k) - a.x) - to.corner) * (1 / to.h) - Vec3{1, 1, 1} * real(0.5);
-      const int c[3] = {int(y.x), int(y.y), int(y.z)};
+      const int c[3] = {int(y.x + 1) - 1, int(y.y + 1) - 1, int(y.z + 1) - 1};
       const real t[3] = {y.x - c[0], y.y - c[1], y.z - c[2]};
       for (int m = 0; m < 8; m++) {
         if (!to.holds(c[0] + (m & 1), c[1] + (m >> 1 & 1), c[2] + (m >> 2))) continue;
         const int e = to.at(c[0] + (m & 1), c[1] + (m >> 1 & 1), c[2] + (m >> 2));
         const real part = f * ((m & 1 ? t[0] : 1 - t[0]) * (m >> 1 & 1 ? t[1] : 1 - t[1]) * (m >> 2 ? t[2] : 1 - t[2]));
+        if (part <= real(1e-7)) { extra += max(part, 0); continue; }
         const real sum = frozen.fill[e] + part;
-        if (sum > 0) frozen.warm[e] = (frozen.warm[e] * frozen.fill[e] + frozen.warm[o] * part) / sum;
+        frozen.warm[e] = (frozen.warm[e] * frozen.fill[e] + frozen.warm[o] * part) / sum;
         frozen.fill[e] = min(sum, 1);
         extra += sum - frozen.fill[e];
       }

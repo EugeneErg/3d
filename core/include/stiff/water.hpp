@@ -1242,11 +1242,11 @@ class Water {
         for (int k = a == 2; k < l.n[2]; k++) for (int j = a == 1; j < l.n[1]; j++) for (int i = a == 0; i < l.n[0]; i++) {
           const int e = l.at(i, j, k), o = e - step[a];
           const real least = min(f.fill[e], f.fill[o]);
-          if (least <= 0) continue;
+          if (least <= real(1e-6)) continue;  // dust in a cell has no temperature worth counting
           const real q = rate * least * (f.warm[o] - f.warm[e]);
           f_[e - l.first] += q; f_[o - l.first] -= q;
         }
-      for (int e = l.first; e < l.first + l.total; e++) if (f.fill[e] > 0) f.warm[e] = min(f.warm[e] + f_[e - l.first] / f.fill[e], 0);
+      for (int e = l.first; e < l.first + l.total; e++) if (f.fill[e] > real(1e-6)) f.warm[e] = min(f.warm[e] + f_[e - l.first] / f.fill[e], 0);
     }
   }
   // Heat into one cell of ice. What it cannot take without thawing thaws it; the melt gathers into drops.
@@ -1406,9 +1406,9 @@ class Water {
       owing += crumbs * w.stuff[body.stuff].density / density;
       for (int o = had; o < w.bodies; o++) if (w.body[o].alive && w.body[o].lump >= 0 && !w.frozen.lump[w.body[o].lump].knobs) thawed[o] = 1;
       if (!body.alive) continue;
-      if (w.frozen.volume(body.lump) < volumeOfDrop() * 2) { owing += w.frozen.volume(body.lump) * w.stuff[body.stuff].density / density; w.remove(b); continue; }
+      if (w.frozen.volume(body.lump) < volumeOfDrop() * 2) { owing += w.pellet(b) * w.stuff[body.stuff].density / density; continue; }
       if (w.frozen.lump[body.lump].changed) w.weigh(b);
-      if (!w.frozen.lump[body.lump].knobs) { owing += w.frozen.volume(body.lump) * w.stuff[body.stuff].density / density; w.remove(b); continue; }  // slush without a surface
+      if (!w.frozen.lump[body.lump].knobs) { owing += w.pellet(b) * w.stuff[body.stuff].density / density; continue; }  // slush without a surface
       if (!body.fixed) body.calm = min(body.calm, Body::sleepAfter - 8);
     }
     for (int k = 0; k < w.contacts; k++) {

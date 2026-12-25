@@ -53,7 +53,7 @@ class Elastic {
       const real speed = length(g.v) + length(g.w) * b.radius;
       if (speed < real(0.4)) g.v = g.v * real(0.75), g.w = g.w * real(0.75);
       b.push += g.v - g.v0 - g.fall * dt;
-      b.twist += g.w - g.w0;
+      b.twist += g.w - g.w0 - g.spin * dt;
       // The world will spread this change of speed evenly over the step; the difference from the way really gone is given at once.
       const real share = real(w.substeps + 1) / real(2 * w.substeps);
       b.x += g.x - b.x - (g.v0 + (g.v - g.v0) * share) * dt;
@@ -89,7 +89,7 @@ class Elastic {
   }
 
  private:
-  struct Guest { int body; Vec3 x, v, w, v0, w0, fall; real inverseMass; Sym3 inverseInertia; Mat3 turn; bool felt; Vec3 aim, start, bend, turned; };
+  struct Guest { int body; Vec3 x, v, w, v0, w0, fall; real inverseMass; Sym3 inverseInertia; Mat3 turn; bool felt; Vec3 aim, start, bend, turned; Vec3 spin, aimBend; };
   struct Pierced { int node, tet; real share[4]; Vec3 normal, arm; real depth; };
 
   static Vec3 cof(const Mat3& f, Vec3 b) { return cross(f.column[1], f.column[2]) * b.x + cross(f.column[2], f.column[0]) * b.y + cross(f.column[0], f.column[1]) * b.z; }
@@ -201,7 +201,20 @@ class Elastic {
       for (int s = 0; s < solids; s++) close |= !solid[s].asleep && near(solid[s], body.x, body.radius + (length(body.v) + 3) * dt);
       if (!close) continue;
       const bool heavy = body.fixed || body.inverseMass <= 0;
-      guest[guests++] = {b, body.x, body.v, body.w, body.v, body.w, heavy ? Vec3{} : w.gravity.at(body.x), heavy ? real(0) : body.inverseMass, heavy ? Sym3{} : body.inverseInertia, body.q.matrix(), false, {}, {}, {}, {}};
+      guest[guests++] = {b, body.x, body.v, body.w, body.v, body.w, heavy ? Vec3{} : w.gravity.at(body.x), heavy ? real(0) : body.inverseMass, heavy ? Sym3{} : body.inverseInertia, body.q.matrix(), false, {}, {}, {}, {}, {}, {}};
+    }
+    // A board carries what stands on it, and rubber under it must feel that too: the weight others laid on it a moment ago.
+    // Without it a heavy cube sank through a light board that rubber held up.
+    for (int k = 0; k < w.contacts; k++) {
+      const Contact& c = w.contact[k];
+      if (c.total <= 0 || c.approach > real(0.5)) continue;
+      for (int q = 0; q < guests; q++) {
+        Guest& g = guest[q];
+        if (g.inverseMass <= 0 || (g.body != c.a && g.body != c.b)) continue;
+        const Vec3 push = c.normal * (g.body == c.a ? c.total : -c.total);
+        g.fall += push * (g.inverseMass / dt);
+        g.spin += g.inverseInertia * cross(g.body == c.a ? c.ra : c.rb, push) * (1 / dt);
+      }
     }
   }
   // Distance from the surface of a stiff body and the way out of it.
@@ -332,7 +345,7 @@ class Elastic {
       Guest& g = guest[k];
       g.start = g.x;
       g.x = g.aim = g.x + g.v * h + g.fall * (h * h);
-      g.bend = g.w * h;
+      g.bend = g.aimBend = g.w * h + g.spin * (h * h);
     }
     find(w);
     for (int turn = 0; turn < sweeps + 2 * (met > 0); turn++) {
@@ -392,7 +405,7 @@ class Elastic {
       }
       if (g.inverseMass <= 0) { g.x = g.start + g.v * h; continue; }
       if (all > 0) for (int o = 0; o < solids; o++) given[o] = given[o] - (g.x - g.aim) * (parts[o] / all / g.inverseMass);
-      else g.x = g.aim, g.bend = g.w * h;
+      else g.x = g.aim, g.bend = g.aimBend;
       g.v = (g.x - g.start) * (1 / h);
       g.w = g.bend * (1 / h);
       g.turned += g.bend;
@@ -536,7 +549,7 @@ class Elastic {
     const real inv = 1 / (h * h);
     real a[6][7] = {};
     const Mat3 inertia = inverse(g.inverseInertia).full();
-    const Vec3 lag = g.aim - g.x, turn = g.w * h - g.bend;
+    const Vec3 lag = g.aim - g.x, turn = g.aimBend - g.bend;
     const Vec3 torque = inertia * turn * inv;
     for (int r = 0; r < 3; r++) {
       a[r][r] = inv / g.inverseMass;
@@ -567,7 +580,7 @@ class Elastic {
         }
       }
     }
-    if (!any) { g.x = g.aim; g.bend = g.w * h; return; }
+    if (!any) { g.x = g.aim; g.bend = g.aimBend; return; }
     g.felt = true;
     for (int c = 0; c < 6; c++)
       for (int r = c + 1; r < 6; r++) {

@@ -15,6 +15,7 @@ struct Stuff {
   real yield = 1e30f, thermalYield = 0, yieldCooling = 0, yieldHurry = 0;
   real conductivity = 2;  // W/(m K)
   real poisson = 0;        // share of stretch that returns as thinning; needed only by matter that bends visibly
+  real toughness = 1e30f;  // what holds the tip of a crack, Pa m^(1/2)
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {

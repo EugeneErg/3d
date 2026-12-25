@@ -33,7 +33,7 @@ struct Bench {
   }
 };
 Stuff granite() { Stuff s; s.density = 2650; s.young = 5e10f; s.tensile = 1e7f; s.friction = 0.7f; return s; }
-Stuff ice() { Stuff s; s.density = 917; s.young = 9e9f; s.tensile = 1.2e6f; s.friction = 0.12f; s.heatCapacity = 2100; s.conductivity = 2.2f; s.melting = 273.15f; s.meltingHeat = 3.34e5f; return s; }
+Stuff ice() { Stuff s; s.density = 917; s.young = 9e9f; s.tensile = 1.2e6f; s.toughness = 1.1e5f; s.friction = 0.12f; s.heatCapacity = 2100; s.conductivity = 2.2f; s.melting = 273.15f; s.meltingHeat = 3.34e5f; return s; }
 Stuff steel() { Stuff s; s.conductivity = 50; s.density = 7800; s.young = 2e11f; s.friction = 0.4f; s.heatCapacity = 460; return s; }
 Stuff sand() { Stuff s = granite(); s.tensile = 1e30f; s.friction = 0.6f; s.rolling = 0.2f; s.bounce = 0.05f; return s; }
 }  // namespace
@@ -485,7 +485,7 @@ TEST(pond, "a pond freezes from above as Stefan calculated, and new water freeze
   near("thickness after an hour of -30, m", solid() / 917 / 0.36, d, 0.35);  // -30 to +24 % from run to run: floes sometimes overlap
   near("ice + water, kg", solid() + wet(), was, 0.005);
   int floes = b.bodies();
-  holds("the ice is a few floes, bodies", floes <= 10, floes);
+  holds("the ice is a few floes, bodies", floes <= 16, floes);
   b.water->airTouch = 0;
   auto heat = [&] {
     double e = 0;
