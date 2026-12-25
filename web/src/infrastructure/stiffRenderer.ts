@@ -4,6 +4,7 @@ import type { Vector } from "../domain/vector.ts";
 import { add, cross, scale, unit } from "../domain/vector.ts";
 import type { Program, Target } from "./gl.ts";
 import { program, target } from "./gl.ts";
+import { regions, type Region, silvered, uncut } from "./mirrors.ts";
 import * as shader from "./stiffShaders.ts";
 import { ballSize, cornerSize, solidSize, type Block, type Shapes, type Skin } from "./stiffEngine.ts";
 
@@ -50,8 +51,9 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone", Program>;
   private readonly cornerBuffer: WebGLBuffer;
+  private readonly silverBuffer: WebGLBuffer;
   private readonly ballBuffer: WebGLBuffer;
   private readonly dropBuffer: WebGLBuffer;
   private readonly stoneBuffer: WebGLBuffer;
@@ -83,9 +85,9 @@ export class StiffRenderer {
       clearFront: make(shader.solidVertex, shader.clearFrontFragment), clearBack: make(shader.solidVertex, shader.clearBackFragment), clear: make(shader.solidVertex, shader.clearFragment), crumb: make(shader.crumbVertex, shader.solidFragment),
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
       ground: make(shader.screenVertex, shader.groundFragment), pane: make(shader.screenVertex, shader.paneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
-      drops: make(shader.screenVertex, shader.dropsFragment),
+      drops: make(shader.screenVertex, shader.dropsFragment), mark: make(shader.solidVertex, shader.markFragment), tone: make(shader.screenVertex, shader.toneFragment),
     };
-    [this.cornerBuffer, this.ballBuffer, this.dropBuffer, this.stoneBuffer] = Array.from({ length: 4 }, () => gl.createBuffer()!) as [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
+    [this.cornerBuffer, this.ballBuffer, this.dropBuffer, this.stoneBuffer, this.silverBuffer] = Array.from({ length: 5 }, () => gl.createBuffer()!) as [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stoneBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, stone(), gl.STATIC_DRAW);
     this.waterSkin = { buffer: gl.createBuffer()!, number: -1 };
@@ -107,7 +109,12 @@ export class StiffRenderer {
     const sunEye: Vector = lamp ? [scene.vessel[0] * 0.62, scene.vessel[1] + 0.32, scene.vessel[2] * 0.6] : add(scale(scene.vessel, 0.5), scale(sun, 5));
     const groups = split(balls, stuffs);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, shapes.corners, gl.STREAM_DRAW);
+    const { plain, silver, mirrors } = silvered(shapes.corners, stuffs);
+    gl.bufferData(gl.ARRAY_BUFFER, plain, gl.STREAM_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, silver, gl.STREAM_DRAW);
+    const windows = regions(view, spread, silver, mirrors, width * height);
+    let region = windows[0]!;  // where we are looking from now
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ballBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, groups.data, gl.STREAM_DRAW);
 
@@ -125,9 +132,21 @@ export class StiffRenderer {
     const fromSun: Lookout = lamp ? { position: sunEye, right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: 1.9, size: shadowSize, point: true } : { position: sunEye, right: sunRight, up: sunUp, forward: scale(sun, -1), spread: sunSpread, size: shadowSize };
     const fromAbove: Lookout = { position: add(middle, [0, reliefEye, 0]), right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: wide, size: reliefSize };
     const fromBelow: Lookout = { position: add(middle, [0, -reliefEye, 0]), right: [1, 0, 0], up: [0, 0, -1], forward: [0, 1, 0], spread: wide, size: reliefSize };
+    // Most of what a program must know is the same in every window: it is told once.
+    const told = new Set<Program>(), forget = () => { this.unbind(); told.clear(); };
     const setup = (p: Program, from: Lookout | null) => {
       p.use();
-      const v = from ?? view;
+      const v = from ?? region.seat;
+      if (!from && told.has(p)) {
+        for (const [name, value] of [["eye", v.position], ["right", v.right], ["up", v.up], ["forward", v.forward]] as const) gl.uniform3f(p.at(name), ...value);
+        gl.uniform4f(p.at("cut"), ...region.cut);
+        gl.uniform3f(p.at("place"), 0, 0, 0);
+        gl.uniform4f(p.at("turn"), 1, 0, 0, 0);
+        return;
+      }
+      if (from) told.delete(p); else told.add(p);
+      gl.uniform4f(p.at("cut"), ...(from ? uncut : region.cut));
+      gl.uniform1i(p.at("traced"), 1);
       for (const [name, value] of [["eye", v.position], ["right", v.right], ["up", v.up], ["forward", v.forward], ["sun", sun], ["sunRight", fromSun.right], ["sunUp", fromSun.up], ["sunForward", fromSun.forward], ["sunEye", sunEye], ["vessel", scene.vessel]] as const)
         gl.uniform3f(p.at(name), ...value);
       gl.uniform2f(p.at("spread"), ...(from ? ([from.spread, from.spread] as const) : spread));
@@ -162,7 +181,24 @@ export class StiffRenderer {
       more?.();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuffer);
       this.attributes([[0, 3], [1, 3], [2, 3], [3, 1], [4, 1]], cornerSize, 0, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, shapes.corners.length / cornerSize);
+      gl.drawArrays(gl.TRIANGLES, 0, plain.length / cornerSize);
+      if (!clear && mirrors.length) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
+        this.attributes([[0, 3], [1, 3], [2, 3], [3, 1], [4, 1]], cornerSize, 0, 0);
+        if (from) gl.drawArrays(gl.TRIANGLES, 0, silver.length / cornerSize);
+        else {
+          // a face that opens a window will be painted there, the rest is followed by rays
+          const open = new Set(region.inner.map((i) => windows[i]!.mirror)), kind = (i: number) => (i === region.mirror ? 2 : open.has(i) ? 0 : 1);
+          for (let i = 0, j = 0; i < mirrors.length; i = j) {
+            for (j = i + 1; j < mirrors.length && kind(j) === kind(i);) j++;
+            if (kind(i) === 2) continue;
+            const { first } = mirrors[i]!, { first: last, count } = mirrors[j - 1]!;
+            gl.uniform1i(p.at("traced"), kind(i));
+            gl.drawArrays(gl.TRIANGLES, first, last + count - first);
+          }
+          gl.uniform1i(p.at("traced"), 1);
+        }
+      }
       this.release(5);
       if (clear && shapes.ice) for (const block of shapes.ice.blocks) this.skin(p, this.iceSkin.buffer, block);
       if (!clear && shapes.dune) for (const block of shapes.dune.blocks) this.skin(p, this.duneSkin.buffer, block);
@@ -196,7 +232,7 @@ export class StiffRenderer {
     gl.disable(gl.BLEND);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    this.unbind();
+    forget();
     for (const [map, from] of [[this.shadow, fromSun], [this.above, fromAbove], [this.below, fromBelow]] as const) {
       if (scene.space && from !== fromSun) continue;  // there is no sky to hide
       gl.bindFramebuffer(gl.FRAMEBUFFER, map.framebuffer);
@@ -205,21 +241,63 @@ export class StiffRenderer {
       matter(from);
     }
 
-    const picture = this.picture!;
+    const picture = this.picture!, mirrored = windows.length > 1;
+    const enter = (r: Region) => {
+      region = r;
+      if (!mirrored) return;
+      const [x0, y0, x1, y1] = r.window, left = Math.max(0, Math.floor((x0 + 1) / 2 * width) - 2), low = Math.max(0, Math.floor((y0 + 1) / 2 * height) - 2);
+      gl.scissor(left, low, Math.min(width, Math.ceil((x1 + 1) / 2 * width) + 2) - left, Math.min(height, Math.ceil((y1 + 1) / 2 * height) + 2) - low);
+    };
+    const only = (r: Region) => { gl.stencilFunc(gl.EQUAL, windows.indexOf(r), 0x7f); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); };
+    const faces = (list: readonly number[]) => {
+      setup(programs.mark, null);
+      gl.uniform1i(programs.mark.at("clear"), 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
+      this.attributes([[0, 3], [1, 3], [2, 3], [3, 1], [4, 1]], cornerSize, 0, 0);
+      for (const i of list) { const m = mirrors[windows[i]!.mirror]!; gl.drawArrays(gl.TRIANGLES, m.first, m.count); }
+      this.release(5);
+    };
     gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
     gl.viewport(0, 0, width, height);
-    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
-    setup(programs.ground, null);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    matter(null);
-    if (!scene.space) {  // the far walls of the vessel
-      setup(programs.pane, null);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    if (mirrored) { gl.enable(gl.STENCIL_TEST); gl.enable(gl.SCISSOR_TEST); }
+    for (const r of windows) {
+      enter(r);
+      only(r);
+      gl.depthFunc(gl.ALWAYS);  // the picture begins anew in this window
+      setup(programs.ground, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthFunc(gl.LEQUAL);
+      matter(null);
+      if (!scene.space) {  // the far walls of the vessel
+        setup(programs.pane, null);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+      // Pixels where a mirror is seen pass to its window: first they are marked, while depth still tells what is in front.
+      gl.colorMask(false, false, false, false);
+      gl.depthMask(false);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-1, -2);
+      for (const i of r.inner) {
+        gl.depthFunc(gl.LEQUAL);
+        gl.stencilFunc(gl.EQUAL, 0x80 | windows.indexOf(r), 0x7f);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        gl.stencilMask(0x80);
+        faces([i]);
+        gl.depthFunc(gl.ALWAYS);
+        gl.stencilFunc(gl.NOTEQUAL, i, 0x80);
+        gl.stencilMask(0xff);
+        faces([i]);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      gl.colorMask(true, true, true, true);
       gl.depthMask(true);
-      gl.disable(gl.BLEND);
+      gl.depthFunc(gl.LEQUAL);
     }
     const settle = () => {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, picture.many);
@@ -227,7 +305,6 @@ export class StiffRenderer {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     };
-    settle();
     // Clear matter is seen through its near side: one ray bends there, crosses to the far side and bends again or is mirrored.
     const look = (p: Program, liquid: boolean) => {
       const each = <T>(f: (o: Optics) => T, none: T) => Array.from({ length: 16 }, (_, i) => (i === waterLook ? f(waterOptics) : stuffs[i]?.optics ? f(stuffs[i]!.optics!) : none));
@@ -249,39 +326,75 @@ export class StiffRenderer {
       if (liquid) look(p, true);
       this.skin(p, this.waterSkin.buffer, wet!);
     };
-    if (anyClear) {
-      const rear = this.rear!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, rear.framebuffer);
-      gl.clearBufferfv(gl.COLOR, 0, [0, 1, 0, 0]);
-      gl.clearBufferfv(gl.DEPTH, 0, [0]);
-      gl.depthFunc(gl.GREATER);
-      facets(programs.clearBack, null, true);
-      gl.depthFunc(gl.LEQUAL);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.front!.framebuffer);
-      gl.clearBufferfv(gl.COLOR, 0, [99, 0, 0, 0]);
-      gl.clearBufferfv(gl.DEPTH, 0, [1]);
-      facets(programs.clearFront, null, true);
-      gl.disable(gl.DEPTH_TEST);
-      this.smoothen(spread, 0.03, [1.6, 1]);
-      gl.enable(gl.DEPTH_TEST);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
-      facets(programs.clear, null, true, () => look(programs.clear, false));
-      this.unbind();
+    const transparent = () => {
       settle();
-    }
+      if (anyClear) {
+        const rear = this.rear!;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rear.framebuffer);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 1, 0, 0]);
+        gl.clearBufferfv(gl.DEPTH, 0, [0]);
+        gl.depthFunc(gl.GREATER);
+        facets(programs.clearBack, null, true);
+        gl.depthFunc(gl.LEQUAL);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.front!.framebuffer);
+        gl.clearBufferfv(gl.COLOR, 0, [99, 0, 0, 0]);
+        gl.clearBufferfv(gl.DEPTH, 0, [1]);
+        facets(programs.clearFront, null, true);
+        gl.disable(gl.DEPTH_TEST);
+        this.smoothen(spread, 0.03, [1.6, 1]);
+        forget();
+        gl.enable(gl.DEPTH_TEST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
+        facets(programs.clear, null, true, () => look(programs.clear, false));
+        forget();
+        settle();
+      }
 
-    if (wet) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.rear!.framebuffer);
-      gl.clearBufferfv(gl.COLOR, 0, [0, 1, 0, 0]);
-      gl.clearBufferfv(gl.DEPTH, 0, [0]);
-      gl.depthFunc(gl.GREATER);
-      surface(programs.clearBack, false);
-      gl.depthFunc(gl.LEQUAL);
+      if (wet) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.rear!.framebuffer);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 1, 0, 0]);
+        gl.clearBufferfv(gl.DEPTH, 0, [0]);
+        gl.depthFunc(gl.GREATER);
+        surface(programs.clearBack, false);
+        gl.depthFunc(gl.LEQUAL);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
+        surface(programs.clear, true);
+        forget();
+        settle();
+      }
+    };
+    if (mirrored) {
+      if (anyClear || wet) for (const r of [...windows].reverse()) if (r.depth === 1 || r.depth === 2) { enter(r); only(r); transparent(); }
       gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
-      surface(programs.clear, true);
-      this.unbind();
-      settle();
+      // What a window shows is dimmed by every mirror on the way.
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.DST_COLOR, gl.ZERO);
+      programs.tone.use();
+      for (const r of windows.slice(1)) {
+        enter(r);
+        only(r);
+        gl.uniform3f(programs.tone.at("tone"), 0.93 ** r.depth, 0.955 ** r.depth, 0.94 ** r.depth);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      // From here on mirrors are plain surfaces again, at their own distance.
+      enter(windows[0]!);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.colorMask(false, false, false, false);
+      gl.stencilFunc(gl.NOTEQUAL, 0, 0x7f);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+      gl.depthFunc(gl.ALWAYS);
+      gl.depthRange(1, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthRange(0, 1);
+      gl.depthFunc(gl.LEQUAL);
+      faces(windows[0]!.inner);
+      gl.colorMask(true, true, true, true);
+      gl.disable(gl.STENCIL_TEST);
     }
+    transparent();
 
     this.drops(shapes, setup);
   }
@@ -385,10 +498,11 @@ export class StiffRenderer {
     gl.drawBuffers([gl.NONE]);
     return { framebuffer, texture };
   }
-  private depthTexture(w: number, h: number): WebGLTexture {
+  private depthTexture(w: number, h: number, marked = false): WebGLTexture {
     const { gl } = this, t = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    if (marked) gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH24_STENCIL8, w, h, 0, gl.DEPTH_STENCIL, gl.UNSIGNED_INT_24_8, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     return t;
@@ -411,7 +525,7 @@ export class StiffRenderer {
   /** Four samples per pixel for straight edges, then a plain copy that water can look through. */
   private makePicture(w: number, h: number): Picture {
     const { gl } = this, many = gl.createFramebuffer()!, one = gl.createFramebuffer()!;
-    const buffers = ([[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]] as const).map(([format, place]) => {
+    const buffers = ([[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]] as const).map(([format, place]) => {
       const b = gl.createRenderbuffer()!;
       gl.bindFramebuffer(gl.FRAMEBUFFER, many);
       gl.bindRenderbuffer(gl.RENDERBUFFER, b);
@@ -419,14 +533,14 @@ export class StiffRenderer {
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, b);
       return b;
     });
-    const depth = this.depthTexture(w, h), color = gl.createTexture()!;
+    const depth = this.depthTexture(w, h, true), color = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, color);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, one);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, color, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.TEXTURE_2D, depth, 0);
     return {
       many, one, color, depth,
       dispose: () => { buffers.forEach((b) => gl.deleteRenderbuffer(b)); gl.deleteTexture(depth); gl.deleteTexture(color); gl.deleteFramebuffer(many); gl.deleteFramebuffer(one); },

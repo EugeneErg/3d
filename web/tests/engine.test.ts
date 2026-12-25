@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { type Scene, scenes, type StiffScene } from "../src/domain/scene.ts";
 import { granite, ice as clearIce, steel } from "../src/domain/stiff.ts";
+import { regions, silvered } from "../src/infrastructure/mirrors.ts";
 import { ballSize, cornerSize, StiffEngine } from "../src/infrastructure/stiffEngine.ts";
 
 const stiff = async () => StiffEngine.create(await readFile("build/stiff.wasm"));
@@ -174,4 +175,15 @@ test("ice loses nothing when it breaks, in any scene", async () => {
   engine.add({ stuff: steel, shape: { kind: "ball", radius: 0.1 }, centre: [0.62, 0.4, 0.8], velocity: [0, 0, -11] });
   for (let i = 0; i < 200; i++) engine.advance(1 / 60, 1);
   assert.ok(Math.abs(all() - before) < 0.4, `${before} -> ${all()}`);
+});
+
+test("two mirrors face to face open windows in windows, each eye thrown back by its plane", async () => {
+  const engine = await openStiff({ ...scenes.corridor, bodies: scenes.corridor.bodies.slice(0, 2) });
+  const { silver, mirrors } = silvered(engine.shapes().corners, engine.stuffs());
+  assert.equal(mirrors.length, 4, "each of two panes has two sides");
+  const all = regions({ position: [0.9, 0.4, 0.6], right: [0, 0, 1], up: [0, 1, 0], forward: [1, 0, 0] }, [1, 1], silver, mirrors, 1e6, { most: 100, least: 10 });
+  assert.ok(Math.max(...all.map((r) => r.depth)) > 8, "a corridor");
+  const [first, second] = [all[1]!, all[2]!];
+  assert.ok(Math.abs(first.seat.position[0] - (2 * 1.676 - 0.9)) < 1e-3, `eye behind the first mirror: ${first.seat.position[0]}`);
+  assert.ok(Math.abs(second.seat.position[0] - (2 * 0.124 - first.seat.position[0])) < 1e-3, "and thrown back again by the second");
 });
