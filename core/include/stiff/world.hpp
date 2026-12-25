@@ -270,6 +270,11 @@ class World {
       else b.temperature += heat_[i].joules / (stuff[b.stuff].density * volumeOf(heat_[i].body) * stuff[b.stuff].heatCapacity);
     }
     pit();
+    // A flake thinner than a cell has hardly any skin to stand on: it goes on as a crumb of the same mass.
+    for (int l = 0; l < Frozen::maxLumps; l++) {
+      const int i = frozen.lump[l].body;
+      if (i >= 0 && !frozen.lump[l].changed && frozen.lump[l].knobs < 10 && !body[i].fixed && frozen.volume(l) < real(6e-5)) crumbled += pellet(i) * stuff[body[i].stuff].density;
+    }
     settle(dt);
     if (dune.here()) sift();
   }
