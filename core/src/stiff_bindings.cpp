@@ -134,6 +134,26 @@ EXPORT int drawCorners() {
   elastic.surface([&](int stuff, Vec3 at, Vec3 normal, Vec3 rest) { if (c < maxCorners) corner[c++] = {at, normal, rest, real(stuff), 293}; });
   return c;
 }
+// The same bodies as sheets of planes, for rays: a row of 48 fours for each convex piece or ball. Where it is and how large, how
+// it is turned, its body and substance, its shift and number of planes, then the planes.
+struct Row { Vec3 centre; real radius; Quat turn; Vec3 body; real stuff; Vec3 shift; real planes; struct { Vec3 normal; real distance; } plane[44]; } row[256];
+EXPORT const Row* solids() { return row; }
+EXPORT int drawSolids() {
+  int n = 0;
+  for (int i = 0; i < world.bodies && n < 256; i++) {
+    const Body& b = world.body[i];
+    if (!b.alive || b.lump >= 0 || (b.ball && b.radius < real(0.02))) continue;
+    if (b.ball) { row[n].centre = b.x; row[n].radius = b.radius; row[n].turn = b.q; row[n].body = b.x; row[n].stuff = real(b.stuff); row[n].shift = {}; row[n].planes = 0; n++; continue; }
+    const Mat3 r = b.q.matrix();
+    for (int p = b.piece; p >= 0 && n < 256; p = world.piece[p].next) {
+      const Piece& s = world.piece[p];
+      Row& w = row[n++];
+      w.centre = b.x + r * s.centre; w.radius = s.radius; w.turn = b.q; w.body = b.x; w.stuff = real(b.stuff); w.shift = s.shift; w.planes = real(s.shape.faces);
+      for (int f = 0; f < s.shape.faces; f++) { const Vec3 m = r * s.shape.face[f].normal; w.plane[f] = {m, s.shape.face[f].distance + dot(m, b.x)}; }
+    }
+  }
+  return n;
+}
 EXPORT const Round* balls() { return round_; }
 EXPORT int drawBalls() {
   rounds = 0;

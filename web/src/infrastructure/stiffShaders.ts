@@ -1,8 +1,6 @@
 /** Shared: how a point of the world lands on the screen, and how far a depth value is. */
 const camera = `
-uniform vec3 eye,right,up,forward;uniform vec2 spread;uniform float parallel,plain;uniform vec4 cut;
-// Nothing behind the plane of a mirror is seen in it.
-bool hidden(vec3 p){return dot(cut,vec4(p,1.))<0.;}
+uniform vec3 eye,right,up,forward;uniform vec2 spread;uniform float parallel,plain;
 const float NEAR=.05,FAR=40.;const float PA=(FAR+NEAR)/(FAR-NEAR),PB=-2.*FAR*NEAR/(FAR-NEAR);
 vec4 project(vec3 p){vec3 d=p-eye;float z=dot(d,forward);vec2 q=vec2(dot(d,right),dot(d,up))/spread;
 return parallel>.5?vec4(q,z/6.-1.,1.):vec4(q,PA*z+PB,z);}
@@ -50,35 +48,44 @@ grain*=.90+.2*cell.y;float away=length(p-eye);float blur=smoothstep(1.2,4.,away)
 float e=fresh?.42:.13,s=fresh?70.:150.;vec3 bump=vec3(noise(rest*s),noise(rest*s+31.),noise(rest*s+57.))-.5;n=normalize(n+bump*e);
 return shine(grain*(fresh?1.12:.96),n,ray,p,.05,12.);}`;
 
+/** Rays for mirrors: each is followed from body to body, from mirror to mirror, until it meets something that is not one. */
+const mirrors = `
+uniform sampler2D solids;uniform int solidCount;uniform vec3 colors[16];uniform int looks[16];uniform vec3 vessel;
+vec4 cell_(int row,int k){return texelFetch(solids,ivec2(k,row),0);}
+vec3 unturn(vec4 q,vec3 v){vec3 u=-q.yzw;return v+2.*cross(u,cross(u,v)+q.x*v);}
+float meet(vec3 o,vec3 d,out vec3 n,out int which){float best=1e9;which=-1;for(int i=0;i<solidCount;i++){vec4 c=cell_(i,0);vec3 m=o-c.xyz;float b=dot(m,d),h=b*b-dot(m,m)+c.w*c.w;if(h<=0.||-b+sqrt(h)<0.||-b-sqrt(h)>best)continue;
+int planes=int(cell_(i,3).w+.5);if(looks[int(cell_(i,2).w+.1)]==1)continue;if(planes==0){float t=-b-sqrt(h);if(t>1e-4&&t<best){best=t;which=i;n=normalize(m+d*t);}continue;}
+float in_=-1e9,out_=1e9;vec3 face=vec3(0);for(int k=0;k<planes;k++){vec4 w=cell_(i,4+k);float gap=dot(w.xyz,o)-w.w,pace=dot(w.xyz,d);if(abs(pace)<1e-7){if(gap>0.){out_=-1e9;break;}continue;}float t=-gap/pace;if(pace<0.){if(t>in_){in_=t;face=w.xyz;}}else out_=min(out_,t);if(in_>out_)break;}
+if(in_<=out_&&in_>1e-4&&in_<best){best=in_;which=i;n=face;}}return best;}
+vec3 thrown(vec3 p,vec3 r){vec3 tint=vec3(1);for(int bounce=0;bounce<12;bounce++){vec3 n;int i;float t=meet(p,r,n,i),floor_=r.y<0.?-p.y/r.y:1e9;
+if(i<0||floor_<t){if(floor_>1e8)return tint*sky(r);vec3 g=p+r*floor_;bool inside=all(greaterThan(g.xz,vec2(0)))&&all(lessThan(g.xz,vessel.xz));vec2 q=abs(fract(g.xz/.2+.5)-.5)*.2;float line=1.-smoothstep(.0006,.0026,min(q.x,q.y));vec3 f=(inside?vec3(.74,.74,.72):vec3(.60,.61,.61))*(1.-.12*line);return tint*mix(f*daylight(g,vec3(0,1,0),lit(g)),sky(vec3(r.x,.02,r.z)),1.-exp(-max(floor_-3.,0.)*.12));}
+p+=r*t;vec4 turn=cell_(i,1),body=cell_(i,2),shift=cell_(i,3);int s=int(body.w+.1);vec3 rest=unturn(turn,p-body.xyz)+shift.xyz,rn=unturn(turn,n);
+if(looks[s]==7&&(shift.w<.5||abs(dot(rest,rn))<.02)){tint*=vec3(.93,.955,.94);r=reflect(r,n);p+=n*1e-4;continue;}
+if(looks[s]==7)return tint*shine(vec3(.30,.50,.44),n,r,p,.6,60.);return tint*surface(looks[s],colors[s],rest,n,r,p,false);}return tint*vec3(.10,.14,.13);}
+vec3 mirror(vec3 n,vec3 ray,vec3 p,vec3 rest,bool round_){vec3 m=round_?vec3(0):normalize(cross(dFdx(rest),dFdy(rest)));if(!round_&&abs(dot(rest,m))>=.02)return shine(vec3(.30,.50,.44),n,ray,p,.6,60.);
+return thrown(p+n*1e-4,reflect(ray,n))*vec3(.93,.955,.94);}`;
+
 export const solidVertex = `${camera}
 layout(location=0) in vec3 at;layout(location=1) in vec3 normal;layout(location=2) in vec3 rest;layout(location=3) in float look;layout(location=4) in float heat;
 uniform int looks[16],clear;uniform vec3 place;uniform vec4 turn;out vec3 P,N,R;flat out float L,K;
 vec3 spin(vec3 v){return v+2.*cross(turn.yzw,cross(turn.yzw,v)+turn.x*v);}
 void main(){P=place+spin(at);K=heat;N=spin(normal);R=rest;L=look;gl_Position=(looks[int(look+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
-export const solidFragment = `${camera}${light}${matter}
-in vec3 P,N,R;flat in float L,K;uniform vec3 colors[16];uniform int looks[16];out vec4 color;
+export const solidFragment = `${camera}${light}${matter}${mirrors}
+in vec3 P,N,R;flat in float L,K;out vec4 color;
 // Light that hot matter gives off by itself: Planck's law for red, green and blue.
 vec3 glow(float t){return t<750.?vec3(0):min(vec3(2.5),1.6e6*exp(-14388./(vec3(.61,.55,.465)*t))*vec3(1.,1.68,3.9));}
-// A mirror shows what a ray thrown back meets. That is looked up in a picture taken from behind the mirror, where such rays run
-// straight; a tilted splinter finds its place in the same picture by a few corrections.
-uniform sampler2D twin,twinDepth;uniform vec3 twinEye,twinRight,twinUp,twinForward;uniform float mirrors;
-vec3 thrown(vec3 p,vec3 r){float t=.6;vec3 seen=vec3(0);bool found=mirrors>.5;for(int i=0;i<6&&found;i++){vec3 q=p+r*t-twinEye;float z=dot(q,twinForward);vec2 u=vec2(dot(q,twinRight),dot(q,twinUp))/spread/max(z,.01)*.5+.5;
-if(z<.05||any(lessThan(u,vec2(.001)))||any(greaterThan(u,vec2(.999)))){found=false;break;}float s=distanceOf(texture(twinDepth,u).x);vec2 m=u*2.-1.;vec3 hit=twinEye+(twinForward+twinRight*m.x*spread.x+twinUp*m.y*spread.y)*s;t=clamp(dot(hit-p,r),.001,30.);seen=texture(twin,u).rgb;if(i==5&&s<20.&&length(p+r*t-hit)>.02+.05*t)found=false;}
-if(found)return seen;if(r.y<0.&&dark<.5){vec3 g=p-r*(p.y/r.y);return vec3(.70,.70,.68)*daylight(g,vec3(0,1,0),lit(g));}return sky(r);}
-vec3 mirror(vec3 n,vec3 ray,vec3 p,vec3 rest){vec3 m=abs(normalize(cross(dFdx(rest),dFdy(rest))));if(m.z<.9)return shine(vec3(.30,.50,.44),n,ray,p,.6,60.);
-return rest.z>0.?thrown(p,reflect(ray,n))*vec3(.90,.93,.91):shine(vec3(.33,.33,.35),n,ray,p,.05,12.);}
-void main(){if(hidden(P))discard;int s=int(L+.1);damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+void main(){int s=int(L+.1);damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;
 
 /** The near side of clear matter: only its distance, to be smoothed where the matter was melting. */
 export const clearFrontFragment = `${camera}
-in vec3 P,N,R;flat in float L;out float z;void main(){if(hidden(P))discard;z=dot(P-eye,forward);}`;
+in vec3 P,N,R;flat in float L;out float z;void main(){z=dot(P-eye,forward);}`;
 
 /** The far side of clear matter: its normal and distance. */
 export const clearBackFragment = `${camera}
-in vec3 P,N,R;flat in float L;out vec4 far;void main(){if(hidden(P))discard;far=vec4(normalize(N),dot(P-eye,forward));}`;
+in vec3 P,N,R;flat in float L;out vec4 far;void main(){far=vec4(normalize(N),dot(P-eye,forward));}`;
 
 /** Light bends on entering, is absorbed and scattered on the way, bends again or bounces on leaving (Snell, Fresnel, Beer). */
 export const clearFragment = `${camera}${light}
@@ -88,7 +95,7 @@ vec3 place(ivec2 p,float z){vec2 q=(vec2(p)+.5)/vec2(textureSize(wet,0))*2.-1.;r
 vec2 screen(vec3 p){vec3 d=p-eye;return vec2(dot(d,right),dot(d,up))/spread/dot(d,forward)*.5+.5;}
 float fresnel(float c,float a,float b){float s=a/b*sqrt(max(0.,1.-c*c));if(s>=1.)return 1.;float t=sqrt(1.-s*s),x=(a*c-b*t)/(a*c+b*t),y=(a*t-b*c)/(a*t+b*c);return .5*(x*x+y*y);}
 vec3 around(vec3 d){return d.y>0.||dark>.5?sky(d):mix(vec3(.52,.53,.53),vec3(.70,.71,.71),pow(1.+d.y,2.));}
-void main(){if(hidden(P))discard;int s=int(L+.1);bool fresh=fract(L+.1)>.4;bool soft=!fresh&&fract(L+.1)>.3;vec3 ray=normalize(P-eye),n=normalize(N);float k=refraction[s];
+void main(){int s=int(L+.1);bool fresh=fract(L+.1)>.4;bool soft=!fresh&&fract(L+.1)>.3;vec3 ray=normalize(P-eye),n=normalize(N);float k=refraction[s];
 if(soft){ivec2 p=ivec2(gl_FragCoord.xy),X=ivec2(3,0),Y=ivec2(0,3);float z0=w(p),a=w(p+X),b=w(p-X),u=w(p+Y),d=w(p-Y);vec3 c0=place(p,z0),dx=abs(a-z0)<abs(z0-b)?place(p+X,a)-c0:c0-place(p-X,b),dy=abs(u-z0)<abs(z0-d)?place(p+Y,u)-c0:c0-place(p-Y,d);
 if(z0<50.&&length(dx)<.05&&length(dy)<.05){vec3 m=normalize(cross(dx,dy));if(dot(m,ray)>0.)m=-m;n=normalize(m+n*.12);}}
 float rough=liquid>.5?0.:fresh?.10:.018;n=normalize(n+(vec3(noise(R*90.),noise(R*90.+31.),noise(R*90.+57.))-.5)*rough);if(dot(n,ray)>0.)n=normalize(n-ray*dot(n,ray)*1.01);
@@ -131,12 +138,12 @@ export const sphereVertex = `${camera}
 layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;out vec2 Q;out vec3 P;flat out vec4 B,T;flat out float L;
 void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;Q=q;B=ball;T=turn;L=look;vec3 f=parallel>.5?forward:normalize(ball.xyz-eye),r=normalize(cross(f,abs(f.y)>.95?vec3(1,0,0):vec3(0,1,0))),u=cross(r,f);
 P=ball.xyz+(r*q.x+u*q.y)*ball.w*1.12-f*ball.w;gl_Position=project(P);}`;
-export const sphereFragment = `${camera}${light}${matter}
-in vec2 Q;in vec3 P;flat in vec4 B,T;flat in float L;uniform vec3 colors[16];uniform int looks[16];out vec4 color;
+export const sphereFragment = `${camera}${light}${matter}${mirrors}
+in vec2 Q;in vec3 P;flat in vec4 B,T;flat in float L;out vec4 color;
 vec3 unspin(vec3 v){vec3 q=-T.yzw;return v+2.*cross(q,cross(q,v)+T.x*v);}
-void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;if(hidden(o+d*(-b-sqrt(h))))discard;
+void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;
 vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;gl_FragDepth=depthOf(dot(p-eye,forward));if(plain>.5){color=vec4(1);return;}
-int s=int(L+.1);vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),1);}`;
+int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),1);}`;
 
 /** Sand: every computed grain is shown as a handful of finer ones, which move and turn with it. */
 export const sandVertex = `${camera}
@@ -146,7 +153,7 @@ void main(){float id=float(gl_InstanceID)*13.+float(gl_VertexID);float a=h1(id*1
 C=ball.xyz+spin(vec3(cos(a)*sqrt(1.-z*z),z,sin(a)*sqrt(1.-z*z)))*r*ball.w;R=ball.w*share*(.75+.5*h1(id*5.1));H=h1(id*7.7);L=look;vec4 p=project(C);gl_Position=p;gl_PointSize=max(1.5,2.*R*pixels/(parallel>.5?1.:p.w));}`;
 export const sandFragment = `${camera}${light}
 in vec3 C;flat in float R,L,H;uniform vec3 colors[16];out vec4 color;
-void main(){vec2 q=gl_PointCoord*2.-1.;float k=1.-dot(q,q);if(k<0.)discard;vec3 n=right*q.x-up*q.y-forward*sqrt(k);vec3 p=C+n*R;if(hidden(p))discard;gl_FragDepth=depthOf(dot(p-eye,forward));if(plain>.5){color=vec4(1);return;}
+void main(){vec2 q=gl_PointCoord*2.-1.;float k=1.-dot(q,q);if(k<0.)discard;vec3 n=right*q.x-up*q.y-forward*sqrt(k);vec3 p=C+n*R;gl_FragDepth=depthOf(dot(p-eye,forward));if(plain>.5){color=vec4(1);return;}
 vec3 base=colors[int(L+.1)]*(.70+.5*H);base=mix(base,vec3(.93,.88,.78),step(.86,H)*.7);base=mix(base,vec3(.42,.30,.20),step(H,.10)*.7);color=vec4(shine(base,n,normalize(p-eye),p+toward(p)*.006,.10,18.),1);}`;
 
 export const screenVertex = `out vec2 at;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);at=p;gl_Position=vec4(p,0,1);}`;

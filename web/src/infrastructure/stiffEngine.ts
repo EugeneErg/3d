@@ -28,6 +28,8 @@ interface Core {
   addSoft(stuff: number, ...rest: number[]): number;
   isStill(): number;
   drawDune(): number;
+  solids(): number;
+  drawSolids(): number;
   duneCorners(): number;
   dunePicture(): number;
   duneStuff(): number;
@@ -66,6 +68,8 @@ export interface Shapes {
   readonly dropSize: number;
   readonly water?: Skin & { /** Lone drops too small for the surface: position and radius. */ readonly loose: Float32Array };
   readonly ice?: Skin & { readonly blocks: readonly Block[] };
+  /** Pieces and balls as planes for rays, `solidSize` numbers each. */
+  readonly solids?: Float32Array;
   /** Loose matter at rest. */
   readonly dune?: Skin & { readonly blocks: readonly Block[] };
 }
@@ -83,6 +87,8 @@ export interface Block {
   readonly stuff: number;
 }
 export const cornerSize = 11, ballSize = 9;
+/** 48 fours: see drawSolids in the core. */
+export const solidSize = 192;
 
 const never = 1e30;
 /** The order of the fields of `Stuff` in core/include/stiff/body.hpp. */
@@ -207,6 +213,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       ...(this.watery ? { water: this.surface() } : {}),
       ice: this.blocks(),
       dune: this.heap(),
+      ...(this.reflects() ? { solids: view(core.solids(), core.drawSolids() * solidSize) } : {}),
     };
   }
   private surface(): Shapes["water"] {
@@ -215,6 +222,10 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       corners: new Float32Array(core.memory.buffer, core.waterCorners(), corners * 6), number: core.waterPicture(),
       loose: new Float32Array(core.memory.buffer, core.looseDrops(), core.looseCount() * 4),
     };
+  }
+  /** Is there a mirror for which rays have to be followed? */
+  private reflects(): boolean {
+    return this.stuffs().some((s) => s.look === "mirror");
   }
   private heap(): NonNullable<Shapes["dune"]> {
     const { core } = this, count = core.drawDune();
