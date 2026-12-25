@@ -27,6 +27,10 @@ interface Core {
   setIce(stuff: number): void;
   addSoft(stuff: number, ...rest: number[]): number;
   isStill(): number;
+  drawDune(): number;
+  duneCorners(): number;
+  dunePicture(): number;
+  duneStuff(): number;
   addRod(stuff: number, ...rest: number[]): number;
   addHeap(stuff: number, ...rest: number[]): number;
   setMostWater(litres: number): void;
@@ -62,6 +66,8 @@ export interface Shapes {
   readonly dropSize: number;
   readonly water?: Skin & { /** Lone drops too small for the surface: position and radius. */ readonly loose: Float32Array };
   readonly ice?: Skin & { readonly blocks: readonly Block[] };
+  /** Loose matter at rest. */
+  readonly dune?: Skin & { readonly blocks: readonly Block[] };
 }
 /** Triangles of a smooth surface: position and normal. `number` changes only when they do. */
 export interface Skin {
@@ -131,7 +137,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       case "softBox": return this.core.addSoft(stuff, ...centre, ...shape.half, shape.spacing, ...velocity) >= 0;
       case "softBall": return this.core.addSoft(stuff, ...centre, shape.radius, 0, 0, shape.spacing, ...velocity) >= 0;
       case "rod": return this.core.addRod(stuff, ...centre, ...shape.half, ...velocity, temperature) >= 0;
-      case "heap": return this.core.addHeap(stuff, ...centre, shape.slope, shape.radius) > 0;
+      case "heap": return this.core.addHeap(stuff, ...centre) > 0;
       case "grains": return this.core.addGrains(stuff, ...centre, ...shape.half, shape.radius) > 0;
     }
   }
@@ -181,8 +187,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       const t = meets(from, ray, corners, i);
       if (t < best) best = t;
     }
-    const ice = this.blocks();
-    for (const { first, count, at, turn } of ice.blocks) {  // in the frame of the lump
+    for (const ice of [this.blocks(), this.heap()]) for (const { first, count, at, turn } of ice.blocks) {  // in the frame of the lump
       const back = (v: Vector): Vector => spin([turn[0], -turn[1], -turn[2], -turn[3]], v), o = back([from[0] - at[0], from[1] - at[1], from[2] - at[2]]), d = back(ray);
       for (let i = first; i < first + count; i += 3) {
         const t = meets(o, d, ice.corners, i * 6, 6);
@@ -201,6 +206,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       dropSize,
       ...(this.watery ? { water: this.surface() } : {}),
       ice: this.blocks(),
+      dune: this.heap(),
     };
   }
   private surface(): Shapes["water"] {
@@ -209,6 +215,10 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       corners: new Float32Array(core.memory.buffer, core.waterCorners(), corners * 6), number: core.waterPicture(),
       loose: new Float32Array(core.memory.buffer, core.looseDrops(), core.looseCount() * 4),
     };
+  }
+  private heap(): NonNullable<Shapes["dune"]> {
+    const { core } = this, count = core.drawDune();
+    return { corners: new Float32Array(core.memory.buffer, core.duneCorners(), count * 6), number: core.dunePicture(), blocks: count ? [{ first: 0, count, at: [0, 0, 0], turn: [1, 0, 0, 0], stuff: core.duneStuff() }] : [] };
   }
   private blocks(): NonNullable<Shapes["ice"]> {
     const { core } = this, count = core.drawIce(), b = new Float32Array(core.memory.buffer, core.iceBlocks(), count * 10);

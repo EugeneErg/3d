@@ -113,7 +113,7 @@ export type StiffShape =
   | { readonly kind: "softBall"; readonly radius: number; readonly spacing: number }
   | { readonly kind: "grains"; readonly half: Vector; readonly radius: number }
   /** A cone at rest: `centre` is its top above the floor, `slope` rise over run. */
-  | { readonly kind: "heap"; readonly slope: number; readonly radius: number };
+  | { readonly kind: "heap" }
 
 export interface StiffBody {
   readonly stuff: Stuff;

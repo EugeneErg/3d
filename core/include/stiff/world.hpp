@@ -3,6 +3,7 @@
 #include "gravity.hpp"
 #include "contacts.hpp"
 #include "frozen.hpp"
+#include "dune.hpp"
 #include "stress.hpp"
 
 namespace stiff {
@@ -35,6 +36,7 @@ class World {
   void open(Vec3 interior) {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = 0;
+    dune.close();
     skips = heats = strucks = 0;
     crumbled = 0;
     wind.on = false;
@@ -151,23 +153,12 @@ class World {
   void separate(int i);
 
   // A cone of grains at rest: the slope of a heap at rest is known beforehand, so there is nothing to wait for.
-  int addHeap(int material, Vec3 top, real slope, real radius) {
-    int added = 0;
-    real d = radius * 2, row = d * real(0.8660254), layer = d * real(0.8164966), wide = top.y / slope;
-    for (int j = 0; radius + j * layer < top.y; j++)
-      for (int k = -int(wide / row) - 1; k * row < wide; k++)
-        for (int i = -int(wide / d) - 1; i * d < wide; i++) {
-          Vec3 p = {top.x + i * d + (((k + j) & 1) ? d / 2 : real(0)), radius + j * layer, top.z + k * row + ((j & 1) ? row / 3 : real(0))};
-          Vec3 off = {p.x - top.x, 0, p.z - top.z};
-          if (p.y > top.y - length(off) * slope + (uniform() - real(0.6)) * d) continue;
-          if (walls && (p.x < radius || p.z < radius || p.x > size.x - radius || p.z > size.z - radius)) continue;
-          int g = addBall(material, p, radius * (real(0.97) + real(0.03) * uniform()), {});
-          if (g < 0) return added;
-          body[g].calm = Body::sleepAfter;
-          added++;
-        }
-    return added;
+  int addHeap(int material, Vec3 top) {
+    if (!dune.here()) dune.open(material, size, stuff[material].friction, stuff[material].density);
+    dune.cone(top, dune.slope * real(0.92));
+    return 1;
   }
+
   // A heap of separate grains, slightly disordered.
   int addGrains(int material, Vec3 centre, Vec3 half, real radius) {
     int added = 0;
@@ -192,6 +183,8 @@ class World {
   static constexpr int maxStrucks = 256;
   struct Struck { Vec3 at; real joules; int body; } struck[maxStrucks];  // solids of cells wait here for the next look at heat
   int strucks = 0;
+  Dune dune;       // loose matter at rest
+  int dusts = 0;   // grains of it in flight
   real crumbled = 0;  // kg of crumbs too fine to be bodies: they go on as drops
 
   // A magic source of wind: a stream of air out of nowhere, that is the one law it breaks. What the stream does to things is
@@ -244,6 +237,7 @@ class World {
   void step(real dt) {
     bool still = true;
     for (int i = 0; i < bodies && still; i++) still = !body[i].alive || body[i].fixed || body[i].asleep();
+    if (dune.here()) loosen_(dt);
     if (still && !wind.on) return;  // nothing moves: there is nothing to compute
     blow(dt);
     skips = 0;
@@ -265,6 +259,7 @@ class World {
       else b.temperature += heat_[i].joules / (stuff[b.stuff].density * volumeOf(heat_[i].body) * stuff[b.stuff].heatCapacity);
     }
     settle(dt);
+    if (dune.here()) sift();
   }
 
   // Signed distance from the surface of a piece (free faces only), and the free face it was measured to.
@@ -456,9 +451,190 @@ class World {
     }
     contacts = 0;
     vesselContacts(dt);
+    duneContacts(dt);
     sortGrains(dt);
     grainContacts(dt);
     lumpContacts(dt);
+  }
+
+  // --- heaps -----------------------------------------------------------------------------------------------------
+  // Places on the skin of a body that press into a heap. Each is held as if by a hard floor until the ground there yields.
+  template <class F>
+  void soles(int i, F&& f) const {  // f(place, outward normal, area, feature)
+    const Body& b = body[i];
+    if (b.ball) {
+      constexpr int many = 48;
+      const real area = real(12.566) * b.radius * b.radius / many;
+      for (int k = 0; k < many; k++) {  // a spiral over the sphere
+        const real y = 1 - 2 * (k + real(0.5)) / many, r = sqrt(1 - y * y), a = real(k) * real(2.39996);
+        const Vec3 u = {r * cosine(a), y, r * cosine(a - real(1.5708))};
+        f(b.x + u * b.radius, u, area, k);
+      }
+      return;
+    }
+    const Mat3 r = b.q.matrix();
+    if (b.lump >= 0) {
+      const Lump& l = frozen.lump[b.lump];
+      const real area = real(12.566) * b.radius * b.radius * real(0.5) / max(real(l.knobs), 1);
+      for (int k = 0; k < l.knobs; k++) f(b.x + r * frozen.knob[l.knob + k].at, r * frozen.knob[l.knob + k].normal, area, k);
+      return;
+    }
+    for (int p = b.piece; p >= 0; p = piece[p].next) for (int e = 0; e < piece[p].shape.faces; e++) {
+      const Face& w = piece[p].shape.face[e];
+      if (w.neighbour >= 0) continue;
+      real area;
+      const Vec3 c = piece[p].shape.middle(w, area);
+      const int parts = w.count + 1;
+      f(b.x + r * c, r * w.normal, area / parts, p * 512 + e * 12);
+      for (int k = 0; k < w.count; k++) f(b.x + r * (c + (piece[p].shape.vertex[piece[p].shape.loop[w.first + k]] - c) * real(0.8)), r * w.normal, area / parts, p * 512 + e * 12 + 1 + k % 11);
+    }
+  }
+  static real cosine(real a) {
+    a = a / real(6.2831853);
+    a -= real(int(a)); if (a < 0) a += 1;
+    if (a > real(0.5)) a = 1 - a;
+    a = real(0.25) - a;  // cos(2 pi t) = sin(2 pi (1/4 - t))
+    const real x = a * real(6.2831853), q = x * x;
+    return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42)));
+  }
+  bool dust(const Body& b) const { return b.ball && b.stuff == dune.stuff && b.radius < real(0.012); }
+  void duneContacts(real dt) {
+    if (!dune.here()) return;
+    const real g = length(gravity.at(size * real(0.5)));
+    for (int i = 0; i < bodies; i++) {
+      const Body& b = body[i];
+      if (!b.alive || resting(b) || dust(b)) continue;
+      if (b.x.y - b.radius > level(b.x, b.radius) + real(0.3)) continue;
+      const real around = level(b.x, b.radius);
+      real wide = 0;
+      soles(i, [&](Vec3 x, Vec3 n, real area, int) { if (n.y < real(-0.2) && x.y < dune.at(x.x, x.z) + real(0.002)) wide += area * -n.y; });
+      wide = sqrt(wide);
+      soles(i, [&](Vec3 x, Vec3 n, real area, int feature) {
+        if (x.x < 0 || x.z < 0 || x.x > size.x || x.z > size.z || x.y < 0) return;
+        const real over = x.y - dune.at(x.x, x.z);
+        const real fast = max(dot(b.at(x - b.x), n), 0);
+        if (over > real(0.0015) + fast * dt || n.y > real(0.5)) return;
+        const int had = contacts;
+        touch(i, -1, 1 << 20 | feature, x, n * -1, max(over, 0));
+        if (contacts == had) return;
+        Contact& c = contact[had];
+        // At speed the ground must also be thrown aside: rho v^2.
+        c.most = (dune.bears(around - x.y, wide, g) + dune.density * fast * fast) * area * dt / real(substeps);
+        // Yesterday's push of a blow must not throw the body back: loose ground gives nothing back.
+        if (length(b.v) > real(0.25)) c.normalPush = 0, c.tangentPush = c.spinPush = {};
+        c.normalPush = min(c.normalPush, c.most);
+        c.friction = min(sqrt(stuff[b.stuff].friction * dune.slope), dune.slope);
+        c.bounce = 0;
+        c.rolling = b.ball ? real(0.25) * b.radius : real(0);  // it stands in its own dent
+        c.round = false;
+      });
+    }
+  }
+  // Mean height of the heap around a body.
+  real level(Vec3 x, real radius) const {
+    real sum = 0;
+    for (int k = 0; k < 8; k++) { const real a = real(k) * real(0.785398), r = radius * real(1.25) + real(0.01); sum += dune.at(x.x + r * cosine(a), x.z + r * cosine(a - real(1.5708))); }
+    return sum / 8;
+  }
+  // The lowest and the highest point of a body on a vertical line.
+  bool span(int i, real x, real z, real& low, real& high_) const {
+    const Body& b = body[i];
+    low = 1e30f; high_ = -1e30f;
+    if (b.ball) {
+      const real h2 = b.radius * b.radius - (x - b.x.x) * (x - b.x.x) - (z - b.x.z) * (z - b.x.z);
+      if (h2 <= 0) return false;
+      low = b.x.y - sqrt(h2); high_ = b.x.y + sqrt(h2);
+      return true;
+    }
+    const Mat3 r = b.q.matrix();
+    const Vec3 from = back(r, Vec3{x, 0, z} - b.x), way = back(r, Vec3{0, 1, 0});
+    for (int p = b.piece; p >= 0; p = piece[p].next) {
+      real in = -1e30f, out = 1e30f;
+      for (int f = 0; f < piece[p].shape.faces && in < out; f++) {
+        const Face& w = piece[p].shape.face[f];
+        const real gap = dot(w.normal, from) - w.distance, pace = dot(w.normal, way);
+        if (abs(pace) < real(1e-6)) { if (gap > 0) out = in; continue; }
+        if (pace < 0) in = max(in, -gap / pace); else out = min(out, -gap / pace);
+      }
+      if (in < out) low = min(low, in), high_ = max(high_, out);
+    }
+    return low < high_;
+  }
+  // What a body sinking into a heap pushes away goes to the rim around it; at speed a part of it flies.
+  void loosen_(real dt) {
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      if (!b.alive || resting(b) || dust(b) || b.lump >= 0) continue;
+      const int i0 = int(clamp((b.x.x - b.radius) / dune.d, 0, real(dune.n[0] - 1))), i1 = int(clamp((b.x.x + b.radius) / dune.d, 0, real(dune.n[0] - 1)));
+      const int j0 = int(clamp((b.x.z - b.radius) / dune.d, 0, real(dune.n[1] - 1))), j1 = int(clamp((b.x.z + b.radius) / dune.d, 0, real(dune.n[1] - 1)));
+      real moved = 0;
+      for (int j = j0; j <= j1; j++) for (int k = i0; k <= i1; k++) {
+        real& h = dune.high[k + dune.n[0] * j];
+        real low, top;
+        if (h <= 0 || !span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top) || low >= h - real(0.0003) || top < h) continue;
+        moved += h - max(low, 0);
+        h = max(low, 0);
+      }
+      if (moved <= 0) continue;
+      moved *= dune.d * dune.d;
+      const real fast = length(b.v), grain = real(0.0045), one_ = real(4.18879) * grain * grain * grain / Dune::packed;
+      const int fly = int(min(moved * clamp((fast - 1) / 8, 0, real(0.6)) / one_, 600));
+      const Vec3 way = {b.v.x, 0, b.v.z};
+      for (int k = 0; k < fly && dusts < 5000; k++) {
+        const real a = uniform() * real(6.2831853), r = b.radius * (real(0.7) + real(0.5) * uniform());
+        const Vec3 u = {cosine(a), 0, cosine(a - real(1.5708))};
+        Vec3 x = b.x + u * r;
+        x.x = clamp(x.x, grain, size.x - grain); x.z = clamp(x.z, grain, size.z - grain);
+        x.y = dune.at(x.x, x.z) + grain * 2 + uniform() * real(0.02);
+        const real throw_ = fast * (real(0.12) + real(0.4) * uniform() * uniform());
+        if (addBall(dune.stuff, x, grain, u * (throw_ * real(0.6)) + Vec3{0, throw_, 0} + way * real(0.15)) < 0) break;
+        dusts++;
+        moved -= one_;
+      }
+      constexpr int ring = 40;
+      for (int k = 0; k < ring; k++) {
+        const real a = real(k) * (real(6.2831853) / ring), r = b.radius * (real(1.02) + real(0.35) * real(k * 7 % 5) / 4) + dune.d;
+        const real x = b.x.x + r * cosine(a), z = b.x.z + r * cosine(a - real(1.5708));
+        dune.add(clamp(x, 0, size.x), clamp(z, 0, size.z), max(moved, 0) / ring);
+      }
+      dune.number++;
+    }
+    if (wind.on) erode(dt);
+    dune.slide(dt);
+  }
+  // Wind lifts grains where it is faster than about 6 m/s at the ground, the flux growing as its cube (Bagnold 1941).
+  void erode(real dt) {
+    const real grain = real(0.0045), one_ = real(4.18879) * grain * grain * grain / Dune::packed;
+    for (int k = 0; k < 160 && dusts < 5000; k++) {
+      const real x = uniform() * size.x, z = uniform() * size.z, h = dune.at(x, z);
+      if (h < real(0.004)) continue;
+      const Vec3 u = wind(Vec3{x, h + real(0.01), z});
+      const real fast = length(u);
+      if (fast < 6 || uniform() > fast * fast * fast / 64000 * dt * 60) continue;
+      const Vec3 n = dune.normal(x, z), along = u - n * dot(u, n);
+      if (addBall(dune.stuff, Vec3{x, h, z} + n * (grain * 2), grain, along * real(0.12) + n * (fast * real(0.05))) < 0) break;
+      dusts++;
+      dune.add(x, z, -one_);
+      const int e = dune.column(x, z);
+      if (dune.high[e] < 0) dune.high[e] = 0;
+    }
+  }
+  // Grains that come down on the heap or the floor slowly enough stay there as part of it.
+  void sift() {
+    dusts = 0;
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      if (!b.alive || !dust(b)) continue;
+      const real over = b.x.y - b.radius - dune.at(b.x.x, b.x.z);
+      if (over > real(0.002)) { dusts++; continue; }
+      const Vec3 n = dune.normal(b.x.x, b.x.z);
+      const real into = dot(b.v, n);
+      const Vec3 along = b.v - n * into;
+      if (length(along) < real(0.8) && into > real(-3)) { dune.add(b.x.x, b.x.z, volumeOf(i) / Dune::packed); b.alive = false; continue; }
+      b.x.y = dune.at(b.x.x, b.x.z) + b.radius;
+      b.v = along * real(0.6) + n * max(-into * real(0.15), 0);
+      dusts++;
+    }
   }
 
   void vesselContacts(real dt) {
@@ -474,7 +650,12 @@ class World {
           n[a] = side ? real(-1) : real(1);
           real plane = side ? -size[a] : real(0), d = dot(n, b.x) - plane;
           if (d - b.radius > m) continue;
-          if (b.ball) { touch(i, -1, a * 2 + side, b.x - n * b.radius, n, d - b.radius); continue; }
+          if (b.ball) {
+            const int had = contacts;
+            touch(i, -1, a * 2 + side, b.x - n * b.radius, n, d - b.radius);
+            if (contacts > had && a == 1 && dune.here() && level(b.x, b.radius) > real(0.01)) contact[had].bounce = 0;  // sand between them
+            continue;
+          }
           if (b.lump >= 0) {
             const Lump& l = frozen.lump[b.lump];
             for (int k = 0; k < l.knobs; k++) {

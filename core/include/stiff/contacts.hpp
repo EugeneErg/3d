@@ -13,6 +13,7 @@ struct Contact {
   Vec3 ra, rb;
   real gap, friction, rolling, bounce;
   real normalMass, tangentMass, spinMass;
+  real most = 1e30f;  // loose ground yields: it cannot push harder than this in one small step
   real normalPush, approach, total;  // impulses; speed of approach before the solve; whole impulse of the frame
   Vec3 tangentPush, spinPush;
 };
@@ -76,6 +77,7 @@ class ContactSolver {
   void warmStart() {
     for (int i = 0; i < count; i++) {
       Contact& c = contact[i];
+      if (c.most < real(1e29) && c.approach > real(0.25)) c.normalPush = 0, c.tangentPush = c.spinPush = {};  // loose ground being struck
       if (c.round) { pushRound(c, c.normal * c.normalPush, c.tangentPush, c.spinPush); continue; }
       push(c, c.normal * c.normalPush + c.tangentPush);
       if (c.rolling > 0) twist(c, c.spinPush);
@@ -90,7 +92,7 @@ class ContactSolver {
       if (c.gap > 0) bias = c.gap / h;  // may still come closer by this much
       else if (!relax) bias = max(biasRate * c.gap, -2), mass = massScale, soft = impulseScale;
       real before = c.normalPush;
-      c.normalPush = max(before - c.normalMass * mass * (vn + bias) - soft * before, 0);
+      c.normalPush = clamp(before - c.normalMass * mass * (vn + bias) - soft * before, 0, c.most);
       push(c, c.normal * (c.normalPush - before));
 
       dv = relative(c);
@@ -118,7 +120,7 @@ class ContactSolver {
       Contact& c = contact[i];
       if (c.approach < real(0.5) || c.total <= 0) continue;
       real vn = dot(relative(c), c.normal), before = c.normalPush;
-      c.normalPush = max(before - c.normalMass * (vn - c.bounce * c.approach), 0);
+      c.normalPush = clamp(before - c.normalMass * (vn - c.bounce * c.approach), 0, c.most);
       if (vn < c.bounce * c.approach) push(c, c.normal * (c.normalPush - before)), c.total += c.normalPush - before;
     }
   }
@@ -143,7 +145,7 @@ class ContactSolver {
     if (c.gap > 0) bias = c.gap / h;
     else if (!relax) bias = max(biasRate * c.gap, -2), mass = massScale, soft = impulseScale;
     real before = c.normalPush;
-    c.normalPush = max(before - c.normalMass * mass * (vn + bias) - soft * before, 0);
+    c.normalPush = clamp(before - c.normalMass * mass * (vn + bias) - soft * before, 0, c.most);
     Vec3 press = c.normal * (c.normalPush - before);
     Vec3 dw = b ? a.w - b->w : a.w;
     Vec3 slide = dv - c.normal * vn + cross(a.w, c.ra);

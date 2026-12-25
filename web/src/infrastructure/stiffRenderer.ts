@@ -78,6 +78,7 @@ export class StiffRenderer {
   lamp = false;
   /** Skins of water and ice are sent only when they change. */
   private readonly waterSkin: { readonly buffer: WebGLBuffer; number: number };
+  private readonly duneSkin: { readonly buffer: WebGLBuffer; number: number };
   private readonly iceSkin: { readonly buffer: WebGLBuffer; number: number };
   private width = 0;
   private height = 0;
@@ -97,6 +98,7 @@ export class StiffRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stoneBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, stone(), gl.STATIC_DRAW);
     this.waterSkin = { buffer: gl.createBuffer()!, number: -1 };
+    this.duneSkin = { buffer: gl.createBuffer()!, number: -1 };
     this.iceSkin = { buffer: gl.createBuffer()!, number: -1 };
     this.shadow = this.depthMap(shadowSize);
     this.above = this.depthMap(reliefSize);
@@ -135,6 +137,7 @@ export class StiffRenderer {
 
     this.send(this.waterSkin, shapes.water);
     this.send(this.iceSkin, shapes.ice);
+    this.send(this.duneSkin, shapes.dune);
     const [w, , d] = scene.vessel, middle: Vector = [w / 2, 0, d / 2], wide = Math.max(w, d) / 2 + 0.25;
     const fromSun: Lookout = lamp ? { position: sunEye, right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: 1.9, size: shadowSize, point: true } : { position: sunEye, right: sunRight, up: sunUp, forward: scale(sun, -1), spread: sunSpread, size: shadowSize };
     const fromAbove: Lookout = { position: add(middle, [0, reliefEye, 0]), right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: wide, size: reliefSize };
@@ -184,6 +187,7 @@ export class StiffRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, shapes.corners.length / cornerSize);
       this.release(5);
       if (clear && shapes.ice) for (const block of shapes.ice.blocks) this.skin(p, this.iceSkin.buffer, block);
+      if (!clear && shapes.dune) for (const block of shapes.dune.blocks) this.skin(p, this.duneSkin.buffer, block);
     };
     const matter = (from: Lookout | null) => {
       facets(programs.solid, from, false);

@@ -59,7 +59,11 @@ EXPORT int addRod(int s, float x, float y, float z, float hx, float hy, float hz
   if (i >= 0) world.body[i].temperature = t;
   return i;
 }
-EXPORT int addHeap(int s, float x, float top, float z, float slope, float r) { return world.addHeap(s, {x, top, z}, slope, r); }
+EXPORT int addHeap(int s, float x, float top, float z) { return world.addHeap(s, {x, top, z}); }
+EXPORT int drawDune() { world.dune.draw(); return world.dune.corners; }  // call first; corners are places and normals
+EXPORT const Dune::Corner* duneCorners() { return world.dune.corner; }
+EXPORT int dunePicture() { return world.dune.number; }
+EXPORT int duneStuff() { return world.dune.stuff; }
 EXPORT void setMostWater(float litres) {
   int n = int(litres * real(0.001) / water.volumeOfDrop());
   water.most = n < Water::maxDrops ? n : Water::maxDrops;
