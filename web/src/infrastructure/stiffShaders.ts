@@ -89,7 +89,7 @@ void main(){if(hidden(P))discard;int s=int(L+.1);bool fresh=fract(L+.1)>.4;bool 
 if(soft){ivec2 p=ivec2(gl_FragCoord.xy),X=ivec2(3,0),Y=ivec2(0,3);float z0=w(p),a=w(p+X),b=w(p-X),u=w(p+Y),d=w(p-Y);vec3 c0=place(p,z0),dx=abs(a-z0)<abs(z0-b)?place(p+X,a)-c0:c0-place(p-X,b),dy=abs(u-z0)<abs(z0-d)?place(p+Y,u)-c0:c0-place(p-Y,d);
 if(z0<50.&&length(dx)<.05&&length(dy)<.05){vec3 m=normalize(cross(dx,dy));if(dot(m,ray)>0.)m=-m;n=normalize(m+n*.12);}}
 float rough=liquid>.5?0.:fresh?.10:.018;n=normalize(n+(vec3(noise(R*90.),noise(R*90.+31.),noise(R*90.+57.))-.5)*rough);if(dot(n,ray)>0.)n=normalize(n-ray*dot(n,ray)*1.01);
-vec3 in_=refract(ray,n,1./k);ivec2 q=ivec2(gl_FragCoord.xy);vec4 b=texelFetch(back,q,0);float z=dot(P-eye,forward);
+vec3 in_=refract(ray,n,1./k);ivec2 q=ivec2(gl_FragCoord.xy);vec4 b=texelFetch(back,q,0);float z=dot(P-eye,forward);if(b.w<z-.004||(liquid>.5&&b.w<z+.004&&dot(b.xyz,ray)<0.))b=vec4(0.,-1.,0.,60.);
 float slope=max(dot(in_,forward),.2),way=max(b.w-z,.001)/slope;
 // The bent ray meets what the picture shows at its own end, not at the start: two corrections are enough.
 bool stopped=false;vec2 u=screen(P);for(int i=0;i<3;i++){float solid=distanceOf(texture(depthMap,u).x);stopped=solid<b.w+.006;float to=stopped?solid:b.w;if(to<z-.004){stopped=true;break;}way=max(to-z,.001)/slope;u=clamp(screen(P+in_*way),vec2(.002),vec2(.998));}

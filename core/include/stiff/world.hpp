@@ -758,7 +758,8 @@ class World {
     if (d > m || d < -real(0.05)) return;
     if (i < j) offer(i, j, feature * 2, x - n * d, n, d); else offer(j, i, feature * 2 + 1, x, n * -1, d);
   }
-  // Corners and middles of edges of one piece against the free faces of another.
+  // Corners of one piece against the free faces of another, and its edges: two plates may cross with no corner inside either.
+  // An edge touches where it goes deepest; depth along it is convex, so that place is found by narrowing.
   void corners(int i, int p, const Body& a, const Mat3& ra, int j, int s, const Body& b, const Mat3& rb, real m) {
     const Polyhedron& shape = piece[p].shape;
     auto probe = [&](Vec3 local, int feature) {
@@ -769,6 +770,43 @@ class World {
       Vec3 n = rb * piece[s].shape.face[f].normal;
       if (i < j) offer(i, j, feature, x - n * d, n, d); else offer(j, i, feature, x, n * -1, d);
     };
+    const Polyhedron& other = piece[s].shape;
+    auto edge = [&](Vec3 u, Vec3 v, int feature) {
+      const Vec3 from = back(rb, a.x + ra * u - b.x), way = back(rb, a.x + ra * v - b.x) - from;
+      real lo = 0, hi = 1;
+      for (int f = 0; f < other.faces; f++) {
+        const Face& w = other.face[f];
+        const real s0 = dot(w.normal, from) - w.distance, s1 = s0 + dot(w.normal, way), bar = w.neighbour >= 0 ? real(0.0005) : m;
+        if (s0 > bar && s1 > bar) return;  // the whole edge is beyond this face
+        if (w.neighbour < 0 || (s0 <= bar && s1 <= bar)) continue;
+        const real t = (bar - s0) / (s1 - s0);
+        if (s0 > bar) lo = max(lo, t); else hi = min(hi, t);
+      }
+      if (lo >= hi) return;
+      const real first = lo, last = hi;
+      auto deep = [&](real t) {
+        real most = -1e30f;
+        for (int f = 0; f < other.faces; f++) if (other.face[f].neighbour < 0) most = max(most, dot(other.face[f].normal, from + way * t) - other.face[f].distance);
+        return most;
+      };
+      for (int k = 0; k < 14; k++) {
+        const real x = lo + (hi - lo) * real(0.382), y = hi - (hi - lo) * real(0.382);
+        (deep(x) < deep(y) ? hi : lo) = deep(x) < deep(y) ? y : x;
+      }
+      // Only an edge with both ends outside needs it; of a stretch that lies flat the middle is taken, which stays the same
+      // from step to step.
+      real t = (lo + hi) / 2;
+      const real least = deep(t), ends = min(deep(first), deep(last));
+      if (ends < real(0.001)) { probe((u + v) * real(0.5), feature); return; }
+      lo = first; hi = last;
+      for (int f = 0; f < other.faces; f++) {
+        if (other.face[f].neighbour >= 0) continue;
+        const real s0 = dot(other.face[f].normal, from) - other.face[f].distance - least - real(0.0003), pace = dot(other.face[f].normal, way);
+        if (abs(pace) < real(1e-6)) continue;
+        if (pace < 0) lo = max(lo, -s0 / pace); else hi = min(hi, -s0 / pace);
+      }
+      probe(u + (v - u) * ((lo + hi) / 2), feature);
+    };
     int side = i < j ? 0 : 1, base = ((p * 1024 + s) * 256) * 2 + side;
     for (int k = 0; k < shape.vertices; k++) probe(shape.vertex[k], base + k * 2);
     for (int f = 0; f < shape.faces; f++) {
@@ -776,7 +814,7 @@ class World {
       if (w.neighbour >= 0) continue;
       for (int k = 0; k < w.count; k++) {
         int u = shape.loop[w.first + k], v = shape.loop[w.first + (k + 1) % w.count];
-        if (u < v) probe((shape.vertex[u] + shape.vertex[v]) * real(0.5), base + (128 + w.first + k) * 2);
+        if (u < v) edge(shape.vertex[u], shape.vertex[v], base + (128 + w.first + k) * 2);
       }
     }
   }
@@ -1337,6 +1375,7 @@ class World {
       const real take_ = min(extra, 1 - frozen.fill[e]);
       frozen.fill[e] += take_; extra -= take_;
     }
+    crumbled += max(extra, 0) * to.h * to.h * to.h * stuff[a.stuff].density;  // no room left: it goes on as water
     const real ma = 1 / max(a.inverseMass, real(1e-9)), mb = 1 / max(b.inverseMass, real(1e-9));
     body[i].v = (a.v * ma + b.v * mb) * (1 / (ma + mb));
     body[i].w = (a.w * ma + b.w * mb) * (1 / (ma + mb));

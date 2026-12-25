@@ -15,7 +15,7 @@ class Water {
   static constexpr real density = 1000, heatCapacity = 4186, boiling = 373.15f, steamHeat = 2.26e6f;
   real freezing = 273.15f, iceHeat = 3.34e5f;  // K, J/kg: always those of the solid this liquid turns into
 
-  struct Drop { Vec3 x, v; Vec3 slope[3]; real temperature, hidden, share; };  // hidden: J/kg on the way to steam (+) or to ice (-)
+  struct Drop { Vec3 x, v; Vec3 slope[3]; real temperature, hidden, share, lies; };  // hidden: J/kg on the way to steam (+) or to ice (-)
   // share: size of a drop against a whole one, eight of which fill a cell. Alone in the air a drop falls to fine ones, deep in
   // water fine ones join again: detail is computed where it is seen (adaptive sampling, Adams et al. 2007).
   static constexpr real finest = real(1) / 32;
@@ -52,7 +52,7 @@ class Water {
     if ((n[0] + 1) * (n[1] + 1) * (n[2] + 1) > maxCells) { n[0] = n[1] = n[2] = 0; return false; }
     if (Poisson::needed(n) > Poisson::maxCells) { n[0] = n[1] = n[2] = 0; return false; }
     balance.open(n);
-    for (int i = 0; i < maxCells; i++) pressure[i] = excess[i] = 0;
+    for (int i = 0; i < maxCells; i++) pressure[i] = excess[i] = sheetOf[i] = 0;
     return true;
   }
   real volumeOfDrop() const { return cell * cell * cell / perCell; }  // of a whole one
@@ -135,8 +135,18 @@ class Water {
       for (int a = 0; a < 3; a++) { const real q = clamp(x[a] * perHalf - real(0.5), 0, real(fine[a]) - real(1.0005)); c[a] = int(q); t[a] = q - real(c[a]); }
       return c[0] + c[1] * Y + c[2] * Z;
     };
+    const bool puddles = abs(w.gravity.at(w.size * real(0.5)).y) > 1 && fine[0] * fine[2] <= maxColumns;
+    auto inPuddle = [&](const Drop& d) { return puddles && d.x.y < cell && sheetOf[cellOf(d.x)] > 0; };
+    if (puddles) for (int i = 0; i < fine[0] * fine[2]; i++) puddle[i] = 0;
     for (int i = 0; i < count; i++) {
       real t[3];
+      if (inPuddle(drop[i])) {
+        locate(drop[i].x, t);
+        const int a = int(clamp(drop[i].x.x * perHalf - real(0.5), 0, real(fine[0]) - real(1.0005))), b = int(clamp(drop[i].x.z * perHalf - real(0.5), 0, real(fine[2]) - real(1.0005))), e = a + fine[0] * b;
+        const real v = drop[i].share / perCell * 8 * cell / 2;  // height it adds to a half-cell
+        puddle[e] += v * (1 - t[0]) * (1 - t[2]); puddle[e + 1] += v * t[0] * (1 - t[2]); puddle[e + fine[0]] += v * (1 - t[0]) * t[2]; puddle[e + fine[0] + 1] += v * t[0] * t[2];
+        continue;
+      }
       real* f = thick + locate(drop[i].x, t);
       const Four part = Four{(1 - t[1]) * (1 - t[2]), t[1] * (1 - t[2]), (1 - t[1]) * t[2], t[1] * t[2]} * drop[i].share, far = part * t[0], near = part - far;
       f[0] += near[0]; f[X] += far[0]; f[Y] += near[1]; f[Y + X] += far[1]; f[Z] += near[2]; f[Z + X] += far[2]; f[Y + Z] += near[3]; f[Y + Z + X] += far[3];
@@ -151,9 +161,11 @@ class Water {
     const real half = cell / 2;
     skin.wrap(fine, true, [&](int i, int j, int k) { return thick[i + j * Y + k * Z]; }, [&](Vec3 at, Vec3 normal) { if (corners < maxCorners) corner[corners++] = {at * half, normal}; });
     corners -= corners % 3;
+    if (puddles) spread();
     for (int i = 0; i < count && looses < maxLoose; i++) {
       real t[3];
       const int e = locate(drop[i].x, t);
+      if (inPuddle(drop[i]) && puddle[int(clamp(drop[i].x.x * perHalf, 0, real(fine[0]) - real(0.5))) + fine[0] * int(clamp(drop[i].x.z * perHalf, 0, real(fine[2]) - real(0.5)))] > rim) continue;
       if (max(thick[e], thick[e + X + Y + Z]) < real(0.3)) loose[looses++] = {drop[i].x, radiusOf(drop[i].share)};
     }
   }
@@ -213,7 +225,33 @@ class Water {
       }
     }
   }
+  // Puddles: too thin for the lattice of the skin, so their upper side is laid out as heights over the floor. It ends where the
+  // height falls below what a rim of water would keep.
+  static constexpr real rim = real(0.0005);
+  void spread() {
+    const int wide = fine[0], deep = fine[2];
+    for (int pass = 0; pass < 2; pass++) {
+      for (int b = 0; b < deep; b++) { real last = puddle[b * wide]; for (int a = 0; a < wide; a++) { real& own = puddle[a + b * wide]; const real was = own, next = a + 1 < wide ? puddle[a + 1 + b * wide] : was; own = was / 2 + (last + next) / 4; last = was; } }
+      for (int a = 0; a < wide; a++) { real last = puddle[a]; for (int b = 0; b < deep; b++) { real& own = puddle[a + b * wide]; const real was = own, next = b + 1 < deep ? puddle[a + (b + 1) * wide] : was; own = was / 2 + (last + next) / 4; last = was; } }
+    }
+    const real half = cell / 2;
+    auto value = [&](int a, int b) { return puddle[(a < 0 ? 0 : a >= wide ? wide - 1 : a) + wide * (b < 0 ? 0 : b >= deep ? deep - 1 : b)]; };
+    auto at_ = [&](int a, int b) {  // a corner of half-cells: mean of the four around
+      const real n0 = value(a - 1, b - 1), n1 = value(a, b - 1), n2 = value(a - 1, b), n3 = value(a, b);
+      Corner c;
+      c.at = {real(a) * half, (n0 + n1 + n2 + n3) / 4 - rim, real(b) * half};
+      c.normal = Polyhedron::unit(Vec3{(n0 + n2 - n1 - n3) / (2 * half), 1, (n0 + n1 - n2 - n3) / (2 * half)});
+      return c;
+    };
+    for (int b = 0; b < deep; b++) for (int a = 0; a < wide && corners + 6 <= maxCorners; a++) {
+      const Corner c[4] = {at_(a, b), at_(a + 1, b), at_(a, b + 1), at_(a + 1, b + 1)};
+      if (c[0].at.y <= 0 && c[1].at.y <= 0 && c[2].at.y <= 0 && c[3].at.y <= 0) continue;
+      const int order[6] = {0, 2, 1, 1, 2, 3};
+      for (int k : order) corner[corners++] = c[k];
+    }
+  }
   static constexpr int maxColumns = 40000;
+  real puddle[maxColumns];
   real high[maxColumns], even[maxColumns], bend[maxColumns];
   // Each value becomes a quarter, a half and a quarter of itself and its neighbours, along all three axes.
   void blur(real* f, int Y, int Z) {
@@ -420,7 +458,8 @@ class Water {
   void part() {
     const int many = count;
     for (int i = 0; i < many && count < maxDrops * 3 / 4; i++) {
-      if (drop[i].share < finest * 8 || full(cellOf(drop[i].x)) > real(0.3)) continue;
+      const int e = cellOf(drop[i].x);
+      if (drop[i].share < finest * 8 || full(e) > real(0.3) || (sheetOf[e] > 0 && drop[i].share < real(0.3))) continue;
       Drop d = drop[i];
       d.share /= 8;
       const real apart = radiusOf(drop[i].share) * real(0.55);
@@ -440,15 +479,16 @@ class Water {
     for (int first = 0, end; first < count; first = end) {
       const int e = cellOf(drop[first].x);
       for (end = first + 1; end < count && cellOf(drop[end].x) == e; end++) {}
-      const bool deep = full(e) > real(0.75) && end - first > 2;
+      const bool sheet_ = sheetOf[e] > 0, deep = sheet_ || (full(e) > real(0.75) && end - first > 2);
+      const real largest = sheet_ ? real(0.25) : real(1);  // a sheet needs more of them to be even
       int open[8] = {none, none, none, none, none, none, none, none};
       for (int i = first; i < end; i++) {
         const Drop d = drop[i];
-        if (!deep || d.share >= 1) { drop[kept++] = d; continue; }
+        if (!deep || d.share >= largest) { drop[kept++] = d; continue; }
         int eighth = 0;
         for (int a = 0; a < 3; a++) { const real q = d.x[a] * per; eighth |= int(q - int(q) >= real(0.5)) << a; }
         const int o_ = open[eighth];
-        if (o_ == none || drop[o_].share + d.share > real(1.001)) { open[eighth] = kept; drop[kept++] = d; continue; }
+        if (o_ == none || drop[o_].share + d.share > largest * real(1.001)) { open[eighth] = kept; drop[kept++] = d; continue; }
         Drop& o = drop[o_];
         const real sum = o.share + d.share, a = o.share / sum, b = d.share / sum;
         o.x = o.x * a + d.x * b; o.v = o.v * a + d.v * b;
@@ -465,15 +505,16 @@ class Water {
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       const Vec3 from = d.x;
+      d.lies = 0;
       d.x += d.v * dt;
       for (int a = 0; a < 3; a++) {
         real lo = edge(), hi = n[a] * cell - edge();
-        if (d.x[a] < lo) d.x[a] = lo, d.v[a] = max(d.v[a], 0);
-        if (d.x[a] > hi) d.x[a] = hi, d.v[a] = min(d.v[a], 0);
+        if (d.x[a] <= lo) d.x[a] = lo, d.v[a] = max(d.v[a], 0), d.lies = 1;
+        if (d.x[a] >= hi) d.x[a] = hi, d.v[a] = min(d.v[a], 0);
       }
       int e = cellOf(d.x);
       if (icy[e] != none) leaveIce(w, d, icy[e], from);
-      else if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
+      else if (nearBody[e] != none && distance[e] < cell) leave(w, d, nearBody[e], ownPiece[e]);
       d.v += w.gravity.at(d.x) * dt;
       if (w.wind.on) {  // the pressure of wind acts on water that has air on the windward side
         const Vec3 u = w.wind(d.x) - d.v, back_ = d.x - w.wind.along * cell;
@@ -509,6 +550,7 @@ class Water {
       d.x += out * min(deep, cell * real(0.5));
     }
     const real into = dot(d.v - body.at(d.x - body.x), out);
+    d.lies = 1;
     if (into < 0) d.v = d.v - out * into;
     for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a], edge(), n[a] * cell - edge());
   }
@@ -527,8 +569,9 @@ class Water {
       Vec3 q = back(r, d.x - body.x);
       deep = -1;
       int f;
-      real s = nearest >= 0 && w.piece[nearest].body == b ? World::depth(w.piece[nearest], q, f, 1e29f) : real(0);
-      if (s < 0) {
+      if (nearest < 0 || w.piece[nearest].body != b) return;
+      real s = World::depth(w.piece[nearest], q, f, 1e29f);
+      if (s < real(1e28)) {
         deep = -s, out = r * w.piece[nearest].shape.face[f].normal;
       } else if (s >= real(1e29f)) {  // deep inside a body of many pieces: against its own motion
         d.v = d.v * real(-0.2);
@@ -536,9 +579,10 @@ class Water {
         return;
       }
     }
-    if (deep <= 0) return;
-    d.x += out * min(deep, cell * real(0.5));
+    if (deep <= -edge()) return;
+    d.x += out * clamp(deep, 0, cell * real(0.5));
     real into = dot(d.v - body.at(d.x - body.x), out);
+    d.lies = 1;
     if (into < 0) d.v = d.v - out * into;
     for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a], edge(), n[a] * cell - edge());
   }
@@ -620,13 +664,28 @@ class Water {
             ease[a][e] = 1 / max(heavy + 1 - f, real(0.12));
           }
     // A cell whose centre is above the surface holds no pressure: its drops fly freely. Films on something solid are kept.
+    for (int i = 0; i < total; i++) thin_[i] = sheetOf[i] > 0, sheetOf[i] = 0;
     Vec3 g = w.gravity.at(w.size * real(0.5));
     int up = abs(g.y) >= abs(g.x) && abs(g.y) >= abs(g.z) ? 1 : abs(g.x) > abs(g.z) ? 0 : 2, down = g[up] < 0 ? -s[up] : s[up];
     for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
       int e = at(i, j, k), c[3] = {i, j, k};
-      if (kind[e] != 1 || full(e) >= real(0.5)) continue;
-      bool lies = (g[up] < 0 ? c[up] == 0 : c[up] == n[up] - 1) || owner[e + down] != none || owner[e] != none;
-      if (!lies) kind[e] = 0;
+      if (kind[e] != 1) continue;
+      const bool lies = (g[up] < 0 ? c[up] == 0 : c[up] == n[up] - 1) || owner[e + down] != none, open_ = g[up] < 0 ? c[up] < n[up] - 1 : c[up] > 0;
+      const real tall = (crowd[e] + (open_ ? crowd[e - down] : real(0))) / perCell;
+      if (lies && owner[e] == none && tall < (thin_[e] ? real(1.7) : real(1.1))) { sheetOf[e] = tall * cell; kind[e] = 0; continue; }
+      if (full(e) < real(0.5) && owner[e] == none) kind[e] = 0;
+    }
+    // A sheet of water thinner than a cell is not squeezed by the grid: a cell that is mostly air resists nothing, and to
+    // take it for full turned the weight of the sheet into sideways motion at every step, energy out of nowhere. It flows as
+    // shallow water does, from where it stands higher to where it stands lower.
+    const real steep = length(g) * dt / cell;
+    for (int a = 0; a < 3; a++) {
+      if (a == up) continue;
+      for (int k = a == 2; k < n[2]; k++) for (int j = a == 1; j < n[1]; j++) for (int i = a == 0; i < n[0]; i++) {
+        const int e = at(i, j, k), o = e - s[a];
+        if ((sheetOf[e] <= 0 && sheetOf[o] <= 0) || kind[e] == 1 || kind[o] == 1 || owner[e] != none || owner[o] != none) continue;
+        speed[a][e] -= steep * (sheetOf[e] - sheetOf[o]);
+      }
     }
     if (anyBody)
       for (int i = 0; i < total; i++) {
@@ -641,13 +700,13 @@ class Water {
         int e = at(i, j, k), o = e - s[a];
         if (!kind[e] == !kind[o]) continue;
         int in = kind[e] ? e : o, out = in == e ? o : e;
-        if (kind[in] != 1) continue;
+        if (kind[in] != 1 || sheetOf[out] > cell / 2) continue;
         real deep = full(in) - real(0.5), high = real(0.5) - full(out);
         ease[a][e] /= deep <= 0 ? real(0.1) : clamp(deep / (deep + max(high, 0)), real(0.1), 1);
       }
     solve(pressure, real(0.002) * sqrt(length(w.gravity.at(w.size * real(0.5))) * cell), [&](int e) {
       return -(speed[0][e + s[0]] - speed[0][e] + speed[1][e + s[1]] - speed[1][e] + speed[2][e + s[2]] - speed[2][e]);
-    });
+    }, steep);
     for (int a = 0; a < 3; a++)
       for (int k = a == 2; k < n[2]; k++) for (int j = a == 1; j < n[1]; j++) for (int i = a == 0; i < n[0]; i++) {
         int e = at(i, j, k), o = e - s[a];
@@ -672,8 +731,10 @@ class Water {
     }
   }
   // Balances flows between live cells (kind) through faces that conduct by `ease`; empty cells hold zero.
+  // Sheets of water beside them hold the pressure of their own height.
   template <class F>
-  void solve(real* answer, real least, F&& given) {
+  void solve(real* answer, real least, F&& given, real weigh = 0) {
+    auto beside = [&](int o) { return weigh > 0 && sheetOf[o] > cell / 2 ? weigh * (sheetOf[o] - cell / 2) : real(0); };
     const int s[3] = {stride(0), stride(1), stride(2)};
     balance.clear();
     for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
@@ -685,13 +746,13 @@ class Water {
       balance.answer[b] = answer[e];
       const int c[3] = {i, j, k};
       for (int a = 0; a < 3; a++) {
-        if (c[a] > 0) { if (kind[e - s[a]]) balance.side[a][b] = ease[a][e]; else balance.leak[b] += ease[a][e]; }
-        if (c[a] < n[a] - 1 && !kind[e + s[a]]) balance.leak[b] += ease[a][e + s[a]];
+        if (c[a] > 0) { if (kind[e - s[a]]) balance.side[a][b] = ease[a][e]; else balance.leak[b] += ease[a][e], balance.given[b] += ease[a][e] * beside(e - s[a]); }
+        if (c[a] < n[a] - 1 && !kind[e + s[a]]) balance.leak[b] += ease[a][e + s[a]], balance.given[b] += ease[a][e + s[a]] * beside(e + s[a]);
       }
     }
     balance.solve(least, 24);
     rounds = balance.sweeps;
-    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) answer[at(i, j, k)] = balance.answer[balance.at(i, j, k)];
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) { const int e = at(i, j, k); answer[e] = kind[e] ? balance.answer[balance.at(i, j, k)] : beside(e); }
   }
 
   // Moves drops from where they crowd to where they lack, so the volume of water never changes: the density equation
@@ -739,7 +800,7 @@ class Water {
       for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a] + clamp(by[a], -cell / 2, cell / 2), edge(), n[a] * cell - edge());
       int e = cellOf(d.x);
       if (icy[e] != none) leaveIce(w, d, icy[e], from);
-      else if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
+      else if (nearBody[e] != none && distance[e] < cell) leave(w, d, nearBody[e], ownPiece[e]);
     }
   }
   real between(const real* f, const Weights& q) const {
@@ -770,6 +831,8 @@ class Water {
   void scatter(World& w, real dt) {
     const int X = 1, Y = stride(1), Z = stride(2);
     real g = length(w.gravity.at(w.size * real(0.5))), pace = sqrt(g * cell);
+    const int upward = 1;
+    const Vec3 down = g > 0 ? w.gravity.at(w.size * real(0.5)) * (1 / g) : Vec3{0, -1, 0};
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       for (int a = 0; a < 3; a++) {
@@ -787,6 +850,17 @@ class Water {
       real s2 = dot(d.v, d.v), slow = clamp(1 - s2 / (pace * pace * real(0.05)), 0, 1);
       d.v = d.v * (1 - dt * (real(0.035) + real(1.2) * slow));
       if (s2 > 400) d.v = d.v * (20 / sqrt(s2));
+      const int here = cellOf(d.x);
+      if (sheetOf[here] > 0) {
+        // A sheet is held by friction on what it lies on, 3 nu / h^2, and by its rim: surface tension pulls the edge back with
+        // gamma (1 - cos) along its length, so a puddle stops a few millimetres thick instead of spreading for ever.
+        const real h = max(sheetOf[here], real(0.0015));
+        const Vec3 along = d.v - down * dot(d.v, down);
+        const real fast = length(along), held = (3 * real(1e-6) / (h * h) * fast + real(0.036) / (density * h * cell)) * dt;
+        if (fast > 0) d.v = d.v - along * min(held / fast, 1);
+        const real sinks = dot(d.v, down);
+        if ((d.lies > 0 || (d.x[upward] < sheetOf[here] && upward == 1)) && sinks > 0) d.v = d.v - down * sinks;  // it lies already
+      }
     }
   }
 
@@ -1281,7 +1355,10 @@ class Water {
     if (b < 0) return;
     const Lump& l = w.frozen.lump[w.body[b].lump];
     real* fill = w.frozen.fill;
-    const real perHalf = 2 * per, want = volume() * density / (w.stuff[ice].density * l.h * l.h * l.h);
+    const real perHalf = 2 * per, one_ = volumeOfDrop() * density / (w.stuff[ice].density * l.h * l.h * l.h);
+    real want = 0;
+    auto thinly = [&](const Drop& d) { return d.x.y < cell && sheetOf[cellOf(d.x)] > 0; };
+    for (int i = 0; i < count; i++) if (!thinly(drop[i])) want += drop[i].share * one_;
     for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) for (int i = 0; i < l.n[0]; i++) {
       const Vec3 x = l.middle(i, j, k);
       real& f = f_[l.at(i, j, k)];
@@ -1308,6 +1385,7 @@ class Water {
       (sum > want ? low : high) = level;
       if (abs(sum - want) < real(0.001) * want || turn == 19) { owing += (want - sum) * l.h * l.h * l.h * w.stuff[ice].density / density; break; }
     }
+    for (int i = 0; i < count; i++) if (thinly(drop[i])) pourInto(w, b, drop[i].x, drop[i].share * volumeOfDrop());  // puddles
     frozen += wholes();
     count = 0;
     for (int e = l.first; e < l.first + l.total; e++) w.frozen.warm[e] = degrees;
@@ -1328,6 +1406,8 @@ class Water {
   unsigned char kind[maxCells];  // 0 air, 1 water, 2 body in water
   real distance[maxCells], cover[3][maxCells], speed[3][maxCells], before[3][maxCells], weight[3][maxCells], ease[3][maxCells];
   real crowd[maxCells], excess[maxCells], pressure[maxCells], warmth[maxCells], amount[maxCells], gain[maxCells];
+  bool thin_[maxCells];
+  real sheetOf[maxCells];  // height of water in cells it only covers thinly
   real rush[maxCells], blend[2][maxCells], mean_[maxCells];
   Poisson balance;
   real thick[maxFine], room[maxFine], line[maxFine / 8];
