@@ -63,7 +63,7 @@ EXPORT void setMostWater(float litres) {
 }
 // Kilograms: 0 of what can melt and is solid, 1 of water, 2 of steam.
 EXPORT float massOf(int phase) {
-  if (phase) return real(phase == 1 ? water.count : water.boiled) * water.volumeOfDrop() * Water::density;
+  if (phase) return (phase == 1 ? water.wholes() : water.boiled) * water.volumeOfDrop() * Water::density;
   real m = 0;
   for (int i = 0; i < world.bodies; i++) {
     const Stuff& s = world.stuff[world.body[i].stuff];
@@ -144,10 +144,10 @@ EXPORT int bodyCount() {
 }
 EXPORT int isStill() { bool a = water.asleep || !water.count; for (int s = 0; s < elastic.solids; s++) a &= elastic.solid[s].asleep; return a; }
 EXPORT int dropCount() { return water.count; }
-EXPORT int drawWater() { water.draw(); return water.corners; }  // call first; corners are places and normals
+EXPORT int drawWater() { water.draw(world); return water.corners; }  // call first; corners are places and normals
 EXPORT const Water::Corner* waterCorners() { return water.corner; }
 EXPORT int waterPicture() { return water.pictured; }
-EXPORT const Vec3* looseDrops() { return water.loose; }
+EXPORT const Water::Loose* looseDrops() { return water.loose; }
 EXPORT int looseCount() { return water.looses; }
 // Skins of ice: corners in the frame of each lump, and where the lumps are.
 struct Block { real first, count; Vec3 at; Quat turn; real stuff; } block[Frozen::maxLumps];

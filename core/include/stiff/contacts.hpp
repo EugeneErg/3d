@@ -112,6 +112,7 @@ class ContactSolver {
       }
     }
   }
+  void count_() { for (int i = 0; i < count; i++) contact[i].total += contact[i].normalPush; }  // all that was pushed in this small step
   void bounce() {
     for (int i = 0; i < count; i++) {
       Contact& c = contact[i];
@@ -121,12 +122,13 @@ class ContactSolver {
       if (vn < c.bounce * c.approach) push(c, c.normal * (c.normalPush - before)), c.total += c.normalPush - before;
     }
   }
+  // Energy of motion a blow has turned into heat: its whole impulse times the mean of the speeds before and after.
+  real lost(const Contact& c) const { return c.approach < real(0.3) ? real(0) : max(c.total * (c.approach - dot(relative(c), c.normal)) / 2, 0); }
   void advanceGaps() {
     for (int i = 0; i < count; i++) {
       Contact& c = contact[i];
       Vec3 dv = c.round ? (c.b >= 0 ? body[c.a].v - body[c.b].v : body[c.a].v) : relative(c);
       c.gap += h * dot(dv, c.normal);
-      c.total += c.normalPush;
     }
   }
 

@@ -35,7 +35,7 @@ class World {
   void open(Vec3 interior) {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = 0;
-    skips = 0;
+    skips = heats = strucks = 0;
     frozen.clear();
     walls = true;
     gravity.clear();
@@ -183,6 +183,13 @@ class World {
     return added;
   }
 
+  // Heat of the blows of the last step: which body, where, how many joules.
+  static constexpr int maxHeats = 4000;
+  struct Heat { int body; Vec3 at; real joules; } heat_[maxHeats];
+  int heats = 0;
+  static constexpr int maxStrucks = 256;
+  struct Struck { Vec3 at; real joules; int body; } struck[maxStrucks];  // solids of cells wait here for the next look at heat
+  int strucks = 0;
   void step(real dt) {
     bool still = true;
     for (int i = 0; i < bodies && still; i++) still = !body[i].alive || body[i].fixed || body[i].asleep();
@@ -199,6 +206,12 @@ class World {
       breakUp();
     }
     skips = 0;
+    for (int i = 0; i < heats; i++) {
+      Body& b = body[heat_[i].body];
+      if (!b.alive) continue;
+      if (b.lump >= 0) { if (strucks < maxStrucks) struck[strucks++] = {back(b.q.matrix(), heat_[i].at - b.x), heat_[i].joules, heat_[i].body}; }  // warmed where it was struck
+      else b.temperature += heat_[i].joules / (stuff[b.stuff].density * volumeOf(heat_[i].body) * stuff[b.stuff].heatCapacity);
+    }
     settle(dt);
   }
 
@@ -670,6 +683,23 @@ class World {
       held[i] = b.inverseMass;
       if (b.alive && b.asleep()) b.inverseMass = 0, b.inverseInertia = {}, b.v = b.w = {};
     }
+    // Nothing leaves a blow faster than twice the fastest that took part in it. The solver, stopped before its end, may break
+    // this: a grain between a heavy ball and the floor would keep the push of the ball and shoot out.
+    for (int i = 0; i < bodies; i++) allowed[i] = length(body[i].v) + length(body[i].push);
+    for (int round = 0; round < 3; round++) for (int i = 0; i < contacts; i++) {
+      const Contact& c = contact[i];
+      if (c.b < 0) continue;
+      const real most = max(allowed[c.a], allowed[c.b]);
+      allowed[c.a] = allowed[c.b] = most;
+    }
+    auto bound = [&] {
+      for (int i = 0; i < bodies; i++) {
+        Body& b = body[i];
+        if (!b.ball || !b.alive || b.inverseMass <= 0) continue;
+        const real most = 2 * allowed[i] + real(0.1), v2 = dot(b.v, b.v);
+        if (v2 > most * most) b.v = b.v * (most / sqrt(v2));
+      }
+    };
     real h = dt / real(substeps);
     ContactSolver solver(body, contact, contacts, h);
     solver.prepare();
@@ -684,6 +714,7 @@ class World {
       }
       solver.warmStart();
       solver.solve(false);
+      bound();
       for (int i = 0; i < bodies; i++) {
         Body& b = body[i];
         if (!b.alive || b.inverseMass <= 0) continue;
@@ -692,8 +723,19 @@ class World {
       }
       solver.advanceGaps();
       solver.solve(true);
+      solver.count_();
+      bound();
     }
     solver.bounce();
+    bound();
+    heats = 0;
+    for (int i = 0; i < contacts && heats + 2 <= maxHeats; i++) {
+      const real joules = solver.lost(contact[i]);
+      if (joules <= 0) continue;
+      const Contact& c = contact[i];
+      heat_[heats++] = {c.a, body[c.a].x + c.ra, c.b < 0 ? joules : joules / 2};
+      if (c.b >= 0) heat_[heats++] = {c.b, body[c.b].x + c.rb, joules / 2};
+    }
     for (int i = 0; i < bodies; i++) body[i].support += body[i].v;
     for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].asleep()) body[i].inverseMass = held[i];
   }
@@ -1327,7 +1369,7 @@ class World {
   int skip[maxSkips][2], skips = 0;  // while a bar yields under a body, that body sinks into the bend instead of hitting it
   unsigned random = 77123;
   struct Kept { Vec3 x, v, w; Quat q; } kept[maxBodies];
-  real held[maxBodies];
+  real held[maxBodies], allowed[maxBodies];
   struct Past { real push; Vec3 tangent, spin; } past[maxContacts];
   ContactMemory<maxContacts> memory;
   real cellSize = 1;
