@@ -10,7 +10,7 @@ import { ballSize, cornerSize, solidSize, type Block, type Shapes, type Skin } f
 
 const sun = unit([0.42, 1, 0.55]);
 const sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
-const sunSpread = 1.6, shadowSize = 1536, reliefSize = 512, reliefEye = 5;
+const sunSpread = 1.6, shadowSize = 1536, reliefSize = 512, floorSkySize = 384, reliefEye = 5;
 const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4, rope: 5, rubber: 6, mirror: 7 };
 /** Water has no number among the substances of a scene: it takes the last one. */
 const waterLook = 15;
@@ -51,7 +51,7 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "floorSky" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
   private readonly cornerBuffer: WebGLBuffer;
   private readonly silverBuffer: WebGLBuffer;
   private readonly roundBuffer: WebGLBuffer;
@@ -62,6 +62,7 @@ export class StiffRenderer {
   private readonly solids: WebGLTexture;
   private readonly shadow: DepthMap;
   /** Heights of the scene seen from above and from below: between them there is matter that hides the sky. */
+  private readonly floorSky: Target;
   private readonly above: DepthMap;
   private readonly below: DepthMap;
   private picture: Picture | null = null;
@@ -73,6 +74,10 @@ export class StiffRenderer {
   /** Skins of water and ice are sent only when they change. */
   private readonly waterSkin: { readonly buffer: WebGLBuffer; number: number };
   private readonly duneSkin: { readonly buffer: WebGLBuffer; number: number };
+  private readonly iceNames: WebGLBuffer;
+  private readonly poses: WebGLTexture;
+  private iceCorners = 0;
+  private named = "";
   private readonly iceSkin: { readonly buffer: WebGLBuffer; number: number };
   private width = 0;
   private height = 0;
@@ -85,7 +90,7 @@ export class StiffRenderer {
       solid: make(shader.solidVertex, shader.solidFragment), clearShadow: make(shader.solidVertex, shader.clearShadowFragment),
       clearFront: make(shader.solidVertex, shader.clearFrontFragment), clearBack: make(shader.solidVertex, shader.clearBackFragment), clear: make(shader.solidVertex, shader.clearFragment), crumb: make(shader.crumbVertex, shader.solidFragment),
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
-      ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
+      floorSky: make(shader.screenVertex, shader.floorSkyFragment), ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
       drops: make(shader.screenVertex, shader.dropsFragment), mark: make(shader.solidVertex, shader.markFragment), tone: make(shader.screenVertex, shader.toneFragment),
       windowGround: make(shader.windowVertex, shader.windowGroundFragment), windowPane: make(shader.windowVertex, shader.windowPaneFragment), floor: make(shader.floorVertex, shader.floorFragment),
       solidDepth: make(shader.solidVertex, shader.depthFragment), crumbDepth: make(shader.crumbVertex, shader.depthFragment),
@@ -98,10 +103,15 @@ export class StiffRenderer {
     this.waterSkin = { buffer: gl.createBuffer()!, number: -1 };
     this.duneSkin = { buffer: gl.createBuffer()!, number: -1 };
     this.iceSkin = { buffer: gl.createBuffer()!, number: -1 };
+    this.iceNames = gl.createBuffer()!;
+    this.poses = gl.createTexture()!;
     this.solids = gl.createTexture()!;
     this.shadow = this.depthMap(shadowSize);
     this.above = this.depthMap(reliefSize);
     this.below = this.depthMap(reliefSize);
+    this.floorSky = target(gl, floorSkySize, floorSkySize, [[gl.R8, gl.RED, gl.UNSIGNED_BYTE]], false);
+    gl.bindTexture(gl.TEXTURE_2D, this.floorSky.textures[0]!);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
   }
 
   draw(scene: Place, shapes: Shapes, stuffs: readonly Stuff[], view: View): void {
@@ -114,7 +124,7 @@ export class StiffRenderer {
     const sunEye: Vector = lamp ? [scene.vessel[0] * 0.62, scene.vessel[1] + 0.32, scene.vessel[2] * 0.6] : add(scale(scene.vessel, 0.5), scale(sun, 5));
     const groups = split(balls, stuffs);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuffer);
-    const { plain, silver, mirrors } = silvered(shapes.corners, stuffs);
+    const { plain, silver, mirrors } = silvered(joined(shapes.corners, clearCrumbs(balls, stuffs)), stuffs);
     gl.bufferData(gl.ARRAY_BUFFER, plain, gl.STREAM_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, silver, gl.STREAM_DRAW);
@@ -131,7 +141,7 @@ export class StiffRenderer {
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     }
     this.send(this.waterSkin, shapes.water);
-    this.send(this.iceSkin, shapes.ice);
+    this.sendLumps(shapes.ice);
     this.send(this.duneSkin, shapes.dune);
     const [w, , d] = scene.vessel, middle: Vector = [w / 2, 0, d / 2], wide = Math.max(w, d) / 2 + 0.25;
     const fromSun: Lookout = lamp ? { position: sunEye, right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: 1.9, size: shadowSize, point: true } : { position: sunEye, right: sunRight, up: sunUp, forward: scale(sun, -1), spread: sunSpread, size: shadowSize };
@@ -142,6 +152,7 @@ export class StiffRenderer {
     const told = new Set<Program>(), forget = () => { this.unbind(); told.clear(); };
     const setup = (p: Program, from: Lookout | null) => {
       p.use();
+      gl.vertexAttrib1f(5, -1);
       const v = from ?? region.seat;
       if (!from && told.has(p)) {
         for (const [name, value] of [["eye", v.position], ["right", v.right], ["up", v.up], ["forward", v.forward]] as const) gl.uniform3f(p.at(name), ...value);
@@ -175,12 +186,14 @@ export class StiffRenderer {
       gl.uniform3fv(p.at("minerals"), Array.from({ length: 4 }, (_, i) => grown?.minerals[i]?.color ?? [0.5, 0.5, 0.5]).flat());
       gl.uniform3f(p.at("place"), 0, 0, 0);
       gl.uniform4f(p.at("turn"), 1, 0, 0, 0);
+      gl.uniform1i(p.at("poses"), 9);
       if (from) return;
       gl.uniform1i(p.at("solidCount"), solidRows);
       this.bind(p, "solids", 7, this.solids);
       this.bind(p, "shadow", 0, this.shadow.texture);
       this.bind(p, "above", 5, this.above.texture);
       this.bind(p, "below", 6, this.below.texture);
+      if (p !== programs.floorSky) this.bind(p, "floorSky", 8, this.floorSky.textures[0]!);
     };
     const anyClear = stuffs.some((s) => s.look === "clear");
     const facets = (p: Program, from: Lookout | null, clear: boolean, more?: () => void) => {
@@ -211,7 +224,7 @@ export class StiffRenderer {
         }
       }
       this.release(5);
-      if (clear && shapes.ice) for (const block of shapes.ice.blocks) this.skin(p, this.iceSkin.buffer, block);
+      if (clear && shapes.ice?.blocks.length) this.lumps(p);
       if (!clear && shapes.dune) for (const block of shapes.dune.blocks) this.skin(p, this.duneSkin.buffer, block);
     };
     const matter = (from: Lookout | null) => {
@@ -253,6 +266,12 @@ export class StiffRenderer {
       gl.clear(gl.DEPTH_BUFFER_BIT);
       matter(from);
     }
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.floorSky.framebuffer);
+    gl.viewport(0, 0, floorSkySize, floorSkySize);
+    setup(programs.floorSky, null);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.DEPTH_TEST);
 
     const wet = shapes.water && shapes.water.corners.length ? { first: 0, count: shapes.water.corners.length / 6, at: [0, 0, 0], turn: [1, 0, 0, 0], stuff: waterLook } as const satisfies Block : null;
     const picture = this.picture!, mirrored = windows.length > 1;
@@ -441,6 +460,41 @@ export class StiffRenderer {
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, skin.buffer);
     this.gl.bufferData(this.gl.ARRAY_BUFFER, shape.corners, this.gl.STREAM_DRAW);
   }
+  /** Where every lump of ice is, and which lump each corner belongs to: then one call draws them all. */
+  private sendLumps(ice: Shapes["ice"]): void {
+    this.send(this.iceSkin, ice);
+    if (!ice?.blocks.length) return;
+    const { gl } = this, seats = new Float32Array(ice.blocks.length * 8);
+    ice.blocks.forEach(({ at, turn, stuff }, i) => seats.set([...at, stuff, ...turn], i * 8));
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_2D, this.poses);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, ice.blocks.length, 0, gl.RGBA, gl.FLOAT, seats);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    const key = `${ice.number}/${ice.blocks.length}`;
+    if (key === this.named) return;
+    this.named = key;
+    this.iceCorners = ice.corners.length / 6;
+    const names = new Float32Array(this.iceCorners).fill(-2);
+    ice.blocks.forEach(({ first, count }, i) => names.fill(i, first, first + count));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.iceNames);
+    gl.bufferData(gl.ARRAY_BUFFER, names, gl.STREAM_DRAW);
+  }
+  private lumps(p: Program): void {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_2D, this.poses);
+    gl.uniform1i(p.at("poses"), 9);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.iceSkin.buffer);
+    this.attributes([[0, 3], [1, 3]], 6, 0, 0);
+    this.attributes([[2, 3]], 6, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.iceNames);
+    this.attributes([[5, 1]], 1, 0, 0);
+    gl.vertexAttrib1f(4, 273);
+    gl.drawArrays(gl.TRIANGLES, 0, this.iceCorners);
+    this.release(3);
+    gl.disableVertexAttribArray(5);
+    gl.vertexAttrib1f(5, -1);
+  }
   /** A smooth surface: part of a buffer of positions and normals, moved and turned as a whole. */
   private skin(p: Program, buffer: WebGLBuffer, { first, count, at, turn, stuff }: Block): void {
     const { gl } = this;
@@ -525,7 +579,7 @@ export class StiffRenderer {
   }
   private unbind(): void {
     const { gl } = this;
-    for (let i = 0; i < 9; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
+    for (let i = 0; i < 10; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
   }
   private depthMap(size: number): DepthMap {
     const { gl } = this, texture = this.depthTexture(size, size), framebuffer = gl.createFramebuffer()!;
@@ -597,11 +651,12 @@ type Range = readonly [first: number, count: number];
 function split(balls: Float32Array, stuffs: readonly Stuff[]): { data: Float32Array; big: Range; crumbs: Range; sand: Range } {
   const n = balls.length / ballSize, kind = new Uint8Array(n), count = [0, 0, 0];
   for (let i = 0; i < n; i++) {
+    if (isClearCrumb(balls, i, stuffs)) { kind[i] = 3; continue; }  // drawn with the other clear matter
     kind[i] = balls[i * ballSize + 3]! >= big || stuffs[balls[i * ballSize + 8]!]?.look === "metal" ? 0 : stuffs[balls[i * ballSize + 8]!]?.look === "sand" ? 2 : 1;
     count[kind[i]!]!++;
   }
   const first = [0, count[0]!, count[0]! + count[1]!], next = [...first], data = new Float32Array(balls.length);
-  for (let i = 0; i < n; i++) data.set(balls.subarray(i * ballSize, (i + 1) * ballSize), next[kind[i]!]!++ * ballSize);
+  for (let i = 0; i < n; i++) if (kind[i]! < 3) data.set(balls.subarray(i * ballSize, (i + 1) * ballSize), next[kind[i]!]!++ * ballSize);
   return { data, big: [first[0]!, count[0]!], crumbs: [first[1]!, count[1]!], sand: [first[2]!, count[2]!] };
 }
 
@@ -617,6 +672,32 @@ const round = (() => {
   const inside = Math.min(...faces.map(([a, b, c]) => { const n = unit(cross(add(b, scale(a, -1)), add(c, scale(a, -1)))); return Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]); }));
   return Float32Array.from(faces.flat().flatMap((p) => p.map((v) => v / inside)));
 })();
+/** A broken bit of ice or glass is as clear as the whole; only bits under 3 mm look white, as crushed ice does. */
+function isClearCrumb(balls: Float32Array, i: number, stuffs: readonly Stuff[]): boolean {
+  const r = balls[i * ballSize + 3]!;
+  return r > 0.003 && stuffs[balls[i * ballSize + 8]!]?.look === "clear";
+}
+function clearCrumbs(balls: Float32Array, stuffs: readonly Stuff[]): Float32Array {
+  const list = Array.from({ length: balls.length / ballSize }, (_, i) => i).filter((i) => isClearCrumb(balls, i, stuffs)), out = new Float32Array(list.length * pebble.length / 6 * cornerSize);
+  let o = 0;
+  for (const i of list) {
+    const [x, y, z, r, w, a, b, c, stuff, heat] = balls.subarray(i * ballSize, (i + 1) * ballSize) as unknown as [number, number, number, number, number, number, number, number, number, number];
+    const m = [1 - 2 * (b * b + c * c), 2 * (a * b - w * c), 2 * (a * c + w * b), 2 * (a * b + w * c), 1 - 2 * (a * a + c * c), 2 * (b * c - w * a), 2 * (a * c - w * b), 2 * (b * c + w * a), 1 - 2 * (a * a + b * b)] as const;
+    for (let k = 0; k < pebble.length; k += 6) {
+      const p = pebble[k]!, q = pebble[k + 1]!, s = pebble[k + 2]!, n = pebble[k + 3]!, l = pebble[k + 4]!, t = pebble[k + 5]!;
+      out[o++] = x + r * (m[0] * p + m[1] * q + m[2] * s); out[o++] = y + r * (m[3] * p + m[4] * q + m[5] * s); out[o++] = z + r * (m[6] * p + m[7] * q + m[8] * s);
+      out[o++] = m[0] * n + m[1] * l + m[2] * t; out[o++] = m[3] * n + m[4] * l + m[5] * t; out[o++] = m[6] * n + m[7] * l + m[8] * t;
+      out[o++] = p * r; out[o++] = q * r; out[o++] = s * r; out[o++] = stuff; out[o++] = heat;
+    }
+  }
+  return out;
+}
+function joined(a: Float32Array, b: Float32Array): Float32Array {
+  if (!b.length) return a;
+  const both = new Float32Array(a.length + b.length);
+  both.set(a); both.set(b, a.length);
+  return both;
+}
 /** An icosahedron with its corners pushed about: position and flat normal. */
 function stone(): Float32Array {
   const push = [1, 0.82, 1.1, 0.9, 0.78, 1.05, 0.95, 1.12, 0.85, 1, 0.92, 1.08], corner = icosahedron.map((c, i) => scale(c, push[i]!));
@@ -625,3 +706,4 @@ function stone(): Float32Array {
     return p.flatMap((v) => [...v, ...n]);
   }));
 }
+const pebble = stone();

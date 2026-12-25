@@ -556,3 +556,22 @@ TEST(instant, "all the water of a pool freezes at once around what stands in it,
   holds("water poured, kg", poured > 5, poured);
   holds("of it frozen on, share", (solid() - before) / poured > 0.15, (solid() - before) / poured);
 }
+
+TEST(iceShards, "a broken block of ice comes to rest on the floor, and no splinter sinks into it") {
+  Bench b({1, 1, 1});
+  int s = b.world->addStuff(ice()), t = b.world->addStuff(steel());
+  b.world->addIce(s, {0.5f, 0.2f, 0.5f}, {0.09f, 0.2f, 0.12f}, 0.012f, -5, false);
+  b.world->addBall(t, {0.5f, 0.3f, 0.85f}, 0.1f, {0, 0, -11});
+  b.run(12);
+  int lumps = 0, sunk = 0;
+  float v = 0;
+  for (int i = 0; i < b.world->bodies; i++) {
+    const auto& a = b.world->body[i];
+    if (!a.alive || a.lump < 0) continue;
+    lumps++; sunk += a.x.y < -0.002f;
+    v = std::max(v, stiff::length(a.v) + stiff::length(a.w) * a.radius);
+  }
+  holds("splinters", lumps > 3, lumps);
+  holds("splinters under the floor", sunk == 0, sunk);
+  holds("fastest after 12 s, m/s", v < 0.05f, v);
+}

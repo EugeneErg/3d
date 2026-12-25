@@ -199,7 +199,8 @@ class Frozen {
     for (int c = from; c < to; c++) for (int a = 0; a < 3; a++) lo[a] = min(lo[a], corner[c].at[a]), hi[a] = max(hi[a], corner[c].at[a]);
     static int best[8 * 8 * 8 * 6];
     static real worth[8 * 8 * 8 * 6];
-    real size = o.h * 3;
+    // A small splinter needs points as well: with boxes larger than itself it had a single one, hung on it and spun for ever.
+    real size = min(o.h * 3, max(max(hi.x - lo.x, hi.y - lo.y), hi.z - lo.z) * real(0.26));
     int n[3];
     for (;; size *= real(1.25)) {
       for (int a = 0; a < 3; a++) n[a] = int((hi[a] - lo[a]) / size) + 1;

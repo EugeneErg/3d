@@ -29,8 +29,10 @@ uniform sampler2D above,below;uniform vec4 plan;uniform float space;
 float open_(vec3 p,vec3 n){if(space>.5)return 0.;float seen=0.,all=0.;for(int i=0;i<10;i++){float a=float(i)*2.39996+.4,u=.25+.7*fract(float(i)*.618),r=sqrt(1.-u*u);vec3 d=vec3(cos(a)*r,u,sin(a)*r);float w=max(dot(d,n),0.);if(w<=0.)continue;all+=w;float free=1.;
 for(int k=0;k<4;k++){float far=(k==0?.025:k==1?.07:k==2?.15:.32)*(.75+.5*fract(float(i)*.37));vec3 q=p+n*.007+d*far;vec2 m=(q.xz-plan.xy)/plan.z*.5+.5;if(any(lessThan(m,vec2(0)))||any(greaterThan(m,vec2(1))))break;
 float top=plan.w-texture(above,m).x*12.,low=texture(below,vec2(m.x,1.-m.y)).x*12.-plan.w;free=min(free,1.-smoothstep(-.002,.012,min(top-q.y,q.y-low)));}seen+=w*free;}return all>0.?seen/all:0.;}
+// The floor fills most of the picture, so what it sees of the sky is found once for a whole frame.
+uniform sampler2D floorSky;float floorSees(vec3 p){vec2 m=(p.xz-plan.xy)/plan.z*.5+.5;return space>.5?0.:any(lessThan(m,vec2(0)))||any(greaterThan(m,vec2(1)))?1.:texture(floorSky,m).x;}
 // Two sources of light and nothing else: the sun, and the sky as far as it is seen. The third term is their light thrown back by the ground.
-vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
+vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=p.y<.006&&n.y>.999?floorSees(p):open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
 vec3 shine(vec3 base,vec3 n,vec3 ray,vec3 p,float gloss,float power){float s=lit(p+n*.004);vec3 h=normalize(toward(p)-ray);return base*daylight(p,n,s)+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),power)*gloss*s*power_(p);}`;
 
 /** look: 0 rock, 2 metal, 3 sand, 4 wood; clear matter has a pass of its own */
@@ -74,9 +76,11 @@ return thrown(p+n*1e-4,reflect(ray,n))*vec3(.93,.955,.94);}`;
 
 export const solidVertex = `${camera}
 layout(location=0) in vec3 at;layout(location=1) in vec3 normal;layout(location=2) in vec3 rest;layout(location=3) in float look;layout(location=4) in float heat;
+layout(location=5) in float which;uniform sampler2D poses;  // lumps of ice are drawn all at once: each corner knows its lump
 uniform int looks[16],clear;uniform vec3 place;uniform vec4 turn;out vec3 P,N,R;flat out float L,K;
-vec3 spin(vec3 v){return v+2.*cross(turn.yzw,cross(turn.yzw,v)+turn.x*v);}
-void main(){P=place+spin(at);K=heat;N=spin(normal);R=rest;L=look;gl_Position=(looks[int(look+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
+vec3 spin(vec4 q,vec3 v){return v+2.*cross(q.yzw,cross(q.yzw,v)+q.x*v);}
+void main(){vec4 seat=vec4(place,look),q=turn;if(which>-.5){seat=texelFetch(poses,ivec2(0,int(which+.1)),0);q=texelFetch(poses,ivec2(1,int(which+.1)),0);}
+if(which<-1.5){gl_Position=vec4(2,2,2,1);return;}P=seat.xyz+spin(q,at);K=heat;N=spin(q,normal);R=rest;L=seat.w;gl_Position=(looks[int(L+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
 export const solidFragment = `${camera}${light}${matter}${mirrors}
 in vec3 P,N,R;flat in float L,K;out vec4 color;uniform int traced;
 void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
@@ -216,6 +220,10 @@ layout(location=0) in vec3 at;out vec3 W;void main(){W=at;gl_Position=project(at
 const onGlass = (fragment: string) => depthless(fragment).replace("in vec2 at;", "in vec3 W;").replace("normalize(right*at.x*spread.x+up*at.y*spread.y+forward)", "normalize(W-eye)");
 export const windowGroundFragment = onGlass(groundFragment);
 export const windowPaneFragment = onGlass(paneFragment);
+
+/** What each place of the floor sees of the sky. */
+export const floorSkyFragment = `${camera}${light}
+in vec2 at;out vec4 color;void main(){color=vec4(open_(vec3(plan.x+at.x*plan.z,0,plan.y+at.y*plan.z),vec3(0,1,0)));}`;
 
 /** For shadows only the depth is wanted: nothing is computed about colour. */
 export const depthFragment = `void main(){}`;

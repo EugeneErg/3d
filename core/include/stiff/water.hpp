@@ -100,7 +100,8 @@ class Water {
       return;
     }
     pour(dt);
-    drawBodies(w);
+    // Drops far apart ask only who is near them, and the exact shape is looked at when they touch it: an old map will do.
+    if (!lone || jet.on || turn % 4 == 0) drawBodies(w);
     if (count) {
       soak(w, dt);
       move(w, dt);
@@ -108,14 +109,41 @@ class Water {
       if (turn % 4 == 1) part();
       if (turn % 2) evenOut(w, dt);  // drops crowd slowly: every second step is enough
       gather();
-      project(w, dt);
-      scatter(w, dt);
+      if (scattered()) slide(w, dt);
+      else { project(w, dt); scatter(w, dt); }
       rest(w, dt);
     }
     unheated += waited;
-    if (turn % 3 && count) return;  // heat is slower than motion
+    // Heat is slower than motion: through a cell of ice it goes for minutes, so a quarter of a second at once is exact enough.
+    if ((turn % 3 && count) || unheated * heatPace < real(0.25)) return;
     heat(w, unheated * heatPace);
     unheated = 0;
+  }
+
+  // A few drops far from each other do not press on one another: there is no pressure to look for, and surface tension keeps them
+  // beads. That is so where no cell is a quarter full and all water, spread over the floor, would make a film of 0.15 mm.
+  bool scattered() {
+    lone = false;
+    if (volume() > w0_() * real(0.00015)) return false;
+    for (int i = 0; i < count; i++) if (crowd[cellOf(drop[i].x)] > perCell * real(0.25)) return false;
+    for (int e = at(n[0], n[1], n[2]); e >= 0; e--) sheetOf[e] = 0;
+    return lone = true;
+  }
+  real w0_() const { return real(n[0]) * cell * real(n[2]) * cell; }
+  bool lone = false;
+  Vec3 ground_;  // outward direction of what the last drop touched
+  // A bead is held by what it lies on: water at the bottom stands, and inner friction takes speed away at a rate 3 nu / h^2,
+  // about five times a second for a layer near a millimetre.
+  void slide(const World& w, real dt) {
+    const real keep = exp(-5 * dt);
+    for (int i = 0; i < count; i++) {
+      Drop& d = drop[i];
+      for (Vec3& s : d.slope) s = {};
+      if (!d.lies) continue;
+      const int e = cellOf(d.x), b = icy[e] != none ? icy[e] : distance[e] < cell ? nearBody[e] : none;
+      const Vec3 under = b != none && w.body[b].alive ? w.body[b].at(d.x - w.body[b].x) : Vec3{};
+      d.v = under + (d.v - under) * keep;
+    }
   }
 
   // --- the surface, for drawing ------------------------------------------------------------------------------------
@@ -134,6 +162,7 @@ class Water {
     pictured++;
     corners = looses = 0;
     if (!count) return;
+    if (lone) { for (int i = 0; i < count && looses < maxLoose; i++) loose[looses++] = {drop[i].x, radiusOf(drop[i].share)}; return; }
     const real perHalf = 2 * per;
     for (int a = 0; a < 3; a++) fine[a] = 2 * n[a];
     const int X = 1, Y = fine[0], Z = fine[0] * fine[1], total = Z * fine[2];
@@ -617,14 +646,16 @@ class Water {
       d.x += d.v * dt;
       for (int a = 0; a < 3; a++) {
         real lo = edge(), hi = n[a] * cell - edge();
-        if (d.x[a] <= lo) d.x[a] = lo, d.v[a] = max(d.v[a], 0), d.lies = 1;
+        if (d.x[a] <= lo) d.x[a] = lo, d.v[a] = max(d.v[a], 0), d.lies = 1, ground_ = {}, ground_[a] = 1;
         if (d.x[a] >= hi) d.x[a] = hi, d.v[a] = min(d.v[a], 0);
       }
       int e = cellOf(d.x);
       if (icy[e] != none) leaveIce(w, d, icy[e], from);
       else if (nearBody[e] != none && distance[e] < cell && nearBody[e] != w.dune.body) leave(w, d, nearBody[e], ownPiece[e]);
       if (w.dune.here() && onDune(w, d, dt)) { drop[i--] = drop[--count]; continue; }
-      d.v += w.gravity.at(d.x) * dt;
+      Vec3 pull = w.gravity.at(d.x) * dt;
+      if (lone && d.lies > 0) pull = pull - ground_ * min(dot(pull, ground_), 0);  // what a bead lies on holds it up
+      d.v += pull;
       if (w.wind.on) {  // the pressure of wind acts on water that has air on the windward side
         const Vec3 u = w.wind(d.x) - d.v, back_ = d.x - w.wind.along * cell;
         const real fast = length(u);
@@ -659,7 +690,7 @@ class Water {
       d.x += out * min(deep, cell * real(0.5));
     }
     const real into = dot(d.v - body.at(d.x - body.x), out);
-    d.lies = 1;
+    d.lies = 1; ground_ = out;
     if (into < 0) d.v = d.v - out * into;
     for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a], edge(), n[a] * cell - edge());
   }
@@ -691,7 +722,7 @@ class Water {
     if (deep <= -edge()) return;
     d.x += out * clamp(deep, 0, cell * real(0.5));
     real into = dot(d.v - body.at(d.x - body.x), out);
-    d.lies = 1;
+    d.lies = 1; ground_ = out;
     if (into < 0) d.v = d.v - out * into;
     for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a], edge(), n[a] * cell - edge());
   }
