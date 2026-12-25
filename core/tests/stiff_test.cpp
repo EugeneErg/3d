@@ -104,6 +104,33 @@ TEST(puddle, "from a drop to a pool, on the floor and on a stone, water comes to
   }
 }
 
+TEST(shards, "a heap of thin splinters comes to complete rest, and crumbs do not roll for ever") {
+  int never = 0;
+  double longest = 0;
+  for (int c = 0; c < 6; c++) {
+    Bench b({1.8f, 1, 1.3f});
+    const int g = b.world->addStuff(granite());
+    b.world->stuff[g].tensile = 1e30f;
+    unsigned seed = 77 * c + 5;
+    auto u = [&] { seed = seed * 1103515245u + 12345u; return float(seed >> 16 & 0x7fff) / 32768.f; };
+    for (int k = 0; k < 16 + 5 * c; k++) {
+      const int i = b.world->addBox(g, {0.9f + 0.1f * (u() - 0.5f), 0.05f + 0.04f * k, 0.6f + 0.1f * (u() - 0.5f)}, {0.03f + 0.09f * u(), 0.004f, 0.02f + 0.07f * u()}, {}, false);
+      b.world->body[i].q.turn({2 * u() - 1, 2 * u() - 1, 2 * u() - 1});
+      b.world->weigh(i);
+    }
+    int t = 0;
+    for (; t < 900; t++) {
+      b.world->step(1 / 60.f);
+      bool moves = false;
+      for (int i = 0; i < b.world->bodies; i++) moves |= b.world->body[i].alive && !b.world->body[i].asleep();
+      if (!moves) break;
+    }
+    never += t == 900;
+    longest = std::max(longest, t / 60.0);
+  }
+  holds("heaps that never rest, of 6", never == 0, never);
+  holds("the longest took, s", longest < 10, longest);
+}
 TEST(crossed, "a sheet thrown edge-on at a post does not pass through it") {
   int through = 0;
   for (float v : {2.f, 6.f, 12.f}) for (float tilt : {0.f, 0.4f, 1.2f}) {

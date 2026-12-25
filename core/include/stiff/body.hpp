@@ -49,11 +49,12 @@ struct Body {
   real inverseMass = 0;
   Sym3 localInverse, inverseInertia;
   real radius = 0;     // of a ball; for a lump, of the sphere around it
-  bool ball = false, alive = false, fixed = false;
+  bool ball = false, alive = false, fixed = false, angular = false;
   int stuff = 0, piece = -1;  // first piece of a lump
   int rod = -1;        // a bar that can bend
   int lump = -1;       // ice made of small cells
   int calm = 0;        // frames without motion
+  Vec3 place; Quat spot; int stays = 0;  // where it was, how turned, and for how many frames it has not left that
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;
   real warmed = 0;     // J taken since the last look

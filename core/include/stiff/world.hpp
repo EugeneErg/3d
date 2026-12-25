@@ -4,6 +4,7 @@
 #include "contacts.hpp"
 #include "frozen.hpp"
 #include "dune.hpp"
+#include "meet.hpp"
 #include "stress.hpp"
 
 namespace stiff {
@@ -29,7 +30,7 @@ class World {
   Frozen frozen;
   Contact contact[maxContacts];
   int contacts = 0;
-  int substeps = 5;
+  int substeps = 12;
   int blows = 0, broken = 0;  // for diagnostics
   void (*debug)(real, real, real) = nullptr;
 
@@ -188,6 +189,8 @@ class World {
   struct Struck { Vec3 at; real joules; int body; } struck[maxStrucks];  // solids of cells wait here for the next look at heat
   int strucks = 0;
   Dune dune;       // loose matter at rest
+  Meeting meeting;
+  real frame = 0;  // length of the step now
   int dusts = 0;   // grains of it in flight
   real crumbled = 0;  // kg of crumbs too fine to be bodies: they go on as drops
 
@@ -244,6 +247,9 @@ class World {
     if (dune.here()) loosen_(dt);
     if (still && !wind.on) return;  // nothing moves: there is nothing to compute
     blow(dt);
+    // Small steps make a heap of thin plates come to rest (Macklin et al. 2019): with 5 they trembled for ever, with 12 never.
+    // Where contacts are many, as in a crowd of grains, time does not allow it.
+    substeps = contacts > 6000 ? 5 : contacts > 2500 ? 8 : 12;
     skips = 0;
     for (int attempt = 0, bent = 0; attempt < 2; attempt++) {
       collide(dt);
@@ -401,7 +407,9 @@ class World {
     c.friction = sqrt(s.friction * t.friction);
     real r = body[a].ball ? body[a].radius : real(0);
     if (b >= 0 && body[b].ball) r = r > 0 ? min(r, body[b].radius) : body[b].radius;
-    c.rolling = max(s.rolling, t.rolling) * r;
+    // a splinter is counted as a ball, but it has corners and does not roll like one
+    const bool angular = (body[a].ball && body[a].angular) || (b >= 0 && body[b].ball && body[b].angular);
+    c.rolling = max(max(s.rolling, t.rolling), angular ? real(0.3) : real(0)) * r;
     c.bounce = min(s.bounce, t.bounce);
     int old = memory.find(a, b, feature);
     if (old >= 0) {
@@ -448,6 +456,7 @@ class World {
   real margin(const Body& a, real dt) const { return real(0.002) + (length(a.v) + length(a.w) * (a.ball ? real(0) : a.radius)) * dt; }
 
   void collide(real dt) {
+    frame = dt;
     memory.clear();
     for (int i = 0; i < contacts; i++) {
       past[i] = {contact[i].normalPush, contact[i].tangentPush, contact[i].spinPush};
@@ -914,8 +923,20 @@ class World {
       for (int s = b.piece; s >= 0; s = piece[s].next) {
         Vec3 cs = b.x + rb * piece[s].centre;
         if (length(cp - cs) > piece[p].radius + piece[s].radius + m) continue;
-        corners(i, p, a, ra, j, s, b, rb, m);
-        corners(j, s, b, rb, i, p, a, ra, m);
+        const bool first = i < j;
+        const int base = (first ? p * 1024 + s : s * 1024 + p) << 8;
+        auto place = [&](int feature, Vec3 x, Vec3 n, real gap) { offer(first ? i : j, first ? j : i, base ^ feature * 7919, x, n, gap); };
+const Vec3 u = a.v - b.v;
+        if (length(u) * frame > real(0.01)) {  // seen at the moment they meet, and from there told back to now
+          const real t = meeting.meets(piece[p].shape, a.x, ra, piece[s].shape, b.x, rb, u, frame);
+          if (t < 0) continue;
+          const Vec3 xa = a.x + u * t;
+          const real near = real(0.002) + min((length(a.w) * a.radius + length(b.w) * b.radius) * frame + length(u) * (frame - t), real(0.1));
+          auto now_ = [&](int feature, Vec3 x, Vec3 n, real gap) { place(feature, first ? x : x - u * t, n, gap - dot(u, first ? n : n * -1) * t); };
+          if (first) meeting(piece[p].shape, xa, ra, piece[s].shape, b.x, rb, near, now_, true); else meeting(piece[s].shape, b.x, rb, piece[p].shape, xa, ra, near, now_, true);
+          continue;
+        }
+        if (first) meeting(piece[p].shape, a.x, ra, piece[s].shape, b.x, rb, m, place); else meeting(piece[s].shape, b.x, rb, piece[p].shape, a.x, ra, m, place);
       }
     }
     if (a.lump >= 0) knobs(i, a, ra, j, b, rb, m), sunk(j, b, rb, i, a, ra, m);
@@ -954,67 +975,6 @@ class World {
     if (d > m || d < -real(0.05)) return;
     if (i < j) offer(i, j, feature * 2, x - n * d, n, d); else offer(j, i, feature * 2 + 1, x, n * -1, d);
   }
-  // Corners of one piece against the free faces of another, and its edges: two plates may cross with no corner inside either.
-  // An edge touches where it goes deepest; depth along it is convex, so that place is found by narrowing.
-  void corners(int i, int p, const Body& a, const Mat3& ra, int j, int s, const Body& b, const Mat3& rb, real m) {
-    const Polyhedron& shape = piece[p].shape;
-    auto probe = [&](Vec3 local, int feature) {
-      Vec3 x = a.x + ra * local;
-      int f;
-      real d = depth(piece[s], back(rb, x - b.x), f, real(0.0005));
-      if (f < 0 || d > m || d < -real(0.05)) return;
-      Vec3 n = rb * piece[s].shape.face[f].normal;
-      if (i < j) offer(i, j, feature, x - n * d, n, d); else offer(j, i, feature, x, n * -1, d);
-    };
-    const Polyhedron& other = piece[s].shape;
-    auto edge = [&](Vec3 u, Vec3 v, int feature) {
-      const Vec3 from = back(rb, a.x + ra * u - b.x), way = back(rb, a.x + ra * v - b.x) - from;
-      real lo = 0, hi = 1;
-      for (int f = 0; f < other.faces; f++) {
-        const Face& w = other.face[f];
-        const real s0 = dot(w.normal, from) - w.distance, s1 = s0 + dot(w.normal, way), bar = w.neighbour >= 0 ? real(0.0005) : m;
-        if (s0 > bar && s1 > bar) return;  // the whole edge is beyond this face
-        if (w.neighbour < 0 || (s0 <= bar && s1 <= bar)) continue;
-        const real t = (bar - s0) / (s1 - s0);
-        if (s0 > bar) lo = max(lo, t); else hi = min(hi, t);
-      }
-      if (lo >= hi) return;
-      const real first = lo, last = hi;
-      auto deep = [&](real t) {
-        real most = -1e30f;
-        for (int f = 0; f < other.faces; f++) if (other.face[f].neighbour < 0) most = max(most, dot(other.face[f].normal, from + way * t) - other.face[f].distance);
-        return most;
-      };
-      for (int k = 0; k < 14; k++) {
-        const real x = lo + (hi - lo) * real(0.382), y = hi - (hi - lo) * real(0.382);
-        (deep(x) < deep(y) ? hi : lo) = deep(x) < deep(y) ? y : x;
-      }
-      // Only an edge with both ends outside needs it; of a stretch that lies flat the middle is taken, which stays the same
-      // from step to step.
-      real t = (lo + hi) / 2;
-      const real least = deep(t), ends = min(deep(first), deep(last));
-      if (ends < real(0.001)) { probe((u + v) * real(0.5), feature); return; }
-      lo = first; hi = last;
-      for (int f = 0; f < other.faces; f++) {
-        if (other.face[f].neighbour >= 0) continue;
-        const real s0 = dot(other.face[f].normal, from) - other.face[f].distance - least - real(0.0003), pace = dot(other.face[f].normal, way);
-        if (abs(pace) < real(1e-6)) continue;
-        if (pace < 0) lo = max(lo, -s0 / pace); else hi = min(hi, -s0 / pace);
-      }
-      probe(u + (v - u) * ((lo + hi) / 2), feature);
-    };
-    int side = i < j ? 0 : 1, base = ((p * 1024 + s) * 256) * 2 + side;
-    for (int k = 0; k < shape.vertices; k++) probe(shape.vertex[k], base + k * 2);
-    for (int f = 0; f < shape.faces; f++) {
-      const Face& w = shape.face[f];
-      if (w.neighbour >= 0) continue;
-      for (int k = 0; k < w.count; k++) {
-        int u = shape.loop[w.first + k], v = shape.loop[w.first + (k + 1) % w.count];
-        if (u < v) edge(shape.vertex[u], shape.vertex[v], base + (128 + w.first + k) * 2);
-      }
-    }
-  }
-
   // --- moving --------------------------------------------------------------------------------------------------
   void remember() { for (int i = 0; i < bodies; i++) kept[i] = {body[i].x, body[i].v, body[i].w, body[i].q}; }
   void recall() {
@@ -1030,7 +990,7 @@ class World {
       Contact& c = contact[i];
       if (c.b < 0) continue;
       Body &a = body[c.a], &b = body[c.b];
-      constexpr real stir = real(0.12);
+      constexpr real stir = real(0.3);
       if (a.asleep() && !b.asleep() && !b.fixed && length(b.v) + length(b.w) * b.radius > stir) a.calm = 0;
       if (b.asleep() && !a.asleep() && !a.fixed && length(a.v) + length(a.w) * a.radius > stir) b.calm = 0;
     }
@@ -1098,11 +1058,18 @@ class World {
   void settle(real) {
     for (int i = 0; i < bodies; i++) {
       Body& b = body[i];
+      const bool urged = dot(b.push, b.push) > 0;  // by water or wind
       b.push = b.twist = {};
       if (!b.alive || b.fixed) continue;
       turnInertia(b);
-      if (b.asleep()) continue;
+      if (b.asleep()) { b.stays = 0; continue; }
+      // What has gone nowhere for a second is at rest, however it trembles on its supports.
+      const Vec3 turned = {b.q.x * b.spot.w - b.q.w * b.spot.x, b.q.y * b.spot.w - b.q.w * b.spot.y, b.q.z * b.spot.w - b.q.w * b.spot.z};
+      if (urged || length(b.x - b.place) + 2 * length(turned) * min(b.radius, real(0.3)) > real(0.002)) b.stays = 0, b.place = b.x, b.spot = b.q;
+      else if (++b.stays >= 60) { b.calm = Body::sleepAfter; b.v = b.w = {}; continue; }
       real speed = length(b.v) + length(b.w) * min(b.radius, real(0.3));
+      // Things that lean on others rock with losses: supports slip a little, air is squeezed between plates.
+      if (!b.ball && speed < real(0.25) && dot(b.support, b.support) > real(1e-6)) b.w = b.w * (1 - real(0.15) * (1 - speed * 4));
       if (speed < real(0.05)) { b.calm++; b.v = b.v * real(0.98); b.w = b.w * real(0.96); } else b.calm = 0;
       if (b.asleep()) b.v = b.w = {};
     }
@@ -1766,6 +1733,7 @@ class World {
     if (g < 0) return;
     body[g].w = b.w;
     body[g].q = b.q;
+    body[g].angular = true;
     body[g].temperature = b.temperature;
   }
 
