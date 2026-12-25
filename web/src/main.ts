@@ -1,53 +1,67 @@
 // Composition root: the only place that knows which implementations are used.
-import binary from "../../build/matter.wasm";
-import { Simulation } from "./application/simulation.ts";
-import type { SceneId } from "./domain/scene.ts";
+import soft from "../../build/matter.wasm";
+import stiff from "../../build/stiff.wasm";
+import type { Stage } from "./application/ports.ts";
+import { stage } from "./application/stage.ts";
+import type { Scene, SceneId } from "./domain/scene.ts";
 import { ball, scenes } from "./domain/scene.ts";
+import { steel } from "./domain/stiff.ts";
 import { hardened } from "./domain/substance.ts";
-import { add, scale } from "./domain/vector.ts";
+import { StiffEngine } from "./infrastructure/stiffEngine.ts";
+import { StiffRenderer } from "./infrastructure/stiffRenderer.ts";
 import { WasmEngine } from "./infrastructure/wasmEngine.ts";
 import { WebglRenderer } from "./infrastructure/webglRenderer.ts";
 import { Controls } from "./ui/controls.ts";
-import { OrbitCamera, pick } from "./ui/orbitCamera.ts";
+import { OrbitCamera } from "./ui/orbitCamera.ts";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
 const controls = new Controls(document);
 
 async function start(): Promise<void> {
-  const engine = await WasmEngine.create(binary);
-  const simulation = new Simulation(engine, performance);
-  const renderer = new WebglRenderer(canvas);
-  let scene: (typeof scenes)[SceneId] = scenes.row;
+  const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+  if (!gl || !gl.getExtension("EXT_color_buffer_float")) throw new Error("Нужен браузер с WebGL 2");
+  const [softEngine, stiffEngine] = await Promise.all([WasmEngine.create(soft), StiffEngine.create(stiff)]);
+  const softRenderer = new WebglRenderer(gl, canvas), stiffRenderer = new StiffRenderer(gl, canvas);
   const camera = new OrbitCamera();
 
-  const open = (id: SceneId) => {
-    scene = scenes[id];
-    simulation.load(scene);
-    camera.frame(scene.vessel);
-    controls.show(id, scene.hint);
+  const make = (id: SceneId): Stage => {
+    const scene: Scene = scenes[id];
+    return scene.kind === "soft"
+      ? stage(scene, {
+          tools: [], engine: softEngine, clock: performance, stepsPerSlice: 8, ball: { radius: 0.1, speed: 5 },
+          makeBall: (centre, radius, velocity) => ball(hardened, centre, radius, velocity),
+          draw: (s, view) => softRenderer.draw(s, softEngine.pieces(), softEngine.substances(), view),
+        })
+      : stage(scene, {
+          tools: scene.tools ?? [], hands: stiffEngine, engine: stiffEngine, clock: performance, stepsPerSlice: 1, ball: { radius: scene.waterCell ? 0.06 : 0.1, speed: scene.waterCell ? 6 : 11 },
+          makeBall: (centre, radius, velocity) => ({ stuff: steel, shape: { kind: "ball" as const, radius }, centre, velocity }),
+          draw: (s, view) => stiffRenderer.draw(s, stiffEngine.shapes(), stiffEngine.stuffs(), view),
+        });
   };
 
+  let current = make("blow");
+  const open = (id: SceneId) => {
+    current = make(id);
+    current.load();
+    camera.frame(scenes[id].vessel);
+    controls.show(id, scenes[id].hint);
+    controls.offer(current.tools.map((t) => t.title));
+  };
   controls.onScene = open;
+  controls.onTool = (tool) => current.use(tool);
   controls.onTurn = (dx, dy) => camera.turn(dx, dy);
   controls.onZoom = (factor) => camera.zoom(factor);
   controls.onTap = (x, y) => {
-    const { count, data } = simulation.pieces();
-    const ray = camera.ray(x, y, canvas.clientWidth / canvas.clientHeight);
-    const hit = pick(camera.position, ray, count, data, scene.grain);
-    if (!hit) return;
-    const radius = 0.1, inside = (v: number, size: number) => Math.min(size - radius - 0.02, Math.max(radius + 0.02, v));
-    const from = add(hit, scale(ray, -0.45)), [w, h, d] = scene.vessel;
-    const body = ball(hardened, [inside(from[0], w), inside(from[1], h), inside(from[2], d)], radius, scale(ray, 5));
-    if (!simulation.throw(body)) controls.say("Больше не помещается: начните сцену заново");
+    if (!current.strike(camera.position, camera.ray(x, y, canvas.clientWidth / canvas.clientHeight))) controls.say("Больше не помещается: начните сцену заново");
   };
 
-  open("row");
+  open("blow");
   let last = performance.now();
   const frame = (now: number) => {
-    simulation.tick((now - last) / 1000);
-    controls.report(1000 / Math.max(1, now - last), simulation.pace, simulation.pieces().count);
+    current.tick((now - last) / 1000);
+    controls.report(1000 / Math.max(1, now - last), current.pace, current.count());
     last = now;
-    renderer.draw(scene, simulation.pieces(), engine.substances(), camera);
+    current.draw(camera);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

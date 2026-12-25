@@ -1,7 +1,15 @@
-import { pieceSize } from "../application/ports.ts";
-import type { MatterEngine, Pieces } from "../application/ports.ts";
-import type { Body, Scene } from "../domain/scene.ts";
+import type { MatterEngine } from "../application/ports.ts";
+import type { Body, SoftScene } from "../domain/scene.ts";
 import type { Substance } from "../domain/substance.ts";
+import type { Vector } from "../domain/vector.ts";
+import { nearest } from "./nearest.ts";
+
+/** Numbers per piece in `Pieces.data`: x, y, z, look = substance + 0.25 if melted or 0.5 if broken, temperature. */
+export const pieceSize = 5;
+export interface Pieces {
+  readonly count: number;
+  readonly data: Float32Array;
+}
 
 interface Core {
   readonly memory: WebAssembly.Memory;
@@ -23,13 +31,14 @@ const never = 1e9;
 /** The order of the fields of `Material` in core/include/matter/material.hpp. */
 const numbers = (s: Substance): number[] => [
   s.density, s.bulk, s.shear, s.yield ?? never, s.thermalYield ?? 0, s.yieldCooling ?? 0, s.yieldHurry ?? 0,
-  s.tensile ?? never, s.friction ?? 0, s.viscosity ?? 0, s.grip ?? 0,
+  s.tensile ?? never, s.friction ?? 0, s.viscosity ?? 0, s.grip ?? 0, s.loss ?? 0,
   s.heatCapacity, s.conductivity, s.melting ?? never, s.meltingHeat ?? 0, s.boiling ?? never, s.gasConstant ?? 0,
 ];
 
-/** Adapter of the C++ core compiled to WebAssembly. */
-export class WasmEngine implements MatterEngine {
+/** Adapter of the core for matter that bends and flows. */
+export class WasmEngine implements MatterEngine<SoftScene, Body> {
   private readonly core: Core;
+  private grain = 0;
   private readonly known = new Map<Substance, number>();
 
   private constructor(core: Core) {
@@ -43,8 +52,9 @@ export class WasmEngine implements MatterEngine {
     return new WasmEngine(core);
   }
 
-  open(scene: Scene): void {
+  open(scene: SoftScene): void {
     this.known.clear();
+    this.grain = scene.grain;
     if (!this.core.open(...scene.vessel, scene.grain)) throw new Error(`Сцена «${scene.title}» не помещается в сетку`);
     this.core.setHeatPace(scene.heatPace);
     for (const p of scene.planets) this.core.addMass(...p.centre, p.pull);
@@ -62,6 +72,15 @@ export class WasmEngine implements MatterEngine {
 
   advance(seconds: number, maxSteps: number): number {
     return this.core.advance(seconds, maxSteps);
+  }
+
+  count(): number {
+    return this.core.count();
+  }
+
+  pick(from: Vector, ray: Vector): Vector | null {
+    const { count, data } = this.pieces();
+    return nearest(from, ray, count, data, pieceSize, this.grain);
   }
 
   pieces(): Pieces {

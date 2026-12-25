@@ -1,0 +1,109 @@
+import type { Vector } from "./vector.ts";
+
+/** How light goes through. */
+export interface Optics {
+  /** Refractive index. */
+  readonly index: number;
+  /** Share of red, green and blue light absorbed, 1/m. */
+  readonly absorption: Vector;
+  /** Light scattered by bubbles, 1/m: they make ice white, not the ice itself. */
+  readonly haze: number;
+}
+
+/** What a substance is grown of. Both its look and its density follow from this one description. */
+export interface Structure {
+  /** Size of a crystal, m. */
+  readonly grain: number;
+  /** Shares add up to one. */
+  readonly minerals: readonly { readonly name: string; readonly share: number; readonly density: number; readonly color: Vector }[];
+}
+export const densityOf = (s: Structure): number => s.minerals.reduce((sum, m) => sum + m.share * m.density, 0);
+
+/** Bubbles much larger than a light wave: each blocks twice its cross-section, so scattering is 3/2 share / radius. */
+const bubbles = { share: 0.001, radius: 0.0005 };
+const scatteredBy = (b: { readonly share: number; readonly radius: number }): number => (1.5 * b.share) / b.radius;
+export const water: Optics = { index: 1.33, absorption: [0.34, 0.057, 0.015], haze: 0 };
+
+/** Matter that keeps its shape until it breaks. All numbers are those of real substances. */
+export interface Stuff {
+  readonly name: string;
+  /** How it is drawn. */
+  readonly look: "rock" | "metal" | "sand" | "wood" | "clear";
+  readonly color: Vector;
+  readonly density: number;
+  /** Young's modulus and tensile strength, Pa. Without the latter it does not break. */
+  readonly young: number;
+  readonly tensile?: number;
+  readonly friction: number;
+  readonly rolling?: number;
+  readonly bounce: number;
+  readonly optics?: Optics;
+  readonly structure?: Structure;
+  readonly heatCapacity: number;
+  readonly melting?: number;
+  readonly meltingHeat?: number;
+}
+
+const graniteStructure: Structure = {
+  grain: 0.005,
+  minerals: [
+    { name: "полевой шпат", share: 0.62, density: 2620, color: [0.68, 0.60, 0.55] },
+    { name: "кварц", share: 0.29, density: 2650, color: [0.58, 0.58, 0.59] },
+    { name: "слюда", share: 0.09, density: 3000, color: [0.10, 0.10, 0.11] },
+  ],
+};
+export const granite: Stuff = {
+  name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7,
+  friction: 0.7, bounce: 0.25, heatCapacity: 790,
+};
+export const ice: Stuff = {
+  name: "Лёд", look: "clear", color: [0.94, 0.97, 1],
+  // 918 kg/m3 of pure ice less the bubbles
+  optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6,
+  friction: 0.12, bounce: 0.2, heatCapacity: 2100, melting: 273.15, meltingHeat: 3.34e5,
+};
+export const steel: Stuff = {
+  name: "Сталь", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11,
+  friction: 0.4, bounce: 0.35, heatCapacity: 460,
+};
+export const wood: Stuff = {
+  name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10,
+  friction: 0.5, bounce: 0.3, heatCapacity: 1700,
+};
+/** Grains of quartz; `rolling` stands for their angular shape. */
+export const sand: Stuff = {
+  name: "Песок", look: "sand", color: [0.86, 0.70, 0.44], density: 2650, young: 7e10,
+  friction: 0.6, rolling: 0.2, bounce: 0.05, heatCapacity: 830,
+};
+
+export type StiffShape =
+  | { readonly kind: "box"; readonly half: Vector }
+  | { readonly kind: "ball"; readonly radius: number }
+  /** A box grown together of crystals of about this size: heat can eat holes in it. */
+  | { readonly kind: "crystals"; readonly half: Vector; readonly grain: number }
+  | { readonly kind: "grains"; readonly half: Vector; readonly radius: number };
+
+export interface StiffBody {
+  readonly stuff: Stuff;
+  readonly shape: StiffShape;
+  readonly centre: Vector;
+  readonly velocity?: Vector;
+  readonly temperature?: number;
+  /** Bolted to the ground. */
+  readonly fixed?: boolean;
+}
+
+/** What the hand can do in a scene while its button is on. */
+export interface Tool {
+  readonly title: string;
+  /** Water falling on the touched place. */
+  readonly jet?: { readonly temperature: number; readonly radius: number; readonly speed: number };
+  /** Air blown over everything; `touch` is heat transfer, W/(m2 K). */
+  readonly air?: { readonly temperature: number; readonly touch: number };
+}
+
+export interface Pool {
+  readonly centre: Vector;
+  readonly half: Vector;
+  readonly temperature: number;
+}

@@ -1,0 +1,809 @@
+// A world of stiff matter: whole until a blow exceeds its real strength.
+#pragma once
+#include "../matter/gravity.hpp"
+#include "contacts.hpp"
+#include "stress.hpp"
+
+namespace stiff {
+
+class World {
+ public:
+  static constexpr int floatCalm = 20;  // a floating body never falls asleep: water moves it
+  static constexpr int maxBodies = 12000, maxPieces = 900, maxBonds = 9000, maxContacts = 60000, maxStuff = 16;
+
+  Vec3 size;
+  bool walls = true;
+  Gravity<> gravity;
+  Stuff stuff[maxStuff];
+  int stuffs = 0;
+  Body body[maxBodies];
+  int bodies = 0;
+  Piece piece[maxPieces];
+  int pieces = 0;
+  Bond bond[maxBonds];
+  int bonds = 0;
+  Contact contact[maxContacts];
+  int contacts = 0;
+  int substeps = 5;
+  int blows = 0, broken = 0;  // for diagnostics
+  void (*debug)(real, real, real) = nullptr;
+
+  void open(Vec3 interior) {
+    size = interior;
+    bodies = pieces = bonds = contacts = stuffs = blows = broken = 0;
+    walls = true;
+    gravity.clear();
+    random = 77123;
+  }
+  int addStuff(const Stuff& s) { stuff[stuffs] = s; return stuffs++; }
+
+  int addBall(int material, Vec3 at, real radius, Vec3 velocity) {
+    int i = newBody();
+    if (i < 0) return -1;
+    Body& b = body[i];
+    b.ball = true;
+    b.x = at; b.v = velocity;
+    b.stuff = material;
+    b.radius = radius;
+    real mass = stuff[material].density * real(4.18879) * radius * radius * radius;
+    b.inverseMass = 1 / mass;
+    b.localInverse = b.inverseInertia = Sym3::identity(1 / (real(0.4) * mass * radius * radius));
+    return i;
+  }
+  int addBox(int material, Vec3 at, Vec3 half, Vec3 velocity, bool fixed = false) {
+    int i = newBody(), p = newPiece();
+    if (i < 0 || p < 0) return -1;
+    Body& b = body[i];
+    b.x = at; b.v = velocity;
+    b.stuff = material;
+    b.fixed = fixed;
+    piece[p].shape = Polyhedron::box(half);
+    piece[p].body = i;
+    b.piece = p;
+    weigh(i);
+    return i;
+  }
+  // The same box, but grown together of small crystals, so that heat can eat holes in it.
+  int addCrystals(int material, Vec3 at, Vec3 half, real grain, bool fixed) {
+    int i = addBox(material, at, half, {}, fixed);
+    if (i < 0) return i;
+    static Vec3 seed[maxPieces];
+    int n[3], seeds = 0;
+    for (int a = 0; a < 3; a++) n[a] = int(max(1, 2 * half[a] / grain + real(0.5)));
+    for (int z = 0; z < n[2]; z++) for (int y = 0; y < n[1]; y++) for (int x = 0; x < n[0]; x++) {
+      if (seeds >= maxPieces - 200) break;  // the rest is for later breaks
+      Vec3 p = {(x + real(0.2) + real(0.6) * uniform()) / n[0] - real(0.5), (y + real(0.2) + real(0.6) * uniform()) / n[1] - real(0.5), (z + real(0.2) + real(0.6) * uniform()) / n[2] - real(0.5)};
+      seed[seeds++] = {p.x * 2 * half.x, p.y * 2 * half.y, p.z * 2 * half.z};
+    }
+    split(body[i].piece, seed, seeds, false);
+    weigh(i);
+    return i;
+  }
+  // A piece has melted away: whatever leaned on it is now open.
+  void dissolve(int p) {
+    int i = piece[p].body;
+    for (int k = bonds - 1; k >= 0; k--) if (bond[k].a == p || bond[k].b == p) { expose(bond[k], false); bond[k] = bond[--bonds]; }
+    if (body[i].piece == p) body[i].piece = piece[p].next;
+    else for (int o = body[i].piece; o >= 0; o = piece[o].next) if (piece[o].next == p) { piece[o].next = piece[p].next; break; }
+    freePiece(p);
+  }
+  // Opens the faces a bond covers, without breaking it.
+  void expose(const Bond& b, bool fresh) {
+    for (int side = 0; side < 2; side++) {
+      Piece& q = piece[side ? b.b : b.a];
+      Polyhedron& s = q.shape;
+      q.carved |= !fresh;
+      Vec3 n = side ? b.normal * -1 : b.normal;
+      real d = side ? -b.distance : b.distance;
+      for (int f = 0; f < s.faces; f++)
+        if (s.face[f].neighbour >= 0 && dot(s.face[f].normal, n) > real(0.9995) && abs(s.face[f].distance - d) < real(2e-4)) s.face[f].neighbour = -1, s.face[f].fresh = fresh;
+    }
+  }
+  // Pieces that no longer hang together become bodies of their own, moving as the whole did.
+  void separate(int i);
+
+  // A heap of separate grains, slightly disordered.
+  int addGrains(int material, Vec3 centre, Vec3 half, real radius) {
+    int added = 0;
+    real d = radius * real(2.02), row = d * real(0.8660254), layer = d * real(0.8164966);
+    for (int j = 0; (j + real(0.5)) * layer < 2 * half.y; j++)
+      for (int k = 0; (k + real(0.5)) * row < 2 * half.z; k++)
+        for (int i = 0; (i + real(0.5)) * d < 2 * half.x; i++) {
+          real shift = ((k + j) & 1) ? d / 2 : 0;
+          Vec3 p = {radius + i * d + shift, radius + j * layer, radius + k * row + ((j & 1) ? row / 3 : 0)};
+          if (p.x > 2 * half.x - radius * real(0.9) || p.z > 2 * half.z - radius * real(0.9)) continue;
+          Vec3 jitter = Vec3{uniform(), uniform(), uniform()} * (radius * real(0.02));
+          if (addBall(material, centre - half + p + jitter, radius * (real(0.86) + real(0.14) * uniform()), {}) < 0) return added;
+          added++;
+        }
+    return added;
+  }
+
+  void step(real dt) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+      collide(dt);
+      remember();
+      solve(dt);
+      if (attempt == 1 || !findBlow(dt)) break;
+      recall();  // the body gives way instead of stopping the blow: replay the moment with the broken pieces
+      breakUp();
+    }
+    settle(dt);
+  }
+
+  // Signed distance from the surface of a piece (free faces only), and the free face it was measured to.
+  static real depth(const Piece& p, Vec3 x, int& face, real tolerance) {
+    real most = -1e30f;
+    face = -1;
+    for (int f = 0; f < p.shape.faces; f++) {
+      const Face& a = p.shape.face[f];
+      real s = dot(a.normal, x) - a.distance;
+      if (a.neighbour >= 0) { if (s > tolerance) return 1e30f; continue; }
+      if (s > most) most = s, face = f;
+    }
+    return face < 0 ? real(1e30f) : most;
+  }
+
+  // Mass, centre and inertia of a lump from its pieces. The origin of the frame moves to the centre of mass.
+  void weigh(int i) {
+    Body& b = body[i];
+    Moments all;
+    for (int p = b.piece; p >= 0; p = piece[p].next) all.add(piece[p].shape);
+    Vec3 c = all.centre();
+    Mat3 r = b.q.matrix();
+    b.x += r * c;
+    b.v = b.at(r * c);
+    b.radius = 0;
+    for (int p = b.piece; p >= 0; p = piece[p].next) {
+      Piece& s = piece[p];
+      s.shape.move(c * -1);
+      s.shift += c;
+      Moments m;
+      m.add(s.shape);
+      s.volume = m.volume;
+      if (s.whole <= 0) s.whole = m.volume;
+      s.centre = m.centre();
+      s.radius = 0;
+      for (int k = 0; k < s.shape.vertices; k++) {
+        b.radius = max(b.radius, length(s.shape.vertex[k]));
+        s.radius = max(s.radius, length(s.shape.vertex[k] - s.centre));
+      }
+    }
+    for (int k = 0; k < bonds; k++) if (piece[bond[k].a].body == i) bond[k].centre = bond[k].centre - c, bond[k].distance -= dot(bond[k].normal, c);
+    real density = stuff[b.stuff].density;
+    b.inverseMass = b.fixed ? 0 : 1 / (density * all.volume);
+    b.localInverse = b.fixed ? Sym3{} : inverse(all.inertia() * density);
+    turnInertia(b);
+  }
+  real volumeOf(int i) const {
+    const Body& b = body[i];
+    if (b.ball) return real(4.18879) * b.radius * b.radius * b.radius;
+    real v = 0;
+    for (int p = b.piece; p >= 0; p = piece[p].next) v += piece[p].volume;
+    return v;
+  }
+  void wake(int i) { body[i].calm = 0; }
+  void remove(int i) {
+    for (int p = body[i].piece; p >= 0;) { int n = piece[p].next; freePiece(p); p = n; }
+    body[i].alive = false;
+    body[i].piece = -1;
+  }
+
+ private:
+  int newBody() {
+    for (int i = bodies < maxBodies ? bodies : 0; i < maxBodies; i++) {
+      if (i < bodies && body[i].alive) continue;
+      body[i] = Body{};
+      body[i].alive = true;
+      if (i >= bodies) bodies = i + 1;
+      return i;
+    }
+    return -1;
+  }
+  int newPiece() {
+    for (int i = 0; i < maxPieces; i++) {
+      if (i < pieces && piece[i].body != -1) continue;
+      if (i >= pieces) pieces = i + 1;
+      piece[i].body = -2;
+      piece[i].next = -1;
+      piece[i].shift = {};
+      piece[i].melted = 0;
+      piece[i].carved = false;
+      piece[i].whole = 0;
+      return i;
+    }
+    return -1;
+  }
+  void freePiece(int p) {
+    piece[p].body = -1;
+    for (int k = 0; k < bonds;) if (bond[k].a == p || bond[k].b == p) bond[k] = bond[--bonds]; else k++;
+  }
+  static void turnInertia(Body& b) {
+    if (!b.ball) b.inverseInertia = congruent(b.q.matrix(), b.localInverse);
+  }
+
+  // --- finding contacts -----------------------------------------------------------------------------------------
+  void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
+    if (contacts >= maxContacts) return;
+    const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : s;
+    Contact& c = contact[contacts];
+    c = Contact{};
+    c.a = a; c.b = b; c.feature = feature;
+    c.normal = normal;
+    c.round = body[a].ball && (b < 0 || body[b].ball);
+    c.ra = at - body[a].x;
+    if (b >= 0) c.rb = at - body[b].x;
+    c.gap = gap;
+    c.friction = sqrt(s.friction * t.friction);
+    real r = body[a].ball ? body[a].radius : real(0);
+    if (b >= 0 && body[b].ball) r = r > 0 ? min(r, body[b].radius) : body[b].radius;
+    c.rolling = max(s.rolling, t.rolling) * r;
+    c.bounce = min(s.bounce, t.bounce);
+    int old = memory.find(a, b, feature);
+    if (old >= 0) {
+      c.normalPush = past[old].push;
+      c.tangentPush = past[old].tangent - normal * dot(past[old].tangent, normal);
+      c.spinPush = past[old].spin;
+    }
+    contacts++;
+  }
+  // Two bodies need only a few points of support: the deepest one, then those farthest from the chosen.
+  // Yesterday's points are preferred, so that a body at rest is held by the same points all the time.
+  struct Point { int feature; Vec3 at, normal; real gap; bool old, taken; };
+  static constexpr int maxPoints = 512;
+  Point point[maxPoints];
+  int points = 0;
+  void offer(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
+    if (points < maxPoints) point[points++] = {feature, at, normal, gap, memory.find(a, b, feature) >= 0, false};
+  }
+  void choose(int a, int b, int most) {
+    if (points <= most) { for (int i = 0; i < points; i++) touch(a, b, point[i].feature, point[i].at, point[i].normal, point[i].gap); points = 0; return; }
+    static real apart[maxPoints];
+    int next = 0;
+    for (int i = 0; i < points; i++) {
+      apart[i] = 1e30f;
+      if (point[i].gap < point[next].gap) next = i;
+    }
+    for (int k = 0; k < most; k++) {
+      const Point p = point[next];
+      point[next].taken = true;
+      touch(a, b, p.feature, p.at, p.normal, p.gap);
+      real best = -1;
+      for (int i = 0; i < points; i++) {
+        if (point[i].taken) continue;
+        Vec3 d = point[i].at - p.at, n = point[i].normal - p.normal;
+        apart[i] = min(apart[i], length(d) + real(0.05) * length(n));
+        real worth = apart[i] * (point[i].old ? real(1.5) : real(1)) - 2 * max(point[i].gap, 0) + max(-point[i].gap, 0);
+        if (worth > best) best = worth, next = i;
+      }
+      if (best <= real(0.004)) break;
+    }
+    points = 0;
+  }
+  static bool resting(const Body& b) { return b.fixed || b.asleep(); }
+  real margin(const Body& a, real dt) const { return real(0.002) + (length(a.v) + length(a.w) * (a.ball ? real(0) : a.radius)) * dt; }
+
+  void collide(real dt) {
+    memory.clear();
+    for (int i = 0; i < contacts; i++) {
+      past[i] = {contact[i].normalPush, contact[i].tangentPush, contact[i].spinPush};
+      if (contact[i].normalPush > 0) memory.put(contact[i], i);
+    }
+    contacts = 0;
+    vesselContacts(dt);
+    sortGrains();
+    grainContacts(dt);
+    lumpContacts(dt);
+  }
+
+  void vesselContacts(real dt) {
+    if (!walls) return;
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      if (!b.alive || resting(b)) continue;
+      real m = margin(b, dt);
+      Mat3 r = b.q.matrix();
+      for (int a = 0; a < 3; a++)
+        for (int side = 0; side < (a == 1 ? 1 : 2); side++) {
+          Vec3 n;
+          n[a] = side ? real(-1) : real(1);
+          real plane = side ? -size[a] : real(0), d = dot(n, b.x) - plane;
+          if (d - b.radius > m) continue;
+          if (b.ball) { touch(i, -1, a * 2 + side, b.x - n * b.radius, n, d - b.radius); continue; }
+          for (int p = b.piece; p >= 0; p = piece[p].next) {
+            const Polyhedron& s = piece[p].shape;
+            if (d + dot(n, r * piece[p].centre) - piece[p].radius > m) continue;
+            for (int k = 0; k < s.vertices; k++) {
+              Vec3 x = r * s.vertex[k];
+              real g = d + dot(n, x);
+              if (g < m) offer(i, -1, (p * 128 + k) * 8 + a * 2 + side, b.x + x - n * g, n, g);
+            }
+          }
+          choose(i, -1, 8);
+        }
+    }
+  }
+
+  // Grains are sorted into cells no smaller than a grain, so only neighbours meet.
+  void sortGrains() {
+    cellSize = real(0.01);
+    for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].ball && body[i].radius < bigBall) cellSize = max(cellSize, 2 * body[i].radius + real(0.004));
+    for (int a = 0; a < 3; a++) cells[a] = int(min(size[a] / cellSize + 1, 64));
+    int n = cells[0] * cells[1] * cells[2];
+    while (n > maxCells) { cellSize *= real(1.2); for (int a = 0; a < 3; a++) cells[a] = int(min(size[a] / cellSize + 1, 64)); n = cells[0] * cells[1] * cells[2]; }
+    for (int c = 0; c <= n; c++) start[c] = 0;
+    bigs = 0;
+    for (int i = 0; i < bodies; i++) {
+      if (!body[i].alive || !body[i].ball) continue;
+      if (body[i].radius >= bigBall) { if (bigs < 64) big[bigs++] = i; continue; }
+      start[cellOf(body[i].x) + 1]++;
+    }
+    for (int c = 0; c < n; c++) start[c + 1] += start[c];
+    for (int c = 0; c < n; c++) fillAt[c] = start[c];
+    for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].ball && body[i].radius < bigBall) grain[fillAt[cellOf(body[i].x)]++] = i;
+  }
+  int cellAlong(real x, int a) const { return int(clamp(x / cellSize, 0, real(cells[a]) - real(0.5))); }
+  int cellOf(Vec3 x) const { return cellAlong(x.x, 0) + cells[0] * (cellAlong(x.y, 1) + cells[1] * cellAlong(x.z, 2)); }
+
+  void ballPair(int i, int j, real dt) {
+    const Body &a = body[i], &b = body[j];
+    if (resting(a) && resting(b)) return;
+    Vec3 d = a.x - b.x;
+    real l2 = dot(d, d), reach = a.radius + b.radius, m = real(0.001) + length(a.v - b.v) * dt;
+    if (l2 >= (reach + m) * (reach + m) || l2 <= 0) return;
+    real l = sqrt(l2);
+    Vec3 n = d * (1 / l);
+    if (i < j) touch(i, j, 0, b.x + n * b.radius, n, l - reach); else touch(j, i, 0, a.x - n * a.radius, n * -1, l - reach);
+  }
+  void grainContacts(real dt) {
+    static constexpr int half[13][3] = {{1, 0, 0}, {-1, 1, 0}, {0, 1, 0}, {1, 1, 0}, {-1, -1, 1}, {0, -1, 1}, {1, -1, 1}, {-1, 0, 1}, {0, 0, 1}, {1, 0, 1}, {-1, 1, 1}, {0, 1, 1}, {1, 1, 1}};
+    for (int k = 0; k < cells[2]; k++)
+      for (int j = 0; j < cells[1]; j++)
+        for (int i = 0; i < cells[0]; i++) {
+          int c = i + cells[0] * (j + cells[1] * k);
+          if (start[c] == start[c + 1]) continue;
+          for (int a = start[c]; a < start[c + 1]; a++) for (int b = a + 1; b < start[c + 1]; b++) ballPair(grain[a], grain[b], dt);
+          for (auto& h : half) {
+            int x = i + h[0], y = j + h[1], z = k + h[2];
+            if (x < 0 || y < 0 || x >= cells[0] || y >= cells[1] || z >= cells[2]) continue;
+            int o = x + cells[0] * (y + cells[1] * z);
+            for (int a = start[c]; a < start[c + 1]; a++) for (int b = start[o]; b < start[o + 1]; b++) ballPair(grain[a], grain[b], dt);
+          }
+        }
+    for (int a = 0; a < bigs; a++) {
+      for (int b = a + 1; b < bigs; b++) ballPair(big[a], big[b], dt);
+      real m = body[big[a]].radius + length(body[big[a]].v) * dt;
+      nearGrains(body[big[a]].x, m, [&](int g) { ballPair(big[a], g, dt); });
+    }
+  }
+  template <class F>
+  void nearGrains(Vec3 x, real reach, F&& f) {
+    int lo[3], hi[3];
+    for (int a = 0; a < 3; a++) lo[a] = cellAlong(x[a] - reach - cellSize, a), hi[a] = cellAlong(x[a] + reach + cellSize, a);
+    for (int k = lo[2]; k <= hi[2]; k++)
+      for (int j = lo[1]; j <= hi[1]; j++) {
+        int c = cells[0] * (j + cells[1] * k);
+        for (int g = start[c + lo[0]]; g < start[c + hi[0] + 1]; g++) f(grain[g]);
+      }
+  }
+
+  void ballPiece(int i, int p, const Mat3& r, real dt) {
+    const Body &a = body[i], &b = body[piece[p].body];
+    if (resting(a) && resting(b)) return;
+    Vec3 x = back(r, a.x - b.x), d = x - piece[p].centre;
+    real m = real(0.002) + length(a.v - b.v) * dt + length(b.w) * b.radius * dt, reach = piece[p].radius + a.radius + m;
+    if (dot(d, d) > reach * reach) return;
+    int f;
+    real s = depth(piece[p], x, f, 0) - a.radius;
+    if (f < 0 || s > m) return;
+    Vec3 n = r * piece[p].shape.face[f].normal;
+    // Beyond an edge or a corner the nearest point is not on that plane.
+    Vec3 q = x;
+    for (int pass = 0; pass < 4; pass++)
+      for (int e = 0; e < piece[p].shape.faces; e++) {
+        const Face& w = piece[p].shape.face[e];
+        real o = dot(w.normal, q) - w.distance;
+        if (o > 0) q = q - w.normal * o;
+      }
+    Vec3 out = x - q;
+    real away = length(out);
+    if (away > real(1e-4)) { s = away - a.radius; if (s > m) return; n = r * (out * (1 / away)); }
+    touch(i, piece[p].body, p, a.x - n * a.radius, n, s);
+  }
+
+  void lumpContacts(real dt) {
+    lumps = 0;
+    for (int i = 0; i < bodies; i++) {
+      if (!body[i].alive || body[i].ball) continue;
+      lump[lumps++] = i;
+      Mat3 r = body[i].q.matrix();
+      for (int p = body[i].piece; p >= 0; p = piece[p].next) {
+        Vec3 c = body[i].x + r * piece[p].centre;
+        real reach = piece[p].radius + margin(body[i], dt);
+        nearGrains(c, reach, [&](int g) { ballPiece(g, p, r, dt); });
+        for (int b = 0; b < bigs; b++) ballPiece(big[b], p, r, dt);
+      }
+    }
+    // sweep along x
+    for (int i = 1; i < lumps; i++)
+      for (int k = i; k > 0 && left(lump[k]) < left(lump[k - 1]); k--) { int t = lump[k]; lump[k] = lump[k - 1]; lump[k - 1] = t; }
+    for (int i = 0; i < lumps; i++)
+      for (int j = i + 1; j < lumps; j++) {
+        const Body &a = body[lump[i]], &b = body[lump[j]];
+        real m = margin(a, dt) + margin(b, dt);
+        if (left(lump[j]) > a.x.x + a.radius + real(0.3)) break;
+        Vec3 d = a.x - b.x;
+        real reach = a.radius + b.radius + m;
+        if ((resting(a) && resting(b)) || dot(d, d) > reach * reach) continue;
+        lumpPair(lump[i], lump[j], m);
+      }
+  }
+  real left(int i) const { return body[i].x.x - body[i].radius; }
+
+  void lumpPair(int i, int j, real m) {
+    const Body &a = body[i], &b = body[j];
+    Mat3 ra = a.q.matrix(), rb = b.q.matrix();
+    for (int p = a.piece; p >= 0; p = piece[p].next) {
+      Vec3 cp = a.x + ra * piece[p].centre;
+      Vec3 inB = cp - b.x;
+      if (length(inB) > b.radius + piece[p].radius + m) continue;
+      for (int s = b.piece; s >= 0; s = piece[s].next) {
+        Vec3 cs = b.x + rb * piece[s].centre;
+        if (length(cp - cs) > piece[p].radius + piece[s].radius + m) continue;
+        corners(i, p, a, ra, j, s, b, rb, m);
+        corners(j, s, b, rb, i, p, a, ra, m);
+      }
+    }
+    choose(i < j ? i : j, i < j ? j : i, 10);
+  }
+  // Corners and middles of edges of one piece against the free faces of another.
+  void corners(int i, int p, const Body& a, const Mat3& ra, int j, int s, const Body& b, const Mat3& rb, real m) {
+    const Polyhedron& shape = piece[p].shape;
+    auto probe = [&](Vec3 local, int feature) {
+      Vec3 x = a.x + ra * local;
+      int f;
+      real d = depth(piece[s], back(rb, x - b.x), f, real(0.0005));
+      if (f < 0 || d > m || d < -real(0.05)) return;
+      Vec3 n = rb * piece[s].shape.face[f].normal;
+      if (i < j) offer(i, j, feature, x - n * d, n, d); else offer(j, i, feature, x, n * -1, d);
+    };
+    int side = i < j ? 0 : 1, base = ((p * 1024 + s) * 256) * 2 + side;
+    for (int k = 0; k < shape.vertices; k++) probe(shape.vertex[k], base + k * 2);
+    for (int f = 0; f < shape.faces; f++) {
+      const Face& w = shape.face[f];
+      if (w.neighbour >= 0) continue;
+      for (int k = 0; k < w.count; k++) {
+        int u = shape.loop[w.first + k], v = shape.loop[w.first + (k + 1) % w.count];
+        if (u < v) probe((shape.vertex[u] + shape.vertex[v]) * real(0.5), base + (128 + w.first + k) * 2);
+      }
+    }
+  }
+
+  // --- moving --------------------------------------------------------------------------------------------------
+  void remember() { for (int i = 0; i < bodies; i++) kept[i] = {body[i].x, body[i].v, body[i].w, body[i].q}; }
+  void recall() {
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      b.x = kept[i].x; b.v = kept[i].v; b.w = kept[i].w; b.q = kept[i].q;
+      if (b.alive) turnInertia(b);
+    }
+  }
+  void solve(real dt) {
+    // whatever touches a moving body wakes up; a sleeping one is as heavy as a rock until then
+    for (int i = 0; i < contacts; i++) {
+      Contact& c = contact[i];
+      if (c.b < 0) continue;
+      Body &a = body[c.a], &b = body[c.b];
+      constexpr real stir = real(0.12);
+      if (a.asleep() && !b.asleep() && !b.fixed && length(b.v) + length(b.w) * b.radius > stir) a.calm = 0;
+      if (b.asleep() && !a.asleep() && !a.fixed && length(a.v) + length(a.w) * a.radius > stir) b.calm = 0;
+    }
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      held[i] = b.inverseMass;
+      if (b.alive && b.asleep()) b.inverseMass = 0, b.inverseInertia = {}, b.v = b.w = {};
+    }
+    real h = dt / real(substeps);
+    ContactSolver solver(body, contact, contacts, h);
+    solver.prepare();
+    for (int i = 0; i < bodies; i++) body[i].support = body[i].v * -1;
+    for (int s = 0; s < substeps; s++) {
+      for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].inverseMass > 0) {
+        Body& b = body[i];
+        Vec3 outer = (gravity.at(b.x) * dt + b.push) * (1 / real(substeps));
+        b.v += outer;
+        b.w += b.twist * (1 / real(substeps));
+        b.support = b.support - outer;
+      }
+      solver.warmStart();
+      solver.solve(false);
+      for (int i = 0; i < bodies; i++) {
+        Body& b = body[i];
+        if (!b.alive || b.inverseMass <= 0) continue;
+        b.x += b.v * h;
+        b.q.turn(b.w * h);
+      }
+      solver.advanceGaps();
+      solver.solve(true);
+    }
+    solver.bounce();
+    for (int i = 0; i < bodies; i++) body[i].support += body[i].v;
+    for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].asleep()) body[i].inverseMass = held[i];
+  }
+  void settle(real) {
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      b.push = b.twist = {};
+      if (!b.alive || b.fixed) continue;
+      turnInertia(b);
+      if (b.asleep()) continue;
+      real speed = length(b.v) + length(b.w) * min(b.radius, real(0.3));
+      if (speed < real(0.05)) { b.calm++; b.v = b.v * real(0.98); b.w = b.w * real(0.96); } else b.calm = 0;
+    }
+  }
+
+  // --- breaking ------------------------------------------------------------------------------------------------
+  // How long a blow lasts: Hertz's formula for two elastic bodies.
+  real blowTime(const Contact& c) const {
+    const Body& a = body[c.a];
+    real mass = a.inverseMass, young = (1 - real(0.09)) / stuff[a.stuff].young, bend = 1 / (a.ball ? a.radius : real(0.05));
+    if (c.b >= 0) {
+      const Body& b = body[c.b];
+      mass += b.inverseMass;
+      young += (1 - real(0.09)) / stuff[b.stuff].young;
+      bend = max(bend, 1 / (b.ball ? b.radius : real(0.05)));
+    } else young += (1 - real(0.09)) / real(3e10);
+    if (mass <= 0) return 1;
+    real k = 1 / (mass * mass) * bend * young * young / max(c.approach, real(0.1));
+    return real(2.87) * exp(log(k) / 5);
+  }
+
+  // The hardest blow of this moment that some body does not bear.
+  bool findBlow(real dt) {
+    target = -1;
+    for (int i = 0; i < lumps; i++) worst[lump[i]] = {-1, 0};
+    for (int i = 0; i < contacts; i++) {
+      const Contact& c = contact[i];
+      if (c.approach < real(0.4) || c.total <= 0) continue;
+      for (int side = 0; side < 2; side++) {
+        int b = side ? c.b : c.a;
+        if (b < 0 || body[b].ball || stuff[body[b].stuff].tensile > real(1e20)) continue;
+        if (c.total > worst[b].push) worst[b] = {i, c.total};
+      }
+    }
+    real most = 0;
+    for (int i = 0; i < lumps; i++) {
+      int b = lump[i];
+      if (worst[b].contact < 0) continue;
+      const Contact& c = contact[worst[b].contact];
+      real time = min(blowTime(c), dt), force = real(1.57) * c.total / time, v = volumeOf(b);
+      // A slab of this volume and length cannot be stressed more than about this.
+      real length_ = 2 * body[b].radius, section = v / length_, arm = max(length_ - real(1.3) * sqrt(section), 0), estimate = force * (1 / section + real(1.5) * arm / (section * sqrt(section)));
+      real excess = estimate / stuff[body[b].stuff].tensile;
+      if (debug) debug(excess, c.total, time);
+      if (c.total <= body[b].borne * real(1.1)) continue;  // has already borne such a blow
+      if (excess > 1 && excess > most && v > smallest) most = excess, target = b, targetContact = worst[b].contact, targetTime = time;
+    }
+    if (target < 0) return false;
+    // Loads as the whole body felt them, in its own frame.
+    const Mat3 r = quatOf(target).matrix();
+    felt = 0;
+    for (int i = 0; i < contacts && felt < maxFelt; i++) {
+      const Contact& c = contact[i];
+      if ((c.a != target && c.b != target) || c.total <= 0) continue;
+      real sign = c.a == target ? real(1) : real(-1);
+      feel[felt++] = {back(r, c.a == target ? c.ra : c.rb), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime)};
+    }
+    const Contact& c = contact[targetContact];
+    hit = back(r, c.a == target ? c.ra : c.rb);
+    return true;
+  }
+  Quat quatOf(int i) const { return kept[i].q; }
+
+  void breakUp() {
+    blows++;
+    int struck = -1;
+    real nearest = 1e30f;
+    for (int p = body[target].piece; p >= 0; p = piece[p].next) {
+      real d = length(piece[p].centre - hit) - piece[p].radius;
+      if (d < nearest) nearest = d, struck = p;
+    }
+    if (piece[struck].volume > smallest * 4) shatter(struck);
+    int broke = tear(target);
+    if (!broke) { body[target].borne = contact[targetContact].total; return; }
+    broken += broke;
+    separate(target);
+  }
+
+  // Cuts a piece into cells around points that crowd near the blow (Voronoi).
+  void shatter(int p) {
+    static Vec3 seed[32];
+    const Polyhedron whole = piece[p].shape;
+    int seeds = 0, want = int(clamp(piece[p].volume / smallest, 4, 28));
+    real reach = 2 * piece[p].radius;
+    for (int k = 0; k < 4000 && seeds < want; k++) {
+      real u = uniform(), radius = reach * u * u;
+      Vec3 d = {uniform() * 2 - 1, uniform() * 2 - 1, uniform() * 2 - 1};
+      real l = length(d);
+      if (l > 1 || l < real(0.05)) continue;
+      Vec3 s = hit + d * (radius / l);
+      bool inside = true;
+      for (int f = 0; f < whole.faces && inside; f++) inside = dot(whole.face[f].normal, s) < whole.face[f].distance - real(0.002);
+      for (int o = 0; o < seeds && inside; o++) inside = length(seed[o] - s) > real(0.018);
+      if (inside) seed[seeds++] = s;
+    }
+    split(p, seed, seeds, true);
+  }
+
+  // Cuts a piece into the cells of the given points and joins the cells by bonds.
+  void split(int p, const Vec3* seed, int seeds, bool fresh) {
+    if (seeds < 2) return;
+    static int child[maxPieces], order[maxPieces];
+    const Polyhedron whole = piece[p].shape;
+    const int body_ = piece[p].body;
+    for (int k = 0; k < seeds; k++) { child[k] = k ? newPiece() : p; if (child[k] < 0) { seeds = k; break; } }
+    for (int k = 0; k < maxPieces; k++) order[k] = -1;
+    for (int k = 0; k < seeds; k++) order[child[k]] = k;
+    for (int k = 0; k < seeds; k++) {
+      Polyhedron cell = whole;
+      bool left_ = true;
+      for (int o = 0; o < seeds && left_; o++) {
+        if (o == k) continue;
+        Vec3 d = seed[o] - seed[k];
+        real l = length(d);
+        left_ = cell.cut(d * (1 / l), dot(d, (seed[o] + seed[k]) * real(0.5)) / l, child[o], fresh);
+      }
+      Piece& c = piece[child[k]];
+      c.shape = cell;
+      c.shift = piece[p].shift;
+      if (k) { c.body = body_; c.next = body[body_].piece; body[body_].piece = child[k]; }
+      Moments m;
+      m.add(cell);
+      c.volume = c.whole = m.volume;
+      c.centre = m.centre();
+      c.radius = 0;
+      for (int v = 0; v < cell.vertices; v++) c.radius = max(c.radius, length(cell.vertex[v] - c.centre));
+    }
+    for (int k = 0; k < bonds;) if (bond[k].a == p || bond[k].b == p) bond[k] = bond[--bonds]; else k++;
+    for (int k = 0; k < seeds; k++)
+      for (int f = 0; f < piece[child[k]].shape.faces; f++) {
+        const Face& a = piece[child[k]].shape.face[f];
+        if (a.neighbour < 0 || bonds >= maxBonds) continue;
+        if (order[a.neighbour] >= 0 && order[a.neighbour] < k) continue;  // already joined from the other side
+        real area;
+        Vec3 c = piece[child[k]].shape.middle(a, area);
+        if (area > real(1e-7)) bond[bonds++] = {child[k], a.neighbour, c, a.normal, area, a.distance};
+      }
+  }
+
+  // Loosens the bonds that cannot bear the load, the most strained first, because a crack concentrates stress ahead of itself.
+  int tear(int i) {
+    static int node[maxPieces], which[maxBonds];
+    stress.count = stress.bonds = 0;
+    Moments all;
+    for (int p = body[i].piece; p >= 0; p = piece[p].next) node[p] = stress.add(piece[p].centre), all.add(piece[p].shape);
+    for (int k = 0; k < bonds; k++)
+      if (piece[bond[k].a].body == i) which[stress.bonds] = k, stress.join(node[bond[k].a], node[bond[k].b], bond[k], stuff[body[i].stuff].young);
+    if (!stress.bonds) return 0;
+    Vec3 force, torque, c = all.centre();
+    for (int k = 0; k < felt; k++) {
+      int best = -1;
+      real nearest = 1e30f;
+      for (int p = body[i].piece; p >= 0; p = piece[p].next) {
+        real d = 0;
+        for (int f = 0; f < piece[p].shape.faces; f++) d = max(d, dot(piece[p].shape.face[f].normal, feel[k].at) - piece[p].shape.face[f].distance);
+        if (d < nearest) nearest = d, best = p;
+      }
+      auto& l = stress.load[node[best]];
+      l.force += feel[k].force;
+      l.torque += cross(feel[k].at - piece[best].centre, feel[k].force);
+      force += feel[k].force;
+      torque += cross(feel[k].at - c, feel[k].force);
+    }
+    // Every part resists being accelerated together with the whole.
+    if (!body[i].fixed) {
+      Vec3 a = force * (1 / all.volume), turn = inverse(all.inertia()) * torque;
+      for (int p = body[i].piece; p >= 0; p = piece[p].next) {
+        Moments own;
+        own.add(piece[p].shape);
+        auto& l = stress.load[node[p]];
+        l.force = l.force - (a + cross(turn, piece[p].centre - c)) * piece[p].volume;
+        l.torque = l.torque - own.inertia() * turn;
+      }
+    }
+    real bearable = stuff[body[i].stuff].tensile;
+    int cuts = 0;
+    for (int round = 0; round < 14; round++) {
+      stress.solve(60);
+      real most = 0;
+      for (int k = 0; k < stress.bonds; k++) if (stress.beam[k].stretch > 0) most = max(most, stress.tension(k));
+      if (most < bearable) break;
+      real limit = max(bearable, most * real(0.6));
+      for (int k = 0; k < stress.bonds; k++)
+        if (stress.beam[k].stretch > 0 && stress.tension(k) >= limit) strained[k] = true; else strained[k] = false;
+      for (int k = 0; k < stress.bonds; k++) if (strained[k]) stress.cut(k), cuts++;
+    }
+    for (int k = stress.bonds - 1; k >= 0; k--) if (stress.beam[k].stretch <= 0) loosen(which[k]);
+    return cuts;
+  }
+  void loosen(int k) {
+    expose(bond[k], true);
+    bond[k] = bond[--bonds];
+  }
+
+  // The finest pieces are no longer worth their corners: they become grains.
+  void crumble(int i) {
+    real v = volumeOf(i);
+    if (v > smallest / 4 || stuff[body[i].stuff].melting < real(1e8)) return;  // ice stays a lump: it still has to melt
+    Body b = body[i];
+    remove(i);
+    if (v < real(1e-7)) return;
+    int g = addBall(b.stuff, b.x, real(0.62035) * exp(log(v) / 3), b.v);
+    if (g < 0) return;
+    body[g].w = b.w;
+    body[g].q = b.q;
+    body[g].temperature = b.temperature;
+  }
+
+  real uniform() {
+    random ^= random << 13; random ^= random >> 17; random ^= random << 5;
+    return static_cast<real>(random & 0xffffff) / 16777216;
+  }
+
+  static constexpr real smallest = real(6e-5);  // m3: a piece about 4 cm across is not cut further
+  static constexpr real bigBall = real(0.05);
+  static constexpr int maxCells = 110000, maxFelt = 256;
+  unsigned random = 77123;
+  struct Kept { Vec3 x, v, w; Quat q; } kept[maxBodies];
+  real held[maxBodies];
+  struct Past { real push; Vec3 tangent, spin; } past[maxContacts];
+  ContactMemory<maxContacts> memory;
+  real cellSize = 1;
+  int cells[3], start[maxCells + 1], fillAt[maxCells + 1], grain[maxBodies], big[64], bigs = 0;
+  int lump[maxBodies], lumps = 0;
+  struct Worst { int contact; real push; } worst[maxBodies];
+  int target = -1, targetContact = -1, felt = 0;
+  real targetTime = 0;
+  Vec3 hit;
+  struct Feel { Vec3 at, force; } feel[maxFelt];
+  bool strained[maxBonds];
+  StressSolver<maxPieces, maxBonds> stress;
+};
+
+inline void World::separate(int i) {
+  static int group[maxPieces], root[maxPieces], own[maxPieces];
+  int n = 0;
+  for (int p = body[i].piece; p >= 0; p = piece[p].next) own[n++] = p, group[p] = p;
+  auto find = [&](int p) { while (group[p] != p) p = group[p]; return p; };
+  for (int k = 0; k < bonds; k++) if (piece[bond[k].a].body == i) { int a = find(bond[k].a), b = find(bond[k].b); if (a != b) group[a] = b; }
+  int roots = 0;
+  for (int k = 0; k < n; k++) if (find(own[k]) == own[k]) root[roots++] = own[k];
+  if (roots < 2) { weigh(i); return; }
+  for (int k = 0; k < n; k++) own[k] = own[k];
+  const Body whole = body[i];
+  int parts[maxPieces];
+  for (int g = 0; g < roots; g++) {
+    parts[g] = g ? newBody() : i;
+    if (parts[g] < 0) parts[g] = i;
+    Body& b = body[parts[g]];
+    if (g) { b = whole; b.fixed = false; }
+    b.piece = -1;
+    b.borne = 0;
+    b.calm = 0;
+  }
+  for (int k = 0; k < n; k++) {
+    int p = own[k], g = 0, r = find(p);
+    while (root[g] != r) g++;
+    piece[p].body = parts[g];
+    piece[p].next = body[parts[g]].piece;
+    body[parts[g]].piece = p;
+  }
+  if (whole.fixed) body[i].fixed = false;
+  for (int g = 0; g < roots; g++) {
+    if (body[parts[g]].piece < 0) continue;
+    weigh(parts[g]);
+    crumble(parts[g]);
+  }
+}
+
+}  // namespace stiff

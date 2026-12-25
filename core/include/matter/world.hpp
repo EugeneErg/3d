@@ -1,6 +1,7 @@
 // A world: matter, masses and a vessel. The public face of the core.
 #pragma once
 #include "heat.hpp"
+#include "internal_friction.hpp"
 #include "solver.hpp"
 
 namespace matter {
@@ -91,6 +92,7 @@ class World {
       done += part;
       heatDebt += part;
       if (heatDebt < heatEvery - real(1e-6)) continue;
+      calmVibrations(particles, material, heatDebt);
       HeatSolver(particles, grid, heat, material, heatPace).advance(heatDebt);
       heatDebt = 0;
       measureHeat();

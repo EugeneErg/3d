@@ -1,0 +1,195 @@
+// Matter that keeps its shape, grains and water.
+#include <memory>
+#include "harness.hpp"
+#include "stiff/water.hpp"
+using namespace test;
+namespace {
+using stiff::Stuff;
+using stiff::Vec3;
+
+struct Bench {
+  std::unique_ptr<stiff::World> world = std::make_unique<stiff::World>();
+  std::unique_ptr<stiff::Water> water = std::make_unique<stiff::Water>();
+  explicit Bench(Vec3 size, float cell = 0) {
+    world->open(size);
+    const float r = 6.371e6f;
+    world->gravity.add({0, -r, 0}, 9.81f * r * r);
+    if (cell > 0) water->open(size, cell);
+  }
+  void run(double seconds, float pace = 0) {
+    for (int i = 0; i < int(seconds * 60 + 0.5); i++) water->step(*world, 1 / 60.f, pace), world->step(1 / 60.f);
+  }
+  float fastest() const {
+    float v = 0;
+    for (int i = 0; i < world->bodies; i++) if (world->body[i].alive) v = std::max(v, stiff::length(world->body[i].v));
+    return v;
+  }
+  int bodies() const { int n = 0; for (int i = 0; i < world->bodies; i++) n += world->body[i].alive; return n; }
+  double mass() const {
+    double m = 0;
+    for (int i = 0; i < world->bodies; i++) if (world->body[i].alive) m += world->stuff[world->body[i].stuff].density * world->volumeOf(i);
+    return m;
+  }
+};
+Stuff granite() { Stuff s; s.density = 2650; s.young = 5e10f; s.tensile = 1e7f; s.friction = 0.7f; return s; }
+Stuff ice() { Stuff s; s.density = 917; s.young = 9e9f; s.tensile = 1.2e6f; s.friction = 0.12f; s.heatCapacity = 2100; s.melting = 273.15f; s.meltingHeat = 3.34e5f; return s; }
+Stuff steel() { Stuff s; s.density = 7800; s.young = 2e11f; s.friction = 0.4f; s.heatCapacity = 460; return s; }
+Stuff sand() { Stuff s = granite(); s.tensile = 1e30f; s.friction = 0.6f; s.rolling = 0.2f; s.bounce = 0.05f; return s; }
+}  // namespace
+
+TEST(beam, "stress in a cantilever agrees with the strength of materials") {
+  auto s = std::make_unique<stiff::StressSolver<64, 64>>();
+  const int n = 10;
+  const float side = 0.1f, length = 1, force = 1000;
+  for (int i = 0; i < n; i++) s->add({(i + 0.5f) * length / n, 0, 0});
+  for (int i = 0; i + 1 < n; i++) s->join(i, i + 1, stiff::Bond{i, i + 1, {(i + 1) * length / n, 0, 0}, {1, 0, 0}, side * side, 0}, 5e10f);
+  s->load[n - 1].force = {0, -force, 0};
+  s->load[0].force = {0, force, 0};
+  s->load[0].torque = {0, 0, force * (n - 1) * length / n};
+  s->solve(400);
+  // at the first joint: 6 F L / a^3
+  near("greatest tension, Pa", s->tension(0), 6 * force * (length * (n - 0.5) / n - length / n) / (side * side * side), 0.12);
+}
+
+TEST(rest, "a wall of blocks comes to rest and stays there") {
+  Bench b({2, 1.5f, 1});
+  int g = b.world->addStuff(granite());
+  for (int row = 0; row < 5; row++)
+    for (int i = 0; i < 4; i++) b.world->addBox(g, {0.4f + 0.31f * i + (row & 1) * 0.15f, 0.101f + 0.202f * row, 0.5f}, {0.15f, 0.1f, 0.12f}, {});
+  b.run(2);
+  std::vector<Vec3> x;
+  for (int i = 0; i < b.world->bodies; i++) x.push_back(b.world->body[i].x);
+  b.run(5);
+  double moved = 0;
+  for (int i = 0; i < b.world->bodies; i++) moved = std::max<double>(moved, stiff::length(b.world->body[i].x - x[i]));
+  holds("greatest speed, m/s", b.fastest() == 0, b.fastest());
+  holds("moved in the next 5 s, m", moved < 1e-4, moved);
+  holds("blocks still whole", b.bodies() == 20, b.bodies());
+}
+
+TEST(sandRest, "a heap of sand keeps a slope and falls silent") {
+  Bench b({1, 0.8f, 0.5f});
+  b.world->addGrains(b.world->addStuff(sand()), {0.2f, 0.2f, 0.25f}, {0.2f, 0.2f, 0.25f}, 0.0165f);
+  b.run(6);
+  float top = 0;
+  int asleep = 0;
+  for (int i = 0; i < b.world->bodies; i++) top = std::max(top, b.world->body[i].x.y), asleep += b.world->body[i].asleep();
+  holds("height of the heap, m (was 0.4)", top > 0.15 && top < 0.39, top);
+  holds("share of grains at complete rest", asleep > 0.98 * b.world->bodies, double(asleep) / b.world->bodies);
+}
+
+static int pieces(float speed, Stuff s) {
+  Bench b({2, 1.4f, 1});
+  int g = b.world->addStuff(s), t = b.world->addStuff(steel());
+  b.world->addBox(g, {1, 0.32f, 0.5f}, {0.09f, 0.32f, 0.12f}, {});
+  b.world->addBall(t, {0.6f, 0.35f, 0.5f}, 0.1f, {speed, 0, 0});
+  double before = b.mass();
+  b.run(1);
+  if (s.tensile > 5e6f) near("mass of all pieces, kg", b.mass(), before, 0.01);
+  return b.bodies() - 1;
+}
+TEST(blows, "real strength: a light blow does nothing, a hard one breaks") {
+  int light = pieces(1.5f, granite()), hard = pieces(12, granite()), frozen = pieces(5, ice());
+  holds("granite, 33 kg at 1.5 m/s, pieces", light == 1, light);
+  holds("granite, 33 kg at 12 m/s, pieces", hard > 3, hard);
+  holds("ice, 33 kg at 5 m/s, pieces", frozen > hard, frozen);
+}
+
+static double sunk(float density) {
+  Bench b({0.8f, 0.6f, 0.6f}, 0.025f);
+  Stuff s = ice();
+  s.density = density; s.melting = 1e9f;
+  b.water->fill({0, 0, 0}, {0.8f, 0.3f, 0.6f}, 290);
+  int i = b.world->addBox(b.world->addStuff(s), {0.4f, 0.32f, 0.3f}, {0.12f, 0.08f, 0.12f}, {});
+  b.run(5);
+  double level = b.water->count * b.water->volumeOfDrop() / 0.48, share = 0;
+  for (int k = 0; k < 40; k++) share = std::clamp((level + share * 0.16 * 0.0576 / 0.48 - b.world->body[i].x.y + 0.08) / 0.16, 0.0, 1.0);
+  return share;
+}
+TEST(floating, "bodies float as deep as Archimedes says") {
+  near("sunk share, density 0.5", sunk(500), 0.5, 0.12);
+  near("sunk share, ice", sunk(917), 0.917, 0.08);
+  near("sunk share, granite", sunk(2650), 1, 0.01);
+}
+
+TEST(thaw, "ice on a hot plate: nothing is lost on the way from ice to water and steam") {
+  Bench b({0.9f, 0.7f, 0.8f}, 0.025f);
+  int plate = b.world->addBox(b.world->addStuff(steel()), {0.45f, 0.05f, 0.4f}, {0.33f, 0.05f, 0.28f}, {}, true);
+  int block = b.world->addBox(b.world->addStuff(ice()), {0.45f, 0.255f, 0.4f}, {0.15f, 0.15f, 0.15f}, {});
+  b.world->body[plate].temperature = 973;
+  b.world->body[block].temperature = 263;
+  double was = 917 * b.world->volumeOf(block), hot = 7800 * b.world->volumeOf(plate) * 460;
+  b.run(5, 10);
+  double solid = 917 * b.world->volumeOf(block), wet = b.water->count * b.water->volumeOfDrop() * 1000, steam = b.water->boiled * b.water->volumeOfDrop() * 1000;
+  double warm = 0;
+  for (int i = 0; i < b.water->count; i++) warm += (b.water->drop[i].temperature - 273.15) * 4186 + b.water->drop[i].hidden;
+  warm *= b.water->volumeOfDrop() * 1000;
+  holds("melted, kg", was - solid > 3, was - solid);
+  near("ice + water + steam, kg", solid + wet + steam, was, 0.005);
+  double given = hot * (973 - b.world->body[plate].temperature), taken = (wet + steam) * 3.34e5 + warm + steam * (2.26e6 + 4.186e5) + was * 2100 * 10.15;
+  near("heat taken / heat given by the plate", taken / given, 1, 0.05);
+}
+
+// A slab of ice on two supports, as in the scene "Ice".
+struct Slab {
+  Bench b{{1, 0.7f, 0.8f}, 0.025f};
+  int slab;
+  double was;
+  explicit Slab(float temperature) {
+    int s = b.world->addStuff(steel());
+    for (float x : {0.18f, 0.82f}) b.world->body[b.world->addBox(s, {x, 0.1f, 0.4f}, {0.07f, 0.1f, 0.25f}, {}, true)].temperature = 273.15f;
+    slab = b.world->addCrystals(b.world->addStuff(ice()), {0.5f, 0.255f, 0.4f}, {0.34f, 0.055f, 0.24f}, 0.05f, false);
+    b.world->body[slab].temperature = temperature;
+    b.water->airTouch = 0;
+    was = 917 * b.world->volumeOf(slab);
+  }
+  void jet(float temperature) {
+    b.water->jet.on = true;
+    b.water->jet.at = {0.5f, 0.65f, 0.4f};
+    b.water->jet.velocity = {0, -2.5f, 0};
+    b.water->jet.temperature = temperature;
+  }
+  double solid() const { double v = 0; for (int i = 0; i < b.world->bodies; i++) if (b.world->body[i].alive && !b.world->body[i].fixed) v += b.world->volumeOf(i); return v * 917; }
+  double drops(int n) const { return n * b.water->volumeOfDrop() * 1000; }
+  // Is there still ice on the vertical line through the middle?
+  bool closed() const {
+    for (int i = 0; i < b.world->bodies; i++) {
+      const auto& body = b.world->body[i];
+      if (!body.alive || body.fixed || body.ball) continue;
+      for (int p = body.piece; p >= 0; p = b.world->piece[p].next)
+        for (float y = 0.15f; y < 0.4f; y += 0.004f) {
+          Vec3 q = stiff::back(body.q.matrix(), Vec3{0.5f, y, 0.4f} - body.x);
+          bool in = true;
+          for (int f = 0; f < b.world->piece[p].shape.faces; f++) in &= stiff::dot(b.world->piece[p].shape.face[f].normal, q) < b.world->piece[p].shape.face[f].distance;
+          if (in) return true;
+        }
+    }
+    return false;
+  }
+};
+TEST(hotJet, "a hot jet drills through ice") {
+  Slab s(263);
+  s.jet(368);
+  double when = -1;
+  for (int k = 0; k < 40 && when < 0; k++) { s.b.run(0.25, 20); if (!s.closed()) when = 0.25 * (k + 1); }
+  holds("seconds to go through 11 cm", when > 0, when);
+  holds("share of the slab left", s.solid() > 0.6 * s.was, s.solid() / s.was);
+}
+TEST(coldWater, "cold water freezes onto frosty ice, but only as much as the cold allows") {
+  Slab s(243);
+  s.jet(274);
+  s.b.run(6, 20);
+  double grown = s.solid() - s.was;
+  holds("ice gained, kg", grown > 0.3, grown);
+  holds("not more than the cold stored in the slab could freeze, kg", grown < s.was * 2100 * 30.15 / 3.34e5, s.was * 2100 * 30.15 / 3.34e5);
+  double poured = 3.1416 * 0.0004 * 2.5 * 6 * 1000;
+  near("water poured = ice gained + water, kg", grown + s.drops(s.b.water->count), poured, 0.02);
+}
+TEST(warmAir, "warm air thaws ice as fast as its heat flow allows") {
+  Slab s(273.15f);
+  s.b.water->airTouch = 60;
+  s.b.water->airTemperature = 353;
+  s.b.run(5, 20);
+  double area = 2 * (0.68 * 0.48 + 0.68 * 0.11 + 0.48 * 0.11) - 2 * 0.09 * 0.48, heat = area * 60 * 79.85 * 5 * 20;
+  near("melted, kg", s.was - s.solid(), heat / 3.34e5, 0.35);
+}

@@ -1,6 +1,5 @@
-import { pieceSize } from "../application/ports.ts";
 import type { Vector } from "../domain/vector.ts";
-import { add, cross, dot, scale, unit } from "../domain/vector.ts";
+import { add, cross, scale, unit } from "../domain/vector.ts";
 
 /** A viewer walking around a point. */
 export class OrbitCamera {
@@ -42,14 +41,4 @@ export class OrbitCamera {
     const [w, h] = this.spread(aspect);
     return unit(add(add(this.forward, scale(this.right, x * w)), scale(this.up, y * h)));
   }
-}
-
-/** The piece of matter closest to the viewer along the ray, if any. */
-export function pick(from: Vector, ray: Vector, count: number, data: Float32Array, reach: number): Vector | null {
-  let best = Infinity, found: Vector | null = null;
-  for (let i = 0; i < count; i++) {
-    const p: Vector = [data[i * pieceSize], data[i * pieceSize + 1], data[i * pieceSize + 2]], m = add(p, scale(from, -1)), t = dot(m, ray);
-    if (t > 0 && t < best && dot(m, m) - t * t < reach * reach) { best = t; found = p; }
-  }
-  return found;
 }

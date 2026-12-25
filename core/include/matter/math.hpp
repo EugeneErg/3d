@@ -96,6 +96,13 @@ inline real determinant(Sym3 a) {
 inline Sym3 symmetric(const Mat3& m) {
   return {m(0, 0), m(1, 1), m(2, 2), (m(0, 1) + m(1, 0)) / 2, (m(0, 2) + m(2, 0)) / 2, (m(1, 2) + m(2, 1)) / 2};
 }
+// x such that a x = b
+inline Vec3 solve(Sym3 a, Vec3 b) {
+  Vec3 p = {a.xx, a.xy, a.xz}, q = {a.xy, a.yy, a.yz}, r = {a.xz, a.yz, a.zz};
+  real d = dot(p, cross(q, r));
+  if (abs(d) < 1e-30f) return {};
+  return Vec3{dot(b, cross(q, r)), dot(p, cross(b, r)), dot(p, cross(q, b))} * (1 / d);
+}
 // f * a * transpose(f)
 inline Sym3 congruent(const Mat3& f, Sym3 a) {
   Mat3 g = f * a.full();

@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Compiles the physics core to WebAssembly. Needs clang and lld.
+# Compiles both physics cores to WebAssembly. Needs clang and lld.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-"${CLANG:-clang++}" --target=wasm32 -std=c++20 -O3 -ffast-math -msimd128 -mbulk-memory \
-  -nostdlib -fno-exceptions -fno-rtti -fvisibility=hidden \
-  -Wl,--no-entry -Wl,--strip-all -Wl,--export-dynamic \
-  -Icore/include core/src/bindings.cpp -o build/matter.wasm
+build() {
+  "${CLANG:-clang++}" --target=wasm32 -std=c++20 -O3 -ffast-math -msimd128 -mbulk-memory \
+    -nostdlib -fno-exceptions -fno-rtti -fno-threadsafe-statics -fvisibility=hidden \
+    -Wl,--no-entry -Wl,--strip-all -Wl,--export-dynamic -Wl,-z,stack-size=262144 \
+    -Icore/include "core/src/$1.cpp" -o "build/$2.wasm"
+}
+build bindings matter
+build stiff_bindings stiff

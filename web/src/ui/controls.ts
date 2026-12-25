@@ -10,6 +10,9 @@ export class Controls {
   onTap: (x: number, y: number) => void = () => {};
 
   private readonly buttons = new Map<SceneId, HTMLButtonElement>();
+  /** A tool switched on, or null when all are off. */
+  onTool: (tool: number | null) => void = () => {};
+  private readonly tools: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly status: HTMLElement;
   private frames = 60;
@@ -17,6 +20,7 @@ export class Controls {
 
   constructor(page: Document) {
     this.hint = page.querySelector("#hint")!;
+    this.tools = page.querySelector("#tools")!;
     this.status = page.querySelector("#status")!;
     const bar = page.querySelector("#scenes")!;
     for (const id of Object.keys(scenes) as SceneId[]) {
@@ -32,6 +36,21 @@ export class Controls {
   show(current: SceneId, hint: string): void {
     this.hint.textContent = hint;
     for (const [id, b] of this.buttons) b.setAttribute("aria-pressed", String(id === current));
+  }
+
+  offer(titles: readonly string[]): void {
+    this.tools.replaceChildren(...titles.map((title, n) => {
+      const b = this.tools.ownerDocument.createElement("button");
+      b.textContent = title;
+      b.setAttribute("aria-pressed", "false");
+      b.onclick = () => {
+        const on = b.getAttribute("aria-pressed") !== "true";
+        for (const other of this.tools.children) other.setAttribute("aria-pressed", "false");
+        b.setAttribute("aria-pressed", String(on));
+        this.onTool(on ? n : null);
+      };
+      return b;
+    }));
   }
 
   say(text: string): void {

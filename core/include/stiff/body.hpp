@@ -1,0 +1,68 @@
+// Bodies that keep their shape: balls (grains among them) and lumps glued of convex pieces.
+#pragma once
+#include "polyhedron.hpp"
+
+namespace stiff {
+
+// Real constants: nothing has to be softened, because sound is not simulated at all.
+struct Stuff {
+  real density = 1000, young = 1e10f;
+  real tensile = 1e30f;   // Pa
+  real friction = 0.6f, rolling = 0;
+  real bounce = 0.2f;
+  real heatCapacity = 1000, melting = 1e9f, meltingHeat = 0;
+};
+
+struct Quat {
+  real w = 1, x = 0, y = 0, z = 0;
+  Mat3 matrix() const {
+    return {{{1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)},
+             {2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)},
+             {2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)}}};
+  }
+  void turn(Vec3 a) {  // by a small rotation vector
+    Quat q = {w - (a.x * x + a.y * y + a.z * z) / 2, x + (a.x * w + a.y * z - a.z * y) / 2,
+              y + (a.y * w + a.z * x - a.x * z) / 2, z + (a.z * w + a.x * y - a.y * x) / 2};
+    real n = 1 / sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+    *this = {q.w * n, q.x * n, q.y * n, q.z * n};
+  }
+};
+inline Vec3 back(const Mat3& r, Vec3 v) { return {dot(r.column[0], v), dot(r.column[1], v), dot(r.column[2], v)}; }
+
+struct Body {
+  Vec3 x, v, w;
+  Vec3 push, twist;    // change of motion that water gives over the coming step, acts together with gravity
+  Vec3 support;        // change of speed that contacts gave over the last step
+  Quat q;
+  real inverseMass = 0;
+  Sym3 localInverse, inverseInertia;
+  real radius = 0;     // of a ball; for a lump, of the sphere around it
+  bool ball = false, alive = false, fixed = false;
+  int stuff = 0, piece = -1;  // first piece of a lump
+  int calm = 0;        // frames without motion
+  real borne = 0;      // the hardest blow it has survived, N s
+  real temperature = 293;
+  real warmed = 0;     // J taken since the last look
+  static constexpr int sleepAfter = 40;
+  bool asleep() const { return calm >= sleepAfter; }
+  Vec3 at(Vec3 r) const { return v + cross(w, r); }
+};
+
+struct Piece {
+  Polyhedron shape;     // in the frame of the lump, origin at its centre of mass
+  int body = -1, next = -1;
+  Vec3 shift;           // shape coordinate + shift = coordinate in the first uncut body: keeps the texture in place
+  Vec3 centre;
+  real volume = 0, radius = 0;
+  real melted = 0;      // m3 waiting to become water
+  real whole = 0;       // volume before it began to melt
+  bool carved = false;  // melting has opened its sides: they must be drawn and washed too
+};
+
+struct Bond {
+  int a, b;
+  Vec3 centre, normal;  // from a to b, in the frame of the lump
+  real area, distance;
+};
+
+}  // namespace stiff

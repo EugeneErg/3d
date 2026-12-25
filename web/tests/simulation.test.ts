@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MatterEngine } from "../src/application/ports.ts";
 import { Simulation } from "../src/application/simulation.ts";
-import { scenes } from "../src/domain/scene.ts";
+
+interface Empty { readonly bodies: readonly never[] }
 
 /** An engine that spends one millisecond per step of one millisecond. */
 function fake(speed: number) {
   let now = 0, passed = 0;
-  const engine: MatterEngine = {
-    open: () => {}, add: () => true, substances: () => [], pieces: () => ({ count: 0, data: new Float32Array() }),
+  const engine: MatterEngine<Empty, never> = {
+    open: () => {}, add: () => true, count: () => 0, pick: () => null,
     advance: (seconds, maxSteps) => {
       const done = Math.min(seconds, maxSteps * 1e-3);
       now += (done * 1000) / speed;
@@ -21,7 +22,7 @@ function fake(speed: number) {
 
 test("a fast device keeps real time", () => {
   const f = fake(100), s = new Simulation(f.engine, f.clock);
-  s.load(scenes.row);
+  s.load({ bodies: [] });
   for (let i = 0; i < 60; i++) s.tick(1 / 60);
   assert.ok(Math.abs(f.passed() - 1) < 1e-3);
 });

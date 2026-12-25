@@ -1,20 +1,12 @@
-import { pieceSize } from "../application/ports.ts";
-import type { Pieces } from "../application/ports.ts";
-import type { Scene } from "../domain/scene.ts";
+import type { View } from "../application/ports.ts";
+import type { SoftScene as Scene } from "../domain/scene.ts";
 import type { Substance } from "../domain/substance.ts";
 import type { Vector } from "../domain/vector.ts";
 import { add, cross, scale, unit } from "../domain/vector.ts";
 import type { Program, Target } from "./gl.ts";
 import { program, target } from "./gl.ts";
 import * as shader from "./shaders.ts";
-
-export interface View {
-  readonly position: Vector;
-  readonly forward: Vector;
-  readonly right: Vector;
-  readonly up: Vector;
-  spread(aspect: number): readonly [number, number];
-}
+import { pieceSize, type Pieces } from "./wasmEngine.ts";
 
 const sun = unit([0.45, 1, 0.55]);
 const sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
@@ -34,9 +26,7 @@ export class WebglRenderer {
   private front: Target | null = null;
   private back: Target | null = null;
 
-  constructor(canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
-    if (!gl || !gl.getExtension("EXT_color_buffer_float")) throw new Error("Нужен браузер с WebGL 2");
+  constructor(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement) {
     this.gl = gl;
     this.canvas = canvas;
     this.splat = program(gl, shader.splatVertex, shader.splatFragment);

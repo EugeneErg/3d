@@ -21,6 +21,7 @@ struct Material {
   real friction = 0;         // between broken pieces
   real viscosity = 0;        // when melted
   real grip = 0;             // dry friction against walls
+  real loss = 0;             // internal friction: how fast vibrations die out, 1/s
   // heat
   real heatCapacity = 1000;  // J/(kg K)
   real conductivity = 0;     // W/(m K)
