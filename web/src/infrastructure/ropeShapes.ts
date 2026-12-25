@@ -27,6 +27,6 @@ export function ropeShapes(picture: RopePicture): Shapes {
       }
     along += step;
   }
-  const balls = [...picture.ends.map((p) => [...p, 0.032, 1, 0, 0, 0, 1]), ...(picture.planet ? [[...picture.planet.centre, picture.planet.radius, 1, 0, 0, 0, 2]] : [])];
+  const balls = [...picture.ends.map((p) => [...p, 0.032, 1, 0, 0, 0, 1, 293]), ...(picture.planet ? [[...picture.planet.centre, picture.planet.radius, 1, 0, 0, 0, 2, 293]] : [])];
   return { corners, balls: Float32Array.from(balls.flat()), drops: new Float32Array(), dropSize: ballSize };
 }

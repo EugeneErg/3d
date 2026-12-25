@@ -42,6 +42,7 @@ vec3 surface(int look,vec3 base,vec3 rest,inout vec3 n,vec3 ray,vec3 p,bool fres
 if(look==2){float brushed=noise(rest*vec3(260.,18.,260.))*.06;vec3 r=reflect(ray,n);vec3 env=r.y>0.||dark>.5?sky(r):vec3(.42,.41,.40);return mix(shine(base+brushed,n,ray,p,.7,60.),env*base*1.5,.45);}
 if(look==3){float near=1.-smoothstep(1.,4.5,length(p-eye));vec3 g=floor(rest*700.);float pick=hash(g),tone=noise(rest*170.)*.5+noise(rest*420.)*.5;n=normalize(n+(vec3(noise(rest*500.),noise(rest*500.+31.),noise(rest*500.+57.))-.5)*(.25+.55*near));
 vec3 c=base*(.80+.30*tone);c=mix(c,vec3(.93,.88,.78),step(.86,pick)*.55*near);c=mix(c,vec3(.42,.30,.20),step(pick,.10)*.55*near);return shine(c*(1.-.45*damp),n,ray,p,.03+.35*damp*damp,14.+60.*damp);}
+if(look==1){float vein=noise(rest*300.);return shine(vec3(.80,.88,.93)*(.86+.2*vein),n,ray,p,.18,60.)+sky(reflect(ray,n))*.10;}
 if(look==6){float speck=noise(rest*900.)*.5+noise(rest*260.)*.5;float rim=pow(1.-max(dot(-ray,n),0.),3.);return shine(base*(.86+.22*speck),n,ray,p,.05,14.)+sky(reflect(ray,n))*rim*.10*open_(p,n);}
 if(look==5){float turn=sin(rest.x*420.+rest.y*3.)*.5+.5;return shine(base*(.55+.5*turn),n,ray,p,.03,10.);}
 if(look==4){float ring=noise(vec3(rest.x*3.,rest.y*60.,rest.z*60.)),fine=noise(vec3(rest.x*14.,rest.y*240.,rest.z*240.));return shine(base*(.72+.35*ring+.12*fine),n,ray,p,.06,20.);}
@@ -52,6 +53,10 @@ return shine(grain*(fresh?1.12:.96),n,ray,p,.05,12.);}`;
 
 /** Rays for mirrors: each is followed from body to body, from mirror to mirror, until it meets something that is not one. */
 const mirrors = `
+// Light that hot matter gives off by itself: Planck's law for red, green and blue.
+// Measured against a white sheet in full sun (about 1600, 1800 and 2000 W/m2 per micron), and brought to the scale of the screen.
+// A lamp lights hundreds of times weaker, the eye opens, and the same iron seems far brighter.
+vec3 glow(float t){return t<750.?vec3(0):min(vec3(1.7),pow(vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t))*(lamp>.5?200.:1.),vec3(.4545)));}
 uniform sampler2D solids;uniform int solidCount,bounces;uniform vec3 colors[16];uniform int looks[16];uniform vec3 vessel;
 vec4 cell_(int row,int k){return texelFetch(solids,ivec2(k,row),0);}
 vec3 unturn(vec4 q,vec3 v){vec3 u=-q.yzw;return v+2.*cross(u,cross(u,v)+q.x*v);}
@@ -74,8 +79,6 @@ vec3 spin(vec3 v){return v+2.*cross(turn.yzw,cross(turn.yzw,v)+turn.x*v);}
 void main(){P=place+spin(at);K=heat;N=spin(normal);R=rest;L=look;gl_Position=(looks[int(look+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
 export const solidFragment = `${camera}${light}${matter}${mirrors}
 in vec3 P,N,R;flat in float L,K;out vec4 color;uniform int traced;
-// Light that hot matter gives off by itself: Planck's law for red, green and blue.
-vec3 glow(float t){return t<750.?vec3(0):min(vec3(2.5),1.6e6*exp(-14388./(vec3(.61,.55,.465)*t))*vec3(1.,1.68,3.9));}
 void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
@@ -118,9 +121,9 @@ vec3 h=normalize(toward(P)-ray);color=vec4(mix(inside,sky(reflect(ray,n)),fresne
 
 /** Broken crumbs: the same small stone, turned and scaled. */
 export const crumbVertex = `${camera}
-layout(location=0) in vec3 corner;layout(location=1) in vec3 normal;layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;
+layout(location=0) in vec3 corner;layout(location=1) in vec3 normal;layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;layout(location=5) in float heat;
 out vec3 P,N,R;flat out float L,K;vec3 spin(vec3 v){vec3 q=turn.yzw;return v+2.*cross(q,cross(q,v)+turn.x*v);}
-void main(){K=293.;R=corner*ball.w+float(gl_InstanceID%97)*.37;P=ball.xyz+spin(corner)*ball.w*1.12;N=spin(normal);L=look+.5;gl_Position=project(P);}`;
+void main(){K=heat;R=corner*ball.w+float(gl_InstanceID%97)*.37;P=ball.xyz+spin(corner)*ball.w*1.12;N=spin(normal);L=look+.5;gl_Position=project(P);}`;
 
 /** The vessel: four sheets of hardened glass without a lid. Each throws back a part of the light (Fresnel, both faces); at the
  *  borders one looks along the sheet, and there glass is green with iron. */
@@ -137,14 +140,14 @@ void main(){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);col
 
 /** A true sphere, drawn on a ball of triangles just around it: the triangles tell the depth, so the video card can skip what is hidden before it is painted. */
 export const sphereVertex = `${camera}
-layout(location=0) in vec3 at;layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;out vec3 P;flat out vec4 B,T;flat out float L;
-void main(){B=ball;T=turn;L=look;P=ball.xyz+at*ball.w;gl_Position=project(P);}`;
+layout(location=0) in vec3 at;layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;layout(location=5) in float heat;out vec3 P;flat out vec4 B,T;flat out float L,K;
+void main(){K=heat;B=ball;T=turn;L=look;P=ball.xyz+at*ball.w;gl_Position=project(P);}`;
 export const sphereFragment = `${camera}${light}${matter}${mirrors}
-in vec3 P;flat in vec4 B,T;flat in float L;out vec4 color;
+in vec3 P;flat in vec4 B,T;flat in float L,K;out vec4 color;
 vec3 unspin(vec3 v){vec3 q=-T.yzw;return v+2.*cross(q,cross(q,v)+T.x*v);}
 void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;
 if(hidden(o+d*(-b-sqrt(h))))discard;vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;if(plain>.5){color=vec4(1);return;}
-int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),1);}`;
+int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Sand: every computed grain is shown as a handful of finer ones, which move and turn with it. */
 export const sandVertex = `${camera}
@@ -197,11 +200,22 @@ in vec3 P,N,R;flat in float L,K;void main(){if(hidden(P))discard;}`;
 export const toneFragment = `uniform vec3 tone;out vec4 color;void main(){color=vec4(tone,1);}`;
 
 /**
- * Floor, sky and walls as a mirror shows them: painted on the mirror itself and without a depth of their own. A shader that writes
- * depth is run for every pixel before the card learns that the pixel belongs to another window.
+ * Floor, sky and walls without a depth of their own, painted last. A shader that writes depth is run for every pixel before the
+ * card learns whether the pixel is seen; without it only what is seen is computed. The floor tells its depth apart, as a sheet.
  */
+const depthless = (fragment: string) => fragment.replace(/gl_FragDepth=[^;]*;/g, "");
+export const farGroundFragment = depthless(groundFragment);
+export const farPaneFragment = depthless(paneFragment);
+export const floorVertex = `${camera}
+out vec3 P;void main(){P=vec3(gl_VertexID==1?300.:-100.,0,gl_VertexID==2?300.:-100.);gl_Position=project(P);}`;
+export const floorFragment = `${camera}
+in vec3 P;void main(){if(hidden(P))discard;}`;
+/** The same as a mirror shows them: painted on the mirror itself. */
 export const windowVertex = `${camera}
 layout(location=0) in vec3 at;out vec3 W;void main(){W=at;gl_Position=project(at);}`;
-const onGlass = (fragment: string) => fragment.replace("in vec2 at;", "in vec3 W;").replace("normalize(right*at.x*spread.x+up*at.y*spread.y+forward)", "normalize(W-eye)").replace(/gl_FragDepth=[^;]*;/g, "");
+const onGlass = (fragment: string) => depthless(fragment).replace("in vec2 at;", "in vec3 W;").replace("normalize(right*at.x*spread.x+up*at.y*spread.y+forward)", "normalize(W-eye)");
 export const windowGroundFragment = onGlass(groundFragment);
 export const windowPaneFragment = onGlass(paneFragment);
+
+/** For shadows only the depth is wanted: nothing is computed about colour. */
+export const depthFragment = `void main(){}`;

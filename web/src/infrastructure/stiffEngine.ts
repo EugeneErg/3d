@@ -18,6 +18,8 @@ interface Core {
   addBall(stuff: number, ...rest: number[]): number;
   addGrains(stuff: number, ...rest: number[]): number;
   addIce(stuff: number, ...rest: number[]): number;
+  addIceBall(stuff: number, ...rest: number[]): number;
+  bathe(temperature: number): void;
   freezeAll(degrees: number): void;
   setJet(on: number, ...rest: number[]): void;
   setAir(temperature: number, touch: number): void;
@@ -86,7 +88,7 @@ export interface Block {
   readonly turn: readonly [w: number, x: number, y: number, z: number];
   readonly stuff: number;
 }
-export const cornerSize = 11, ballSize = 9;
+export const cornerSize = 11, ballSize = 10;
 /** 48 fours: see drawSolids in the core. */
 export const solidSize = 192;
 
@@ -94,7 +96,7 @@ const never = 1e30;
 /** The order of the fields of `Stuff` in core/include/stiff/body.hpp. */
 const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
-  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never,
+  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -107,6 +109,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   private tool: Tool | null = null;
   private aimed = false;
   private watery = false;
+  private airless = false;
 
   private constructor(core: Core) {
     this.core = core;
@@ -121,6 +124,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   open(scene: StiffScene): void {
     this.known.clear();
     this.vessel = scene.vessel;
+    this.airless = scene.space ?? false;
     this.target = scale(scene.vessel, 0.5);
     if (!this.core.open(...scene.vessel, scene.waterCell ?? 0, scene.heatPace)) throw new Error(`Сцена «${scene.title}» не помещается в сетку`);
     this.core.setWalls(Number(!scene.space));
@@ -139,7 +143,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       case "box":
         if (body.stuff.thaws) return this.core.addIce(stuff, ...centre, ...shape.half, Math.min(0, temperature - (body.stuff.melting ?? temperature)), Number(body.fixed ?? false)) >= 0;
         return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
-      case "ball": return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
+      case "ball":
+        if (body.stuff.thaws) return this.core.addIceBall(stuff, ...centre, shape.radius, ...velocity, Math.min(0, temperature - (body.stuff.melting ?? temperature))) >= 0;
+        return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
       case "softBox": return this.core.addSoft(stuff, ...centre, ...shape.half, shape.spacing, ...velocity) >= 0;
       case "softBall": return this.core.addSoft(stuff, ...centre, shape.radius, 0, 0, shape.spacing, ...velocity) >= 0;
       case "rod": return this.core.addRod(stuff, ...centre, ...shape.half, ...velocity, temperature) >= 0;
@@ -149,10 +155,11 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   }
 
   use(tool: Tool | null): void {
+    if (tool?.freeze !== undefined) { this.core.freezeAll(tool.freeze); return; }
+    if (tool?.bath !== undefined) { this.core.bathe(tool.bath); return; }
     this.tool = tool;
     this.aimed = false;
-    if (tool?.freeze !== undefined) this.core.freezeAll(tool.freeze);
-    this.core.setAir(tool?.air?.temperature ?? 293, tool?.air?.touch ?? 10);
+    this.core.setAir(tool?.air?.temperature ?? 293, tool?.air?.touch ?? (this.airless ? 0 : 10));
     this.point();
   }
   aim(at: Vector, along: Vector): void {
@@ -199,6 +206,15 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
         const t = meets(o, d, ice.corners, i * 6, 6);
         if (t < best) best = t;
       }
+    }
+    // The surface of water, and the floor under everything.
+    if (this.watery) {
+      const { corners: skin } = this.surface()!;
+      for (let i = 0; i < skin.length; i += 18) { const t = meets(from, ray, skin, i, 6); if (t < best) best = t; }
+    }
+    if (best === Infinity && !this.airless && ray[1] < 0) {
+      const t = -from[1] / ray[1], x = from[0] + ray[0] * t, z = from[2] + ray[2] * t;
+      if (x > 0 && z > 0 && x < this.vessel[0] && z < this.vessel[2]) best = t;
     }
     return best < Infinity ? [from[0] + ray[0] * best, from[1] + ray[1] * best, from[2] + ray[2] * best] : null;
   }

@@ -104,6 +104,12 @@ class Frozen {
     to.changed = true;
     lump[l] = to;
   }
+  // Mean temperature, degrees below melting.
+  real chill(int l) const {
+    real mass = 0, sum = 0;
+    for (int e = lump[l].first; e < lump[l].first + lump[l].total; e++) mass += fill[e], sum += fill[e] * warm[e];
+    return mass > 0 ? sum / mass : real(0);
+  }
   real volume(int l) const {
     real v = 0;
     for (int e = lump[l].first; e < lump[l].first + lump[l].total; e++) v += fill[e];

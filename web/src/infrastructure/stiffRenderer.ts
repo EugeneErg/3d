@@ -51,7 +51,7 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "windowGround" | "windowPane", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
   private readonly cornerBuffer: WebGLBuffer;
   private readonly silverBuffer: WebGLBuffer;
   private readonly roundBuffer: WebGLBuffer;
@@ -85,9 +85,10 @@ export class StiffRenderer {
       solid: make(shader.solidVertex, shader.solidFragment), clearShadow: make(shader.solidVertex, shader.clearShadowFragment),
       clearFront: make(shader.solidVertex, shader.clearFrontFragment), clearBack: make(shader.solidVertex, shader.clearBackFragment), clear: make(shader.solidVertex, shader.clearFragment), crumb: make(shader.crumbVertex, shader.solidFragment),
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
-      ground: make(shader.screenVertex, shader.groundFragment), pane: make(shader.screenVertex, shader.paneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
+      ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
       drops: make(shader.screenVertex, shader.dropsFragment), mark: make(shader.solidVertex, shader.markFragment), tone: make(shader.screenVertex, shader.toneFragment),
-      windowGround: make(shader.windowVertex, shader.windowGroundFragment), windowPane: make(shader.windowVertex, shader.windowPaneFragment),
+      windowGround: make(shader.windowVertex, shader.windowGroundFragment), windowPane: make(shader.windowVertex, shader.windowPaneFragment), floor: make(shader.floorVertex, shader.floorFragment),
+      solidDepth: make(shader.solidVertex, shader.depthFragment), crumbDepth: make(shader.crumbVertex, shader.depthFragment),
     };
     [this.cornerBuffer, this.ballBuffer, this.dropBuffer, this.stoneBuffer, this.silverBuffer, this.roundBuffer] = Array.from({ length: 6 }, () => gl.createBuffer()!) as [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stoneBuffer);
@@ -214,15 +215,15 @@ export class StiffRenderer {
       if (!clear && shapes.dune) for (const block of shapes.dune.blocks) this.skin(p, this.duneSkin.buffer, block);
     };
     const matter = (from: Lookout | null) => {
-      facets(programs.solid, from, false);
+      facets(from ? programs.solidDepth : programs.solid, from, false);
       if (from === fromSun && anyClear) facets(programs.clearShadow, from, true);
       if (groups.crumbs[1]) {
-        setup(programs.crumb, from);
+        setup(from ? programs.crumbDepth : programs.crumb, from);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.stoneBuffer);
         this.attributes([[0, 3], [1, 3]], 6, 0, 0);
         this.ballAttributes(groups.crumbs[0]);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 60, groups.crumbs[1]);
-        this.release(5);
+        this.release(6);
       }
       if (groups.big[1]) {
         setup(programs.sphere, from);
@@ -230,14 +231,14 @@ export class StiffRenderer {
         this.attributes([[0, 3]], 3, 0, 0);
         this.ballAttributes(groups.big[0]);
         gl.drawArraysInstanced(gl.TRIANGLES, 0, round.length / 3, groups.big[1]);
-        this.release(5);
+        this.release(6);
       }
       if (groups.sand[1]) {
         setup(programs.sand, from);
         gl.uniform1f(programs.sand.at("share"), from ? 0.6 : 0.3);
         this.ballAttributes(groups.sand[0]);
         gl.drawArraysInstanced(gl.POINTS, 0, from ? 3 : finePerGrain, groups.sand[1]);
-        this.release(5);
+        this.release(6);
       }
     };
 
@@ -262,6 +263,16 @@ export class StiffRenderer {
       gl.scissor(left, low, Math.min(width, Math.ceil((x1 + 1) / 2 * width) + 2) - left, Math.min(height, Math.ceil((y1 + 1) / 2 * height) + 2) - low);
     };
     const blend = (on: boolean) => { if (on) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND); };
+    // A picture painted on a mirror itself, at the greatest depth.
+    const onGlass = (p: Program, first: number, count: number) => {
+      setup(p, null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
+      this.attributes([[0, 3]], cornerSize, 0, 0);
+      gl.depthRange(1, 1);
+      gl.drawArrays(gl.TRIANGLES, first, count);
+      gl.depthRange(0, 1);
+      this.release(1);
+    };
     const only = (r: Region) => { gl.stencilFunc(gl.EQUAL, windows.indexOf(r), 0x7f); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); };
     const faces = (list: readonly number[]) => {
       setup(programs.mark, null);
@@ -278,38 +289,31 @@ export class StiffRenderer {
     for (const r of windows) {
       enter(r);
       only(r);
-      gl.depthFunc(gl.ALWAYS);  // the picture begins anew in this window
-      // On the glass itself nothing is painted in vain; only water and ice need to know how far the floor is.
-      if (r.depth && !(r.depth < 3 && (anyClear || wet))) {
+      if (r.depth) {  // the picture begins anew in this window
         const { first, count } = mirrors[r.mirror]!;
-        const glass = (p: Program) => {
-          setup(p, null);
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
-          this.attributes([[0, 3]], cornerSize, 0, 0);
-          gl.drawArrays(gl.TRIANGLES, first, count);
-          this.release(1);
-        };
-        gl.depthRange(1, 1);
-        glass(programs.windowGround);
+        gl.colorMask(false, false, false, false);
+        gl.depthFunc(gl.ALWAYS);
+        onGlass(programs.windowGround, first, count);
+        gl.colorMask(true, true, true, true);
+        gl.depthFunc(gl.LEQUAL);
+      }
+      matter(null);
+      // Sky, floor and the far walls of the vessel come last, so nothing is computed under what hides them.
+      const behind = (screen: Program, glass: Program) => {
         gl.depthMask(false);
-        if (!scene.space) { blend(true); glass(programs.windowPane); blend(false); }
+        if (r.depth) { const { first, count } = mirrors[r.mirror]!; onGlass(glass, first, count); }
+        else { gl.depthRange(1, 1); setup(screen, null); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthRange(0, 1); }
         gl.depthMask(true);
-        gl.depthRange(0, 1);
-        gl.depthFunc(gl.LEQUAL);
-        matter(null);
-      } else {
-        setup(programs.ground, null);
+      };
+      behind(programs.ground, programs.windowGround);
+      if (!scene.space) {
+        blend(true);
+        behind(programs.pane, programs.windowPane);
+        blend(false);
+        gl.colorMask(false, false, false, false);
+        setup(programs.floor, null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.depthFunc(gl.LEQUAL);
-        matter(null);
-        if (!scene.space) {  // the far walls of the vessel
-          setup(programs.pane, null);
-          blend(true);
-          gl.depthMask(false);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
-          gl.depthMask(true);
-          blend(false);
-        }
+        gl.colorMask(true, true, true, true);
       }
       // Pixels where a mirror is seen pass to its window: first they are marked, while depth still tells what is in front.
       gl.colorMask(false, false, false, false);
@@ -498,7 +502,7 @@ export class StiffRenderer {
   private ballAttributes(first: number): void {
     const { gl } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ballBuffer);
-    this.attributes([[2, 4], [3, 4], [4, 1]], ballSize, first, 1);
+    this.attributes([[2, 4], [3, 4], [4, 1], [5, 1]], ballSize, first, 1);
   }
   private attributes(list: readonly (readonly [index: number, size: number])[], stride: number, first: number, divisor: number): void {
     const { gl } = this;

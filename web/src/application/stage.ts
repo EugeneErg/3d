@@ -11,18 +11,19 @@ export interface Parts<Scene, Body, Tool> {
   readonly clock: Stopwatch;
   readonly stepsPerSlice: number;
   readonly ball: { readonly radius: number; readonly speed: number };
-  makeBall(centre: Vector, radius: number, velocity: Vector): Body;
+  makeBall(centre: Vector, radius: number, velocity: Vector, tool: Tool | null): Body;
   draw(scene: Scene, view: View): void;
 }
 
-export function stage<Scene extends AnyScene & { readonly bodies: readonly Body[] }, Body, Tool extends { readonly title: string; readonly jet?: object; readonly wind?: object }>(scene: Scene, parts: Parts<Scene, Body, Tool>): Stage {
-  const { engine, ball } = parts, simulation = new Simulation<Scene, Body>(engine, parts.clock, 24, parts.stepsPerSlice);
+export function stage<Scene extends AnyScene & { readonly bodies: readonly Body[] }, Body, Tool extends { readonly title: string; readonly jet?: object; readonly wind?: object; readonly freeze?: number; readonly bath?: number; readonly ball?: { readonly radius: number; readonly speed: number } }>(scene: Scene, parts: Parts<Scene, Body, Tool>): Stage {
+  const { engine } = parts, simulation = new Simulation<Scene, Body>(engine, parts.clock, 24, parts.stepsPerSlice);
   let tool: Tool | null = null;
   return {
     tools: parts.tools,
     use: (n) => {
-      tool = n === null ? null : parts.tools[n]!;
-      parts.hands?.use(tool);
+      const next = n === null ? null : parts.tools[n]!;
+      parts.hands?.use(next);
+      if (next?.freeze === undefined && next?.bath === undefined) tool = next;  // a wish is over at once, what was on stays on
     },
     get pace() { return simulation.pace; },
     load: () => simulation.load(scene),
@@ -33,9 +34,9 @@ export function stage<Scene extends AnyScene & { readonly bodies: readonly Body[
       const hit = engine.pick(from, ray);
       if (!hit) return true;
       if (tool?.jet || tool?.wind) { parts.hands?.aim(hit, ray); return true; }
-      const start = add(hit, scale(ray, -0.45));
+      const ball = tool?.ball ?? parts.ball, start = add(hit, scale(ray, -0.45));
       const inside = start.map((v, a) => Math.min(scene.vessel[a]! - ball.radius - 0.01, Math.max(ball.radius + 0.01, v))) as unknown as Vector;
-      return engine.add(parts.makeBall(inside, ball.radius, scale(ray, ball.speed)));
+      return engine.add(parts.makeBall(inside, ball.radius, scale(ray, ball.speed), tool));
     },
     draw: (view) => parts.draw(scene, view),
   };

@@ -16,6 +16,7 @@ struct Stuff {
   real conductivity = 2;  // W/(m K)
   real poisson = 0;        // share of stretch that returns as thinning; needed only by matter that bends visibly
   real toughness = 1e30f;  // what holds the tip of a crack, Pa m^(1/2)
+  real hardness = 1e30f;   // Pa: pressed harder than this at one spot, it is crushed there
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {

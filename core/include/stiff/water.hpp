@@ -32,6 +32,7 @@ class Water {
   // Air around: its temperature and how well it passes heat, W/(m2 K). Still air 10, a hot fan about 60.
   real airTemperature = 293, airTouch = 10;
   int ice = -1;  // the substance that water turns into
+  bool radiates = true;  // off only where a check has to follow all heat
   bool drain = false;  // the floor is a grate
   int most = maxDrops;  // the jet stops when the vessel holds so many
   bool asleep = false;  // still water is a finished answer: nothing to compute until something touches it
@@ -764,7 +765,7 @@ class Water {
             int e = at(i, j, k), c[3] = {i, j, k};
             before[a][e] = speed[a][e];
             ease[a][e] = gape[a][e] = 1;
-            moved_[a][e] = 0;
+            moved_[a][e] = gives[a][e] = 0;
             if (c[a] == 0 || c[a] == n[a]) { ease[a][e] = speed[a][e] = 0; continue; }
             real f = cover[a][e];
             if (f <= real(1e-3)) continue;
@@ -780,10 +781,12 @@ class Water {
               moved_[a][e] = u * (1 - gape[a][e]);
               continue;
             }
-            real heavy = w.stuff[body.stuff].density / density * f, wet = weight[a][e] > 0 ? 1 - f : 0;
-            if (weight[a][e] <= 0) before[a][e] = u;
-            speed[a][e] = (heavy * u + wet * speed[a][e]) / (heavy + wet);
-            ease[a][e] = 1 / max(heavy + 1 - f, real(0.12));
+            // The same beside a body that can move, only its part of the face moves with it: water does not stick to it, and the
+            // lighter the body, the more its part gives way to pressure.
+            gape[a][e] = f > real(0.95) ? 0 : 1 - f;
+            if (gape[a][e] <= 0 || weight[a][e] <= 0) speed[a][e] = u;
+            moved_[a][e] = u * (1 - gape[a][e]);
+            gives[a][e] = (1 - gape[a][e]) * min(density / w.stuff[body.stuff].density, 8);
           }
     // A cell whose centre is above the surface holds no pressure: its drops fly freely. Films on something solid are kept.
     for (int i = 0; i < total; i++) thin_[i] = sheetOf[i] > 0, sheetOf[i] = 0;
@@ -850,7 +853,7 @@ class Water {
         ease[a][e] /= deep <= 0 ? real(0.1) : clamp(deep / (deep + max(high, 0)), real(0.1), 1);
       }
     auto through_ = [&](int a, int e) { return speed[a][e] * gape[a][e] + moved_[a][e]; };
-    for (int a = 0; a < 3; a++) for (int i = 0; i < total; i++) ease[a][i] *= gape[a][i];
+    for (int a = 0; a < 3; a++) for (int i = 0; i < total; i++) ease[a][i] *= gape[a][i] + gives[a][i];
     solve(pressure, real(0.002) * sqrt(length(w.gravity.at(w.size * real(0.5))) * cell), [&](int e) {
       return -(through_(0, e + s[0]) - through_(0, e) + through_(1, e + s[1]) - through_(1, e) + through_(2, e + s[2]) - through_(2, e));
     }, steep);
@@ -859,7 +862,8 @@ class Water {
         int e = at(i, j, k), o = e - s[a];
         if (!kind[e] && !kind[o]) continue;
         real push = pressure[e] - pressure[o];
-        if (gape[a][e] > 0) speed[a][e] -= ease[a][e] / gape[a][e] * push;
+        const real part = gape[a][e] + gives[a][e];
+        if (part > 0) speed[a][e] -= ease[a][e] / part * push * (gape[a][e] > 0 ? real(1) : gives[a][e]);
         real f = cover[a][e];
         if (f <= real(1e-3)) continue;
         Body& body = w.body[coverBy[a][e]];
@@ -885,6 +889,17 @@ class Water {
       }
     for (int b = 0; b < w.bodies; b++) {
       Body& body = w.body[b];
+      // The wake behind the corners of a turning body is finer than the grid. A box that turns throws water about at its edges:
+      // torque of drag ~ rho Cd (w r)^2 S r against its own inertia gives dw/dt = -k w^2, k about half the ratio of densities.
+      if (body.alive && body.inverseMass > 0 && !body.ball) {
+        const real wet_ = min(length(body.push) / (length(g) * dt + real(1e-9)), 1), turn_ = length(body.w);
+        // What floats also sends out waves as it bobs, far lower than a cell: its bobbing and rocking lose about half of their
+        // speed in every swing (a damping ratio of about 0.2, a usual one for ships and boards).
+        const real waves = w.stuff[body.stuff].density < density ? wet_ : real(0);
+        body.w = body.w * (1 / (1 + (real(0.5) * density / w.stuff[body.stuff].density * turn_ * wet_ + 4 * waves) * dt));
+        const Vec3 upward = g * (1 / (length(g) + real(1e-9)));
+        body.v = body.v - upward * (dot(body.v, upward) * (4 * waves * dt) / (1 + 4 * waves * dt));
+      }
       real held = length(body.support), carried = length(body.push);
       if (carried > held && body.calm > World::floatCalm) body.calm = World::floatCalm;
     }
@@ -1067,14 +1082,14 @@ class Water {
           }
           if (icyBody(w, owner[dry])) continue;
           // the faster water runs along a wall, the more heat it passes: from hundreds in still water to ten thousand under a jet
-          real q = min(through(w, dry, wash(rush[wet])) * area * slant(dry, a, 1) * dt, amount[wet] * piece / 6) * (warmth[wet] - w.body[owner[dry]].temperature);
+          real q = min(through(w, dry, boil(wash(rush[wet]), w.body[owner[dry]].temperature)) * area * slant(dry, a, 1) * dt, amount[wet] * piece / 6) * (warmth[wet] - w.body[owner[dry]].temperature);
           gain[wet] -= q;
           warm(w, owner[dry], q);
           continue;
         }
         if ((owner[e] == none) != (owner[o] == none)) {
           int body = owner[e] == none ? o : e, air = body == e ? o : e;
-          if (!icyBody(w, owner[body]) && distance[air] > 0 && (nearBody[air] == owner[body] || distance[air] > cell)) blown[owner[body]] += through(w, body, airTouch) * area * slant(body, a, 1) * dt;
+          if (!icyBody(w, owner[body]) && distance[air] > 0 && (nearBody[air] == owner[body] || distance[air] > cell)) blown[owner[body]] += through(w, body, airTouch + glow_(w.body[owner[body]].temperature)) * area * slant(body, a, 1) * dt;
         }
         // Two bodies meet through a gap thinner than a cell: the body nearest to either centre is known.
         int p = nearBody[e], q = nearBody[o];
@@ -1086,7 +1101,7 @@ class Water {
     // Drops and a thin piece of a body in the same cell.
     for (int e = 0; e < total; e++) {
       if (amount[e] <= 0 || owner[e] == none || icyBody(w, owner[e])) continue;
-      real q = min(through(w, e, wash(rush[e])) * area * dt, amount[e] * piece / 6) * (warmth[e] - w.body[owner[e]].temperature);
+      real q = min(through(w, e, boil(wash(rush[e]), w.body[owner[e]].temperature)) * area * dt, amount[e] * piece / 6) * (warmth[e] - w.body[owner[e]].temperature);
       gain[e] -= q;
       warm(w, owner[e], q);
     }
@@ -1134,10 +1149,23 @@ class Water {
     return false;
   }
   static real wash(real speed) { return min(500 + 4000 * speed, 15000); }
+  // Water at a wall hotter than boiling: bubbles carry heat off fast, up to about 30 degrees above, but from about 150 the wall
+  // wraps itself in steam, and that lets little through (Nukiyama 1934; the numbers are round ones for water).
+  real boil(real touch, real wall) const {
+    const real over = wall - boiling;
+    if (over <= 0) return touch;
+    if (over < 30) return touch + 1000 * over;
+    const real t = min((over - 30) / 120, 1);
+    return exp(log(touch + 30000) * (1 - t) + log(real(250) + glow_(wall)) * t);
+  }
+  // Heat radiated beyond what a thing at room temperature does, as a transfer coefficient, W/(m2 K); 0.8 of a black body.
+  real glow_(real t) const { if (!radiates) return 0; const real a = real(293); return t > a ? real(4.5e-8) * ((t * t + a * a) * (t + a) - 4 * a * a * a) : real(0); }
   // Heat reaches the inside of a body through its own thickness: half of it over the conductivity when heat only passes
   // through, a third of that when the body itself soaks it up (both are exact for a plate).
   real through(const World& w, int e, real touch) const {
+    if (touch <= 0) return 0;
     const int p = ownPiece[e], b = nearBody[e];
+    if (b >= 0 && w.body[b].alive && w.body[b].ball) return 1 / (1 / touch + w.body[b].radius / (5 * w.stuff[w.body[b].stuff].conductivity));  // from the heart of a ball to its skin
     if (p < 0 || b < 0 || !w.body[b].alive) return touch;
     return 1 / (1 / touch + inside[p] * (real(1) / 3 + passing[b] * real(2) / 3));
   }
@@ -1282,11 +1310,29 @@ class Water {
       const Vec3 y = (back(r, drop[i].x - body.x) - l.corner) * (1 / l.h) - Vec3{1, 1, 1} * real(0.5);
       // Where water fills the space, it touches ice everywhere; a lone drop touches as much as it covers.
       const int q = cellOf(drop[i].x);
-      const real reach = crowd[q] > real(0.6) * perCell * clamp(real(0.5) + distance[q] / cell, real(0.2), 1) ? cell / 2 * real(0.87) / l.h : max(radiusOf(drop[i].share) * real(1.4) / l.h, real(0.75));
+      const bool filled = crowd[q] > real(0.6) * perCell * clamp(real(0.5) + distance[q] / cell, real(0.2), 1);
+      real reach = filled ? cell / 2 * real(0.87) / l.h : max(radiusOf(drop[i].share) * real(1.4) / l.h, real(0.75));
       int lo[3], hi[3];
-      bool out = false;
-      for (int a = 0; a < 3; a++) { lo[a] = int(max(y[a] - reach + 1, 0)); hi[a] = int(min(y[a] + reach + 1, real(l.n[a])) ) - 1; out |= y[a] + reach < 0 || lo[a] > hi[a]; }
-      if (out) continue;
+      auto around = [&] {
+        bool in = true;
+        for (int a = 0; a < 3; a++) { lo[a] = int(max(y[a] - reach + 1, 0)); hi[a] = int(min(y[a] + reach + 1, real(l.n[a])) ) - 1; in &= y[a] + reach >= 0 && lo[a] <= hi[a]; }
+        return in;
+      };
+      if (!around()) continue;
+      if (!filled) {
+        // Water wets ice and spreads over it. A drop that touches lies as a film, as wide as its volume makes at the thickness
+        // water has here, and gives its heat to all of that, not to a spot of its own size.
+        bool touches = false;
+        for (int k = lo[2]; k <= hi[2]; k++) for (int j = lo[1]; j <= hi[1]; j++) for (int p = lo[0]; p <= hi[0]; p++) {
+          const Vec3 d = Vec3{real(p), real(j), real(k)} - y;
+          touches |= dot(d, d) < reach * reach && w.frozen.fill[l.at(p, j, k)] > real(0.4);
+        }
+        if (touches) {
+          const real thick = max(crowd[q] / perCell * cell, real(0.001));
+          reach = max(reach, min(sqrt(drop[i].share * volumeOfDrop() / (real(3.1416) * thick)), cell * real(0.87)) / l.h);
+          around();
+        }
+      }
       for (int k = lo[2]; k <= hi[2]; k++) for (int j = lo[1]; j <= hi[1]; j++) for (int p = lo[0]; p <= hi[0]; p++) {
         const Vec3 d = Vec3{real(p), real(j), real(k)} - y;
         const real far = dot(d, d);
@@ -1528,6 +1574,11 @@ class Water {
  public:
   // All the heat is taken away at once: the water becomes ice in the very shape its surface has, only a twelfth larger, as ice is.
   // Where the heat goes is not asked: this is a wish, not a process. Ice that is already there is taken into the same block.
+  // Another wish: all water at once gets this temperature.
+  void bathe(real t) {
+    for (int i = 0; i < count; i++) drop[i].temperature = clamp(t, freezing + real(0.05), boiling), drop[i].hidden = 0;
+    asleep = false;
+  }
   void freezeAll(World& w, real degrees) {
     if (ice < 0 || !n[0] || !count) return;
     drawBodies(w);
@@ -1587,6 +1638,7 @@ class Water {
   int owner[maxCells], nearBody[maxCells], ownPiece[maxCells], coverBy[3][maxCells], list[maxCells];
   unsigned char kind[maxCells];  // 0 air, 1 water, 2 body in water
   real distance[maxCells], cover[3][maxCells], speed[3][maxCells], before[3][maxCells], weight[3][maxCells], ease[3][maxCells];
+  real gives[3][maxCells];  // how readily the part taken by a body yields to pressure, against water
   real gape[3][maxCells], moved_[3][maxCells];  // share of a face that immovable things leave to water, and what they carry through it themselves
   real crowd[maxCells], excess[maxCells], pressure[maxCells], warmth[maxCells], amount[maxCells], gain[maxCells];
   bool thin_[maxCells];

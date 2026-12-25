@@ -81,7 +81,7 @@ class World {
     return i;
   }
   // A box of ice made of small cells.
-  int addIce(int material, Vec3 at, Vec3 half, real h, real degrees, bool fixed) {
+  int addIce(int material, Vec3 at, Vec3 half, real h, real degrees, bool fixed, bool round = false) {
     int n[3];
     Vec3 corner;
     for (int a = 0; a < 3; a++) n[a] = int(2 * half[a] / h + real(0.999)) + 4, corner[a] = -real(n[a]) * h / 2;
@@ -94,6 +94,7 @@ class World {
       const Vec3 c = o.middle(x, j, k);
       real share = 1;
       for (int a = 0; a < 3; a++) share *= clamp((half[a] - abs(c[a])) / h + real(0.5), 0, 1);
+      if (round) share = clamp((half.x - length(c)) / h + real(0.5), 0, 1);
       frozen.fill[o.at(x, j, k)] = share;
       frozen.warm[o.at(x, j, k)] = degrees;
     }
@@ -268,6 +269,7 @@ class World {
       if (b.lump >= 0) { if (strucks < maxStrucks) struck[strucks++] = {back(b.q.matrix(), heat_[i].at - b.x), heat_[i].joules, heat_[i].body}; }  // warmed where it was struck
       else b.temperature += heat_[i].joules / (stuff[b.stuff].density * volumeOf(heat_[i].body) * stuff[b.stuff].heatCapacity);
     }
+    pit();
     settle(dt);
     if (dune.here()) sift();
   }
@@ -1269,6 +1271,29 @@ const Vec3 u = a.v - b.v;
     return real(2.87) * exp(log(k) / 5);
   }
 
+  // Small pieces have only small flaws and are stronger, as the root of size (Griffith 1921); strength is given for 10 cm.
+  static real finer(real volume) { return clamp(exp(log(volume * 1000) * real(-0.16667)), 1, 3); }
+  // How far a crack runs under a blow.
+  real crackOf(real force, int s) const {
+    const real q = real(0.05) * force / stuff[s].toughness;
+    return q > real(1e-9) ? exp(log(q) * real(0.6667)) : real(0);
+  }
+  // A soft brittle body is crushed where it is struck, and that bounds the force: the energy of the blow E goes into a dent of
+  // volume E / p under a tip of radius R, and p times its area is 2 sqrt(pi R p E). Without this every small splinter of ice
+  // struck the floor like steel and broke again and again.
+  real crush(const Contact& c) const {
+    const Body& a = body[c.a];
+    real p = stuff[a.stuff].hardness, tip = a.ball ? a.radius : real(0.2) * a.radius;
+    if (c.b >= 0) {
+      const Body& b = body[c.b];
+      p = min(p, stuff[b.stuff].hardness);
+      const real other = b.ball ? b.radius : real(0.2) * b.radius;
+      tip = a.ball != b.ball ? (a.ball ? tip : other) : min(tip, other);
+    }
+    if (p > real(1e29)) return 1e30f;
+    return 2 * sqrt(real(3.1416) * tip * p * c.total * max(c.approach, 0) / 2);
+  }
+
   // The hardest blow of this moment that some body does not bear.
   bool findBlow(real dt) {
     target = -1;
@@ -1288,9 +1313,13 @@ const Vec3 u = a.v - b.v;
       if (worst[b].contact < 0) continue;
       const Contact& c = contact[worst[b].contact];
       real time = min(blowTime(c), dt), force = real(1.57) * c.total / time, v = volumeOf(b);
+      const real bears_ = crush(c);
+      if (force > bears_) force = bears_, time = min(real(1.57) * c.total / force, dt);
       // A slab of this volume and length cannot be stressed more than about this.
       real length_ = 2 * body[b].radius, section = v / length_, arm = max(length_ - real(1.3) * sqrt(section), 0), estimate = force * (1 / section + real(1.5) * arm / (section * sqrt(section)));
-      real excess = estimate / stuff[body[b].stuff].tensile;
+      real excess = estimate / (stuff[body[b].stuff].tensile * finer(v));
+      // A crack long enough to run through also breaks it (see breakIce).
+      if (body[b].lump >= 0) excess = max(excess, crackOf(force, body[b].stuff) / (real(0.35) * exp(log(v) / 3)));
       if (debug) debug(excess, c.total, time);
       if (c.total <= body[b].borne * real(1.1)) continue;  // has already borne such a blow
       if (excess > 1 && excess > most && v > smallest) most = excess, target = b, targetContact = worst[b].contact, targetTime = time;
@@ -1397,7 +1426,7 @@ const Vec3 u = a.v - b.v;
       const Vec3 a = force * (1 / all.volume), turn = inverse(all.inertia()) * torque;
       for (int s = 0; s < seeds; s++) stress.load[s].force = stress.load[s].force - (a + cross(turn, stress.place[s] - c)) * (weight[s] * cell);
     }
-    int cuts = crack(stuff[body[i].stuff].tensile);
+    int cuts = crack(stuff[body[i].stuff].tensile * finer(volumeOf(i)));
     // Under the bitten place cracks run down along the force, as far as c = (chi P / K)^(2/3) (Lawn, Evans and Marshall 1980; chi
     // of a blunt blow is taken as 0.05). A crack that has gone through a good part of the block goes on by itself, and the
     // block falls in two. Strength alone does not tell this: large blocks break easier than small ones.
@@ -1410,7 +1439,7 @@ const Vec3 u = a.v - b.v;
       for (real t = l.h; t < 2 * body[i].radius && frozen.full(l, hit + way * t) > real(0.5); t += l.h) deep = t;
       const real first = uniform() * real(3.14159);
       for (int k = 0; k < 4; k++) {
-        const real q = real(0.05) * load / (real(k + 1) * stuff[body[i].stuff].toughness), length_ = q > 0 ? exp(log(q) * real(0.6667)) : real(0);
+        const real length_ = crackOf(load / real(k + 1), body[i].stuff);
         if (length_ < deep * real(0.35)) break;
         const real angle = first + (k == 0 ? real(0) : k == 1 ? real(1.4) : k == 2 ? real(0.7) : real(2.2));
         const Vec3 n = side * cosine(angle) + other * cosine(angle - real(1.5708));
@@ -1455,12 +1484,54 @@ const Vec3 u = a.v - b.v;
   // A lump too small for cells goes on as a grain of the same mass. Returns what is too fine even for that, m3.
   real pellet(int i) {
     const Body b = body[i];
-    const real v = frozen.volume(b.lump);
+    const real v = frozen.volume(b.lump), cold_ = frozen.chill(b.lump);
     remove(i);
     const int g = v > real(5e-8) ? addBall(b.stuff, b.x, real(0.62035) * exp(log(v) / 3), b.v) : -1;
     if (g < 0) return v;
-    body[g].w = b.w; body[g].q = b.q; body[g].temperature = b.temperature; body[g].angular = true;
+    body[g].w = b.w; body[g].q = b.q; body[g].temperature = stuff[b.stuff].melting + cold_; body[g].angular = true;
     return 0;
+  }
+
+ private:
+ public:
+  // Ice crushed at the place of a blow leaves a pit of volume E / p; what was in it flies off as crumbs.
+  void pit() {
+    for (int k = 0, done = 0; k < contacts && done < 8; k++) {
+      const Contact& c = contact[k];
+      if (c.approach < 1 || c.total <= 0) continue;
+      for (int side = 0; side < 2; side++) {
+        const int i = side ? c.b : c.a;
+        if (i < 0 || !body[i].alive || body[i].lump < 0 || stuff[body[i].stuff].hardness > real(1e29)) continue;
+        Lump& l = frozen.lump[body[i].lump];
+        const real cell = l.h * l.h * l.h, want = min(c.total * c.approach / 2 / stuff[body[i].stuff].hardness, frozen.volume(body[i].lump) / 10);
+        if (want < cell / 2) continue;
+        done++;
+        const Mat3 r = body[i].q.matrix();
+        const Vec3 at = back(r, side ? c.rb : c.ra);
+        const real reach = real(1.3) * exp(log(want) / 3) + l.h;  // a flat dish, taken from the nearest cells outwards
+        real got = 0;
+        for (real far = l.h; got < want && far <= reach; far += l.h / 2)
+          for (int z = 0; z < l.n[2]; z++) for (int y = 0; y < l.n[1]; y++) for (int x = 0; x < l.n[0] && got < want; x++) {
+            real& f = frozen.fill[l.at(x, y, z)];
+            if (f <= 0 || length(l.middle(x, y, z) - at) > far) continue;
+            const real take = min(f, (want - got) / cell);
+            f -= take; got += take * cell;
+          }
+        if (got <= 0) continue;
+        const real cold_ = stuff[body[i].stuff].melting + frozen.chill(body[i].lump);
+        const Vec3 out = c.normal * (side ? real(-1) : real(1)), where = body[i].x + r * at;
+        const int bits = int(clamp(got / real(1.5e-6), 1, 10));
+        for (int q = 0; q < bits; q++) {
+          const Vec3 any = {uniform() * 2 - 1, uniform() * 2 - 1, uniform() * 2 - 1};
+          const int g = addBall(body[i].stuff, where - out * real(0.01) + any * real(0.012), real(0.62035) * exp(log(got / bits) / 3), body[i].v + (any - out) * (c.approach * real(0.3)));
+          if (g < 0) { crumbled += got / bits * stuff[body[i].stuff].density; continue; }
+          body[g].temperature = cold_; body[g].angular = true;
+        }
+        l.changed = true;
+        weigh(i);
+        body[i].calm = 0;
+      }
+    }
   }
 
  private:
@@ -1533,7 +1604,7 @@ const Vec3 u = a.v - b.v;
         if (b >= 0 && m < 0) body[b].alive = false;
       }
       const Lump from = frozen.lump[own];  // the store may have been packed
-      real small = 0;
+      real small = 0, chill = 0;
       Vec3 where;
       for (int e = 0; e < l.total; e++) {
         if (part[e] != p) continue;
@@ -1544,6 +1615,7 @@ const Vec3 u = a.v - b.v;
         } else {
           const real v = (frozen.fill[from.first + e] - (broken_ ? across[e] : real(0))) * cell;
           small += v;
+          chill += v * frozen.warm[from.first + e];
           where += l.middle(e % l.n[0], e / l.n[0] % l.n[1], e / step[2]) * v;
         }
         // what this block leaves to the largest one stays where it is
@@ -1555,14 +1627,14 @@ const Vec3 u = a.v - b.v;
           const int to = frozen.lump[m].at(e % l.n[0] - lo[0] + 2, e / l.n[0] % l.n[1] - lo[1] + 2, e / step[2] - lo[2] + 2);
           frozen.fill[to] = across[e];
           frozen.warm[to] = frozen.warm[from.first + e];
-        } else small += across[e] * cell, where += l.middle(e % l.n[0], e / l.n[0] % l.n[1], e / step[2]) * (across[e] * cell);
+        } else small += across[e] * cell, chill += across[e] * cell * frozen.warm[from.first + e], where += l.middle(e % l.n[0], e / l.n[0] % l.n[1], e / step[2]) * (across[e] * cell);
         if (part[e] == largest) frozen.fill[from.first + e] -= across[e];
       }
       if (m < 0 && small > 0) {
         // A splinter too small for cells of its own is a grain; only melt goes on as water.
         const Vec3 at = whole.x + turned * (where * (1 / small));
         const int g = broken_ || small > real(5e-8) ? addBall(whole.stuff, at, real(0.62035) * exp(log(small) / 3), whole.at(at - whole.x)) : -1;
-        if (g < 0) crumbs += small; else body[g].temperature = whole.temperature, body[g].w = whole.w, body[g].angular = true;
+        if (g < 0) crumbs += small; else body[g].temperature = stuff[whole.stuff].melting + chill / small, body[g].w = whole.w, body[g].angular = true;
       }
       if (m < 0) continue;
       Body& c = body[b];
@@ -1577,10 +1649,10 @@ const Vec3 u = a.v - b.v;
     body[i].borne = 0;
     body[i].calm = 0;
     if (size_[largest] < least) {
-      const real rest_ = frozen.volume(own);
+      const real rest_ = frozen.volume(own), cold_ = frozen.chill(own);
       remove(i);
       const int g = rest_ > (broken_ ? real(0) : real(5e-8)) ? addBall(whole.stuff, whole.x, real(0.62035) * exp(log(rest_) / 3), whole.v) : -1;
-      if (g < 0) crumbs += rest_; else body[g].temperature = whole.temperature, body[g].w = whole.w, body[g].angular = true;
+      if (g < 0) crumbs += rest_; else body[g].temperature = stuff[whole.stuff].melting + cold_, body[g].w = whole.w, body[g].angular = true;
     } else weigh(i);
     return crumbs;
   }
@@ -1593,9 +1665,10 @@ const Vec3 u = a.v - b.v;
     // room for both
     int lo[3], hi[3];
     for (int c = 0; c < 3; c++) lo[c] = 0, hi[c] = base.n[c];
-    for (int m = 0; m < 8; m++) {
-      const Vec3 x = from.corner + Vec3{real(m & 1) * from.n[0], real(m >> 1 & 1) * from.n[1], real(m >> 2) * from.n[2]} * from.h, y = (back(ra, b.x + rb * x - a.x) - base.corner) * (1 / base.h);
-      for (int c = 0; c < 3; c++) { const int f = int(y[c] + 1000) - 1000; lo[c] = f - 1 < lo[c] ? f - 1 : lo[c]; hi[c] = f + 2 > hi[c] ? f + 2 : hi[c]; }
+    for (int k = 0; k < from.n[2]; k++) for (int q = 0; q < from.n[1]; q++) for (int p = 0; p < from.n[0]; p++) {  // for its ice, not for its empty margins
+      if (frozen.fill[from.at(p, q, k)] <= 0) continue;
+      const Vec3 y = (back(ra, b.x + rb * from.middle(p, q, k) - a.x) - base.corner) * (1 / base.h);
+      for (int c = 0; c < 3; c++) { const int f = int(y[c] + 1000) - 1000; lo[c] = f - 2 < lo[c] ? f - 2 : lo[c]; hi[c] = f + 3 > hi[c] ? f + 3 : hi[c]; }
     }
     int n[3];
     for (int c = 0; c < 3; c++) n[c] = hi[c] - lo[c];
@@ -1640,6 +1713,7 @@ const Vec3 u = a.v - b.v;
     body[i].lump = l;
     remove(j);
     body[i].calm = 0;
+    frozen.crop(l);  // each merger leaves margins, and after a dozen of them there was no room for the next
     weigh(i);
     return true;
   }

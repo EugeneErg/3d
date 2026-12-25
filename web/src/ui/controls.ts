@@ -63,9 +63,10 @@ export class Controls {
       b.textContent = title;
       b.setAttribute("aria-pressed", "false");
       b.onclick = () => {
-        const on = once || b.getAttribute("aria-pressed") !== "true";
+        if (once) { this.onTool(n); return; }
+        const on = b.getAttribute("aria-pressed") !== "true";
         for (const other of this.tools.children) other.setAttribute("aria-pressed", "false");
-        b.setAttribute("aria-pressed", String(on && !once));
+        b.setAttribute("aria-pressed", String(on));
         this.onTool(on ? n : null);
       };
       return b;

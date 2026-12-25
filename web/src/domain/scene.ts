@@ -61,6 +61,9 @@ const rain: Tool = { title: "Полить", jet: { temperature: 290, radius: 0.0
 const needle: Tool = { title: "Тонкая струя 95°", jet: { temperature: 368, radius: 0.007, speed: 2.5 } };
 const thaw: Tool = { title: "Разморозка, воздух 200°", air: { temperature: 473, touch: 120 } };
 const wind: Tool = { title: "Ветер 40 м/с (магия)", wind: { speed: 40, radius: 0.18 } };
+const pool = (title: string, bath: number): Tool => ({ title, bath });
+const iceBall: Tool = { title: "Бросать лёд −20°", ball: { stuff: ice, radius: 0.09, speed: 4, temperature: 253 } };
+const hotBall: Tool = { title: "Бросать железо 1100°", ball: { stuff: iron, radius: 0.07, speed: 3, temperature: 1373 } };
 const pillar: Vector = [0.09, 0.32, 0.12];
 
 export const scenes = {
@@ -122,7 +125,7 @@ export const scenes = {
     tools: [rain, cold, wind],
   },
   ice: {
-    kind: "stiff", title: "Лёд", planets: [earth], heatPace: 20, vessel: [0.99, 0.69, 0.81], waterCell: 0.03, mostWater: 130,
+    kind: "stiff", title: "Лёд", planets: [earth], heatPace: 20, vessel: [0.99, 0.69, 0.81], ball: { radius: 0.08, speed: 10 }, waterCell: 0.03, mostWater: 130,
     hint: "Ледяная плита, −30°. Включите струю и коснитесь льда: она прорежет дырку. Налитая вода примерзает. Тепло идёт в 20 раз быстрее, чем в жизни.",
     bodies: [
       { stuff: granite, shape: { kind: "box", half: [0.07, 0.1, 0.25] }, centre: [0.18, 0.1, 0.4], temperature: 273, fixed: true },
@@ -133,7 +136,7 @@ export const scenes = {
     tools: [needle, cold, freeze, frost, thaw, wind],
   },
   melt: {
-    kind: "stiff", title: "Таяние", planets: [earth], heatPace: 20, vessel: [0.9, 0.7, 0.8], waterCell: 0.025,
+    kind: "stiff", title: "Таяние", planets: [earth], heatPace: 20, vessel: [0.9, 0.7, 0.8], ball: { radius: 0.08, speed: 10 }, waterCell: 0.025,
     hint: "Лёд, 25 кг, на стальной плите в 200°. Тепло идёт в 20 раз быстрее, чем в жизни.",
     bodies: [
       { stuff: rigidSteel, shape: { kind: "box", half: [0.33, 0.05, 0.28] }, centre: [0.45, 0.05, 0.4], temperature: 473, fixed: true },
@@ -151,6 +154,13 @@ export const scenes = {
     ],
     pools: [{ centre: [0.504, 0.153, 0.306], half: [0.504, 0.153, 0.306], temperature: 293 }],
     tools: [freeze, cold, needle, wind, frost, thaw],
+  },
+  pool: {
+    kind: "stiff", title: "Бассейн", planets: [earth], heatPace: 30, vessel: [0.9, 0.756, 0.72], waterCell: 0.036, mostWater: 220,
+    hint: "Выберите воду и шар, потом коснитесь бассейна. Раскалённый шар сначала окутан паром и остывает медленно, потом вода касается его и вскипает. Тепло идёт в 30 раз быстрее, чем в жизни.",
+    bodies: [],
+    pools: [{ centre: [0.45, 0.144, 0.36], half: [0.45, 0.144, 0.36], temperature: 293 }],
+    tools: [pool("Вода 20°", 293), pool("Ледяная 0°", 273.2), pool("Кипяток 99°", 372), iceBall, hotBall, freeze, frost],
   },
   // Down is wherever the mass is. Around it: a ring of balls on circular orbits, v = sqrt(GM / r), and matter at rest that falls.
   space: {

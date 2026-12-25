@@ -14,7 +14,7 @@ real heatPace = 1;
 struct Corner { Vec3 at, normal, rest; real look, heat; };  // look = stuff + 0.5 on a fresh break, 0.25 where it was melting
 constexpr int maxCorners = 160000;
 Corner corner[maxCorners];
-struct Round { Vec3 at; real radius; Quat turn; real look; };
+struct Round { Vec3 at; real radius; Quat turn; real look, heat; };
 Round round_[World::maxBodies];
 int rounds = 0;
 }  // namespace
@@ -42,6 +42,12 @@ EXPORT int addBox(int s, float x, float y, float z, float hx, float hy, float hz
 }
 // Ice made of small cells, a few along each cell of water; degrees Celsius.
 EXPORT int addIce(int s, float x, float y, float z, float hx, float hy, float hz, float degrees, int fixed) { return world.addIce(s, {x, y, z}, {hx, hy, hz}, water.n[0] ? water.cell / real(water.iceParts) : real(0.012), degrees, fixed != 0); }
+EXPORT int addIceBall(int s, float x, float y, float z, float r, float vx, float vy, float vz, float degrees) {
+  const int i = world.addIce(s, {x, y, z}, {r, r, r}, water.n[0] ? water.cell / real(water.iceParts) : real(0.012), degrees, false, true);
+  if (i >= 0) world.body[i].v = {vx, vy, vz};
+  return i;
+}
+EXPORT void bathe(float t) { water.bathe(t); }
 EXPORT void freezeAll(float degrees) { water.freezeAll(world, degrees); }
 EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float vz, float r, float t) {
   water.jet.on = on != 0;
@@ -162,7 +168,7 @@ EXPORT int drawBalls() {
   rounds = 0;
   for (int i = 0; i < world.bodies; i++) {
     const Body& b = world.body[i];
-    if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff)};
+    if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff), b.temperature};
   }
   return rounds;
 }

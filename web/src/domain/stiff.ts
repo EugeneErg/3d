@@ -49,6 +49,8 @@ export interface Stuff {
   readonly poisson?: number;
   /** Fracture toughness, Pa m^(1/2): what a crack has to overcome to go on. */
   readonly toughness?: number;
+  /** Pa: pressed harder than this at one spot, it is crushed there. */
+  readonly hardness?: number;
   readonly melting?: number;
   readonly meltingHeat?: number;
   /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
@@ -70,7 +72,7 @@ export const granite: Stuff = {
 export const ice: Stuff = {
   name: "Лёд", look: "clear", color: [0.94, 0.97, 1],
   // 918 kg/m3 of pure ice less the bubbles
-  optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6, toughness: 1.1e5,
+  optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6, toughness: 1.1e5, hardness: 1e7,
   friction: 0.12, bounce: 0.2, heatCapacity: 2100, conductivity: 2.2, melting: 273.15, meltingHeat: 3.34e5, thaws: true,
 };
 /** Window glass. Its strength is that of a sheet with ordinary scratches, far below that of the bonds. */
@@ -138,6 +140,10 @@ export interface Tool {
   readonly air?: { readonly temperature: number; readonly touch: number };
   /** A stream of air out of nowhere towards the touched place, m/s and m. Magic: it breaks conservation of momentum, and only it. */
   readonly wind?: { readonly speed: number; readonly radius: number };
+  /** All water at once gets this temperature, K. A wish, not a process. */
+  readonly bath?: number;
+  /** What flies at a touch while the button is on. */
+  readonly ball?: { readonly stuff: Stuff; readonly radius: number; readonly speed: number; readonly temperature: number };
 }
 
 export interface Pool {
