@@ -1,23 +1,6 @@
-import type { Substance } from "./substance.ts";
 import type { Pool, StiffBody, Tool } from "./stiff.ts";
-import { granite, ice, iron, sand, steel as rigidSteel, wood } from "./stiff.ts";
-import { rubber } from "./substance.ts";
+import { granite, ice, iron, rubber, sand, steel as rigidSteel, wood } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
-
-export type Shape =
-  | { readonly kind: "box"; readonly half: Vector }
-  | { readonly kind: "ball"; readonly radius: number };
-
-export interface Body {
-  readonly substance: Substance;
-  readonly shape: Shape;
-  readonly centre: Vector;
-  readonly velocity: Vector;
-  /** Kelvin. */
-  readonly temperature: number;
-  /** A heap of separate grains rather than one piece. */
-  readonly broken?: boolean;
-}
 
 /** Gravity has no direction of its own: it comes from planets. */
 export interface Planet {
@@ -34,14 +17,6 @@ export interface AnyScene {
   readonly planets: readonly Planet[];
   /** How many times faster than in nature heat spreads: otherwise ice on a hot plate melts for minutes. */
   readonly heatPace: number;
-}
-
-/** Matter that bends and flows: rubber, hot steel. */
-export interface SoftScene extends AnyScene {
-  readonly kind: "soft";
-  /** Size of a grid cell, metres. */
-  readonly grain: number;
-  readonly bodies: readonly Body[];
 }
 
 /** Matter that is whole until it breaks, grains, and water. */
@@ -71,19 +46,15 @@ export interface RopeScene extends AnyScene {
   readonly small: Planet & { readonly radius: number };
 }
 
-export type Scene = SoftScene | StiffScene | RopeScene;
-
-const rest: Vector = [0, 0, 0];
-const warm = 293;
-const box = (substance: Substance, centre: Vector, half: Vector, temperature = warm): Body =>
-  ({ substance, shape: { kind: "box", half }, centre, velocity: rest, temperature });
-export const ball = (substance: Substance, centre: Vector, radius: number, velocity = rest, temperature = warm): Body =>
-  ({ substance, shape: { kind: "ball", radius }, centre, velocity, temperature });
+export type Scene = StiffScene | RopeScene;
 
 const earth: Planet = { centre: [0, -6.371e6, 0], pull: 9.81 * 6.371e6 ** 2 };
 const vessel: Vector = [2, 1.4, 1];
 
 const ground = { planets: [earth], heatPace: 1 } as const;
+/** Frost with wind, and water poured in the same frost: does it freeze onto the ice? */
+const frost: Tool = { title: "Мороз −60°", air: { temperature: 213, touch: 120 } };
+const frostyWater: Tool = { title: "Мороз и вода 1°", air: { temperature: 213, touch: 120 }, jet: { temperature: 274, radius: 0.02, speed: 1.5 } };
 const pillar: Vector = [0.09, 0.32, 0.12];
 
 export const scenes = {
@@ -122,6 +93,7 @@ export const scenes = {
       { title: "Горячая струя, 95°", jet: { temperature: 368, radius: 0.02, speed: 2.5 } },
       { title: "Холодная вода, 1°", jet: { temperature: 274, radius: 0.02, speed: 1.5 } },
       { title: "Разморозка, воздух 200°", air: { temperature: 473, touch: 120 } },
+      frost, frostyWater,
     ],
   },
   melt: {
@@ -134,14 +106,19 @@ export const scenes = {
     pools: [],
   },
   water: {
-    kind: "stiff", title: "Вода", planets: [earth], heatPace: 60, vessel: [1.02, 0.68, 0.612], waterCell: 0.034,
+    kind: "stiff", title: "Вода", planets: [earth], heatPace: 60, vessel: [1.008, 0.684, 0.612], waterCell: 0.036, mostWater: 260,
     hint: "Лёд −40°, сосна и гранит в воде 2°. Сначала вода намерзает на лёд, потом он тает. Тепло идёт в 60 раз быстрее, чем в жизни.",
     bodies: [
       { stuff: ice, shape: { kind: "box", half: [0.1, 0.08, 0.1] }, centre: [0.2, 0.45, 0.3], temperature: 233 },
       { stuff: wood, shape: { kind: "box", half: [0.14, 0.05, 0.08] }, centre: [0.52, 0.45, 0.3] },
       { stuff: granite, shape: { kind: "box", half: [0.08, 0.08, 0.08] }, centre: [0.84, 0.45, 0.3] },
     ],
-    pools: [{ centre: [0.51, 0.153, 0.306], half: [0.51, 0.153, 0.306], temperature: 275 }],
+    pools: [{ centre: [0.504, 0.153, 0.306], half: [0.504, 0.153, 0.306], temperature: 275 }],
+    tools: [
+      frost, frostyWater,
+      { title: "Вода 1°", jet: { temperature: 274, radius: 0.02, speed: 1.5 } },
+      { title: "Горячая струя 95°", jet: { temperature: 368, radius: 0.02, speed: 2.5 } },
+    ],
   },
   // Down is wherever the mass is. Around it: a ring of balls on circular orbits, v = sqrt(GM / r), and matter at rest that falls.
   space: {
@@ -183,9 +160,15 @@ export const scenes = {
     small: { centre: [1, -0.2, 0.5], pull: 20, radius: 0.55 },
   },
   rubber: {
-    kind: "soft", title: "Резина", ...ground, vessel: [1.5, 1.2, 0.9], grain: 0.05,
-    hint: "Резина по-настоящему мягкая, поэтому считается как упругое тело. Коснитесь её.",
-    bodies: [box(rubber, [0.45, 0.3, 0.45], [0.15, 0.3, 0.15]), ball(rubber, [1.05, 0.7, 0.45], 0.18)],
+    kind: "stiff", title: "Резина", ...ground, vessel: [1.5, 1.2, 0.9],
+    hint: "Мягкая резина в одном мире со сталью и деревом. Коснитесь: полетит шар, 33 кг.",
+    bodies: [
+      { stuff: rubber, shape: { kind: "softBox", half: [0.15, 0.3, 0.15], spacing: 0.06 }, centre: [0.4, 0.3, 0.45] },
+      { stuff: rubber, shape: { kind: "softBall", radius: 0.18, spacing: 0.052 }, centre: [1.05, 0.75, 0.45] },
+      { stuff: wood, shape: { kind: "box", half: [0.13, 0.025, 0.1] }, centre: [0.4, 0.64, 0.45] },
+      { stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.05, 0.05] }, centre: [0.4, 0.73, 0.45] },
+    ],
+    pools: [],
   },
 } as const satisfies Record<string, Scene>;
 

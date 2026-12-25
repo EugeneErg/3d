@@ -9,8 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "matter/diagnostics.hpp"
-#include "matter/world.hpp"
 
 namespace test {
 
@@ -38,19 +36,6 @@ inline void holds(const char* what, bool ok, double value) {
   failures() += !ok;
 }
 
-using TestWorld = matter::World<120000, 400000>;
-
-// Gravity g pointing to -y near the vessel, made by a planet of Earth's size.
-inline void earth(TestWorld& w, float g = 9.81f) {
-  const float r = 6.371e6f;
-  w.gravity.add(matter::Vec3{0, -r, 0}, g * r * r);
-}
-inline std::unique_ptr<TestWorld> vessel(matter::Vec3 interior, float spacing) {
-  auto w = std::make_unique<TestWorld>();
-  if (!w->open(interior, spacing)) { std::printf("vessel does not fit\n"); std::exit(2); }
-  return w;
-}
-inline void run(TestWorld& w, double time) { w.advance(float(time), 1 << 30); }
 
 inline int main_(int argc, char** argv) {
   for (auto& c : cases()) {

@@ -2,7 +2,7 @@
 #pragma once
 #include "math.hpp"
 
-namespace matter {
+namespace stiff {
 
 template <int Capacity = 8>
 struct Gravity {
@@ -27,4 +27,4 @@ struct Gravity {
   }
 };
 
-}  // namespace matter
+}  // namespace stiff

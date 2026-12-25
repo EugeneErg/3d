@@ -13,6 +13,8 @@ struct Stuff {
   real heatCapacity = 1000, melting = 1e9f, meltingHeat = 0;
   // Flow of metals (Zerilli and Armstrong 1987), Pa: a part heat does not touch, and a part it helps to overcome.
   real yield = 1e30f, thermalYield = 0, yieldCooling = 0, yieldHurry = 0;
+  real conductivity = 2;  // W/(m K)
+  real poisson = 0;        // share of stretch that returns as thinning; needed only by matter that bends visibly
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {

@@ -1,7 +1,7 @@
 // Vectors and matrices. No physics here.
 #pragma once
 
-namespace matter {
+namespace stiff {
 
 using real = float;
 
@@ -125,4 +125,4 @@ inline real largestEigenvalue(Sym3 a) {
   return x + a.trace() / 3;
 }
 
-}  // namespace matter
+}  // namespace stiff

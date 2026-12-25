@@ -2,14 +2,12 @@
 import { readFile } from "node:fs/promises";
 import { scenes } from "../src/domain/scene.ts";
 import { StiffEngine } from "../src/infrastructure/stiffEngine.ts";
-import { WasmEngine } from "../src/infrastructure/wasmEngine.ts";
-const engines = { soft: await WasmEngine.create(await readFile("build/matter.wasm")), stiff: await StiffEngine.create(await readFile("build/stiff.wasm")) };
+const engine = await StiffEngine.create(await readFile("build/stiff.wasm"));
 for (const [id, scene] of Object.entries(scenes)) {
   if (scene.kind === "rope") continue;
-  const engine = engines[scene.kind];
   engine.open(scene);
   for (const body of scene.bodies) engine.add(body);
-  const seconds = scene.kind === "soft" ? 0.5 : 5, start = performance.now();
+  const seconds = 5, start = performance.now();
   let worst = 0;
   for (let i = 0; i < seconds * 60; i++) {
     const t = performance.now();

@@ -2,6 +2,7 @@ import type { Hands, MatterEngine } from "../application/ports.ts";
 import type { StiffScene } from "../domain/scene.ts";
 import type { StiffBody, Stuff, Tool } from "../domain/stiff.ts";
 import type { Vector } from "../domain/vector.ts";
+import { ice } from "../domain/stiff.ts";
 import { scale } from "../domain/vector.ts";
 import { nearest } from "./nearest.ts";
 
@@ -21,6 +22,9 @@ interface Core {
   setAir(temperature: number, touch: number): void;
   setDrain(on: number): void;
   setWalls(on: number): void;
+  setIce(stuff: number): void;
+  addSoft(stuff: number, ...rest: number[]): number;
+  isStill(): number;
   addRod(stuff: number, ...rest: number[]): number;
   addHeap(stuff: number, ...rest: number[]): number;
   setMostWater(litres: number): void;
@@ -35,6 +39,11 @@ interface Core {
   dropFields(): number;
   dropCount(): number;
   bodyCount(): number;
+  film(): number;
+  filmSide(axis: number): number;
+  filmed(): number;
+  looseDrops(): number;
+  looseCount(): number;
 }
 
 /** What there is to draw. Numbers per item: corner 11, ball 9, drop `dropSize`. */
@@ -45,6 +54,16 @@ export interface Shapes {
   readonly balls: Float32Array;
   readonly drops: Float32Array;
   readonly dropSize: number;
+  readonly film?: Film;
+}
+/** The surface of water: how full each eighth of a cell is, 0..255, one half being the surface. */
+export interface Film {
+  readonly sides: Vector;
+  readonly full: Uint8Array;
+  /** Changes only when the water does. */
+  readonly number: number;
+  /** Lone drops too small for the field: positions. */
+  readonly loose: Float32Array;
 }
 export const cornerSize = 11, ballSize = 9;
 
@@ -52,7 +71,7 @@ const never = 1e30;
 /** The order of the fields of `Stuff` in core/include/stiff/body.hpp. */
 const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
-  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0,
+  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -82,6 +101,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     this.core.setWalls(Number(!scene.space));
     this.core.setDrain(Number(scene.drain ?? false));
     this.watery = scene.waterCell !== undefined;
+    if (this.watery) this.core.setIce(this.idOf(ice));
     if (scene.mostWater) this.core.setMostWater(scene.mostWater);
     this.use(null);
     for (const p of scene.planets) this.core.addMass(...p.centre, p.pull);
@@ -94,6 +114,8 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       case "box": return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
       case "crystals": return this.core.addCrystals(stuff, ...centre, ...shape.half, shape.grain, temperature, Number(body.fixed ?? false)) >= 0;
       case "ball": return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
+      case "softBox": return this.core.addSoft(stuff, ...centre, ...shape.half, shape.spacing, ...velocity) >= 0;
+      case "softBall": return this.core.addSoft(stuff, ...centre, shape.radius, 0, 0, shape.spacing, ...velocity) >= 0;
       case "rod": return this.core.addRod(stuff, ...centre, ...shape.half, ...velocity, temperature) >= 0;
       case "heap": return this.core.addHeap(stuff, ...centre, shape.slope, shape.radius) > 0;
       case "grains": return this.core.addGrains(stuff, ...centre, ...shape.half, shape.radius) > 0;
@@ -149,7 +171,19 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       balls: view(core.balls(), core.drawBalls() * ballSize),
       drops: view(core.drops(), core.dropCount() * dropSize),
       dropSize,
+      ...(this.watery ? { film: this.film() } : {}),
     };
+  }
+  private film(): Film {
+    const { core } = this, at = core.film(), sides: Vector = [core.filmSide(0), core.filmSide(1), core.filmSide(2)];
+    return {
+      sides, number: core.filmed(), full: new Uint8Array(core.memory.buffer, at, sides[0] * sides[1] * sides[2]),
+      loose: new Float32Array(core.memory.buffer, core.looseDrops(), core.looseCount() * 3),
+    };
+  }
+  /** Water and rubber have stopped for good. */
+  still(): boolean {
+    return this.core.isStill() !== 0;
   }
   stuffs(): readonly Stuff[] {
     return [...this.known.keys()];

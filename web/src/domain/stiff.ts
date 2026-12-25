@@ -28,7 +28,7 @@ export const water: Optics = { index: 1.33, absorption: [0.34, 0.057, 0.015], ha
 export interface Stuff {
   readonly name: string;
   /** How it is drawn. */
-  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope";
+  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber";
   readonly color: Vector;
   readonly density: number;
   /** Young's modulus and tensile strength, Pa. Without the latter it does not break. */
@@ -42,6 +42,10 @@ export interface Stuff {
   readonly optics?: Optics;
   readonly structure?: Structure;
   readonly heatCapacity: number;
+  /** W/(m K). */
+  readonly conductivity: number;
+  /** Poisson's ratio: how much it thins when stretched. Only for matter that bends visibly. */
+  readonly poisson?: number;
   readonly melting?: number;
   readonly meltingHeat?: number;
 }
@@ -56,32 +60,37 @@ const graniteStructure: Structure = {
 };
 export const granite: Stuff = {
   name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7,
-  friction: 0.7, bounce: 0.25, heatCapacity: 790,
+  friction: 0.7, bounce: 0.25, heatCapacity: 790, conductivity: 2.8,
 };
 export const ice: Stuff = {
   name: "Лёд", look: "clear", color: [0.94, 0.97, 1],
   // 918 kg/m3 of pure ice less the bubbles
   optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6,
-  friction: 0.12, bounce: 0.2, heatCapacity: 2100, melting: 273.15, meltingHeat: 3.34e5,
+  friction: 0.12, bounce: 0.2, heatCapacity: 2100, conductivity: 2.2, melting: 273.15, meltingHeat: 3.34e5,
 };
 export const steel: Stuff = {
   name: "Сталь", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11,
-  friction: 0.4, bounce: 0.35, heatCapacity: 460,
+  friction: 0.4, bounce: 0.35, heatCapacity: 460, conductivity: 50,
 };
 /** Soft iron after Zerilli and Armstrong (1987), without any lowering of strength. */
 export const iron: Stuff = {
   name: "Железо", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11, tensile: 6.5e8,
   yield: { cold: 65e6, thermal: 1033e6, cooling: 0.00698, hurry: 0.0595 },
-  friction: 0.4, bounce: 0.2, heatCapacity: 460, melting: 1800, meltingHeat: 2.5e5,
+  friction: 0.4, bounce: 0.2, heatCapacity: 460, conductivity: 75, melting: 1800, meltingHeat: 2.5e5,
 };
 export const wood: Stuff = {
   name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10,
-  friction: 0.5, bounce: 0.3, heatCapacity: 1700,
+  friction: 0.5, bounce: 0.3, heatCapacity: 1700, conductivity: 0.12,
+};
+/** Soft rubber, about 20 on the Shore A scale. */
+export const rubber: Stuff = {
+  name: "Резина", look: "rubber", color: [0.62, 0.13, 0.11], density: 1100, young: 6e5, poisson: 0.47,
+  friction: 0.8, bounce: 0, heatCapacity: 1900, conductivity: 0.16,
 };
 /** Grains of quartz; `rolling` stands for their angular shape. */
 export const sand: Stuff = {
   name: "Песок", look: "sand", color: [0.86, 0.70, 0.44], density: 2650, young: 7e10,
-  friction: 0.6, rolling: 0.2, bounce: 0.05, heatCapacity: 830,
+  friction: 0.6, rolling: 0.2, bounce: 0.05, heatCapacity: 830, conductivity: 0.3,
 };
 
 export type StiffShape =
@@ -91,6 +100,9 @@ export type StiffShape =
   | { readonly kind: "crystals"; readonly half: Vector; readonly grain: number }
   /** A bar that bends when overloaded, along its longer horizontal side. */
   | { readonly kind: "rod"; readonly half: Vector }
+  /** Matter that bends, cut into pieces of about `spacing`. */
+  | { readonly kind: "softBox"; readonly half: Vector; readonly spacing: number }
+  | { readonly kind: "softBall"; readonly radius: number; readonly spacing: number }
   | { readonly kind: "grains"; readonly half: Vector; readonly radius: number }
   /** A cone at rest: `centre` is its top above the floor, `slope` rise over run. */
   | { readonly kind: "heap"; readonly slope: number; readonly radius: number };

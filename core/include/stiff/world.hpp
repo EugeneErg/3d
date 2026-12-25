@@ -1,6 +1,6 @@
 // A world of stiff matter: whole until a blow exceeds its real strength.
 #pragma once
-#include "../matter/gravity.hpp"
+#include "gravity.hpp"
 #include "contacts.hpp"
 #include "stress.hpp"
 
@@ -141,6 +141,58 @@ class World {
       for (int f = 0; f < s.faces; f++)
         if (s.face[f].neighbour >= 0 && dot(s.face[f].normal, n) > real(0.9995) && abs(s.face[f].distance - d) < real(2e-4)) s.face[f].neighbour = -1, s.face[f].fresh = fresh;
     }
+  }
+  // Two bodies grow together where their faces meet: the second becomes a part of the first.
+  bool weld(int i, int j, real reach) {
+    Body &a = body[i], &b = body[j];
+    if (i == j || !a.alive || !b.alive || a.ball || b.ball || a.rod >= 0 || b.rod >= 0) return false;
+    const Mat3 ra = a.q.matrix(), rb = b.q.matrix();
+    const Mat3 r = {{back(ra, rb.column[0]), back(ra, rb.column[1]), back(ra, rb.column[2])}};
+    const Vec3 by = back(ra, b.x - a.x);
+    const int was = bonds;
+    for (int q = b.piece; q >= 0; q = piece[q].next) {
+      Polyhedron moved = piece[q].shape;
+      moved.turn(r, by);
+      for (int p = a.piece; p >= 0; p = piece[p].next) {
+        const Polyhedron& own = piece[p].shape;
+        for (int f = 0; f < own.faces; f++) for (int g = 0; g < moved.faces; g++) {
+          const Face &u = own.face[f], &v = moved.face[g];
+          if (u.neighbour >= 0 || v.neighbour >= 0 || dot(u.normal, v.normal) > real(-0.96) || bonds >= maxBonds) continue;
+          real au, av;
+          Vec3 cu = own.middle(u, au), cv = moved.middle(v, av);
+          if (abs(dot(u.normal, cv) - u.distance) > reach) continue;
+          // the smaller face must lie against the larger one, not beside it
+          const Vec3 c = au < av ? cu : cv;
+          real beside = 0;
+          for (int o = 0; o < own.faces; o++) if (o != f) beside = max(beside, dot(own.face[o].normal, c) - own.face[o].distance);
+          for (int o = 0; o < moved.faces; o++) if (o != g) beside = max(beside, dot(moved.face[o].normal, c) - moved.face[o].distance);
+          if (beside > reach * 2) continue;
+          bond[bonds++] = {p, q, c, u.normal, min(au, av), u.distance};
+        }
+      }
+    }
+    if (bonds == was) return false;
+    const real ma = 1 / max(a.inverseMass, real(1e-9)), mb = 1 / max(b.inverseMass, real(1e-9));
+    a.v = (a.v * ma + b.v * mb) * (1 / (ma + mb));
+    a.w = (a.w * ma + b.w * mb) * (1 / (ma + mb));
+    a.temperature = (a.temperature * ma + b.temperature * mb) / (ma + mb);
+    a.warmed += b.warmed;
+    a.fixed |= b.fixed;
+    for (int k = 0; k < was; k++) if (piece[bond[k].a].body == j) {
+      Bond& o = bond[k];
+      o.centre = r * o.centre + by;
+      o.normal = r * o.normal;
+      o.distance += dot(o.normal, by);
+    }
+    int last = b.piece;
+    for (int q = b.piece; q >= 0; q = piece[q].next) piece[q].shape.turn(r, by), piece[q].body = i, last = q;
+    piece[last].next = a.piece;
+    a.piece = b.piece;
+    b.piece = -1;
+    b.alive = false;
+    weigh(i);
+    a.calm = 0;
+    return true;
   }
   // Pieces that no longer hang together become bodies of their own, moving as the whole did.
   void separate(int i);

@@ -1,9 +1,8 @@
 // Convex polyhedra: cutting, volume, moments. Pure geometry.
 #pragma once
-#include "../matter/math.hpp"
+#include "math.hpp"
 
 namespace stiff {
-using namespace matter;
 
 struct Face {
   Vec3 normal;       // outward
@@ -127,6 +126,10 @@ struct Polyhedron {
     for (int f = 0; f < faces; f++) face[f].distance += dot(face[f].normal, by);
   }
 
+  void turn(const Mat3& r, Vec3 by) {
+    for (int i = 0; i < vertices; i++) vertex[i] = r * vertex[i] + by;
+    for (int f = 0; f < faces; f++) face[f].normal = r * face[f].normal, face[f].distance += dot(face[f].normal, by);
+  }
   static Vec3 unit(Vec3 v) { return v * (1 / length(v)); }
 
   Vec3 middle(const Face& f, real& area) const {

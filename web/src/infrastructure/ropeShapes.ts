@@ -5,7 +5,7 @@ import type { Vector } from "../domain/vector.ts";
 import { add, scale } from "../domain/vector.ts";
 import { ballSize, cornerSize, type Shapes } from "./stiffEngine.ts";
 
-const hemp: Stuff = { name: "Верёвка", look: "rope", color: [0.78, 0.62, 0.38], density: 1300, young: 1e9, friction: 0.6, bounce: 0, heatCapacity: 1300 };
+const hemp: Stuff = { name: "Верёвка", look: "rope", color: [0.78, 0.62, 0.38], density: 1300, young: 1e9, friction: 0.6, bounce: 0, heatCapacity: 1300, conductivity: 0.05 };
 export const ropeStuffs: readonly Stuff[] = [hemp, steel, granite];
 const radius = 0.011, sides = 10;
 

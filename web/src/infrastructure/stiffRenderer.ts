@@ -5,12 +5,12 @@ import { add, cross, scale, unit } from "../domain/vector.ts";
 import type { Program, Target } from "./gl.ts";
 import { program, target } from "./gl.ts";
 import * as shader from "./stiffShaders.ts";
-import { ballSize, cornerSize, type Shapes } from "./stiffEngine.ts";
+import { ballSize, cornerSize, type Film, type Shapes } from "./stiffEngine.ts";
 
 const sun = unit([0.42, 1, 0.55]);
 const sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
 const sunSpread = 1.6, shadowSize = 1536, reliefSize = 512, reliefEye = 5;
-const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4, rope: 5 };
+const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4, rope: 5, rubber: 6 };
 const finePerGrain = 12, big = 0.05;
 
 interface DepthMap {
@@ -46,7 +46,7 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "dropDepth" | "dropThick" | "smooth" | "water" | "wire", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "dropDepth" | "smooth" | "water" | "wire", Program>;
   private readonly cornerBuffer: WebGLBuffer;
   private readonly ballBuffer: WebGLBuffer;
   private readonly dropBuffer: WebGLBuffer;
@@ -59,8 +59,9 @@ export class StiffRenderer {
   private picture: Picture | null = null;
   private front: Target | null = null;
   private back: Target | null = null;
-  private thick: Target | null = null;
   private rear: Target | null = null;
+  private readonly film: WebGLTexture;
+  private filmed = -1;
   private width = 0;
   private height = 0;
 
@@ -72,8 +73,7 @@ export class StiffRenderer {
       solid: make(shader.solidVertex, shader.solidFragment), clearShadow: make(shader.solidVertex, shader.clearShadowFragment),
       clearFront: make(shader.solidVertex, shader.clearFrontFragment), clearBack: make(shader.solidVertex, shader.clearBackFragment), clear: make(shader.solidVertex, shader.clearFragment), crumb: make(shader.crumbVertex, shader.solidFragment),
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
-      ground: make(shader.screenVertex, shader.groundFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),
-      dropThick: make(shader.dropVertex, shader.dropThickFragment), smooth: make(shader.screenVertex, shader.smoothFragment),
+      ground: make(shader.screenVertex, shader.groundFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
       water: make(shader.screenVertex, shader.waterFragment), wire: make(shader.wireVertex, shader.wireFragment),
     };
     [this.cornerBuffer, this.ballBuffer, this.dropBuffer, this.stoneBuffer, this.wireBuffer] = Array.from({ length: 5 }, () => gl.createBuffer()!) as [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
@@ -81,6 +81,13 @@ export class StiffRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, stone(), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.wireBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(wires), gl.STATIC_DRAW);
+    this.film = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_3D, this.film);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, 1, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1));
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
     this.shadow = this.depthMap(shadowSize);
     this.above = this.depthMap(reliefSize);
     this.below = this.depthMap(reliefSize);
@@ -225,53 +232,54 @@ export class StiffRenderer {
       settle();
     }
 
-    this.water(scene, shapes, setup, spread);
+    this.water(scene, shapes, setup);
   }
 
-  private water(scene: Place, shapes: Shapes, setup: (p: Program, from: Lookout | null) => void, spread: readonly [number, number]): void {
-    const { gl, programs, width, height } = this, front = this.front!, thick = this.thick!, picture = this.picture!;
-    const count = shapes.drops.length / shapes.dropSize, radius = (scene.waterCell ?? 0) * 0.62;
+  private water(scene: Place, shapes: Shapes, setup: (p: Program, from: Lookout | null) => void): void {
+    const { gl, programs, width, height } = this, front = this.front!, picture = this.picture!, { film } = shapes, cell = scene.waterCell ?? 0;
     gl.bindFramebuffer(gl.FRAMEBUFFER, front.framebuffer);
     gl.viewport(0, 0, width, height);
     gl.clearBufferfv(gl.COLOR, 0, [99, 0, 0, 0]);
-    if (count) {
+    if (film?.loose.length) {  // lone drops as balls of their true volume
       gl.clearBufferfv(gl.DEPTH, 0, [1]);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dropBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, shapes.drops, gl.STREAM_DRAW);
-      this.attributes([[0, 3]], shapes.dropSize, 0, 0);
+      gl.bufferData(gl.ARRAY_BUFFER, film.loose, gl.STREAM_DRAW);
+      this.attributes([[0, 3]], 3, 0, 0);
       setup(programs.dropDepth, null);
-      gl.uniform1f(programs.dropDepth.at("radius"), radius);
+      gl.uniform1f(programs.dropDepth.at("radius"), cell * 0.31);
       this.bind(programs.dropDepth, "depthMap", 1, picture.depth);
-      gl.drawArrays(gl.POINTS, 0, count);
-
-      gl.disable(gl.DEPTH_TEST);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, thick.framebuffer);
-      gl.viewport(0, 0, thick.width, thick.height);
-      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      setup(programs.dropThick, null);
-      gl.uniform1f(programs.dropThick.at("radius"), radius * 1.5);
-      gl.uniform1f(programs.dropThick.at("pixels"), thick.height / 2 / spread[1]);
-      this.bind(programs.dropThick, "depthMap", 1, picture.depth);
-      gl.drawArrays(gl.POINTS, 0, count);
-      gl.disable(gl.BLEND);
+      gl.drawArrays(gl.POINTS, 0, film.loose.length / 3);
       this.release(1);
-
-      this.smoothen(spread, radius, [2.4, 1.6, 0.9]);
     }
+    if (film && film.sides[0] && film.number !== this.filmed) this.pour(film);
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, height);
-    setup(programs.water, null);
-    gl.uniform1f(programs.water.at("softness"), radius * 0.4);
-    gl.uniform3f(programs.water.at("waterAbsorb"), ...waterOptics.absorption);
-    this.bind(programs.water, "picture", 1, picture.color);
-    this.bind(programs.water, "water", 2, front.textures[0]!);
-    this.bind(programs.water, "thickness", 3, thick.textures[0]!);
-    this.bind(programs.water, "depthMap", 4, picture.depth);
+    const p = programs.water;
+    setup(p, null);
+    gl.uniform1f(p.at("some"), Number(!!film?.sides[0]));
+    gl.uniform1f(p.at("grain"), cell / 2);
+    if (film) gl.uniform3f(p.at("tank"), film.sides[0] * cell / 2, film.sides[1] * cell / 2, film.sides[2] * cell / 2);
+    gl.uniform3f(p.at("waterAbsorb"), ...waterOptics.absorption);
+    this.bind(p, "picture", 1, picture.color);
+    this.bind(p, "drops", 2, front.textures[0]!);
+    this.bind(p, "depthMap", 4, picture.depth);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_3D, this.film);
+    gl.uniform1i(p.at("film"), 7);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindTexture(gl.TEXTURE_3D, null);
     this.unbind();
+  }
+  /** Sends the field of water to the card. Its smaller copies let rays cross empty air in long steps. */
+  private pour({ sides, full, number }: Film): void {
+    const { gl } = this;
+    this.filmed = number;
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_3D, this.film);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, ...sides, 0, gl.RED, gl.UNSIGNED_BYTE, full);
+    gl.generateMipmap(gl.TEXTURE_3D);
   }
 
   /** Smooths the distances in `front`, keeping edges. */
@@ -343,14 +351,11 @@ export class StiffRenderer {
     this.width = w;
     this.height = h;
     this.picture?.dispose();
-    for (const t of [this.front, this.back, this.thick, this.rear]) t?.dispose();
+    for (const t of [this.front, this.back, this.rear]) t?.dispose();
     this.picture = this.makePicture(w, h);
     this.front = target(gl, w, h, [[gl.R32F, gl.RED, gl.FLOAT]], true);
     this.back = target(gl, w, h, [[gl.R32F, gl.RED, gl.FLOAT]], false);
     this.rear = target(gl, w, h, [[gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT]], true);
-    this.thick = target(gl, w >> 1, h >> 1, [[gl.R16F, gl.RED, gl.HALF_FLOAT]], false);
-    gl.bindTexture(gl.TEXTURE_2D, this.thick.textures[0]!);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
   }
   /** Four samples per pixel for straight edges, then a plain copy that water can look through. */
   private makePicture(w: number, h: number): Picture {

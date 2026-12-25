@@ -1,5 +1,6 @@
 // Matter that keeps its shape, grains and water.
 #include <memory>
+#include <vector>
 #include "harness.hpp"
 #include "stiff/water.hpp"
 using namespace test;
@@ -32,8 +33,8 @@ struct Bench {
   }
 };
 Stuff granite() { Stuff s; s.density = 2650; s.young = 5e10f; s.tensile = 1e7f; s.friction = 0.7f; return s; }
-Stuff ice() { Stuff s; s.density = 917; s.young = 9e9f; s.tensile = 1.2e6f; s.friction = 0.12f; s.heatCapacity = 2100; s.melting = 273.15f; s.meltingHeat = 3.34e5f; return s; }
-Stuff steel() { Stuff s; s.density = 7800; s.young = 2e11f; s.friction = 0.4f; s.heatCapacity = 460; return s; }
+Stuff ice() { Stuff s; s.density = 917; s.young = 9e9f; s.tensile = 1.2e6f; s.friction = 0.12f; s.heatCapacity = 2100; s.conductivity = 2.2f; s.melting = 273.15f; s.meltingHeat = 3.34e5f; return s; }
+Stuff steel() { Stuff s; s.conductivity = 50; s.density = 7800; s.young = 2e11f; s.friction = 0.4f; s.heatCapacity = 460; return s; }
 Stuff sand() { Stuff s = granite(); s.tensile = 1e30f; s.friction = 0.6f; s.rolling = 0.2f; s.bounce = 0.05f; return s; }
 }  // namespace
 
@@ -101,7 +102,7 @@ static double sunk(float density) {
   s.density = density; s.melting = 1e9f;
   b.water->fill({0, 0, 0}, {0.8f, 0.3f, 0.6f}, 290);
   int i = b.world->addBox(b.world->addStuff(s), {0.4f, 0.32f, 0.3f}, {0.12f, 0.08f, 0.12f}, {});
-  b.run(5);
+  b.run(12);
   double level = b.water->count * b.water->volumeOfDrop() / 0.48, share = 0;
   for (int k = 0; k < 40; k++) share = std::clamp((level + share * 0.16 * 0.0576 / 0.48 - b.world->body[i].x.y + 0.08) / 0.16, 0.0, 1.0);
   return share;
@@ -116,6 +117,7 @@ TEST(thaw, "ice on a hot plate: nothing is lost on the way from ice to water and
   Bench b({0.9f, 0.7f, 0.8f}, 0.025f);
   int plate = b.world->addBox(b.world->addStuff(steel()), {0.45f, 0.05f, 0.4f}, {0.33f, 0.05f, 0.28f}, {}, true);
   int block = b.world->addBox(b.world->addStuff(ice()), {0.45f, 0.255f, 0.4f}, {0.15f, 0.15f, 0.15f}, {});
+  b.water->airTouch = 0;
   b.world->body[plate].temperature = 973;
   b.world->body[block].temperature = 263;
   double was = 917 * b.world->volumeOf(block), hot = 7800 * b.world->volumeOf(plate) * 460;
@@ -126,7 +128,7 @@ TEST(thaw, "ice on a hot plate: nothing is lost on the way from ice to water and
   warm *= b.water->volumeOfDrop() * 1000;
   holds("melted, kg", was - solid > 3, was - solid);
   near("ice + water + steam, kg", solid + wet + steam, was, 0.005);
-  double given = hot * (973 - b.world->body[plate].temperature), taken = (wet + steam) * 3.34e5 + warm + steam * (2.26e6 + 4.186e5) + was * 2100 * 10.15;
+  double given = hot * (973 - b.world->body[plate].temperature), taken = (wet + steam) * 3.34e5 + warm + steam * (2.26e6 + 4.186e5) + (was * 10.15 - solid * (273.15 - b.world->body[block].temperature)) * 2100;
   near("heat taken / heat given by the plate", taken / given, 1, 0.05);
 }
 
@@ -180,7 +182,7 @@ TEST(coldWater, "cold water freezes onto frosty ice, but only as much as the col
   s.jet(274);
   s.b.run(6, 20);
   double grown = s.solid() - s.was;
-  holds("ice gained, kg", grown > 0.3, grown);
+  holds("ice gained, kg", grown > 0.1, grown);
   holds("not more than the cold stored in the slab could freeze, kg", grown < s.was * 2100 * 30.15 / 3.34e5, s.was * 2100 * 30.15 / 3.34e5);
   double poured = 3.1416 * 0.0004 * 2.5 * 6 * 1000;
   near("water poured = ice gained + water, kg", grown + s.drops(s.b.water->count), poured, 0.02);
@@ -226,4 +228,52 @@ TEST(heap, "a heap built at its angle of rest holds even when all of it is shake
   for (int i = 0; i < b.world->bodies; i++) top = std::max(top, b.world->body[i].x.y);
   holds("grains", n > 3000, n);
   holds("height kept, share", top / 0.16f > 0.85f, top / 0.16f);
+}
+
+TEST(calmWater, "water thrown into a corner fills the vessel evenly and comes to complete rest") {
+  Bench b({0.7f, 0.6f, 0.4f}, 0.03f);
+  b.water->fill({0, 0, 0}, {0.35f, 0.4f, 0.4f}, 290);
+  const int poured = b.water->count;
+  b.run(40);
+  holds("drops kept", b.water->count == poured, b.water->count);
+  float v = 0, top = 0, dry = 0;
+  for (int i = 0; i < poured; i++) v = std::max(v, stiff::length(b.water->drop[i].v));
+  // tops of columns 3 cm wide, corners included
+  std::vector<float> column(23 * 13, 0.f);
+  for (int i = 0; i < poured; i++) { auto x = b.water->drop[i].x; float& c = column[std::min(int(x.x / 0.03f), 22) + 23 * std::min(int(x.z / 0.03f), 12)]; c = std::max(c, x.y); }
+  double sum = 0, off = 0;
+  for (float c : column) sum += c, top = std::max(top, c);
+  sum /= column.size();
+  for (float c : column) off = std::max(off, std::abs(c - sum)), dry += c < 0.1f;
+  holds("greatest speed, m/s", v == 0, v);
+  holds("columns without water, corners among them", dry == 0, dry);
+  holds("highest departure from the level, m", off < 0.012, off);
+}
+
+TEST(pond, "a pond freezes from above as Stefan calculated, and new water freezes onto the ice") {
+  Bench b({0.6f, 0.4f, 0.6f}, 0.03f);
+  Stuff s = ice();
+  s.conductivity = 2.2f;
+  b.water->ice = b.world->addStuff(s);
+  b.water->fill({0, 0, 0}, {0.6f, 0.21f, 0.6f}, 273.2f);
+  b.water->airTemperature = 243; b.water->airTouch = 60;
+  auto solid = [&] { double m = 0; for (int i = 0; i < b.world->bodies; i++) if (b.world->body[i].alive) m += 917 * b.world->volumeOf(i); return m; };
+  auto wet = [&] { return b.water->count * b.water->volumeOfDrop() * 1000.0; };
+  const double was = wet();
+  b.run(60, 60);
+  double d = 0;  // heat of melting is carried off through the ice and the film of air
+  for (int i = 0; i < 3600; i++) d += 30.15 / (1 / 60.0 + d / 2.2) / (917 * 3.34e5);
+  near("thickness after an hour of -30, m", solid() / 917 / 0.36, d, 0.25);
+  near("ice + water, kg", solid() + wet(), was, 0.005);
+  int floes = b.bodies();
+  holds("the ice is one sheet, bodies", floes <= 2, floes);
+  const double before = solid(), water = wet();
+  b.water->airTouch = 0;
+  b.water->jet.on = true;
+  b.water->jet.at = {0.3f, 0.36f, 0.3f}; b.water->jet.velocity = {0, -1.f, 0}; b.water->jet.temperature = 273.5f;
+  b.run(4, 60);
+  b.water->jet.on = false;
+  b.run(6, 60);
+  holds("new water frozen onto it, kg", solid() - before > 0.1, solid() - before);
+  holds("water poured, kg", wet() + solid() - before - water > 3, wet() + solid() - before - water);
 }

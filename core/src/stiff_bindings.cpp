@@ -1,4 +1,5 @@
 // The stiff world as seen from WebAssembly.
+#include "stiff/elastic.hpp"
 #include "stiff/water.hpp"
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
@@ -7,6 +8,7 @@ namespace {
 using namespace stiff;
 World world;
 Water water;
+Elastic elastic;
 Stuff draft;
 real heatPace = 1;
 struct Corner { Vec3 at, normal, rest; real look, heat; };  // look = stuff + 0.5 on a fresh break, 0.25 where it was melting
@@ -25,6 +27,8 @@ EXPORT int open(float x, float y, float z, float waterCell, float pace) {
   heatPace = pace;
   water.count = 0;
   water.n[0] = 0;
+  water.ice = -1;
+  elastic.open();
   return waterCell > 0 ? water.open(world.size, waterCell) : 1;
 }
 EXPORT int addMass(float x, float y, float z, float gm) { return world.gravity.add({x, y, z}, gm); }
@@ -69,6 +73,11 @@ EXPORT float massOf(int phase) {
   }
   return m;
 }
+EXPORT void setIce(int stuff) { water.ice = stuff; }
+// Matter that bends visibly: a box, or a ball when only the first half-size is given.
+EXPORT int addSoft(int s, float x, float y, float z, float hx, float hy, float hz, float spacing, float vx, float vy, float vz) {
+  return hy > 0 ? elastic.addBox(world, s, {x, y, z}, {hx, hy, hz}, {vx, vy, vz}, spacing) : elastic.addBall(world, s, {x, y, z}, hx, {vx, vy, vz}, spacing);
+}
 EXPORT void setDrain(int on) { water.drain = on != 0; }
 EXPORT void setWalls(int on) { world.walls = on != 0; }
 EXPORT int addBall(int s, float x, float y, float z, float r, float vx, float vy, float vz, float t, int fixed) {
@@ -86,6 +95,7 @@ EXPORT float advance(float time, int maxSteps) {
   real dt = time / real(n), done = 0;
   for (int i = 0; i < n && i < maxSteps; i++) {
     water.step(world, dt, heatPace);
+    elastic.step(world, dt);
     world.step(dt);
     done += dt;
   }
@@ -115,6 +125,7 @@ EXPORT int drawCorners() {
       }
     }
   }
+  elastic.surface([&](int stuff, Vec3 at, Vec3 normal, Vec3 rest) { if (c < maxCorners) corner[c++] = {at, normal, rest, real(stuff), 293}; });
   return c;
 }
 EXPORT const Round* balls() { return round_; }
@@ -131,9 +142,15 @@ EXPORT int dropFields() { return sizeof(Water::Drop) / sizeof(real); }
 EXPORT int bodyCount() {
   int n = 0;
   for (int i = 0; i < world.bodies; i++) n += world.body[i].alive;
-  return n;
+  return n + elastic.nodes;
 }
+EXPORT int isStill() { bool a = water.asleep || !water.count; for (int s = 0; s < elastic.solids; s++) a &= elastic.solid[s].asleep; return a; }
 EXPORT int dropCount() { return water.count; }
+EXPORT const unsigned char* film() { water.draw(); return water.film; }  // call first; the rest describes what it made
+EXPORT int filmSide(int axis) { return water.fine[axis]; }
+EXPORT int filmed() { return water.filmed; }
+EXPORT const Vec3* looseDrops() { return water.loose; }
+EXPORT int looseCount() { return water.looses; }
 EXPORT float waterCell() { return water.cell; }
 EXPORT float temperature(int body) { return world.body[body].temperature; }
 

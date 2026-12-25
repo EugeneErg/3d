@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compiles both physics cores to WebAssembly. Needs clang and lld.
+# Compiles the physics core to WebAssembly. Needs clang and lld.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
@@ -9,5 +9,4 @@ build() {
     -Wl,--no-entry -Wl,--strip-all -Wl,--export-dynamic -Wl,-z,stack-size=262144 \
     -Icore/include "core/src/$1.cpp" -o "build/$2.wasm"
 }
-build bindings matter
 build stiff_bindings stiff
