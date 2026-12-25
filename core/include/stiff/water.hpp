@@ -384,11 +384,38 @@ class Water {
       }
     }
   }
+  // The layer of water that touches sand sinks into it, all of a drop or a part.
+  bool drunk(World& w, Drop& d, real dt) {
+    Dune& s = w.dune;
+    const int e = s.column(d.x.x, d.x.z);
+    if (s.high[e] < real(0.001)) return false;
+    const real volume_ = d.share * volumeOfDrop();
+    // Pores drink at the speed water passes through coarse sand, a few millimetres a second, and dry ones also suck: the less
+    // water has gone in, the stronger, K (1 + psi pores / F) (Green and Ampt 1911; suction of coarse sand taken as 3 cm).
+    const real room = (Dune::pores * s.high[e] - s.wet[e]) * s.d * s.d, r = radiusOf(d.share);
+    const real suck = 1 + real(0.03) * Dune::pores * (1 - s.soaked(e)) / max(s.wet[e], real(0.001));
+    if (chance() < real(0.006) * suck * dt * 3 * r * r / volume_ && room > volume_ * real(0.3)) {
+      real left = volume_;
+      for (int ring = 0; ring < 5 && left > 0; ring++) for (int q = -ring; q <= ring && left > 0; q++) for (int p = -ring; p <= ring && left > 0; p++) {
+        if ((p < 0 ? -p : p) != ring && (q < 0 ? -q : q) != ring) continue;
+        const int i = e % s.n[0] + p, k = e / s.n[0] + q;
+        if (i < 0 || k < 0 || i >= s.n[0] || k >= s.n[1]) continue;
+        real& m = s.wet[i + s.n[0] * k];
+        const real put = clamp(Dune::pores * s.high[i + s.n[0] * k] - m, 0, min(left / (s.d * s.d), real(0.003)));
+        m += put; left -= put * s.d * s.d;
+      }
+      if (left > volume_ * real(0.02)) { d.share = left / volumeOfDrop(); return false; }
+      owing += left;
+      s.number++; s.restless = true;
+      return true;
+    }
+    return false;
+  }
   // A drop on sand: it is stopped, throws some sand aside if it is fast, drags some along if it runs, and sinks in.
   bool onDune(World& w, Drop& d, real dt) {
     Dune& s = w.dune;
     const real top = s.at(d.x.x, d.x.z);
-    if (d.x.y > top + edge()) return false;
+    if (d.x.y > top + edge()) return d.x.y < top + radiusOf(d.share) && drunk(w, d, dt);
     const int e = s.column(d.x.x, d.x.z);
     if (s.high[e] < real(0.001)) return false;
     const Vec3 out = s.normal(d.x.x, d.x.z);
@@ -408,24 +435,7 @@ class Water {
       s.add(x, z, dig);
       s.wet[s.column(x, z)] += damp;
     }
-    // Pores drink at the speed water passes through coarse sand, a few millimetres a second.
-    const real room = (Dune::pores * s.high[e] - s.wet[e]) * s.d * s.d, r = radiusOf(d.share);
-    if (chance() < real(0.006) * dt * 3 * r * r / volume_ && room > volume_ * real(0.3)) {
-      real left = volume_;
-      for (int ring = 0; ring < 5 && left > 0; ring++) for (int q = -ring; q <= ring && left > 0; q++) for (int p = -ring; p <= ring && left > 0; p++) {
-        if ((p < 0 ? -p : p) != ring && (q < 0 ? -q : q) != ring) continue;
-        const int i = e % s.n[0] + p, k = e / s.n[0] + q;
-        if (i < 0 || k < 0 || i >= s.n[0] || k >= s.n[1]) continue;
-        real& m = s.wet[i + s.n[0] * k];
-        const real put = clamp(Dune::pores * s.high[i + s.n[0] * k] - m, 0, min(left / (s.d * s.d), real(0.003)));
-        m += put; left -= put * s.d * s.d;
-      }
-      if (left > volume_ * real(0.02)) { d.share = left / volumeOfDrop(); return false; }
-      owing += left;
-      s.number++; s.restless = true;
-      return true;
-    }
-    return false;
+    return drunk(w, d, dt);
   }
   // Ice of small cells: the share of a water cell, and of the space around each of its faces, that it fills (Batty et al. 2007).
   void drawIce(const World& w, int b) {
@@ -718,6 +728,18 @@ class Water {
   }
 
   // --- pressure ----------------------------------------------------------------------------------------------------
+  // How high the ground stands inside a cell. A sheet flows from a higher level to a lower one, and its level is ground and
+  // water together: without the ground the edge of a pool was pushed up a slope and ran back for ever.
+  real bed(const World& w, int i, int j, int k) const {
+    if (!w.dune.here()) return 0;
+    return clamp(w.dune.at((i + real(0.5)) * cell, (k + real(0.5)) * cell) - j * cell, 0, cell);
+  }
+  // The level beside a sheet where there is none: the ground, or what lies a cell lower.
+  real dry(const World& w, int i, int j, int k, int e, int down) const {
+    const real b = bed(w, i, j, k);
+    if (b > 0 || j == 0 || !down || owner[e + down] != none) return b;
+    return (sheetOf[e + down] > 0 ? min(topOf[e + down], cell) : kind[e + down] ? min(full(e + down), 1) * cell : bed(w, i, j - 1, k)) - cell;
+  }
   void project(World& w, real dt) {
     const int s[3] = {stride(0), stride(1), stride(2)};
     int total = at(n[0], n[1], n[2]) + 1;
@@ -734,7 +756,8 @@ class Water {
           for (int i = 0; i <= n[0]; i++) {
             int e = at(i, j, k), c[3] = {i, j, k};
             before[a][e] = speed[a][e];
-            ease[a][e] = 1;
+            ease[a][e] = gape[a][e] = 1;
+            moved_[a][e] = 0;
             if (c[a] == 0 || c[a] == n[a]) { ease[a][e] = speed[a][e] = 0; continue; }
             real f = cover[a][e];
             if (f <= real(1e-3)) continue;
@@ -743,10 +766,11 @@ class Water {
             for (int b = 0; b < 3; b++) if (b != a) x[b] += cell / 2;
             real u = (body.at(x - body.x) + coming[coverBy[a][e]])[a];
             if (body.inverseMass <= 0) {  // immovable
-              ease[a][e] = f > real(0.95) ? 0 : 1 - f;
-              speed[a][e] = weight[a][e] > 0 ? f * u + (1 - f) * speed[a][e] : u;
-              ease[a][e] = f > real(0.95) ? 0 : 1;
-              if (f > real(0.95)) speed[a][e] = u;
+              // Water keeps its own speed, only its way is narrower (Batty et al. 2007). To slow it by the covered share instead
+              // took a part of its weight away at every step, and then pressure beside a slope could never balance.
+              gape[a][e] = f > real(0.95) ? 0 : 1 - f;
+              if (gape[a][e] <= 0 || weight[a][e] <= 0) speed[a][e] = u;
+              moved_[a][e] = u * (1 - gape[a][e]);
               continue;
             }
             real heavy = w.stuff[body.stuff].density / density * f, wet = weight[a][e] > 0 ? 1 - f : 0;
@@ -762,10 +786,29 @@ class Water {
       int e = at(i, j, k), c[3] = {i, j, k};
       if (kind[e] != 1) continue;
       const bool lies = (g[up] < 0 ? c[up] == 0 : c[up] == n[up] - 1) || owner[e + down] != none, open_ = g[up] < 0 ? c[up] < n[up] - 1 : c[up] > 0;
-      const real tall = (crowd[e] + (open_ ? crowd[e - down] : real(0))) / perCell;
-      if (lies && owner[e] == none && tall < (thin_[e] ? real(1.7) : real(1.1))) { sheetOf[e] = tall * cell; kind[e] = 0; continue; }
+      // drops are counted between centres of cells, so a part of a layer may be booked above it or in the ground
+      const real tall = (crowd[e] + (open_ ? crowd[e - down] : real(0)) + (c[up] > 0 && c[up] < n[up] - 1 && owner[e + down] != none ? crowd[e + down] : real(0))) / perCell;
+      if (lies && owner[e] == none && tall < (thin_[e] ? real(1.7) : real(1.1))) { sheetOf[e] = tall * cell; topOf[e] = bed(w, i, j, k) + sheetOf[e]; kind[e] = 0; continue; }
       if (full(e) < real(0.5) && owner[e] == none) kind[e] = 0;
     }
+    // Shallow water that joins a pool belongs to the pool: it is held by the pressure beside it. Only a puddle apart is a sheet.
+    int waits = 0;
+    auto join_ = [&](int e) {
+      const int c[3] = {e % s[1], e / s[1] % (n[1] + 1), e / s[2]};
+      for (int a = 0; a < 3; a++) {
+        if (a == up) continue;
+        for (int side = 0; side < 2; side++) {
+          if (side ? c[a] >= n[a] - 1 : c[a] <= 0) continue;
+          for (int step = -1; step < 2; step++) {
+            if (c[up] + step < 0 || c[up] + step >= n[up]) continue;
+            const int o = e + (side ? s[a] : -s[a]) + step * s[up];
+            if (sheetOf[o] > 0) sheetOf[o] = 0, kind[o] = full(o) < real(0.5) ? 0 : 1, wait_[waits++] = o;
+          }
+        }
+      }
+    };
+    for (int i = 0; i < total; i++) if (kind[i] == 1 && owner[i] == none) join_(i);
+    while (waits) join_(wait_[--waits]);
     // A sheet of water thinner than a cell is not squeezed by the grid: a cell that is mostly air resists nothing, and to
     // take it for full turned the weight of the sheet into sideways motion at every step, energy out of nowhere. It flows as
     // shallow water does, from where it stands higher to where it stands lower.
@@ -775,7 +818,11 @@ class Water {
       for (int k = a == 2; k < n[2]; k++) for (int j = a == 1; j < n[1]; j++) for (int i = a == 0; i < n[0]; i++) {
         const int e = at(i, j, k), o = e - s[a];
         if ((sheetOf[e] <= 0 && sheetOf[o] <= 0) || kind[e] == 1 || kind[o] == 1 || owner[e] != none || owner[o] != none) continue;
-        speed[a][e] -= steep * (sheetOf[e] - sheetOf[o]);
+        const real here = sheetOf[e] > 0 ? topOf[e] : dry(w, i, j, k, e, up == 1 ? down : 0);
+        const real there = sheetOf[o] > 0 ? topOf[o] : dry(w, i - (a == 0), j - (a == 1), k - (a == 2), o, up == 1 ? down : 0);
+        // dry ground that stands higher is a bank: it does not push
+        if ((sheetOf[e] <= 0 && here > there) || (sheetOf[o] <= 0 && there > here)) continue;
+        speed[a][e] -= steep * clamp(here - there, -cell, cell);
       }
     }
     if (anyBody)
@@ -791,19 +838,21 @@ class Water {
         int e = at(i, j, k), o = e - s[a];
         if (!kind[e] == !kind[o]) continue;
         int in = kind[e] ? e : o, out = in == e ? o : e;
-        if (kind[in] != 1 || sheetOf[out] > cell / 2) continue;
+        if (kind[in] != 1 || (sheetOf[out] > 0 && topOf[out] > cell / 2)) continue;
         real deep = full(in) - real(0.5), high = real(0.5) - full(out);
         ease[a][e] /= deep <= 0 ? real(0.1) : clamp(deep / (deep + max(high, 0)), real(0.1), 1);
       }
+    auto through_ = [&](int a, int e) { return speed[a][e] * gape[a][e] + moved_[a][e]; };
+    for (int a = 0; a < 3; a++) for (int i = 0; i < total; i++) ease[a][i] *= gape[a][i];
     solve(pressure, real(0.002) * sqrt(length(w.gravity.at(w.size * real(0.5))) * cell), [&](int e) {
-      return -(speed[0][e + s[0]] - speed[0][e] + speed[1][e + s[1]] - speed[1][e] + speed[2][e + s[2]] - speed[2][e]);
+      return -(through_(0, e + s[0]) - through_(0, e) + through_(1, e + s[1]) - through_(1, e) + through_(2, e + s[2]) - through_(2, e));
     }, steep);
     for (int a = 0; a < 3; a++)
       for (int k = a == 2; k < n[2]; k++) for (int j = a == 1; j < n[1]; j++) for (int i = a == 0; i < n[0]; i++) {
         int e = at(i, j, k), o = e - s[a];
         if (!kind[e] && !kind[o]) continue;
         real push = pressure[e] - pressure[o];
-        speed[a][e] -= ease[a][e] * push;
+        if (gape[a][e] > 0) speed[a][e] -= ease[a][e] / gape[a][e] * push;
         real f = cover[a][e];
         if (f <= real(1e-3)) continue;
         Body& body = w.body[coverBy[a][e]];
@@ -815,6 +864,18 @@ class Water {
         body.push += p * body.inverseMass;
         body.twist += body.inverseInertia * cross(x - body.x, p);
       }
+    // The surface lies inside a cell that counts as air, and the water under it moves with the water a cell lower, that
+    // carries it. Without this its weight pulled it down at every step and the counting of drops pushed it up again: still
+    // water boiled a little for ever.
+    for (int a = 0; a < 3; a++)
+      for (int k = a == 2; k < n[2]; k++) for (int j = a == 1; j < n[1]; j++) for (int i = a == 0; i < n[0]; i++) {
+        const int e = at(i, j, k), o = e - s[a], c[3] = {i, j, k}, low = c[up] + (g[up] < 0 ? -1 : 1);
+        if (kind[e] || kind[o] || weight[a][e] <= 0 || low < (a == up) || low >= n[up]) continue;
+        const int under = e + down, beside_ = under - s[a];
+        if ((!kind[under] && !kind[beside_]) || sheetOf[e] > 0 || sheetOf[o] > 0 || cover[a][under] > real(1e-3)) continue;
+        const real most_ = length(g) * dt;  // no more than its weight: what falls in from above falls on
+        speed[a][e] -= clamp(speed[a][e] - speed[a][under], -most_, most_);
+      }
     for (int b = 0; b < w.bodies; b++) {
       Body& body = w.body[b];
       real held = length(body.support), carried = length(body.push);
@@ -825,7 +886,7 @@ class Water {
   // Sheets of water beside them hold the pressure of their own height.
   template <class F>
   void solve(real* answer, real least, F&& given, real weigh = 0) {
-    auto beside = [&](int o) { return weigh > 0 && sheetOf[o] > cell / 2 ? weigh * (sheetOf[o] - cell / 2) : real(0); };
+    auto beside = [&](int o) { return weigh > 0 && sheetOf[o] > 0 && topOf[o] > cell / 2 ? weigh * (topOf[o] - cell / 2) : real(0); };
     const int s[3] = {stride(0), stride(1), stride(2)};
     balance.clear();
     for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
@@ -923,7 +984,6 @@ class Water {
   void scatter(World& w, real dt) {
     const int X = 1, Y = stride(1), Z = stride(2);
     real g = length(w.gravity.at(w.size * real(0.5))), pace = sqrt(g * cell);
-    const int upward = 1;
     const Vec3 down = g > 0 ? w.gravity.at(w.size * real(0.5)) * (1 / g) : Vec3{0, -1, 0};
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
@@ -951,7 +1011,7 @@ class Water {
         const real fast = length(along), held = (3 * real(1e-6) / (h * h) * fast + real(0.036) / (density * h * cell)) * dt;
         if (fast > 0) d.v = d.v - along * min(held / fast, 1);
         const real sinks = dot(d.v, down);
-        if ((d.lies > 0 || (d.x[upward] < sheetOf[here] && upward == 1)) && sinks > 0) d.v = d.v - down * sinks;  // it lies already
+        if ((d.lies > 0 || d.x.y - real(int(d.x.y * per)) * cell < topOf[here]) && sinks > 0) d.v = d.v - down * sinks;  // it lies already
       }
     }
   }
@@ -1520,9 +1580,10 @@ class Water {
   int owner[maxCells], nearBody[maxCells], ownPiece[maxCells], coverBy[3][maxCells], list[maxCells];
   unsigned char kind[maxCells];  // 0 air, 1 water, 2 body in water
   real distance[maxCells], cover[3][maxCells], speed[3][maxCells], before[3][maxCells], weight[3][maxCells], ease[3][maxCells];
+  real gape[3][maxCells], moved_[3][maxCells];  // share of a face that immovable things leave to water, and what they carry through it themselves
   real crowd[maxCells], excess[maxCells], pressure[maxCells], warmth[maxCells], amount[maxCells], gain[maxCells];
   bool thin_[maxCells];
-  real sheetOf[maxCells];  // height of water in cells it only covers thinly
+  real sheetOf[maxCells], topOf[maxCells]; int wait_[maxCells];  // height of water in cells it only covers thinly
   real rush[maxCells], blend[2][maxCells], mean_[maxCells];
   Poisson balance;
   real thick[maxFine], room[maxFine], line[maxFine / 8];
