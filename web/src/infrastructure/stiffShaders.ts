@@ -36,11 +36,12 @@ vec3 shine(vec3 base,vec3 n,vec3 ray,vec3 p,float gloss,float power){float s=lit
 /** look: 0 rock, 2 metal, 3 sand, 4 wood; clear matter has a pass of its own */
 const matter = `
 uniform float crystalSize,shares[4];uniform vec3 minerals[4];
+float damp=0.;  // of loose matter: water between grains darkens it
 vec4 crystal(vec3 p){vec3 i=floor(p),f=p-i,own=vec3(0);float near=9.;for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 c=vec3(x,y,z),g=i+c;vec3 d=c+vec3(hash(g+.1),hash(g+17.3),hash(g+41.7))-f;float l=dot(d,d);if(l<near){near=l;own=g;}}return vec4(hash(own+7.7),hash(own+91.1),0,0);}
 vec3 surface(int look,vec3 base,vec3 rest,inout vec3 n,vec3 ray,vec3 p,bool fresh){
 if(look==2){float brushed=noise(rest*vec3(260.,18.,260.))*.06;vec3 r=reflect(ray,n);vec3 env=r.y>0.||dark>.5?sky(r):vec3(.42,.41,.40);return mix(shine(base+brushed,n,ray,p,.7,60.),env*base*1.5,.45);}
 if(look==3){float near=1.-smoothstep(1.,4.5,length(p-eye));vec3 g=floor(rest*700.);float pick=hash(g),tone=noise(rest*170.)*.5+noise(rest*420.)*.5;n=normalize(n+(vec3(noise(rest*500.),noise(rest*500.+31.),noise(rest*500.+57.))-.5)*(.25+.55*near));
-vec3 c=base*(.80+.30*tone);c=mix(c,vec3(.93,.88,.78),step(.86,pick)*.55*near);c=mix(c,vec3(.42,.30,.20),step(pick,.10)*.55*near);return shine(c,n,ray,p,.03,14.);}
+vec3 c=base*(.80+.30*tone);c=mix(c,vec3(.93,.88,.78),step(.86,pick)*.55*near);c=mix(c,vec3(.42,.30,.20),step(pick,.10)*.55*near);return shine(c*(1.-.45*damp),n,ray,p,.03+.35*damp*damp,14.+60.*damp);}
 if(look==6){float speck=noise(rest*900.)*.5+noise(rest*260.)*.5;float rim=pow(1.-max(dot(-ray,n),0.),3.);return shine(base*(.86+.22*speck),n,ray,p,.05,14.)+sky(reflect(ray,n))*rim*.10*open_(p,n);}
 if(look==5){float turn=sin(rest.x*420.+rest.y*3.)*.5+.5;return shine(base*(.55+.5*turn),n,ray,p,.03,10.);}
 if(look==4){float ring=noise(vec3(rest.x*3.,rest.y*60.,rest.z*60.)),fine=noise(vec3(rest.x*14.,rest.y*240.,rest.z*240.));return shine(base*(.72+.35*ring+.12*fine),n,ray,p,.06,20.);}
@@ -66,7 +67,7 @@ if(z<.05||any(lessThan(u,vec2(.001)))||any(greaterThan(u,vec2(.999)))){found=fal
 if(found)return seen;if(r.y<0.&&dark<.5){vec3 g=p-r*(p.y/r.y);return vec3(.70,.70,.68)*daylight(g,vec3(0,1,0),lit(g));}return sky(r);}
 vec3 mirror(vec3 n,vec3 ray,vec3 p,vec3 rest){vec3 m=abs(normalize(cross(dFdx(rest),dFdy(rest))));if(m.z<.9)return shine(vec3(.30,.50,.44),n,ray,p,.6,60.);
 return rest.z>0.?thrown(p,reflect(ray,n))*vec3(.90,.93,.91):shine(vec3(.33,.33,.35),n,ray,p,.05,12.);}
-void main(){if(hidden(P))discard;int s=int(L+.1);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+void main(){if(hidden(P))discard;int s=int(L+.1);damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;

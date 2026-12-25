@@ -280,6 +280,35 @@ struct Slab {
     return false;
   }
 };
+TEST(wetSand, "sand drinks water and keeps it; damp it stands steep, dry it cannot") {
+  Bench b({1.2f, 0.6f, 0.9f}, 0.03f);
+  int m = b.world->addStuff(sand());
+  b.world->addHeap(m, {0.6f, 0.25f, 0.45f});
+  auto& d = b.world->dune;
+  b.water->jet.on = true;
+  b.water->jet.at = {0.6f, 0.5f, 0.45f}; b.water->jet.velocity = {0, -1.2f, 0}; b.water->jet.radius = 0.012f; b.water->jet.temperature = 290;
+  const double sandWas = d.volume();
+  b.run(4);
+  b.water->jet.on = false;
+  const double poured = 3.1416 * 0.012 * 0.012 * 1.2 * 4;
+  near("water, free and in the sand, l", (b.water->volume() + d.water()) * 1000, poured * 1000, 0.03);
+  b.run(20);
+  near("water after 20 s, l", (b.water->volume() + d.water()) * 1000, poured * 1000, 0.03);
+  holds("of it in the sand, share", d.water() / poured > 0.3, d.water() / poured);
+  near("sand kept, l", d.volume() * 1000, sandWas * 1000, 0.01);
+  holds("free water at rest", b.water->asleep, b.water->asleep);
+  for (float damp : {0.f, 0.3f, 1.f}) {
+    d.open(m, {1.2f, 0.6f, 0.9f}, 0.6f, 2650);
+    for (int e = 0; e < d.n[0] * d.n[1]; e++) if (e % d.n[0] < d.n[0] / 2) d.high[e] = 0.2f, d.wet[e] = damp * 0.4f * 0.2f;
+    d.restless = true;
+    for (int i = 0; i < 600; i++) d.slide(1 / 60.f);
+    double steep = 0;
+    for (int e = 0; e + 1 < d.n[0]; e++) steep = std::max<double>(steep, (d.high[e] - d.high[e + 1]) / d.d);
+    if (damp == 0) holds("steepest side left of a cut in dry sand", steep < 0.7, steep);
+    if (damp == 0.3f) holds("in damp sand", steep > 5, steep);
+    if (damp == 1) holds("in drowned sand", steep < 0.4, steep);
+  }
+}
 TEST(splinters, "ice breaks into pieces of ice, not into water") {
   Bench b({2, 1.4f, 1}, 0.036f);
   Stuff s = ice();

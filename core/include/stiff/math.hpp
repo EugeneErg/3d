@@ -125,4 +125,13 @@ inline real largestEigenvalue(Sym3 a) {
   return x + a.trace() / 3;
 }
 
+inline real cosine(real a) {
+  a = a / real(6.2831853);
+  a -= real(int(a)); if (a < 0) a += 1;
+  if (a > real(0.5)) a = 1 - a;
+  a = real(0.25) - a;  // cos(2 pi t) = sin(2 pi (1/4 - t))
+  const real x = a * real(6.2831853), q = x * x;
+  return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42)));
+}
+
 }  // namespace stiff

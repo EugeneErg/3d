@@ -174,9 +174,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   /** Where the water is: in ice, in the vessel, in the air. */
   note(): string | null {
     if (!this.watery) return null;
-    const [solid, liquid, steam] = [0, 1, 2].map((p) => this.core.massOf(p).toFixed(1).replace(".", ",")) as [string, string, string];
+    const [solid, liquid, steam, soaked] = [0, 1, 2, 3].map((p) => this.core.massOf(p).toFixed(1).replace(".", ",")) as [string, string, string, string];
     const air = Math.round((this.tool?.air?.temperature ?? 293) - 273);
-    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${steam === "0,0" ? "" : ` · пар ${steam} кг`}`;
+    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${soaked === "0,0" ? "" : ` · в песке ${soaked} л`}${steam === "0,0" ? "" : ` · пар ${steam} кг`}`;
   }
 
   pick(from: Vector, ray: Vector): Vector | null {

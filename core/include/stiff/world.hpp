@@ -154,7 +154,11 @@ class World {
 
   // A cone of grains at rest: the slope of a heap at rest is known beforehand, so there is nothing to wait for.
   int addHeap(int material, Vec3 top) {
-    if (!dune.here()) dune.open(material, size, stuff[material].friction, stuff[material].density);
+    if (!dune.here()) {
+      dune.open(material, size, stuff[material].friction, stuff[material].density);
+      dune.body = newBody();
+      if (dune.body >= 0) { Body& b = body[dune.body]; b.fixed = true; b.stuff = material; b.calm = Body::sleepAfter; b.x = {-9, -9, -9}; }
+    }
     dune.cone(top, dune.slope * real(0.92));
     return 1;
   }
@@ -489,14 +493,6 @@ class World {
       for (int k = 0; k < w.count; k++) f(b.x + r * (c + (piece[p].shape.vertex[piece[p].shape.loop[w.first + k]] - c) * real(0.8)), r * w.normal, area / parts, p * 512 + e * 12 + 1 + k % 11);
     }
   }
-  static real cosine(real a) {
-    a = a / real(6.2831853);
-    a -= real(int(a)); if (a < 0) a += 1;
-    if (a > real(0.5)) a = 1 - a;
-    a = real(0.25) - a;  // cos(2 pi t) = sin(2 pi (1/4 - t))
-    const real x = a * real(6.2831853), q = x * x;
-    return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42)));
-  }
   bool dust(const Body& b) const { return b.ball && b.stuff == dune.stuff && b.radius < real(0.012); }
   void duneContacts(real dt) {
     if (!dune.here()) return;
@@ -519,7 +515,7 @@ class World {
         if (contacts == had) return;
         Contact& c = contact[had];
         // At speed the ground must also be thrown aside: rho v^2.
-        c.most = (dune.bears(around - x.y, wide, g) + dune.density * fast * fast) * area * dt / real(substeps);
+        c.most = (dune.bears(around - x.y, wide, g, dune.soaked(dune.column(x.x, x.z))) + dune.density * fast * fast) * area * dt / real(substeps);
         // Yesterday's push of a blow must not throw the body back: loose ground gives nothing back.
         if (length(b.v) > real(0.25)) c.normalPush = 0, c.tangentPush = c.spinPush = {};
         c.normalPush = min(c.normalPush, c.most);
@@ -591,15 +587,26 @@ class World {
         dusts++;
         moved -= one_;
       }
-      constexpr int ring = 40;
-      for (int k = 0; k < ring; k++) {
-        const real a = real(k) * (real(6.2831853) / ring), r = b.radius * (real(1.02) + real(0.35) * real(k * 7 % 5) / 4) + dune.d;
-        const real x = b.x.x + r * cosine(a), z = b.x.z + r * cosine(a - real(1.5708));
-        dune.add(clamp(x, 0, size.x), clamp(z, 0, size.z), max(moved, 0) / ring);
+      // The rest is heaped up around, thickest close by.
+      for (int pass = 0; pass < 2 && moved > 0; pass++) {
+        const real far = b.radius * real(1.7) + 3 * dune.d;
+        const int a0 = int(clamp((b.x.x - far) / dune.d, 0, real(dune.n[0] - 1))), a1 = int(clamp((b.x.x + far) / dune.d, 0, real(dune.n[0] - 1)));
+        const int c0 = int(clamp((b.x.z - far) / dune.d, 0, real(dune.n[1] - 1))), c1 = int(clamp((b.x.z + far) / dune.d, 0, real(dune.n[1] - 1)));
+        static real whole;
+        if (!pass) whole = 0;
+        for (int j = c0; j <= c1; j++) for (int k = a0; k <= a1; k++) {
+          const real x = (k + real(0.5)) * dune.d - b.x.x, z = (j + real(0.5)) * dune.d - b.x.z, r = sqrt(x * x + z * z);
+          real low, top;
+          if (r > far || span(i, x + b.x.x, z + b.x.z, low, top)) continue;
+          const real part = (far - r) * (far - r);
+          if (!pass) whole += part; else if (whole > 0) dune.high[k + dune.n[0] * j] += moved * part / (whole * dune.d * dune.d);
+        }
       }
+      dune.restless = true;
       dune.number++;
     }
     if (wind.on) erode(dt);
+    dune.seep(dt);
     dune.slide(dt);
   }
   // Wind lifts grains where it is faster than about 6 m/s at the ground, the flux growing as its cube (Bagnold 1941).

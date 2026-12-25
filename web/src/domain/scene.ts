@@ -57,6 +57,7 @@ const ground = { planets: [earth], heatPace: 1 } as const;
 const frost: Tool = { title: "Мороз −60°", air: { temperature: 213, touch: 120 } };
 const freeze: Tool = { title: "Заморозить сразу", freeze: -60 };
 const cold: Tool = { title: "Лить воду 1°", jet: { temperature: 274, radius: 0.02, speed: 1.5 } };
+const rain: Tool = { title: "Полить", jet: { temperature: 290, radius: 0.012, speed: 1.2 } };
 const needle: Tool = { title: "Тонкая струя 95°", jet: { temperature: 368, radius: 0.007, speed: 2.5 } };
 const thaw: Tool = { title: "Разморозка, воздух 200°", air: { temperature: 473, touch: 120 } };
 const wind: Tool = { title: "Ветер 40 м/с (магия)", wind: { speed: 40, radius: 0.18 } };
@@ -96,11 +97,11 @@ export const scenes = {
     pools: [],
   },
   sand: {
-    kind: "stiff", title: "Песок", ...ground, vessel: [1.3, 0.9, 1.1],
-    hint: "Куча лежит под углом, который держит трение. Пока она в покое, это одно тело; зёрнами становится только то, что летит. Бросьте шар или включите ветер.",
+    kind: "stiff", title: "Песок", ...ground, vessel: [1.29, 0.9, 1.11], waterCell: 0.03, mostWater: 120, ball: { radius: 0.1, speed: 11 },
+    hint: "Куча лежит под углом, который держит трение. Пока она в покое, это одно тело; зёрнами становится только то, что летит. Бросьте шар, полейте водой: мокрый песок держит стенку, залитый плывёт.",
     bodies: [{ stuff: sand, shape: { kind: "heap" }, centre: [0.65, 0.25, 0.55] }],
     pools: [],
-    tools: [wind],
+    tools: [rain, cold, wind],
   },
   ice: {
     kind: "stiff", title: "Лёд", planets: [earth], heatPace: 20, vessel: [0.99, 0.69, 0.81], waterCell: 0.03, mostWater: 130,

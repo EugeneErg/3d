@@ -70,6 +70,7 @@ EXPORT void setMostWater(float litres) {
 }
 // Kilograms: 0 of what can melt and is solid, 1 of water, 2 of steam.
 EXPORT float massOf(int phase) {
+  if (phase == 3) return world.dune.here() ? world.dune.water() * Water::density : real(0);
   if (phase) return (phase == 1 ? water.wholes() : water.boiled) * water.volumeOfDrop() * Water::density;
   real m = 0;
   for (int i = 0; i < world.bodies; i++) {

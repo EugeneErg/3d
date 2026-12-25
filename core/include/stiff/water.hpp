@@ -137,7 +137,10 @@ class Water {
       return c[0] + c[1] * Y + c[2] * Z;
     };
     const bool puddles = abs(w.gravity.at(w.size * real(0.5)).y) > 1 && fine[0] * fine[2] <= maxColumns;
-    auto inPuddle = [&](const Drop& d) { return puddles && d.x.y < cell && sheetOf[cellOf(d.x)] > 0; };
+    auto inPuddle = [&](const Drop& d) {
+      if (!puddles || sheetOf[cellOf(d.x)] <= 0) return false;
+      return d.x.y < cell || (w.dune.here() && d.x.y < w.dune.at(d.x.x, d.x.z) + cell && nearBody[cellOf(d.x)] == w.dune.body);
+    };
     if (puddles) for (int i = 0; i < fine[0] * fine[2]; i++) puddle[i] = 0;
     for (int i = 0; i < count; i++) {
       real t[3];
@@ -162,7 +165,7 @@ class Water {
     const real half = cell / 2;
     skin.wrap(fine, true, [&](int i, int j, int k) { return thick[i + j * Y + k * Z]; }, [&](Vec3 at, Vec3 normal) { if (corners < maxCorners) corner[corners++] = {at * half, normal}; });
     corners -= corners % 3;
-    if (puddles) spread();
+    if (puddles) spread(w);
     for (int i = 0; i < count && looses < maxLoose; i++) {
       real t[3];
       const int e = locate(drop[i].x, t);
@@ -229,7 +232,7 @@ class Water {
   // Puddles: too thin for the lattice of the skin, so their upper side is laid out as heights over the floor. It ends where the
   // height falls below what a rim of water would keep.
   static constexpr real rim = real(0.0005);
-  void spread() {
+  void spread(const World& w) {
     const int wide = fine[0], deep = fine[2];
     for (int pass = 0; pass < 2; pass++) {
       for (int b = 0; b < deep; b++) { real last = puddle[b * wide]; for (int a = 0; a < wide; a++) { real& own = puddle[a + b * wide]; const real was = own, next = a + 1 < wide ? puddle[a + 1 + b * wide] : was; own = was / 2 + (last + next) / 4; last = was; } }
@@ -241,7 +244,9 @@ class Water {
       const real n0 = value(a - 1, b - 1), n1 = value(a, b - 1), n2 = value(a - 1, b), n3 = value(a, b);
       Corner c;
       c.at = {real(a) * half, (n0 + n1 + n2 + n3) / 4 - rim, real(b) * half};
-      c.normal = Polyhedron::unit(Vec3{(n0 + n2 - n1 - n3) / (2 * half), 1, (n0 + n1 - n2 - n3) / (2 * half)});
+      Vec3 lean = {(n0 + n2 - n1 - n3) / (2 * half), 1, (n0 + n1 - n2 - n3) / (2 * half)};
+      if (w.dune.here()) { const Vec3 s = w.dune.normal(c.at.x, c.at.z); lean += Vec3{s.x / s.y, 0, s.z / s.y}; c.at.y = c.at.y > 0 ? c.at.y + w.dune.at(c.at.x, c.at.z) : real(-1); }
+      c.normal = Polyhedron::unit(lean);
       return c;
     };
     for (int b = 0; b < deep; b++) for (int a = 0; a < wide && corners + 6 <= maxCorners; a++) {
@@ -321,7 +326,7 @@ class Water {
   // Which body stands in each cell, and which share of every face between cells it covers.
   void drawBodies(World& w) {
     // Nothing has moved or changed its shape since the last time: the picture still holds.
-    real key[4] = {real(w.frozen.number), real(w.bodies), 0, 0};
+    real key[4] = {real(w.frozen.number + w.dune.number), real(w.bodies), 0, 0};
     for (int b = 0; b < w.bodies; b++) {
       const Body& body = w.body[b];
       if (!body.alive || (body.ball && body.radius < cell)) continue;
@@ -335,8 +340,10 @@ class Water {
     for (int i = 0; i < total; i++) owner[i] = icy[i] = plain[i] = none, distance[i] = 1e30f;
     for (int a = 0; a < 3; a++) for (int i = 0; i < total; i++) cover[a][i] = 0;
     anyBody = false;
+    drawDune(w);
     for (int b = 0; b < w.bodies; b++) {
       const Body& body = w.body[b];
+      if (b == w.dune.body) continue;
       if (!body.alive || (body.ball && body.radius < cell)) continue;
       anyBody = true;
       if (body.lump >= 0) { drawIce(w, b); continue; }
@@ -355,6 +362,70 @@ class Water {
         if (owner[e] == none) owner[e] = nearBody[e] = b, ownPiece[e] = p, distance[e] = 0;
       }
     }
+  }
+  // A heap: everything below its height.
+  void drawDune(const World& w) {
+    if (!w.dune.here() || w.dune.body < 0) return;
+    anyBody = true;
+    const int b = w.dune.body;
+    for (int k = 0; k <= n[2]; k++) for (int i = 0; i <= n[0]; i++) {
+      const real h = cell / 2, x = i * cell, z = k * cell;
+      const real mid = w.dune.at(x + h, z + h), side = w.dune.at(x, z + h), front = w.dune.at(x + h, z);
+      const real lean = w.dune.normal(x + h, z + h).y;
+      for (int j = 0; j <= n[1]; j++) {
+        const int e = at(i, j, k);
+        const real y = j * cell, d = (y + h - mid) * lean;
+        if (d > cell * 2) break;
+        if (d < distance[e]) distance[e] = d, nearBody[e] = b, ownPiece[e] = none;
+        if (d < cell * real(1.5)) plain[e] = b;
+        if (d < 0) owner[e] = b;
+        const real c[3] = {clamp((side - y) * per, 0, 1), clamp(real(0.5) + (mid - y) * per, 0, 1), clamp((front - y) * per, 0, 1)};
+        for (int a = 0; a < 3; a++) if (c[a] > cover[a][e]) cover[a][e] = c[a], coverBy[a][e] = b;
+      }
+    }
+  }
+  // A drop on sand: it is stopped, throws some sand aside if it is fast, drags some along if it runs, and sinks in.
+  bool onDune(World& w, Drop& d, real dt) {
+    Dune& s = w.dune;
+    const real top = s.at(d.x.x, d.x.z);
+    if (d.x.y > top + edge()) return false;
+    const int e = s.column(d.x.x, d.x.z);
+    if (s.high[e] < real(0.001)) return false;
+    const Vec3 out = s.normal(d.x.x, d.x.z);
+    d.x.y = max(top, edge());
+    d.lies = 1;
+    const real into = dot(d.v, out), volume_ = d.share * volumeOfDrop();
+    if (into < 0) d.v = d.v - out * into;
+    const real run = length(d.v), hit = -into;
+    // Splash by a hard stroke, and the load that running water carries, both as shares of the water itself.
+    const real dig = min(volume_ * (hit > 1 ? real(0.05) * (hit - 1) : real(0)) + volume_ * real(0.25) * max(run - real(0.15), 0) * dt * 6, s.high[e] * s.d * s.d * real(0.2));
+    if (dig > 0) {
+      const real a = chance() * real(6.2831853);
+      const Vec3 way = run > real(0.3) ? d.v * (real(0.03) / run) : Vec3{cosine(a), 0, cosine(a - real(1.5708))} * real(0.035);
+      const real damp = s.wet[e] * dig / (s.high[e] * s.d * s.d);
+      s.high[e] -= dig / (s.d * s.d); s.wet[e] -= damp;
+      const real x = clamp(d.x.x + way.x, 0, w.size.x), z = clamp(d.x.z + way.z, 0, w.size.z);
+      s.add(x, z, dig);
+      s.wet[s.column(x, z)] += damp;
+    }
+    // Pores drink at the speed water passes through coarse sand, a few millimetres a second.
+    const real room = (Dune::pores * s.high[e] - s.wet[e]) * s.d * s.d, r = radiusOf(d.share);
+    if (chance() < real(0.006) * dt * 3 * r * r / volume_ && room > volume_ * real(0.3)) {
+      real left = volume_;
+      for (int ring = 0; ring < 5 && left > 0; ring++) for (int q = -ring; q <= ring && left > 0; q++) for (int p = -ring; p <= ring && left > 0; p++) {
+        if ((p < 0 ? -p : p) != ring && (q < 0 ? -q : q) != ring) continue;
+        const int i = e % s.n[0] + p, k = e / s.n[0] + q;
+        if (i < 0 || k < 0 || i >= s.n[0] || k >= s.n[1]) continue;
+        real& m = s.wet[i + s.n[0] * k];
+        const real put = clamp(Dune::pores * s.high[i + s.n[0] * k] - m, 0, min(left / (s.d * s.d), real(0.003)));
+        m += put; left -= put * s.d * s.d;
+      }
+      if (left > volume_ * real(0.02)) { d.share = left / volumeOfDrop(); return false; }
+      owing += left;
+      s.number++; s.restless = true;
+      return true;
+    }
+    return false;
   }
   // Ice of small cells: the share of a water cell, and of the space around each of its faces, that it fills (Batty et al. 2007).
   void drawIce(const World& w, int b) {
@@ -533,7 +604,8 @@ class Water {
       }
       int e = cellOf(d.x);
       if (icy[e] != none) leaveIce(w, d, icy[e], from);
-      else if (nearBody[e] != none && distance[e] < cell) leave(w, d, nearBody[e], ownPiece[e]);
+      else if (nearBody[e] != none && distance[e] < cell && nearBody[e] != w.dune.body) leave(w, d, nearBody[e], ownPiece[e]);
+      if (w.dune.here() && onDune(w, d, dt)) { drop[i--] = drop[--count]; continue; }
       d.v += w.gravity.at(d.x) * dt;
       if (w.wind.on) {  // the pressure of wind acts on water that has air on the windward side
         const Vec3 u = w.wind(d.x) - d.v, back_ = d.x - w.wind.along * cell;
@@ -819,7 +891,8 @@ class Water {
       for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a] + clamp(by[a], -cell / 2, cell / 2), edge(), n[a] * cell - edge());
       int e = cellOf(d.x);
       if (icy[e] != none) leaveIce(w, d, icy[e], from);
-      else if (nearBody[e] != none && distance[e] < cell) leave(w, d, nearBody[e], ownPiece[e]);
+      else if (nearBody[e] != none && distance[e] < cell && nearBody[e] != w.dune.body) leave(w, d, nearBody[e], ownPiece[e]);
+      if (w.dune.here()) d.x.y = max(d.x.y, w.dune.at(d.x.x, d.x.z));
     }
   }
   real between(const real* f, const Weights& q) const {
