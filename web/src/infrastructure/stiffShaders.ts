@@ -1,6 +1,8 @@
 /** Shared: how a point of the world lands on the screen, and how far a depth value is. */
 const camera = `
-uniform vec3 eye,right,up,forward;uniform vec2 spread;uniform float parallel;
+uniform vec3 eye,right,up,forward;uniform vec2 spread;uniform float parallel,plain;uniform vec4 cut;
+// Nothing behind the plane of a mirror is seen in it.
+bool hidden(vec3 p){return dot(cut,vec4(p,1.))<0.;}
 const float NEAR=.05,FAR=40.;const float PA=(FAR+NEAR)/(FAR-NEAR),PB=-2.*FAR*NEAR/(FAR-NEAR);
 vec4 project(vec3 p){vec3 d=p-eye;float z=dot(d,forward);vec2 q=vec2(dot(d,right),dot(d,up))/spread;
 return parallel>.5?vec4(q,z/6.-1.,1.):vec4(q,PA*z+PB,z);}
@@ -9,10 +11,13 @@ float distanceOf(float depth){return PB/(depth*2.-1.-PA);}`;
 
 const light = `
 uniform sampler2D shadow;uniform vec3 sun,sunRight,sunUp,sunEye;uniform float sunSpread;
-uniform float dark;
+uniform float dark,lamp;uniform vec3 sunForward;
+// Light comes from the sun, equal everywhere, or from a small lamp: to every place its own way and weaker with the square of distance.
+vec3 toward(vec3 p){return lamp>.5?normalize(sunEye-p):sun;}
+float power_(vec3 p){vec3 d=sunEye-p;return lamp>.5?1.9/dot(d,d):1.;}
 float star(vec3 d){vec3 g=floor(d*90.);float h=fract(sin(dot(g,vec3(127.1,311.7,74.7)))*43758.5);vec3 c=fract(d*90.)-.5;return h>.988?smoothstep(.2,.0,length(c))*fract(h*977.):0.;}
-vec3 sky(vec3 d){if(dark>.5)return vec3(.004,.005,.009)+star(d)+vec3(1.,.95,.85)*pow(max(dot(d,sun),0.),2500.)*8.;float h=max(d.y,0.);vec3 c=mix(vec3(.84,.89,.93),vec3(.36,.55,.76),pow(h,.55));return c+vec3(1.,.93,.8)*pow(max(dot(d,sun),0.),350.)*2.;}
-float lit(vec3 p){vec3 d=p-sunEye;vec2 q=vec2(dot(d,sunRight),dot(d,sunUp))/sunSpread*.5+.5;float z=dot(d,-sun)/12.,s=0.;vec2 t=1./vec2(textureSize(shadow,0));
+vec3 sky(vec3 d){if(dark>.5)return vec3(.004,.005,.009)+star(d)+vec3(1.,.95,.85)*pow(max(dot(d,sun),0.),2500.)*8.;float h=max(d.y,0.);if(lamp>.5)return mix(vec3(.050,.054,.064),vec3(.016,.018,.026),h);vec3 c=mix(vec3(.84,.89,.93),vec3(.36,.55,.76),pow(h,.55));return c+vec3(1.,.93,.8)*pow(max(dot(d,sun),0.),350.)*2.;}
+float lit(vec3 p){vec3 d=p-sunEye;float far=dot(d,sunForward);if(far<.06)return 1.;vec2 q=vec2(dot(d,sunRight),dot(d,sunUp))/sunSpread/(lamp>.5?far:1.)*.5+.5;float z=lamp>.5?(PA+PB/(far-.012))*.5+.5+.0012:far/12.,s=0.;vec2 t=1./vec2(textureSize(shadow,0));
 if(any(lessThan(q,vec2(0)))||any(greaterThan(q,vec2(1))))return 1.;
 for(int i=0;i<9;i++)s+=texture(shadow,q+vec2(i%3-1,i/3-1)*t).x<z-.0012?0.:1.;return s/9.;}
 float hash(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
@@ -25,8 +30,8 @@ float open_(vec3 p,vec3 n){if(space>.5)return 0.;float seen=0.,all=0.;for(int i=
 for(int k=0;k<4;k++){float far=(k==0?.025:k==1?.07:k==2?.15:.32)*(.75+.5*fract(float(i)*.37));vec3 q=p+n*.007+d*far;vec2 m=(q.xz-plan.xy)/plan.z*.5+.5;if(any(lessThan(m,vec2(0)))||any(greaterThan(m,vec2(1))))break;
 float top=plan.w-texture(above,m).x*12.,low=texture(below,vec2(m.x,1.-m.y)).x*12.-plan.w;free=min(free,1.-smoothstep(-.002,.012,min(top-q.y,q.y-low)));}seen+=w*free;}return all>0.?seen/all:0.;}
 // Two sources of light and nothing else: the sun, and the sky as far as it is seen. The third term is their light thrown back by the ground.
-vec3 daylight(vec3 p,vec3 n,float s){float up=n.y*.5+.5,sees=open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
-vec3 shine(vec3 base,vec3 n,vec3 ray,vec3 p,float gloss,float power){float s=lit(p+n*.004);vec3 h=normalize(sun-ray);return base*daylight(p,n,s)+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),power)*gloss*s;}`;
+vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
+vec3 shine(vec3 base,vec3 n,vec3 ray,vec3 p,float gloss,float power){float s=lit(p+n*.004);vec3 h=normalize(toward(p)-ray);return base*daylight(p,n,s)+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),power)*gloss*s*power_(p);}`;
 
 /** look: 0 rock, 2 metal, 3 sand, 4 wood; clear matter has a pass of its own */
 const matter = `
@@ -51,18 +56,26 @@ export const solidFragment = `${camera}${light}${matter}
 in vec3 P,N,R;flat in float L,K;uniform vec3 colors[16];uniform int looks[16];out vec4 color;
 // Light that hot matter gives off by itself: Planck's law for red, green and blue.
 vec3 glow(float t){return t<750.?vec3(0):min(vec3(2.5),1.6e6*exp(-14388./(vec3(.61,.55,.465)*t))*vec3(1.,1.68,3.9));}
-void main(){int s=int(L+.1);vec3 n=normalize(N);color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+// A mirror shows what a ray thrown back meets. That is looked up in a picture taken from behind the mirror, where such rays run
+// straight; a tilted splinter finds its place in the same picture by a few corrections.
+uniform sampler2D twin,twinDepth;uniform vec3 twinEye,twinRight,twinUp,twinForward;uniform float mirrors;
+vec3 thrown(vec3 p,vec3 r){float t=.6;vec3 seen=vec3(0);bool found=mirrors>.5;for(int i=0;i<6&&found;i++){vec3 q=p+r*t-twinEye;float z=dot(q,twinForward);vec2 u=vec2(dot(q,twinRight),dot(q,twinUp))/spread/max(z,.01)*.5+.5;
+if(z<.05||any(lessThan(u,vec2(.001)))||any(greaterThan(u,vec2(.999)))){found=false;break;}float s=distanceOf(texture(twinDepth,u).x);vec2 m=u*2.-1.;vec3 hit=twinEye+(twinForward+twinRight*m.x*spread.x+twinUp*m.y*spread.y)*s;t=clamp(dot(hit-p,r),.001,30.);seen=texture(twin,u).rgb;if(i==5&&s<20.&&length(p+r*t-hit)>.02+.05*t)found=false;}
+if(found)return seen;if(r.y<0.&&dark<.5){vec3 g=p-r*(p.y/r.y);return vec3(.70,.70,.68)*daylight(g,vec3(0,1,0),lit(g));}return sky(r);}
+vec3 mirror(vec3 n,vec3 ray,vec3 p,vec3 rest){vec3 m=abs(normalize(cross(dFdx(rest),dFdy(rest))));if(m.z<.9)return shine(vec3(.30,.50,.44),n,ray,p,.6,60.);
+return rest.z>0.?thrown(p,reflect(ray,n))*vec3(.90,.93,.91):shine(vec3(.33,.33,.35),n,ray,p,.05,12.);}
+void main(){if(hidden(P))discard;int s=int(L+.1);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;
 
 /** The near side of clear matter: only its distance, to be smoothed where the matter was melting. */
 export const clearFrontFragment = `${camera}
-in vec3 P,N,R;flat in float L;out float z;void main(){z=dot(P-eye,forward);}`;
+in vec3 P,N,R;flat in float L;out float z;void main(){if(hidden(P))discard;z=dot(P-eye,forward);}`;
 
 /** The far side of clear matter: its normal and distance. */
 export const clearBackFragment = `${camera}
-in vec3 P,N,R;flat in float L;out vec4 far;void main(){far=vec4(normalize(N),dot(P-eye,forward));}`;
+in vec3 P,N,R;flat in float L;out vec4 far;void main(){if(hidden(P))discard;far=vec4(normalize(N),dot(P-eye,forward));}`;
 
 /** Light bends on entering, is absorbed and scattered on the way, bends again or bounces on leaving (Snell, Fresnel, Beer). */
 export const clearFragment = `${camera}${light}
@@ -72,7 +85,7 @@ vec3 place(ivec2 p,float z){vec2 q=(vec2(p)+.5)/vec2(textureSize(wet,0))*2.-1.;r
 vec2 screen(vec3 p){vec3 d=p-eye;return vec2(dot(d,right),dot(d,up))/spread/dot(d,forward)*.5+.5;}
 float fresnel(float c,float a,float b){float s=a/b*sqrt(max(0.,1.-c*c));if(s>=1.)return 1.;float t=sqrt(1.-s*s),x=(a*c-b*t)/(a*c+b*t),y=(a*t-b*c)/(a*t+b*c);return .5*(x*x+y*y);}
 vec3 around(vec3 d){return d.y>0.||dark>.5?sky(d):mix(vec3(.52,.53,.53),vec3(.70,.71,.71),pow(1.+d.y,2.));}
-void main(){int s=int(L+.1);bool fresh=fract(L+.1)>.4;bool soft=!fresh&&fract(L+.1)>.3;vec3 ray=normalize(P-eye),n=normalize(N);float k=refraction[s];
+void main(){if(hidden(P))discard;int s=int(L+.1);bool fresh=fract(L+.1)>.4;bool soft=!fresh&&fract(L+.1)>.3;vec3 ray=normalize(P-eye),n=normalize(N);float k=refraction[s];
 if(soft){ivec2 p=ivec2(gl_FragCoord.xy),X=ivec2(3,0),Y=ivec2(0,3);float z0=w(p),a=w(p+X),b=w(p-X),u=w(p+Y),d=w(p-Y);vec3 c0=place(p,z0),dx=abs(a-z0)<abs(z0-b)?place(p+X,a)-c0:c0-place(p-X,b),dy=abs(u-z0)<abs(z0-d)?place(p+Y,u)-c0:c0-place(p-Y,d);
 if(z0<50.&&length(dx)<.05&&length(dy)<.05){vec3 m=normalize(cross(dx,dy));if(dot(m,ray)>0.)m=-m;n=normalize(m+n*.12);}}
 float rough=liquid>.5?0.:fresh?.10:.018;n=normalize(n+(vec3(noise(R*90.),noise(R*90.+31.),noise(R*90.+57.))-.5)*rough);if(dot(n,ray)>0.)n=normalize(n-ray*dot(n,ray)*1.01);
@@ -89,13 +102,26 @@ if(dot(go,go)<.5)through=mirror*.92;else{float solid=distanceOf(texture(depthMap
 vec3 kept=exp(-absorb[s]*way);through=through*kept+glow*liquid*(1.-kept)*1.6;
 vec3 c=R+in_*way*.5;float bubbles=smoothstep(.35,.95,noise(c*vec3(34.,11.,34.))*.6+noise(c*90.)*.4),milk=.6*(1.-exp(-haze[s]*way*(.35+1.5*bubbles)));if(fresh)milk=max(milk,.32+.3*noise(R*60.));
 float day=lit(P+n*.004);vec3 white=vec3(.95,.97,1.)*daylight(P,normalize(n+vec3(0,.8,0)),day);vec3 inside=mix(through,white,milk*.8);
-vec3 h=normalize(sun-ray);color=vec4(mix(inside,sky(reflect(ray,n)),fresnel(clamp(dot(-ray,n),0.,1.),1.,k))+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),fresh?60.:260.)*(fresh?.35:1.3)*day,1);}`;
+vec3 h=normalize(toward(P)-ray);color=vec4(mix(inside,sky(reflect(ray,n)),fresnel(clamp(dot(-ray,n),0.,1.),1.,k))+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),fresh?60.:260.)*(fresh?.35:1.3)*day*min(power_(P),2.),1);}`;
 
 /** Broken crumbs: the same small stone, turned and scaled. */
 export const crumbVertex = `${camera}
 layout(location=0) in vec3 corner;layout(location=1) in vec3 normal;layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;
 out vec3 P,N,R;flat out float L,K;vec3 spin(vec3 v){vec3 q=turn.yzw;return v+2.*cross(q,cross(q,v)+turn.x*v);}
 void main(){K=293.;R=corner*ball.w+float(gl_InstanceID%97)*.37;P=ball.xyz+spin(corner)*ball.w*1.12;N=spin(normal);L=look+.5;gl_Position=project(P);}`;
+
+/** The vessel: four sheets of hardened glass without a lid. Each throws back a part of the light (Fresnel, both faces); at the
+ *  borders one looks along the sheet, and there glass is green with iron. */
+const panes = `
+uniform vec3 vessel;uniform float panes;
+vec4 pane(vec3 ray,bool far){vec3 a=-eye/ray,b=(vessel-eye)/ray,lo=min(a,b),hi=max(a,b);float in_=max(max(lo.x,lo.y),lo.z),out_=min(min(hi.x,hi.y),hi.z);if(in_>=out_||(!far&&in_<0.))return vec4(0);
+float t=far?out_:in_;vec3 m=far?hi:lo;if(t==m.y)return vec4(0);vec3 n=t==m.x?vec3(1,0,0):vec3(0,0,1),p=eye+ray*t;if(dot(n,ray)>0.)n=-n;
+float side=n.x!=0.?min(p.z,vessel.z-p.z):min(p.x,vessel.x-p.x),top=vessel.y-p.y,w=t*spread.y*.0022,edge=max(1.-smoothstep(.008-w,.008+w,side),1.-smoothstep(.008-w,.008+w,top));
+float r=.043+.957*pow(1.-max(dot(-ray,n),0.),5.),f=2.*r/(1.+r);vec3 glow=sky(reflect(ray,n))*f,green=vec3(.34,.62,.53)*(lamp>.5?.2+min(.35*power_(p),.8):.95);
+if(far)f*=.6,glow*=.6;return vec4(mix(glow,green*.62,edge),mix(f,.62,edge));}`;
+export const paneFragment = `${camera}${light}${panes}
+in vec2 at;out vec4 color;
+void main(){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);color=pane(ray,true);if(color.a<=0.)discard;vec3 a=-eye/ray,b=(vessel-eye)/ray,hi=max(a,b);gl_FragDepth=depthOf(min(min(hi.x,hi.y),hi.z)*dot(ray,forward));}`;
 
 /** A true sphere drawn in a square. */
 export const sphereVertex = `${camera}
@@ -105,8 +131,8 @@ P=ball.xyz+(r*q.x+u*q.y)*ball.w*1.12-f*ball.w;gl_Position=project(P);}`;
 export const sphereFragment = `${camera}${light}${matter}
 in vec2 Q;in vec3 P;flat in vec4 B,T;flat in float L;uniform vec3 colors[16];uniform int looks[16];out vec4 color;
 vec3 unspin(vec3 v){vec3 q=-T.yzw;return v+2.*cross(q,cross(q,v)+T.x*v);}
-void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;
-vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;gl_FragDepth=depthOf(dot(p-eye,forward));if(parallel>.5){color=vec4(1);return;}
+void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;if(hidden(o+d*(-b-sqrt(h))))discard;
+vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;gl_FragDepth=depthOf(dot(p-eye,forward));if(plain>.5){color=vec4(1);return;}
 int s=int(L+.1);vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),1);}`;
 
 /** Sand: every computed grain is shown as a handful of finer ones, which move and turn with it. */
@@ -117,24 +143,24 @@ void main(){float id=float(gl_InstanceID)*13.+float(gl_VertexID);float a=h1(id*1
 C=ball.xyz+spin(vec3(cos(a)*sqrt(1.-z*z),z,sin(a)*sqrt(1.-z*z)))*r*ball.w;R=ball.w*share*(.75+.5*h1(id*5.1));H=h1(id*7.7);L=look;vec4 p=project(C);gl_Position=p;gl_PointSize=max(1.5,2.*R*pixels/(parallel>.5?1.:p.w));}`;
 export const sandFragment = `${camera}${light}
 in vec3 C;flat in float R,L,H;uniform vec3 colors[16];out vec4 color;
-void main(){vec2 q=gl_PointCoord*2.-1.;float k=1.-dot(q,q);if(k<0.)discard;vec3 n=right*q.x-up*q.y-forward*sqrt(k);vec3 p=C+n*R;gl_FragDepth=depthOf(dot(p-eye,forward));if(parallel>.5){color=vec4(1);return;}
-vec3 base=colors[int(L+.1)]*(.70+.5*H);base=mix(base,vec3(.93,.88,.78),step(.86,H)*.7);base=mix(base,vec3(.42,.30,.20),step(H,.10)*.7);color=vec4(shine(base,n,normalize(p-eye),p+sun*.006,.10,18.),1);}`;
+void main(){vec2 q=gl_PointCoord*2.-1.;float k=1.-dot(q,q);if(k<0.)discard;vec3 n=right*q.x-up*q.y-forward*sqrt(k);vec3 p=C+n*R;if(hidden(p))discard;gl_FragDepth=depthOf(dot(p-eye,forward));if(plain>.5){color=vec4(1);return;}
+vec3 base=colors[int(L+.1)]*(.70+.5*H);base=mix(base,vec3(.93,.88,.78),step(.86,H)*.7);base=mix(base,vec3(.42,.30,.20),step(H,.10)*.7);color=vec4(shine(base,n,normalize(p-eye),p+toward(p)*.006,.10,18.),1);}`;
 
 export const screenVertex = `out vec2 at;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);at=p;gl_Position=vec4(p,0,1);}`;
 
 /** Floor and sky, drawn behind everything. */
 export const groundFragment = `${camera}${light}
 in vec2 at;uniform vec3 vessel;out vec4 color;
-void main(){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);vec3 c=sky(ray);gl_FragDepth=1.;
+void main(){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);vec3 c=sky(ray);gl_FragDepth=1.;if(lamp>.5){vec3 d=sunEye-eye;float t=dot(d,ray),off=length(d-ray*t);if(t>0.&&off<.03){color=vec4(1.,.95,.82,1.);gl_FragDepth=min(.99998,depthOf(t*dot(ray,forward)));return;}c+=vec3(1.,.85,.6)*.02/(1.+off*off*900.)*step(0.,t);}
 if(ray.y<0.&&dark<.5){float t=-eye.y/ray.y;vec3 g=eye+ray*t;vec2 w=fwidth(g.xz),q=abs(fract(g.xz/.2+.5)-.5)*.2;float line=max(1.-smoothstep(.0006,.0006+w.x*1.3,q.x),1.-smoothstep(.0006,.0006+w.y*1.3,q.y))*exp(-t*.25);
 bool inside=all(greaterThan(g.xz,vec2(0)))&&all(lessThan(g.xz,vessel.xz));vec3 f=(inside?vec3(.74,.74,.72):vec3(.60,.61,.61))*(1.-.16*line);
 c=mix(shine(f,vec3(0,1,0),ray,g,.0,1.),sky(vec3(ray.x,.02,ray.z)),1.-exp(-max(t-3.,0.)*.12));gl_FragDepth=min(.99999,depthOf(t*dot(ray,forward)));}
 color=vec4(c,1);}`;
 
 export const dropVertex = `${camera}
-layout(location=0) in vec3 at;uniform float radius,pixels;out vec3 C;void main(){vec4 p=project(at);C=at;gl_Position=p;gl_PointSize=2.*radius*pixels/p.w;}`;
+layout(location=0) in vec4 at;uniform float pixels;out vec3 C;flat out float radius;void main(){vec4 p=project(at.xyz);C=at.xyz;radius=at.w;gl_Position=p;gl_PointSize=2.*radius*pixels/p.w;}`;
 export const dropDepthFragment = `${camera}
-in vec3 C;uniform float radius;uniform sampler2D depthMap;out float z;
+in vec3 C;flat in float radius;uniform sampler2D depthMap;out float z;
 void main(){vec2 q=gl_PointCoord*2.-1.;float k=1.-dot(q,q);if(k<0.)discard;z=dot(C-eye,forward)-radius*sqrt(k);if(z>distanceOf(texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).x)+radius*.4)discard;gl_FragDepth=depthOf(z);}`;
 export const smoothFragment = `
 uniform sampler2D source;uniform ivec2 along;uniform float radius,pixels;out float result;
@@ -145,14 +171,11 @@ if(a>50.||b>50.)break;float m=2.*a*b/(a+b);if(abs(m-z)>radius*.9)continue;float 
 result=sum/weight;}`;
 
 /** The finished picture with lone drops over it: each bends what is behind it and mirrors the sky. */
-export const dropsFragment = `${camera}${light}
+export const dropsFragment = `${camera}${light}${panes}
 in vec2 at;uniform sampler2D picture,depthMap,drops;out vec4 color;
 void main(){ivec2 px=ivec2(gl_FragCoord.xy);vec2 uv=at*.5+.5;vec3 c=texture(picture,uv).rgb;float z=texelFetch(drops,px,0).x;
 if(z<50.&&z<distanceOf(texelFetch(depthMap,px,0).x)){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);ivec2 X=ivec2(1,0),Y=ivec2(0,1);float a=texelFetch(drops,px+X,0).x,b=texelFetch(drops,px-X,0).x,u=texelFetch(drops,px+Y,0).x,d=texelFetch(drops,px-Y,0).x;
 vec2 g=vec2(clamp((abs(a-z)<abs(b-z)?a-z:z-b)*400.,-1.2,1.2),clamp((abs(u-z)<abs(d-z)?u-z:z-d)*400.,-1.2,1.2));vec3 n=normalize(-forward-right*g.x-up*g.y);
-c=mix(texture(picture,clamp(uv-g*.012,vec2(.002),vec2(.998))).rgb,sky(reflect(ray,n)),.06+.6*pow(1.-max(dot(-ray,n),0.),3.))+vec3(1)*pow(max(dot(n,normalize(sun-ray)),0.),120.)*.8;}
+c=mix(texture(picture,clamp(uv-g*.012,vec2(.002),vec2(.998))).rgb,sky(reflect(ray,n)),.06+.6*pow(1.-max(dot(-ray,n),0.),3.))+vec3(1)*pow(max(dot(n,normalize(toward(eye+ray*z)-ray)),0.),120.)*.8;}
+if(panes>.5){vec4 g=pane(normalize(right*at.x*spread.x+up*at.y*spread.y+forward),false);c=c*(1.-g.a)+g.rgb;}
 color=vec4(pow(c,vec3(1./1.08)),1);}`;
-
-export const wireVertex = `${camera}
-layout(location=0) in vec3 corner;uniform vec3 vessel;void main(){gl_Position=project(corner*vessel);}`;
-export const wireFragment = `out vec4 color;void main(){color=vec4(1,1,1,.5);}`;

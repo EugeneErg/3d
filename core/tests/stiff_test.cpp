@@ -89,6 +89,16 @@ TEST(crowd, "heavy balls dropped into sand do not make it fly, and their fall tu
   near("heat of the fall, J", (c.world->body[ball].temperature - was) * m * 460, m * 9.81, 0.15);
 }
 
+TEST(wind, "wind presses on things with the drag of ordinary air") {
+  Bench b({3, 1.5f, 1});
+  Stuff f = steel(); f.density = 50;
+  const int ball = b.world->addBall(b.world->addStuff(f), {0.3f, 1.2f, 0.5f}, 0.08f, {});
+  b.world->wind.on = true; b.world->wind.at = {0.2f, 1.2f, 0.5f}; b.world->wind.along = {1, 0, 0}; b.world->wind.speed = 20; b.world->wind.radius = 5;
+  b.run(0.1);
+  const double m = 50 * 4.18879 * 0.08 * 0.08 * 0.08, drag = 0.5 * 1.2 * 0.47 * 3.1416 * 0.0064 * 400;
+  near("speed after 0.1 s, m/s", b.world->body[ball].v.x, drag / m * 0.1 / (1 + drag / m * 0.1 / 20), 0.05);
+}
+
 TEST(sandRest, "a heap of sand keeps a slope and falls silent") {
   Bench b({1, 0.8f, 0.5f});
   b.world->addGrains(b.world->addStuff(sand()), {0.2f, 0.2f, 0.25f}, {0.2f, 0.2f, 0.25f}, 0.0165f);

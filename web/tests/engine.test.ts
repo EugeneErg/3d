@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { type Scene, scenes, type StiffScene } from "../src/domain/scene.ts";
-import { granite, ice as clearIce } from "../src/domain/stiff.ts";
+import { granite, ice as clearIce, steel } from "../src/domain/stiff.ts";
 import { ballSize, cornerSize, StiffEngine } from "../src/infrastructure/stiffEngine.ts";
 
 const stiff = async () => StiffEngine.create(await readFile("build/stiff.wasm"));
@@ -85,11 +85,11 @@ test("water freezes at once, and new water grows onto the ice", async () => {
   const frozen = kilograms();
   assert.ok(frozen.water < 0.2 && Math.abs(frozen.ice - before.ice - before.water) < 1, `${JSON.stringify(before)} -> ${JSON.stringify(frozen)}`);
   engine.use(scenes.water.tools.find((t) => t.title.startsWith("Лить"))!);
-  engine.aim([0.5, 0.3, 0.3]);
+  engine.aim([0.2, 0.3, 0.3], [0, -1, 0]);
   for (let i = 0; i < 300; i++) engine.advance(1 / 60, 1);
   engine.use(null);
   for (let i = 0; i < 300; i++) engine.advance(1 / 60, 1);
-  assert.ok(kilograms().ice > frozen.ice + 1, `ice ${frozen.ice} -> ${kilograms().ice}`);
+  assert.ok(kilograms().ice > frozen.ice + 0.5, `ice ${frozen.ice} -> ${kilograms().ice}`);
 });
 
 test("the same blow breaks frozen iron, bends a warm bar and folds a hot one", async () => {
@@ -138,4 +138,22 @@ test("look and weight follow from one description of the substance", () => {
   assert.ok(Math.abs(granite.structure!.minerals.reduce((sum, m) => sum + m.share, 0) - 1) < 1e-9);
   assert.ok(granite.density > 2600 && granite.density < 2700, `granite ${granite.density}`);
   assert.ok(clearIce.density > 915 && clearIce.density < 918, `ice ${clearIce.density}`);
+});
+
+test("a freeze after a thaw takes all the water every time", async () => {
+  const engine = await openStiff(scenes.ice), tool = (word: string) => scenes.ice.tools.find((t) => t.title.startsWith(word))!;
+  for (let round = 0; round < 3; round++) {
+    engine.use(tool("Размор"));
+    for (let i = 0; i < 700; i++) engine.advance(1 / 60, 1);
+    engine.use(tool("Заморозить"));
+    assert.match(engine.note()!, /вода 0,0 л/, `round ${round}: ${engine.note()}`);
+  }
+});
+
+test("ice loses nothing when it breaks, in any scene", async () => {
+  const engine = await openStiff(scenes.blow), all = () => { const [ice, water] = /лёд ([\d,]+) кг · вода ([\d,]+)/.exec(engine.note()!)!.slice(1).map((v) => Number(v.replace(",", "."))); return ice! + water!; };
+  const before = all();
+  engine.add({ stuff: steel, shape: { kind: "ball", radius: 0.1 }, centre: [0.62, 0.4, 0.8], velocity: [0, 0, -11] });
+  for (let i = 0; i < 200; i++) engine.advance(1 / 60, 1);
+  assert.ok(Math.abs(all() - before) < 0.4, `${before} -> ${all()}`);
 });

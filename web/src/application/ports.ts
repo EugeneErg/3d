@@ -19,7 +19,8 @@ export interface MatterEngine<Scene, Body> {
 export interface Hands<Tool> {
   /** Turns a tool on, or everything off. */
   use(tool: Tool | null): void;
-  aim(at: Vector): void;
+  /** The touched place and the way one looks at it. */
+  aim(at: Vector, along: Vector): void;
 }
 
 export interface Stopwatch {

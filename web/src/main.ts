@@ -26,22 +26,24 @@ async function start(): Promise<void> {
     const scene: Scene = scenes[id];
     if (scene.kind === "rope") return ropeStage(scene, performance, (picture, view) => stiffRenderer.draw(scene, ropeShapes(picture), ropeStuffs, view));
     return stage(scene, {
-          tools: scene.tools ?? [], hands: stiffEngine, engine: stiffEngine, clock: performance, stepsPerSlice: 1, ball: { radius: scene.waterCell ? 0.06 : 0.1, speed: scene.waterCell ? 6 : 11 },
+          tools: scene.tools ?? [], hands: stiffEngine, engine: stiffEngine, clock: performance, stepsPerSlice: 1, ball: scene.ball ?? { radius: scene.waterCell ? 0.06 : 0.1, speed: scene.waterCell ? 6 : 11 },
           makeBall: (centre, radius, velocity) => ({ stuff: steel, shape: { kind: "ball" as const, radius }, centre, velocity }),
           draw: (s, view) => stiffRenderer.draw(s, stiffEngine.shapes(), stiffEngine.stuffs(), view),
         });
   };
 
-  let current = make("blow");
+  let current = make("blow"), showing = false;
   const open = (id: SceneId) => {
     current = make(id);
     current.load();
     camera.frame(scenes[id].vessel);
     const scene = scenes[id];
-    controls.show(id, scene.hint, "space" in scene && scene.space);
-    controls.offer(current.tools.map((t) => t.title));
+    showing = "space" in scene && scene.space;
+    controls.show(id, scene.hint, showing || stiffRenderer.lamp);
+    controls.offer(current.tools.map((t) => ({ title: t.title, once: "freeze" in t })));
   };
   controls.onScene = open;
+  controls.onLight = (lamp) => { stiffRenderer.lamp = lamp; controls.darken(showing || lamp); };
   controls.onTool = (tool) => current.use(tool);
   controls.onTurn = (dx, dy) => camera.turn(dx, dy);
   controls.onZoom = (factor) => camera.zoom(factor);

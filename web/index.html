@@ -5,7 +5,8 @@
 :root{color-scheme:light;--ink:#16252c}
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#dfe5e8;color:var(--ink);font:16px/1.4 system-ui,sans-serif;overflow:hidden}
 #view{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
-#top{position:absolute;left:16px;right:16px;top:14px;pointer-events:none;max-width:46ch}
+#light{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top))}
+#top{position:absolute;left:16px;right:150px;top:14px;pointer-events:none;max-width:46ch}
 h1{font-size:22px;line-height:1.15;margin:0 0 4px;font-weight:650}p{margin:0;font-size:14px}#status{white-space:pre-line;margin-top:6px;font-size:13px;font-variant-numeric:tabular-nums}
 #bars{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));display:grid;gap:10px;pointer-events:none}#bars>div{display:flex;flex-wrap:wrap;gap:8px}#bars button{pointer-events:auto}#tools button[aria-pressed=true]{background:#0a5f96}
 @media(max-width:640px){#bars{left:0;right:0}#bars>div{flex-wrap:nowrap;overflow-x:auto;padding:0 12px;scrollbar-width:none;pointer-events:auto}#bars button{flex:none}}
@@ -14,6 +15,7 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}button:focus-visible{
 </style></head><body>
 <canvas id="view" aria-label="Сосуд с телами"></canvas>
 <div id="top"><h1>Вещество</h1><p id="hint"></p><p id="status" role="status"></p></div>
+<button id="light" aria-pressed="false" aria-label="Свет: солнце или лампа">Свет: солнце</button>
 <div id="bars"><div id="tools" role="group" aria-label="Инструменты"></div><div id="scenes" role="group" aria-label="Сцены"></div></div>
 <!--app-->
 </body></html>

@@ -1,5 +1,5 @@
 import type { Pool, StiffBody, Tool } from "./stiff.ts";
-import { granite, ice, iron, rubber, sand, steel as rigidSteel, wood } from "./stiff.ts";
+import { glass, granite, ice, iron, mirror, rubber, sand, steel as rigidSteel, wood } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
 
 /** Gravity has no direction of its own: it comes from planets. */
@@ -33,6 +33,8 @@ export interface StiffScene extends AnyScene {
   /** The jet stops when there is so much water, litres. */
   readonly mostWater?: number;
   readonly tools?: readonly Tool[];
+  /** What flies at a touch: a steel ball. */
+  readonly ball?: { readonly radius: number; readonly speed: number };
 }
 
 /** A rope between two points that can be dragged. */
@@ -57,14 +59,31 @@ const freeze: Tool = { title: "Заморозить сразу", freeze: -60 };
 const cold: Tool = { title: "Лить воду 1°", jet: { temperature: 274, radius: 0.02, speed: 1.5 } };
 const needle: Tool = { title: "Тонкая струя 95°", jet: { temperature: 368, radius: 0.007, speed: 2.5 } };
 const thaw: Tool = { title: "Разморозка, воздух 200°", air: { temperature: 473, touch: 120 } };
+const wind: Tool = { title: "Ветер 40 м/с (магия)", wind: { speed: 40, radius: 0.18 } };
 const pillar: Vector = [0.09, 0.32, 0.12];
 
 export const scenes = {
   blow: {
-    kind: "stiff", title: "Удар", ...ground, vessel,
-    hint: "Гранит, лёд и сталь с настоящей прочностью. Коснитесь столба: полетит стальной шар, 33 кг, 11 м/с.",
-    bodies: [granite, ice, rigidSteel, granite].map((stuff, i): StiffBody => ({ stuff, shape: { kind: "box", half: pillar }, centre: [0.3 + i * 0.47, 0.32, 0.5] })),
+    kind: "stiff", title: "Удар", ...ground, vessel, waterCell: 0.036, ball: { radius: 0.1, speed: 11 },
+    hint: "Гранит, лёд, стекло и сталь с настоящей прочностью. Коснитесь столба: полетит стальной шар, 33 кг, 11 м/с.",
+    bodies: [granite, ice, glass, rigidSteel, granite].map((stuff, i): StiffBody => ({ stuff, shape: { kind: "box", half: pillar }, centre: [0.24 + i * 0.38, 0.32, 0.5], temperature: stuff === ice ? 268 : 293 })),
     pools: [],
+    tools: [wind],
+  },
+  mirror: {
+    kind: "stiff", title: "Зеркало", ...ground, vessel: [1.6, 1, 1.3],
+    hint: "Зеркало 90 на 70 см, 6 мм стекла с серебром. Покрутите камеру, потом коснитесь его: полетит шар. Осколки тоже отражают.",
+    bodies: [
+      { stuff: mirror, shape: { kind: "box", half: [0.45, 0.35, 0.003] }, centre: [0.8, 0.352, 0.35] },
+      { stuff: wood, shape: { kind: "box", half: [0.04, 0.3, 0.03] }, centre: [0.5, 0.3, 0.315], fixed: true },
+      { stuff: wood, shape: { kind: "box", half: [0.04, 0.3, 0.03] }, centre: [1.1, 0.3, 0.315], fixed: true },
+      { stuff: wood, shape: { kind: "box", half: [0.45, 0.012, 0.015] }, centre: [0.8, 0.012, 0.37], fixed: true },
+      { stuff: granite, shape: { kind: "box", half: [0.09, 0.09, 0.09] }, centre: [0.45, 0.09, 0.85] },
+      { stuff: wood, shape: { kind: "box", half: [0.07, 0.16, 0.07] }, centre: [1.2, 0.16, 0.8] },
+      { stuff: rigidSteel, shape: { kind: "ball", radius: 0.09 }, centre: [0.85, 0.09, 0.95] },
+    ],
+    pools: [],
+    tools: [wind],
   },
   bridge: {
     kind: "stiff", title: "Мост", ...ground, vessel,
@@ -81,6 +100,7 @@ export const scenes = {
     hint: "Куча уже лежит под своим углом покоя, считать её не нужно. Бросьте шар: просчитаются только те зёрна, которых он коснётся.",
     bodies: [{ stuff: sand, shape: { kind: "heap", slope: 0.5, radius: 0.0082 }, centre: [0.65, 0.25, 0.55] }],
     pools: [],
+    tools: [wind],
   },
   ice: {
     kind: "stiff", title: "Лёд", planets: [earth], heatPace: 20, vessel: [0.99, 0.69, 0.81], waterCell: 0.03, mostWater: 130,
@@ -88,17 +108,17 @@ export const scenes = {
     bodies: [
       { stuff: granite, shape: { kind: "box", half: [0.07, 0.1, 0.25] }, centre: [0.18, 0.1, 0.4], temperature: 273, fixed: true },
       { stuff: granite, shape: { kind: "box", half: [0.07, 0.1, 0.25] }, centre: [0.82, 0.1, 0.4], temperature: 273, fixed: true },
-      { stuff: ice, shape: { kind: "ice", half: [0.34, 0.055, 0.24] }, centre: [0.5, 0.255, 0.4], temperature: 243 },
+      { stuff: ice, shape: { kind: "box", half: [0.34, 0.055, 0.24] }, centre: [0.5, 0.255, 0.4], temperature: 243 },
     ],
     pools: [],
-    tools: [needle, cold, freeze, frost, thaw],
+    tools: [needle, cold, freeze, frost, thaw, wind],
   },
   melt: {
     kind: "stiff", title: "Таяние", planets: [earth], heatPace: 20, vessel: [0.9, 0.7, 0.8], waterCell: 0.025,
     hint: "Лёд, 25 кг, на стальной плите в 200°. Тепло идёт в 20 раз быстрее, чем в жизни.",
     bodies: [
       { stuff: rigidSteel, shape: { kind: "box", half: [0.33, 0.05, 0.28] }, centre: [0.45, 0.05, 0.4], temperature: 473, fixed: true },
-      { stuff: ice, shape: { kind: "ice", half: [0.15, 0.15, 0.15] }, centre: [0.45, 0.255, 0.4], temperature: 263 },
+      { stuff: ice, shape: { kind: "box", half: [0.15, 0.15, 0.15] }, centre: [0.45, 0.255, 0.4], temperature: 263 },
     ],
     pools: [],
   },
@@ -106,12 +126,12 @@ export const scenes = {
     kind: "stiff", title: "Вода", planets: [earth], heatPace: 60, vessel: [1.008, 0.684, 0.612], waterCell: 0.036, mostWater: 260,
     hint: "Лёд, сосна и гранит в воде 20°. Лёд тает; заморозьте воду и лейте на лёд. Тепло идёт в 60 раз быстрее, чем в жизни.",
     bodies: [
-      { stuff: ice, shape: { kind: "ice", half: [0.1, 0.08, 0.1] }, centre: [0.2, 0.42, 0.3], temperature: 263 },
+      { stuff: ice, shape: { kind: "box", half: [0.1, 0.08, 0.1] }, centre: [0.2, 0.42, 0.3], temperature: 263 },
       { stuff: wood, shape: { kind: "box", half: [0.14, 0.05, 0.08] }, centre: [0.52, 0.45, 0.3] },
       { stuff: granite, shape: { kind: "box", half: [0.08, 0.08, 0.08] }, centre: [0.84, 0.45, 0.3] },
     ],
     pools: [{ centre: [0.504, 0.153, 0.306], half: [0.504, 0.153, 0.306], temperature: 293 }],
-    tools: [freeze, cold, needle, frost, thaw],
+    tools: [freeze, cold, needle, wind, frost, thaw],
   },
   // Down is wherever the mass is. Around it: a ring of balls on circular orbits, v = sqrt(GM / r), and matter at rest that falls.
   space: {

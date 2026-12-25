@@ -3,7 +3,7 @@ import type { StiffScene } from "../domain/scene.ts";
 import type { StiffBody, Stuff, Tool } from "../domain/stiff.ts";
 import type { Vector } from "../domain/vector.ts";
 import { ice } from "../domain/stiff.ts";
-import { scale } from "../domain/vector.ts";
+import { add, scale } from "../domain/vector.ts";
 import { nearest } from "./nearest.ts";
 
 interface Core {
@@ -21,6 +21,7 @@ interface Core {
   freezeAll(degrees: number): void;
   setJet(on: number, ...rest: number[]): void;
   setAir(temperature: number, touch: number): void;
+  setWind(on: number, ...rest: number[]): void;
   setDrain(on: number): void;
   setWalls(on: number): void;
   setIce(stuff: number): void;
@@ -59,7 +60,7 @@ export interface Shapes {
   readonly balls: Float32Array;
   readonly drops: Float32Array;
   readonly dropSize: number;
-  readonly water?: Skin & { /** Lone drops too small for the surface: positions. */ readonly loose: Float32Array };
+  readonly water?: Skin & { /** Lone drops too small for the surface: position and radius. */ readonly loose: Float32Array };
   readonly ice?: Skin & { readonly blocks: readonly Block[] };
 }
 /** Triangles of a smooth surface: position and normal. `number` changes only when they do. */
@@ -90,7 +91,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   private readonly known = new Map<Stuff, number>();
   private vessel: Vector = [1, 1, 1];
   private target: Vector = [0, 0, 0];
+  private along: Vector = [0, 0, -1];
   private tool: Tool | null = null;
+  private aimed = false;
   private watery = false;
 
   private constructor(core: Core) {
@@ -121,8 +124,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   add(body: StiffBody): boolean {
     const { shape, centre } = body, stuff = this.idOf(body.stuff), velocity = body.velocity ?? [0, 0, 0], temperature = body.temperature ?? 293;
     switch (shape.kind) {
-      case "box": return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
-      case "ice": return this.core.addIce(stuff, ...centre, ...shape.half, Math.min(0, temperature - (body.stuff.melting ?? temperature)), Number(body.fixed ?? false)) >= 0;
+      case "box":
+        if (body.stuff.thaws) return this.core.addIce(stuff, ...centre, ...shape.half, Math.min(0, temperature - (body.stuff.melting ?? temperature)), Number(body.fixed ?? false)) >= 0;
+        return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
       case "ball": return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
       case "softBox": return this.core.addSoft(stuff, ...centre, ...shape.half, shape.spacing, ...velocity) >= 0;
       case "softBall": return this.core.addSoft(stuff, ...centre, shape.radius, 0, 0, shape.spacing, ...velocity) >= 0;
@@ -134,18 +138,23 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
 
   use(tool: Tool | null): void {
     this.tool = tool;
+    this.aimed = false;
     if (tool?.freeze !== undefined) this.core.freezeAll(tool.freeze);
     this.core.setAir(tool?.air?.temperature ?? 293, tool?.air?.touch ?? 10);
     this.point();
   }
-  aim(at: Vector): void {
+  aim(at: Vector, along: Vector): void {
     this.target = at;
+    this.along = along;
+    this.aimed = true;
     this.point();
   }
   /** The nozzle hangs above the touched place. */
   private point(): void {
     const jet = this.tool?.jet, [x, , z] = this.target;
     this.core.setJet(Number(!!jet), x, this.vessel[1] - 0.06, z, 0, -(jet?.speed ?? 1), 0, jet?.radius ?? 0.02, jet?.temperature ?? 290);
+    const wind = this.tool?.wind, from = add(this.target, scale(this.along, -0.4));
+    this.core.setWind(Number(!!wind && this.aimed), ...from, ...this.along, wind?.speed ?? 0, wind?.radius ?? 0.1);
   }
 
   advance(seconds: number, maxSteps: number): number {
@@ -172,11 +181,11 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       const t = meets(from, ray, corners, i);
       if (t < best) best = t;
     }
-    const ice = this.watery ? this.blocks() : null;
-    for (const { first, count, at, turn } of ice?.blocks ?? []) {  // in the frame of the lump
+    const ice = this.blocks();
+    for (const { first, count, at, turn } of ice.blocks) {  // in the frame of the lump
       const back = (v: Vector): Vector => spin([turn[0], -turn[1], -turn[2], -turn[3]], v), o = back([from[0] - at[0], from[1] - at[1], from[2] - at[2]]), d = back(ray);
       for (let i = first; i < first + count; i += 3) {
-        const t = meets(o, d, ice!.corners, i * 6, 6);
+        const t = meets(o, d, ice.corners, i * 6, 6);
         if (t < best) best = t;
       }
     }
@@ -190,14 +199,15 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       balls: view(core.balls(), core.drawBalls() * ballSize),
       drops: view(core.drops(), core.dropCount() * dropSize),
       dropSize,
-      ...(this.watery ? { water: this.surface(), ice: this.blocks() } : {}),
+      ...(this.watery ? { water: this.surface() } : {}),
+      ice: this.blocks(),
     };
   }
   private surface(): Shapes["water"] {
     const { core } = this, corners = core.drawWater();
     return {
       corners: new Float32Array(core.memory.buffer, core.waterCorners(), corners * 6), number: core.waterPicture(),
-      loose: new Float32Array(core.memory.buffer, core.looseDrops(), core.looseCount() * 3),
+      loose: new Float32Array(core.memory.buffer, core.looseDrops(), core.looseCount() * 4),
     };
   }
   private blocks(): NonNullable<Shapes["ice"]> {

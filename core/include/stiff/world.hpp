@@ -36,6 +36,8 @@ class World {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = 0;
     skips = heats = strucks = 0;
+    crumbled = 0;
+    wind.on = false;
     frozen.clear();
     walls = true;
     gravity.clear();
@@ -190,10 +192,60 @@ class World {
   static constexpr int maxStrucks = 256;
   struct Struck { Vec3 at; real joules; int body; } struck[maxStrucks];  // solids of cells wait here for the next look at heat
   int strucks = 0;
+  real crumbled = 0;  // kg of crumbs too fine to be bodies: they go on as drops
+
+  // A magic source of wind: a stream of air out of nowhere, that is the one law it breaks. What the stream does to things is
+  // ordinary drag. It is not weakened by what stands in its way: air itself is not computed yet.
+  struct Wind {
+    static constexpr real air = real(1.2);  // kg/m3
+    bool on = false;
+    Vec3 at, along;  // the source and a unit direction
+    real speed = 0, radius = real(0.18);
+    Vec3 operator()(Vec3 x) const {
+      const Vec3 d = x - at;
+      const real far = dot(d, along);
+      if (far < 0) return {};
+      const Vec3 off = d - along * far;
+      const real wide = radius + far * real(0.1);  // a free jet widens by about a tenth
+      return along * (speed * radius / wide * exp(-dot(off, off) / (wide * wide)));
+    }
+  } wind;
+  void blow(real dt) {
+    if (!wind.on) return;
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      if (!b.alive || b.fixed || b.inverseMass <= 0) continue;
+      Vec3 force, torque;
+      auto press = [&](Vec3 r, Vec3 n, real area) {  // pressure on the windward side, a weaker pull on the lee one
+        const real u = dot(wind(b.x + r) - b.at(r), n);
+        const Vec3 f = n * (real(0.5) * Wind::air * area * u * abs(u) * (u < 0 ? real(1) : real(0.3)));
+        force += f; torque += cross(r, f);
+      };
+      if (b.ball || b.lump >= 0) {
+        const Vec3 u = wind(b.x) - b.v;
+        const real wide = b.ball ? b.radius : real(0.62) * exp(log(volumeOf(i)) / 3);
+        force = u * (real(0.5) * Wind::air * (b.ball ? real(0.47) : real(1)) * real(3.1416) * wide * wide * length(u));
+      } else {
+        const Mat3 r = b.q.matrix();
+        for (int p = b.piece; p >= 0; p = piece[p].next) for (int f = 0; f < piece[p].shape.faces; f++) {
+          const Face& a = piece[p].shape.face[f];
+          if (a.neighbour >= 0) continue;
+          real area;
+          const Vec3 c = piece[p].shape.middle(a, area);
+          press(r * c, r * a.normal, area);
+        }
+      }
+      if (b.asleep() && length(force) * b.inverseMass < 1) continue;
+      if (length(force) * b.inverseMass > 1) b.calm = 0;
+      b.push += force * (b.inverseMass * dt);
+      b.twist += b.inverseInertia * torque * dt;
+    }
+  }
   void step(real dt) {
     bool still = true;
     for (int i = 0; i < bodies && still; i++) still = !body[i].alive || body[i].fixed || body[i].asleep();
-    if (still) return;  // nothing moves: there is nothing to compute
+    if (still && !wind.on) return;  // nothing moves: there is nothing to compute
+    blow(dt);
     skips = 0;
     for (int attempt = 0, bent = 0; attempt < 2; attempt++) {
       collide(dt);
@@ -1076,7 +1128,8 @@ class World {
     broken++;
     // Cells hang together within a block and through links that held.
     for (int k = 0; k < links; k++) if (stress.beam[k].stretch <= 0) link[bondOf[k].a][bondOf[k].b] = -1;
-    parted(i, [&](int a, int b) { const int u = share_[a - l.first], v = share_[b - l.first]; return u == v || u < 0 || v < 0 || link[u < v ? u : v][u < v ? v : u] >= 0; });
+    const real dust = stuff[body[i].stuff].density;
+    crumbled += dust * parted(i, [&](int a, int b) { const int u = share_[a - l.first], v = share_[b - l.first]; return u == v || u < 0 || v < 0 || link[u < v ? u : v][u < v ? v : u] >= 0; }, 5);
   }
   int crack(real bearable) {
     int cuts = 0;
@@ -1096,7 +1149,7 @@ class World {
   // Parts of a lump of ice that no longer hang together become bodies of their own. Crumbs join nothing: their ice is
   // returned, so that it can go on as water. `holds(a, b)`: do these neighbouring cells hold each other?
   template <class F>
-  real parted(int i, F&& holds) {
+  real parted(int i, F&& holds, int least = 12) {
     static int queue[Frozen::maxCells], part[Frozen::maxCells];
     const int own = body[i].lump;
     const Lump l = frozen.lump[own];
@@ -1134,7 +1187,7 @@ class World {
       int n[3];
       for (int a = 0; a < 3; a++) n[a] = hi[a] - lo[a] + 5;
       int b = -1, m = -1;
-      if (size_[p] >= 12) {
+      if (size_[p] >= least) {
         b = newBody();
         if (b >= 0) m = frozen.create(b, n, l.h, l.corner + Vec3{real(lo[0] - 2), real(lo[1] - 2), real(lo[2] - 2)} * l.h);
         if (b >= 0 && m < 0) body[b].alive = false;
@@ -1161,7 +1214,7 @@ class World {
     frozen.lump[own].changed = true;
     body[i].borne = 0;
     body[i].calm = 0;
-    if (size_[largest] < 12) {
+    if (size_[largest] < least) {
       crumbs += frozen.volume(own);
       remove(i);
     } else weigh(i);

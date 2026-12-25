@@ -29,7 +29,7 @@ export const water: Optics & { readonly glow: Vector } = { index: 1.33, absorpti
 export interface Stuff {
   readonly name: string;
   /** How it is drawn. */
-  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber";
+  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber" | "mirror";
   readonly color: Vector;
   readonly density: number;
   /** Young's modulus and tensile strength, Pa. Without the latter it does not break. */
@@ -49,6 +49,8 @@ export interface Stuff {
   readonly poisson?: number;
   readonly melting?: number;
   readonly meltingHeat?: number;
+  /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
+  readonly thaws?: boolean;
 }
 
 const graniteStructure: Structure = {
@@ -67,8 +69,15 @@ export const ice: Stuff = {
   name: "Лёд", look: "clear", color: [0.94, 0.97, 1],
   // 918 kg/m3 of pure ice less the bubbles
   optics: { index: 1.31, absorption: [0.30, 0.06, 0.02], haze: scatteredBy(bubbles) }, density: 918 * (1 - bubbles.share), young: 9e9, tensile: 1.2e6,
-  friction: 0.12, bounce: 0.2, heatCapacity: 2100, conductivity: 2.2, melting: 273.15, meltingHeat: 3.34e5,
+  friction: 0.12, bounce: 0.2, heatCapacity: 2100, conductivity: 2.2, melting: 273.15, meltingHeat: 3.34e5, thaws: true,
 };
+/** Window glass. Its strength is that of a sheet with ordinary scratches, far below that of the bonds. */
+export const glass: Stuff = {
+  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 4e7,
+  friction: 0.4, bounce: 0.3, heatCapacity: 840, conductivity: 1,
+};
+/** The same glass with silver on one side. */
+export const mirror: Stuff = { ...glass, name: "Зеркало", look: "mirror" };
 export const steel: Stuff = {
   name: "Сталь", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11,
   friction: 0.4, bounce: 0.35, heatCapacity: 460, conductivity: 50,
@@ -97,8 +106,6 @@ export const sand: Stuff = {
 export type StiffShape =
   | { readonly kind: "box"; readonly half: Vector }
   | { readonly kind: "ball"; readonly radius: number }
-  /** A block of ice made of small cells: it thaws, grows and is pierced cell by cell. Only where there is water. */
-  | { readonly kind: "ice"; readonly half: Vector }
   /** A bar that bends when overloaded, along its longer horizontal side. */
   | { readonly kind: "rod"; readonly half: Vector }
   /** Matter that bends, cut into pieces of about `spacing`. */
@@ -123,10 +130,12 @@ export interface Tool {
   readonly title: string;
   /** Water falling on the touched place. */
   readonly jet?: { readonly temperature: number; readonly radius: number; readonly speed: number };
-  /** Air blown over everything; `touch` is heat transfer, W/(m2 K). */
   /** Takes all heat from all water at once, leaving ice this cold, Celsius. A wish, not a process. */
   readonly freeze?: number;
+  /** Air blown over everything; `touch` is heat transfer, W/(m2 K). */
   readonly air?: { readonly temperature: number; readonly touch: number };
+  /** A stream of air out of nowhere towards the touched place, m/s and m. Magic: it breaks conservation of momentum, and only it. */
+  readonly wind?: { readonly speed: number; readonly radius: number };
 }
 
 export interface Pool {

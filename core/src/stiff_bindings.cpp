@@ -41,7 +41,7 @@ EXPORT int addBox(int s, float x, float y, float z, float hx, float hy, float hz
   return i;
 }
 // Ice made of small cells, a few along each cell of water; degrees Celsius.
-EXPORT int addIce(int s, float x, float y, float z, float hx, float hy, float hz, float degrees, int fixed) { return world.addIce(s, {x, y, z}, {hx, hy, hz}, water.cell / real(water.iceParts), degrees, fixed != 0); }
+EXPORT int addIce(int s, float x, float y, float z, float hx, float hy, float hz, float degrees, int fixed) { return world.addIce(s, {x, y, z}, {hx, hy, hz}, water.n[0] ? water.cell / real(water.iceParts) : real(0.012), degrees, fixed != 0); }
 EXPORT void freezeAll(float degrees) { water.freezeAll(world, degrees); }
 EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float vz, float r, float t) {
   water.jet.on = on != 0;
@@ -49,6 +49,9 @@ EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float 
   water.jet.velocity = {vx, vy, vz};
   water.jet.radius = r;
   water.jet.temperature = t;
+}
+EXPORT void setWind(int on, float x, float y, float z, float ax, float ay, float az, float speed, float radius) {
+  world.wind.on = on != 0; world.wind.at = {x, y, z}; world.wind.along = {ax, ay, az}; world.wind.speed = speed; world.wind.radius = radius;
 }
 EXPORT void setAir(float t, float touch) { water.airTemperature = t; water.airTouch = touch; }
 EXPORT int addRod(int s, float x, float y, float z, float hx, float hy, float hz, float vx, float vy, float vz, float t) {

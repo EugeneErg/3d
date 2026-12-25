@@ -16,6 +16,8 @@ export class Controls {
   private readonly buttons = new Map<SceneId, HTMLButtonElement>();
   /** A tool switched on, or null when all are off. */
   onTool: (tool: number | null) => void = () => {};
+  /** A small lamp instead of the sun. */
+  onLight: (lamp: boolean) => void = () => {};
   private readonly tools: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly status: HTMLElement;
@@ -26,6 +28,13 @@ export class Controls {
     this.hint = page.querySelector("#hint")!;
     this.tools = page.querySelector("#tools")!;
     this.status = page.querySelector("#status")!;
+    const light = page.querySelector<HTMLButtonElement>("#light")!;
+    light.onclick = () => {
+      const lamp = light.getAttribute("aria-pressed") !== "true";
+      light.setAttribute("aria-pressed", String(lamp));
+      light.textContent = lamp ? "Свет: лампа" : "Свет: солнце";
+      this.onLight(lamp);
+    };
     const bar = page.querySelector("#scenes")!;
     for (const id of Object.keys(scenes) as SceneId[]) {
       const b = page.createElement("button");
@@ -37,21 +46,26 @@ export class Controls {
     this.gestures(page.querySelector("#view")!);
   }
 
-  show(current: SceneId, hint: string, dark: boolean): void {
+  darken(dark: boolean): void {
     document.body.classList.toggle("dark", dark);
+  }
+
+  show(current: SceneId, hint: string, dark: boolean): void {
+    this.darken(dark);
     this.hint.textContent = hint;
     for (const [id, b] of this.buttons) b.setAttribute("aria-pressed", String(id === current));
   }
 
-  offer(titles: readonly string[]): void {
-    this.tools.replaceChildren(...titles.map((title, n) => {
+  /** `once`: acts at every press and does not stay on. */
+  offer(tools: readonly { readonly title: string; readonly once: boolean }[]): void {
+    this.tools.replaceChildren(...tools.map(({ title, once }, n) => {
       const b = this.tools.ownerDocument.createElement("button");
       b.textContent = title;
       b.setAttribute("aria-pressed", "false");
       b.onclick = () => {
-        const on = b.getAttribute("aria-pressed") !== "true";
+        const on = once || b.getAttribute("aria-pressed") !== "true";
         for (const other of this.tools.children) other.setAttribute("aria-pressed", "false");
-        b.setAttribute("aria-pressed", String(on));
+        b.setAttribute("aria-pressed", String(on && !once));
         this.onTool(on ? n : null);
       };
       return b;

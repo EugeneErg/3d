@@ -237,7 +237,7 @@ class Water {
     }
   }
   bool disturbed(World& w) {
-    bool wake = jet.on || count != sleepers || boiled + frozen != changes;
+    bool wake = jet.on || w.wind.on || count != sleepers || boiled + frozen != changes;
     for (int b = 0; b < w.bodies && !wake; b++) {
       const Body& body = w.body[b];
       wake = body.alive && !body.fixed && !body.asleep();
@@ -245,7 +245,7 @@ class Water {
     if (!wake) return false;
     asleep = false;
     // Ice that slowly melts or grows is no reason for waves.
-    real fastest = jet.on ? real(1) : real(0);
+    real fastest = jet.on || w.wind.on ? real(1) : real(0);
     for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && !w.body[b].fixed) fastest = max(fastest, length(w.body[b].v));
     quiet = fastest < real(0.12) ? real(1.2) : real(0);
     return true;
@@ -256,7 +256,7 @@ class Water {
     real whole = 0;
     for (int i = 0; i < count; i++) sum += dot(drop[i].v, drop[i].v) * drop[i].share, whole += drop[i].share;
     for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && !w.body[b].fixed && !w.body[b].asleep()) fastest = max(fastest, length(w.body[b].v) + length(w.body[b].w) * w.body[b].radius);
-    const bool slow = !jet.on && sum < whole * real(0.06 * 0.06) && fastest < real(0.12);
+    const bool slow = !jet.on && !w.wind.on && sum < whole * real(0.06 * 0.06) && fastest < real(0.12);
     quiet = slow ? quiet + dt : max(0, quiet - 3 * dt);
     if (quiet <= 0) return;
     const real keep = exp(-dt * 6 * min(quiet, 2));
@@ -475,6 +475,11 @@ class Water {
       if (icy[e] != none) leaveIce(w, d, icy[e], from);
       else if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
       d.v += w.gravity.at(d.x) * dt;
+      if (w.wind.on) {  // the pressure of wind acts on water that has air on the windward side
+        const Vec3 u = w.wind(d.x) - d.v, back_ = d.x - w.wind.along * cell;
+        const real fast = length(u);
+        if (fast > 1 && crowd[cellOf(back_)] < real(0.3) * perCell && length(w.wind(d.x)) > 1) d.v += u * (real(0.5) * World::Wind::air * fast / (density * cell) * dt);
+      }
     }
   }
   // Stops a drop at ice it would enter on its way from `from`: a sheet thinner than its step keeps it on its own side too.
@@ -935,6 +940,8 @@ class Water {
   // --- ice, cell by cell ---------------------------------------------------------------------------------------------
   // The heat of blows goes to the cells around the place, the nearest get the most.
   void struck(World& w) {
+    owing += w.crumbled / density;
+    w.crumbled = 0;
     for (int m = 0; m < w.strucks; m++) {
       const World::Struck& hit = w.struck[m];
       const Body& b = w.body[hit.body];
@@ -1066,6 +1073,15 @@ class Water {
         for (int c = 0; c < 3; c++) in &= x[c] > 0 && x[c] < w.size[c];
         if (!in) continue;
         const real most = real(0.7) * fill[e] * piece * s.heatCapacity;  // a nearly empty cell comes to the temperature around it, not beyond
+        // Another body comes first: whatever water is between them is squeezed to a film thinner than any drop.
+        const int q = cellOf(x), against = nearBody[q] == b || icyBody(w, nearBody[q]) ? plain[q] : nearBody[q];
+        if (against >= 0 && gapTo(w, against, x) < l.h) {
+          const real t = w.body[against].temperature - freezing, touch = 1 / (1 / real(2000) + bodyDepth(w, against));
+          const real q_ = t > 0 ? t * touch * part * dt : min(part * dt / (1 / touch + half), most) * (t - cold[e]);
+          give(w, b, e, q_, x);
+          warm(w, against, -q_);
+          continue;
+        }
         const int i_ = film_[o - l.first];
         if (i_ >= 0 && drop[i_].temperature > 0) {
           Drop& near = drop[i_];
@@ -1099,13 +1115,7 @@ class Water {
           }
           continue;
         }
-        const int q = cellOf(x), against = nearBody[q] == b || icyBody(w, nearBody[q]) ? plain[q] : nearBody[q];
-        if (against >= 0 && gapTo(w, against, x) < l.h) {
-          const real t = w.body[against].temperature - freezing, touch = 1 / (1 / real(2000) + bodyDepth(w, against));
-          const real q_ = t > 0 ? t * touch * part * dt : min(part * dt / (1 / touch + half), most) * (t - cold[e]);
-          give(w, b, e, q_, x);
-          warm(w, against, -q_);
-        } else if (crowd[q] < real(0.4) * perCell) give(w, b, e, air > 0 ? airTouch * air * part * dt : min(part * dt / (1 / max(airTouch, real(1e-3)) + half), most) * (air - cold[e]), x);
+        if (crowd[q] < real(0.4) * perCell) give(w, b, e, air > 0 ? airTouch * air * part * dt : min(part * dt / (1 / max(airTouch, real(1e-3)) + half), most) * (air - cold[e]), x);
       }
     }
   }
