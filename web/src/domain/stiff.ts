@@ -22,7 +22,8 @@ export const densityOf = (s: Structure): number => s.minerals.reduce((sum, m) =>
 /** Bubbles much larger than a light wave: each blocks twice its cross-section, so scattering is 3/2 share / radius. */
 const bubbles = { share: 0.001, radius: 0.0005 };
 const scatteredBy = (b: { readonly share: number; readonly radius: number }): number => (1.5 * b.share) / b.radius;
-export const water: Optics = { index: 1.33, absorption: [0.34, 0.057, 0.015], haze: 0 };
+/** Not distilled water but that of a lake: suspended matter takes away red light and throws back some blue-green. */
+export const water: Optics & { readonly glow: Vector } = { index: 1.33, absorption: [1.1, 0.32, 0.22], haze: 0, glow: [0.05, 0.20, 0.235] };
 
 /** Matter that keeps its shape until it breaks. All numbers are those of real substances. */
 export interface Stuff {
@@ -96,8 +97,8 @@ export const sand: Stuff = {
 export type StiffShape =
   | { readonly kind: "box"; readonly half: Vector }
   | { readonly kind: "ball"; readonly radius: number }
-  /** A box grown together of crystals of about this size: heat can eat holes in it. */
-  | { readonly kind: "crystals"; readonly half: Vector; readonly grain: number }
+  /** A block of ice made of small cells: it thaws, grows and is pierced cell by cell. Only where there is water. */
+  | { readonly kind: "ice"; readonly half: Vector }
   /** A bar that bends when overloaded, along its longer horizontal side. */
   | { readonly kind: "rod"; readonly half: Vector }
   /** Matter that bends, cut into pieces of about `spacing`. */
@@ -123,6 +124,8 @@ export interface Tool {
   /** Water falling on the touched place. */
   readonly jet?: { readonly temperature: number; readonly radius: number; readonly speed: number };
   /** Air blown over everything; `touch` is heat transfer, W/(m2 K). */
+  /** Takes all heat from all water at once, leaving ice this cold, Celsius. A wish, not a process. */
+  readonly freeze?: number;
   readonly air?: { readonly temperature: number; readonly touch: number };
 }
 

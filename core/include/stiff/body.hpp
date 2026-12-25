@@ -52,6 +52,7 @@ struct Body {
   bool ball = false, alive = false, fixed = false;
   int stuff = 0, piece = -1;  // first piece of a lump
   int rod = -1;        // a bar that can bend
+  int lump = -1;       // ice made of small cells
   int calm = 0;        // frames without motion
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;

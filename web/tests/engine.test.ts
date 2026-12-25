@@ -41,7 +41,7 @@ for (const id of ["blow", "bridge", "sand", "temper"] as const)
 
 test("water and what floats in it come to complete rest", async () => {
   const engine = await openStiff({ ...scenes.water, heatPace: 0 }); // melting ice would go on moving it
-  for (let i = 0; i < 1200; i++) engine.advance(1 / 60, 1);
+  for (let i = 0; i < 1800; i++) engine.advance(1 / 60, 1);
   const before = engine.shapes().drops.slice();
   assert.ok(engine.still());
   engine.advance(1 / 60, 1);
@@ -70,10 +70,26 @@ test("rubber and what lies on it come to complete rest", async () => {
 test("the drawn surface of water reaches walls and corners", async () => {
   const engine = await openStiff({ ...scenes.water, bodies: [], heatPace: 0 });
   for (let i = 0; i < 600; i++) engine.advance(1 / 60, 1);
-  const { sides: [x, y, z], full } = engine.shapes().film!, level = (i: number, k: number) => { let j = 0; while (j < y && full[i + x * (j + y * k)]! > 127) j++; return j; };
-  const middle = level(x >> 1, z >> 1);
-  assert.ok(middle > 10);
-  for (const [i, k] of [[0, 0], [x - 1, 0], [0, z - 1], [x - 1, z - 1], [0, z >> 1], [x >> 1, 0]] as const) assert.ok(Math.abs(level(i, k) - middle) <= 1, `level at ${i},${k}: ${level(i, k)}, in the middle ${middle}`);
+  const { corners } = engine.shapes().water!, [w, , d] = scenes.water.vessel;
+  const level = (x: number, z: number) => { let top = -1; for (let i = 0; i < corners.length; i += 6) if (Math.abs(corners[i]! - x) < 0.002 + (x > 0 && x < w ? 0.02 : 0) && Math.abs(corners[i + 2]! - z) < 0.002 + (z > 0 && z < d ? 0.02 : 0)) top = Math.max(top, corners[i + 1]!); return top; };
+  const middle = level(w / 2, d / 2);
+  assert.ok(middle > 0.25);
+  for (const [x, z] of [[0, 0], [w, 0], [0, d], [w, d], [0, d / 2], [w / 2, 0]] as const) assert.ok(Math.abs(level(x, z) - middle) < 0.012, `level at ${x},${z}: ${level(x, z)}, in the middle ${middle}`);
+});
+
+test("water freezes at once, and new water grows onto the ice", async () => {
+  const engine = await openStiff(scenes.water), kilograms = () => { const [ice, water] = /лёд ([\d,]+) кг · вода ([\d,]+)/.exec(engine.note()!)!.slice(1).map((v) => Number(v.replace(",", "."))); return { ice: ice!, water: water! }; };
+  for (let i = 0; i < 60; i++) engine.advance(1 / 60, 1);
+  const before = kilograms();
+  engine.use(scenes.water.tools.find((t) => "freeze" in t)!);
+  const frozen = kilograms();
+  assert.ok(frozen.water < 0.2 && Math.abs(frozen.ice - before.ice - before.water) < 1, `${JSON.stringify(before)} -> ${JSON.stringify(frozen)}`);
+  engine.use(scenes.water.tools.find((t) => t.title.startsWith("Лить"))!);
+  engine.aim([0.5, 0.3, 0.3]);
+  for (let i = 0; i < 300; i++) engine.advance(1 / 60, 1);
+  engine.use(null);
+  for (let i = 0; i < 300; i++) engine.advance(1 / 60, 1);
+  assert.ok(kilograms().ice > frozen.ice + 1, `ice ${frozen.ice} -> ${kilograms().ice}`);
 });
 
 test("the same blow breaks frozen iron, bends a warm bar and folds a hot one", async () => {
@@ -100,18 +116,16 @@ test("advance does not run ahead of the asked time", async () => {
 test("melted ice stays in the vessel as water", async () => {
   const engine = await openStiff(scenes.melt), kilograms = () => [...engine.note()!.replace(/^.*?лёд/, "").matchAll(/[\d,]+/g)].map((m) => Number(m[0].replace(",", ".")));
   const before = kilograms().reduce((a, b) => a + b);
-  for (let i = 0; i < 2700; i++) engine.advance(1 / 60, 1);
+  for (let i = 0; i < 4800; i++) engine.advance(1 / 60, 1);
   const [solid, liquid, steam = 0] = kilograms();
   assert.ok(solid! < 0.5, `ice left ${solid}`);
   assert.ok(liquid! > 0.95 * before, `water ${liquid} of ${before}, steam ${steam}`);
 });
 
-test("cold ice first grows in icy water, then melts", async () => {
+test("ice melts in warm water", async () => {
   const engine = await openStiff(scenes.water), ice = () => Number(/лёд ([\d,]+)/.exec(engine.note()!)![1]!.replace(",", ".")), start = ice();
-  for (let i = 0; i < 1200; i++) engine.advance(1 / 60, 1);
-  const grown = ice();
-  for (let i = 0; i < 2400; i++) engine.advance(1 / 60, 1);
-  assert.ok(grown > start * 1.02 && ice() < grown, `${start} -> ${grown} -> ${ice()} kg`);
+  for (let i = 0; i < 1800; i++) engine.advance(1 / 60, 1);
+  assert.ok(ice() < start * 0.6, `${start} -> ${ice()} kg in 30 s`);
 });
 
 test("a ray finds the matter it points at", async () => {

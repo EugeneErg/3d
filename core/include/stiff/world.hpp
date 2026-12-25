@@ -2,6 +2,7 @@
 #pragma once
 #include "gravity.hpp"
 #include "contacts.hpp"
+#include "frozen.hpp"
 #include "stress.hpp"
 
 namespace stiff {
@@ -24,6 +25,7 @@ class World {
   int bonds = 0;
   Rod rod[maxRods];
   int rods = 0;
+  Frozen frozen;
   Contact contact[maxContacts];
   int contacts = 0;
   int substeps = 5;
@@ -34,6 +36,7 @@ class World {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = 0;
     skips = 0;
+    frozen.clear();
     walls = true;
     gravity.clear();
     random = 77123;
@@ -72,6 +75,30 @@ class World {
     weigh(i);
     return i;
   }
+  // A box of ice made of small cells.
+  int addIce(int material, Vec3 at, Vec3 half, real h, real degrees, bool fixed) {
+    int n[3];
+    Vec3 corner;
+    for (int a = 0; a < 3; a++) n[a] = int(2 * half[a] / h + real(0.999)) + 4, corner[a] = -real(n[a]) * h / 2;
+    const int i = newBody();
+    if (i < 0) return -1;
+    const int l = frozen.create(i, n, h, corner);
+    if (l < 0) { body[i].alive = false; return -1; }
+    const Lump& o = frozen.lump[l];
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int x = 0; x < n[0]; x++) {
+      const Vec3 c = o.middle(x, j, k);
+      real share = 1;
+      for (int a = 0; a < 3; a++) share *= clamp((half[a] - abs(c[a])) / h + real(0.5), 0, 1);
+      frozen.fill[o.at(x, j, k)] = share;
+      frozen.warm[o.at(x, j, k)] = degrees;
+    }
+    body[i].lump = l;
+    body[i].stuff = material;
+    body[i].x = at;
+    body[i].fixed = fixed;
+    weigh(i);
+    return i;
+  }
   // A bar along x or z (whichever is longer) that bends when overloaded.
   int addRod(int material, Vec3 at, Vec3 half, Vec3 velocity) {
     int i = newBody();
@@ -106,30 +133,6 @@ class World {
     return i;
   }
 
-  // The same box, but grown together of small crystals, so that heat can eat holes in it.
-  int addCrystals(int material, Vec3 at, Vec3 half, real grain, bool fixed) {
-    int i = addBox(material, at, half, {}, fixed);
-    if (i < 0) return i;
-    static Vec3 seed[maxPieces];
-    int n[3], seeds = 0;
-    for (int a = 0; a < 3; a++) n[a] = int(max(1, 2 * half[a] / grain + real(0.5)));
-    for (int z = 0; z < n[2]; z++) for (int y = 0; y < n[1]; y++) for (int x = 0; x < n[0]; x++) {
-      if (seeds >= maxPieces - 200) break;  // the rest is for later breaks
-      Vec3 p = {(x + real(0.2) + real(0.6) * uniform()) / n[0] - real(0.5), (y + real(0.2) + real(0.6) * uniform()) / n[1] - real(0.5), (z + real(0.2) + real(0.6) * uniform()) / n[2] - real(0.5)};
-      seed[seeds++] = {p.x * 2 * half.x, p.y * 2 * half.y, p.z * 2 * half.z};
-    }
-    split(body[i].piece, seed, seeds, false);
-    weigh(i);
-    return i;
-  }
-  // A piece has melted away: whatever leaned on it is now open.
-  void dissolve(int p) {
-    int i = piece[p].body;
-    for (int k = bonds - 1; k >= 0; k--) if (bond[k].a == p || bond[k].b == p) { expose(bond[k], false); bond[k] = bond[--bonds]; }
-    if (body[i].piece == p) body[i].piece = piece[p].next;
-    else for (int o = body[i].piece; o >= 0; o = piece[o].next) if (piece[o].next == p) { piece[o].next = piece[p].next; break; }
-    freePiece(p);
-  }
   // Opens the faces a bond covers, without breaking it.
   void expose(const Bond& b, bool fresh) {
     for (int side = 0; side < 2; side++) {
@@ -141,58 +144,6 @@ class World {
       for (int f = 0; f < s.faces; f++)
         if (s.face[f].neighbour >= 0 && dot(s.face[f].normal, n) > real(0.9995) && abs(s.face[f].distance - d) < real(2e-4)) s.face[f].neighbour = -1, s.face[f].fresh = fresh;
     }
-  }
-  // Two bodies grow together where their faces meet: the second becomes a part of the first.
-  bool weld(int i, int j, real reach) {
-    Body &a = body[i], &b = body[j];
-    if (i == j || !a.alive || !b.alive || a.ball || b.ball || a.rod >= 0 || b.rod >= 0) return false;
-    const Mat3 ra = a.q.matrix(), rb = b.q.matrix();
-    const Mat3 r = {{back(ra, rb.column[0]), back(ra, rb.column[1]), back(ra, rb.column[2])}};
-    const Vec3 by = back(ra, b.x - a.x);
-    const int was = bonds;
-    for (int q = b.piece; q >= 0; q = piece[q].next) {
-      Polyhedron moved = piece[q].shape;
-      moved.turn(r, by);
-      for (int p = a.piece; p >= 0; p = piece[p].next) {
-        const Polyhedron& own = piece[p].shape;
-        for (int f = 0; f < own.faces; f++) for (int g = 0; g < moved.faces; g++) {
-          const Face &u = own.face[f], &v = moved.face[g];
-          if (u.neighbour >= 0 || v.neighbour >= 0 || dot(u.normal, v.normal) > real(-0.96) || bonds >= maxBonds) continue;
-          real au, av;
-          Vec3 cu = own.middle(u, au), cv = moved.middle(v, av);
-          if (abs(dot(u.normal, cv) - u.distance) > reach) continue;
-          // the smaller face must lie against the larger one, not beside it
-          const Vec3 c = au < av ? cu : cv;
-          real beside = 0;
-          for (int o = 0; o < own.faces; o++) if (o != f) beside = max(beside, dot(own.face[o].normal, c) - own.face[o].distance);
-          for (int o = 0; o < moved.faces; o++) if (o != g) beside = max(beside, dot(moved.face[o].normal, c) - moved.face[o].distance);
-          if (beside > reach * 2) continue;
-          bond[bonds++] = {p, q, c, u.normal, min(au, av), u.distance};
-        }
-      }
-    }
-    if (bonds == was) return false;
-    const real ma = 1 / max(a.inverseMass, real(1e-9)), mb = 1 / max(b.inverseMass, real(1e-9));
-    a.v = (a.v * ma + b.v * mb) * (1 / (ma + mb));
-    a.w = (a.w * ma + b.w * mb) * (1 / (ma + mb));
-    a.temperature = (a.temperature * ma + b.temperature * mb) / (ma + mb);
-    a.warmed += b.warmed;
-    a.fixed |= b.fixed;
-    for (int k = 0; k < was; k++) if (piece[bond[k].a].body == j) {
-      Bond& o = bond[k];
-      o.centre = r * o.centre + by;
-      o.normal = r * o.normal;
-      o.distance += dot(o.normal, by);
-    }
-    int last = b.piece;
-    for (int q = b.piece; q >= 0; q = piece[q].next) piece[q].shape.turn(r, by), piece[q].body = i, last = q;
-    piece[last].next = a.piece;
-    a.piece = b.piece;
-    b.piece = -1;
-    b.alive = false;
-    weigh(i);
-    a.calm = 0;
-    return true;
   }
   // Pieces that no longer hang together become bodies of their own, moving as the whole did.
   void separate(int i);
@@ -268,12 +219,25 @@ class World {
   void weigh(int i) {
     Body& b = body[i];
     Moments all;
+    if (b.lump >= 0) all = frozen.moments(b.lump);
     for (int p = b.piece; p >= 0; p = piece[p].next) all.add(piece[p].shape);
+    if (all.volume <= 0) return;
     Vec3 c = all.centre();
     Mat3 r = b.q.matrix();
     b.x += r * c;
     b.v = b.at(r * c);
     b.radius = 0;
+    if (b.lump >= 0) {
+      Lump& l = frozen.lump[b.lump];
+      l.corner = l.corner - c;
+      if (l.changed) frozen.dress(b.lump);
+      else {
+        for (int k = 0; k < l.knobs; k++) frozen.knob[l.knob + k].at = frozen.knob[l.knob + k].at - c;
+        for (int k = 0; k < frozen.corners[b.lump]; k++) frozen.corner[frozen.cornerFirst[b.lump] + k].at = frozen.corner[frozen.cornerFirst[b.lump] + k].at - c;
+      }
+      for (int k = 0; k < l.knobs; k++) b.radius = max(b.radius, length(frozen.knob[l.knob + k].at));
+      b.radius += l.h;
+    }
     for (int p = b.piece; p >= 0; p = piece[p].next) {
       Piece& s = piece[p];
       s.shape.move(c * -1);
@@ -303,6 +267,7 @@ class World {
   real volumeOf(int i) const {
     const Body& b = body[i];
     if (b.ball) return real(4.18879) * b.radius * b.radius * b.radius;
+    if (b.lump >= 0) return frozen.volume(b.lump);
     real v = 0;
     for (int p = b.piece; p >= 0; p = piece[p].next) v += piece[p].volume;
     return v;
@@ -310,6 +275,7 @@ class World {
   void wake(int i) { body[i].calm = 0; }
   void remove(int i) {
     for (int p = body[i].piece; p >= 0;) { int n = piece[p].next; freePiece(p); p = n; }
+    if (body[i].lump >= 0) frozen.release(body[i].lump), body[i].lump = -1;
     body[i].alive = false;
     body[i].piece = -1;
   }
@@ -436,6 +402,14 @@ class World {
           real plane = side ? -size[a] : real(0), d = dot(n, b.x) - plane;
           if (d - b.radius > m) continue;
           if (b.ball) { touch(i, -1, a * 2 + side, b.x - n * b.radius, n, d - b.radius); continue; }
+          if (b.lump >= 0) {
+            const Lump& l = frozen.lump[b.lump];
+            for (int k = 0; k < l.knobs; k++) {
+              const Vec3 x = r * frozen.knob[l.knob + k].at;
+              const real g = d + dot(n, x);
+              if (g < m) offer(i, -1, k * 8 + a * 2 + side, b.x + x - n * g, n, g);
+            }
+          }
           for (int p = b.piece; p >= 0; p = piece[p].next) {
             const Polyhedron& s = piece[p].shape;
             if (d + dot(n, r * piece[p].centre) - piece[p].radius > m) continue;
@@ -537,12 +511,45 @@ class World {
     touch(i, piece[p].body, p, a.x - n * a.radius, n, s);
   }
 
+  // The cell of ice nearest to a ball holds it; the direction is the mean over all cells it presses on.
+  void ballIce(int i, int j, const Mat3& r, real dt) {
+    const Body &a = body[i], &b = body[j];
+    if (resting(a) && resting(b)) return;
+    const Lump& l = frozen.lump[b.lump];
+    const Vec3 x = back(r, a.x - b.x);
+    const real m = real(0.002) + length(a.v - b.v) * dt + length(b.w) * b.radius * dt, reach = a.radius + m + l.h;
+    int lo[3], hi[3];
+    for (int k = 0; k < 3; k++) {
+      lo[k] = int(max((x[k] - reach - l.corner[k]) / l.h, 0));
+      hi[k] = int(min((x[k] + reach - l.corner[k]) / l.h, real(l.n[k] - 1)));
+      if (x[k] + reach < l.corner[k] || lo[k] > hi[k]) return;
+    }
+    Vec3 out;
+    real nearest = 1e30f;
+    for (int p = lo[2]; p <= hi[2]; p++) for (int q = lo[1]; q <= hi[1]; q++) for (int s = lo[0]; s <= hi[0]; s++) {
+      const real f = frozen.soft[l.at(s, q, p)];
+      if (f < real(0.25)) continue;
+      const Vec3 d = x - l.middle(s, q, p);
+      const real away = length(d) - (f - real(0.5)) * l.h * 2 * (f < 1 ? real(1) : real(1));
+      nearest = min(nearest, away);
+      const real press_ = a.radius + m - away;
+      if (press_ > 0) out += d * (press_ / (length(d) + real(1e-6)));
+    }
+    if (nearest - a.radius > m || length(out) < real(1e-6)) return;
+    const Vec3 n = r * Polyhedron::unit(out);
+    touch(i, j, 0, a.x - n * a.radius, n, max(nearest - a.radius, -real(0.03)));
+  }
+
   void lumpContacts(real dt) {
     lumps = 0;
     for (int i = 0; i < bodies; i++) {
       if (!body[i].alive || body[i].ball) continue;
       lump[lumps++] = i;
       Mat3 r = body[i].q.matrix();
+      if (body[i].lump >= 0) {
+        nearGrains(body[i].x, body[i].radius + margin(body[i], dt), [&](int g) { ballIce(g, i, r, dt); });
+        for (int b = 0; b < bigs; b++) ballIce(big[b], i, r, dt);
+      }
       for (int p = body[i].piece; p >= 0; p = piece[p].next) {
         Vec3 c = body[i].x + r * piece[p].centre;
         real reach = piece[p].radius + margin(body[i], dt);
@@ -580,7 +587,41 @@ class World {
         corners(j, s, b, rb, i, p, a, ra, m);
       }
     }
+    if (a.lump >= 0) knobs(i, a, ra, j, b, rb, m), sunk(j, b, rb, i, a, ra, m);
+    if (b.lump >= 0) knobs(j, b, rb, i, a, ra, m), sunk(i, a, ra, j, b, rb, m);
     choose(i < j ? i : j, i < j ? j : i, 10);
+  }
+  // Points of a skin of ice against another body, made of pieces or of ice.
+  void knobs(int i, const Body& a, const Mat3& ra, int j, const Body& b, const Mat3& rb, real m) {
+    const Lump& l = frozen.lump[a.lump];
+    for (int k = 0; k < l.knobs; k++) {
+      const Vec3 x = a.x + ra * frozen.knob[l.knob + k].at, y = back(rb, x - b.x);
+      if (dot(y, y) > (b.radius + m) * (b.radius + m)) continue;
+      Vec3 out;
+      real d = 1e30f;
+      if (b.lump >= 0) { if (i > j) continue; d = frozen.gap(frozen.lump[b.lump], y, out); }
+      for (int s = b.piece; s >= 0; s = piece[s].next) {
+        int f;
+        const real own = depth(piece[s], y, f, real(0.0005));
+        if (f >= 0 && own < d) d = own, out = piece[s].shape.face[f].normal;
+      }
+      probe(i, j, k * 2, x, rb * out, d, m);
+    }
+  }
+  // Corners of pieces, or points of a skin, inside ice.
+  void sunk(int i, const Body& a, const Mat3& ra, int j, const Body& b, const Mat3& rb, real m) {
+    const Lump& l = frozen.lump[b.lump];
+    for (int p = a.piece; p >= 0; p = piece[p].next)
+      for (int k = 0; k < piece[p].shape.vertices; k++) {
+        const Vec3 x = a.x + ra * piece[p].shape.vertex[k];
+        Vec3 out;
+        const real d = frozen.gap(l, back(rb, x - b.x), out);
+        probe(i, j, (p * 128 + k) * 2 + 1, x, rb * out, d, m);
+      }
+  }
+  void probe(int i, int j, int feature, Vec3 x, Vec3 n, real d, real m) {
+    if (d > m || d < -real(0.05)) return;
+    if (i < j) offer(i, j, feature * 2, x - n * d, n, d); else offer(j, i, feature * 2 + 1, x, n * -1, d);
   }
   // Corners and middles of edges of one piece against the free faces of another.
   void corners(int i, int p, const Body& a, const Mat3& ra, int j, int s, const Body& b, const Mat3& rb, real m) {
@@ -907,6 +948,7 @@ class World {
 
   void breakUp() {
     blows++;
+    if (body[target].lump >= 0) { breakIce(target); return; }
     int struck = -1;
     real nearest = 1e30f;
     for (int p = body[target].piece; p >= 0; p = piece[p].next) {
@@ -920,6 +962,229 @@ class World {
     separate(target);
   }
 
+  // The same for ice of small cells: they are shared among irregular blocks, small near the blow, and the blocks are tried
+  // for strength as pieces are.
+  void breakIce(int i) {
+    constexpr int most = 90;
+    static Vec3 seed[most];
+    static int link[most][most];
+    const Lump l = frozen.lump[body[i].lump];
+    int seeds = 0;
+    const real room = 2 * body[i].radius;
+    for (int k = 0; k < 6000 && seeds < most; k++) {
+      const real u = uniform(), radius = room * u * u;
+      Vec3 d = {uniform() * 2 - 1, uniform() * 2 - 1, uniform() * 2 - 1};
+      const real s = length(d);
+      if (s > 1 || s < real(0.05)) continue;
+      d = hit + d * (radius / s);
+      bool good = frozen.full(l, d) > real(0.6);
+      for (int o = 0; o < seeds && good; o++) good = length(seed[o] - d) > l.h * 2 + real(0.12) * length(d - hit);
+      if (good) seed[seeds++] = d;
+    }
+    if (seeds < 2) { body[i].borne = contact[targetContact].total; return; }
+    stress.count = stress.bonds = 0;
+    static real weight[most];
+    static Vec3 centre[most];
+    static Bond bondOf[most * 14];
+    int links = 0;
+    for (int a = 0; a < seeds; a++) { weight[a] = 0; centre[a] = {}; for (int b = 0; b < seeds; b++) link[a][b] = -1; }
+    for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) for (int x = 0; x < l.n[0]; x++) {
+      const int e = l.at(x, j, k);
+      share_[e - l.first] = -1;
+      if (frozen.fill[e] < real(0.3)) continue;
+      const Vec3 c = l.middle(x, j, k);
+      real nearest = 1e30f;
+      for (int s = 0; s < seeds; s++) { const Vec3 d = c - seed[s]; const real q = dot(d, d); if (q < nearest) nearest = q, share_[e - l.first] = short(s); }
+      const int own = share_[e - l.first];
+      weight[own] += frozen.fill[e];
+      centre[own] += c * frozen.fill[e];
+      const int step[3] = {1, l.n[0], l.n[0] * l.n[1]}, at[3] = {x, j, k};
+      for (int a = 0; a < 3; a++) {
+        if (!at[a]) continue;
+        const int o = share_[e - l.first - step[a]];
+        if (o < 0 || o == own) continue;
+        const int u = o < own ? o : own, v = own + o - u;
+        if (link[u][v] < 0) { if (links >= most * 14) continue; link[u][v] = links; bondOf[links++] = {u, v, {}, Polyhedron::unit(seed[v] - seed[u]), 0, 0}; }
+        Bond& b = bondOf[link[u][v]];
+        Vec3 face = c;
+        face[a] -= l.h / 2;
+        b.area += l.h * l.h * real(0.7);  // steps of the lattice are longer than the cut itself
+        b.centre += face * (l.h * l.h * real(0.7));
+      }
+    }
+    Moments all = frozen.moments(body[i].lump);
+    const real cell = l.h * l.h * l.h;
+    for (int s = 0; s < seeds; s++) stress.add(weight[s] > 0 ? centre[s] * (1 / weight[s]) : seed[s]);
+    for (int k = 0; k < links; k++) bondOf[k].centre = bondOf[k].centre * (1 / bondOf[k].area), stress.join(bondOf[k].a, bondOf[k].b, bondOf[k], stuff[body[i].stuff].young);
+    Vec3 force, torque;
+    const Vec3 c = all.centre();
+    for (int k = 0; k < felt; k++) {
+      int best = 0;
+      for (int s = 1; s < seeds; s++) if (length(seed[s] - feel[k].at) < length(seed[best] - feel[k].at)) best = s;
+      stress.load[best].force += feel[k].force;
+      stress.load[best].torque += cross(feel[k].at - stress.place[best], feel[k].force);
+      force += feel[k].force;
+      torque += cross(feel[k].at - c, feel[k].force);
+    }
+    if (!body[i].fixed) {
+      const Vec3 a = force * (1 / all.volume), turn = inverse(all.inertia()) * torque;
+      for (int s = 0; s < seeds; s++) stress.load[s].force = stress.load[s].force - (a + cross(turn, stress.place[s] - c)) * (weight[s] * cell);
+    }
+    if (!crack(stuff[body[i].stuff].tensile)) { body[i].borne = contact[targetContact].total; return; }
+    broken++;
+    // Cells hang together within a block and through links that held.
+    for (int k = 0; k < links; k++) if (stress.beam[k].stretch <= 0) link[bondOf[k].a][bondOf[k].b] = -1;
+    parted(i, [&](int a, int b) { const int u = share_[a - l.first], v = share_[b - l.first]; return u == v || u < 0 || v < 0 || link[u < v ? u : v][u < v ? v : u] >= 0; });
+  }
+  int crack(real bearable) {
+    int cuts = 0;
+    for (int round = 0; round < 14; round++) {
+      stress.solve(60);
+      real most = 0;
+      for (int k = 0; k < stress.bonds; k++) if (stress.beam[k].stretch > 0) most = max(most, stress.tension(k));
+      if (most < bearable) break;
+      const real limit = max(bearable, most * real(0.6));
+      for (int k = 0; k < stress.bonds; k++) strained[k] = stress.beam[k].stretch > 0 && stress.tension(k) >= limit;
+      for (int k = 0; k < stress.bonds; k++) if (strained[k]) stress.cut(k), cuts++;
+    }
+    return cuts;
+  }
+
+ public:
+  // Parts of a lump of ice that no longer hang together become bodies of their own. Crumbs join nothing: their ice is
+  // returned, so that it can go on as water. `holds(a, b)`: do these neighbouring cells hold each other?
+  template <class F>
+  real parted(int i, F&& holds) {
+    static int queue[Frozen::maxCells], part[Frozen::maxCells];
+    const int own = body[i].lump;
+    const Lump l = frozen.lump[own];
+    const int step[3] = {1, l.n[0], l.n[0] * l.n[1]};
+    int parts = 0;
+    static int size_[4000];
+    for (int e = 0; e < l.total; e++) part[e] = -1;
+    for (int e = 0; e < l.total; e++) {
+      if (part[e] >= 0 || frozen.fill[l.first + e] < real(0.05) || parts >= 4000) continue;
+      int head = 0, tail = 0;
+      queue[tail++] = e;
+      part[e] = parts;
+      while (head < tail) {
+        const int c = queue[head++], x[3] = {c % l.n[0], c / l.n[0] % l.n[1], c / step[2]};
+        for (int a = 0; a < 3; a++) for (int d = -1; d < 2; d += 2) {
+          if (x[a] + d < 0 || x[a] + d >= l.n[a]) continue;
+          const int o = c + d * step[a];
+          if (part[o] >= 0 || frozen.fill[l.first + o] < real(0.05) || !holds(l.first + c, l.first + o)) continue;
+          part[o] = parts;
+          queue[tail++] = o;
+        }
+      }
+      size_[parts++] = tail;
+    }
+    if (parts < 2) return 0;
+    int largest = 0;
+    for (int p = 1; p < parts; p++) if (size_[p] > size_[largest]) largest = p;
+    real crumbs = 0;
+    const real cell = l.h * l.h * l.h;
+    const Body whole = body[i];
+    for (int p = 0; p < parts; p++) {
+      if (p == largest) continue;
+      int lo[3] = {l.n[0], l.n[1], l.n[2]}, hi[3] = {-1, -1, -1};
+      for (int e = 0; e < l.total; e++) if (part[e] == p) { const int x[3] = {e % l.n[0], e / l.n[0] % l.n[1], e / step[2]}; for (int a = 0; a < 3; a++) lo[a] = x[a] < lo[a] ? x[a] : lo[a], hi[a] = x[a] > hi[a] ? x[a] : hi[a]; }
+      int n[3];
+      for (int a = 0; a < 3; a++) n[a] = hi[a] - lo[a] + 5;
+      int b = -1, m = -1;
+      if (size_[p] >= 12) {
+        b = newBody();
+        if (b >= 0) m = frozen.create(b, n, l.h, l.corner + Vec3{real(lo[0] - 2), real(lo[1] - 2), real(lo[2] - 2)} * l.h);
+        if (b >= 0 && m < 0) body[b].alive = false;
+      }
+      const Lump from = frozen.lump[own];  // the store may have been packed
+      for (int e = 0; e < l.total; e++) {
+        if (part[e] != p) continue;
+        if (m >= 0) {
+          const int to = frozen.lump[m].at(e % l.n[0] - lo[0] + 2, e / l.n[0] % l.n[1] - lo[1] + 2, e / step[2] - lo[2] + 2);
+          frozen.fill[to] = frozen.fill[from.first + e];
+          frozen.warm[to] = frozen.warm[from.first + e];
+        } else crumbs += frozen.fill[from.first + e] * cell;
+        frozen.fill[from.first + e] = 0;
+      }
+      if (m < 0) continue;
+      Body& c = body[b];
+      c = whole;
+      c.fixed = false;
+      c.lump = m;
+      c.borne = 0;
+      c.calm = 0;
+      weigh(b);
+    }
+    frozen.lump[own].changed = true;
+    body[i].borne = 0;
+    body[i].calm = 0;
+    if (size_[largest] < 12) {
+      crumbs += frozen.volume(own);
+      remove(i);
+    } else weigh(i);
+    return crumbs;
+  }
+  // One lump of ice takes in another where they lie: the second lattice is poured into the first.
+  bool merge(int i, int j) {
+    const Body &a = body[i], &b = body[j];
+    if (i == j || !a.alive || !b.alive || a.lump < 0 || b.lump < 0) return false;
+    const Mat3 ra = a.q.matrix(), rb = b.q.matrix();
+    const Lump from = frozen.lump[b.lump], base = frozen.lump[a.lump];
+    // room for both
+    int lo[3], hi[3];
+    for (int c = 0; c < 3; c++) lo[c] = 0, hi[c] = base.n[c];
+    for (int m = 0; m < 8; m++) {
+      const Vec3 x = from.corner + Vec3{real(m & 1) * from.n[0], real(m >> 1 & 1) * from.n[1], real(m >> 2) * from.n[2]} * from.h, y = (back(ra, b.x + rb * x - a.x) - base.corner) * (1 / base.h);
+      for (int c = 0; c < 3; c++) { const int f = int(y[c] + 1000) - 1000; lo[c] = f - 1 < lo[c] ? f - 1 : lo[c]; hi[c] = f + 2 > hi[c] ? f + 2 : hi[c]; }
+    }
+    int n[3];
+    for (int c = 0; c < 3; c++) n[c] = hi[c] - lo[c];
+    const int l = frozen.create(i, n, base.h, base.corner + Vec3{real(lo[0]), real(lo[1]), real(lo[2])} * base.h);
+    if (l < 0) return false;
+    const Lump to = frozen.lump[l], one_ = frozen.lump[a.lump], two = frozen.lump[b.lump];
+    for (int k = 0; k < one_.n[2]; k++) for (int q = 0; q < one_.n[1]; q++) for (int p = 0; p < one_.n[0]; p++) {
+      const int e = to.at(p - lo[0], q - lo[1], k - lo[2]), o = one_.at(p, q, k);
+      frozen.fill[e] = frozen.fill[o]; frozen.warm[e] = frozen.warm[o];
+    }
+    real extra = 0;
+    const real ratio = two.h * two.h * two.h / (to.h * to.h * to.h);
+    for (int k = 0; k < two.n[2]; k++) for (int q = 0; q < two.n[1]; q++) for (int p = 0; p < two.n[0]; p++) {
+      const int o = two.at(p, q, k);
+      const real f = frozen.fill[o] * ratio;
+      if (f <= 0) continue;
+      const Vec3 y = (back(ra, b.x + rb * two.middle(p, q, k) - a.x) - to.corner) * (1 / to.h) - Vec3{1, 1, 1} * real(0.5);
+      const int c[3] = {int(y.x), int(y.y), int(y.z)};
+      const real t[3] = {y.x - c[0], y.y - c[1], y.z - c[2]};
+      for (int m = 0; m < 8; m++) {
+        if (!to.holds(c[0] + (m & 1), c[1] + (m >> 1 & 1), c[2] + (m >> 2))) continue;
+        const int e = to.at(c[0] + (m & 1), c[1] + (m >> 1 & 1), c[2] + (m >> 2));
+        const real part = f * ((m & 1 ? t[0] : 1 - t[0]) * (m >> 1 & 1 ? t[1] : 1 - t[1]) * (m >> 2 ? t[2] : 1 - t[2]));
+        const real sum = frozen.fill[e] + part;
+        if (sum > 0) frozen.warm[e] = (frozen.warm[e] * frozen.fill[e] + frozen.warm[o] * part) / sum;
+        frozen.fill[e] = min(sum, 1);
+        extra += sum - frozen.fill[e];
+      }
+    }
+    // What did not fit goes to cells that are not full yet.
+    for (int e = to.first; e < to.first + to.total && extra > 0; e++) {
+      if (frozen.fill[e] < real(0.5) || frozen.fill[e] >= 1) continue;
+      const real take_ = min(extra, 1 - frozen.fill[e]);
+      frozen.fill[e] += take_; extra -= take_;
+    }
+    const real ma = 1 / max(a.inverseMass, real(1e-9)), mb = 1 / max(b.inverseMass, real(1e-9));
+    body[i].v = (a.v * ma + b.v * mb) * (1 / (ma + mb));
+    body[i].w = (a.w * ma + b.w * mb) * (1 / (ma + mb));
+    frozen.release(body[i].lump);
+    body[i].lump = l;
+    remove(j);
+    body[i].calm = 0;
+    weigh(i);
+    return true;
+  }
+
+ private:
+  short share_[Frozen::maxCells];
   // Cuts a piece into cells around points that crowd near the blow (Voronoi).
   void shatter(int p) {
     static Vec3 seed[32];

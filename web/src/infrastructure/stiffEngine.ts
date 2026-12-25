@@ -17,7 +17,8 @@ interface Core {
   addBox(stuff: number, ...rest: number[]): number;
   addBall(stuff: number, ...rest: number[]): number;
   addGrains(stuff: number, ...rest: number[]): number;
-  addCrystals(stuff: number, ...rest: number[]): number;
+  addIce(stuff: number, ...rest: number[]): number;
+  freezeAll(degrees: number): void;
   setJet(on: number, ...rest: number[]): void;
   setAir(temperature: number, touch: number): void;
   setDrain(on: number): void;
@@ -39,9 +40,13 @@ interface Core {
   dropFields(): number;
   dropCount(): number;
   bodyCount(): number;
-  film(): number;
-  filmSide(axis: number): number;
-  filmed(): number;
+  drawWater(): number;
+  waterCorners(): number;
+  waterPicture(): number;
+  iceBlocks(): number;
+  drawIce(): number;
+  iceCorners(): number;
+  icePicture(): number;
   looseDrops(): number;
   looseCount(): number;
 }
@@ -54,16 +59,21 @@ export interface Shapes {
   readonly balls: Float32Array;
   readonly drops: Float32Array;
   readonly dropSize: number;
-  readonly film?: Film;
+  readonly water?: Skin & { /** Lone drops too small for the surface: positions. */ readonly loose: Float32Array };
+  readonly ice?: Skin & { readonly blocks: readonly Block[] };
 }
-/** The surface of water: how full each eighth of a cell is, 0..255, one half being the surface. */
-export interface Film {
-  readonly sides: Vector;
-  readonly full: Uint8Array;
-  /** Changes only when the water does. */
+/** Triangles of a smooth surface: position and normal. `number` changes only when they do. */
+export interface Skin {
+  readonly corners: Float32Array;
   readonly number: number;
-  /** Lone drops too small for the field: positions. */
-  readonly loose: Float32Array;
+}
+/** A lump of ice: its part of the corners, given in its own frame, and where that frame is. */
+export interface Block {
+  readonly first: number;
+  readonly count: number;
+  readonly at: Vector;
+  readonly turn: readonly [w: number, x: number, y: number, z: number];
+  readonly stuff: number;
 }
 export const cornerSize = 11, ballSize = 9;
 
@@ -112,7 +122,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     const { shape, centre } = body, stuff = this.idOf(body.stuff), velocity = body.velocity ?? [0, 0, 0], temperature = body.temperature ?? 293;
     switch (shape.kind) {
       case "box": return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
-      case "crystals": return this.core.addCrystals(stuff, ...centre, ...shape.half, shape.grain, temperature, Number(body.fixed ?? false)) >= 0;
+      case "ice": return this.core.addIce(stuff, ...centre, ...shape.half, Math.min(0, temperature - (body.stuff.melting ?? temperature)), Number(body.fixed ?? false)) >= 0;
       case "ball": return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
       case "softBox": return this.core.addSoft(stuff, ...centre, ...shape.half, shape.spacing, ...velocity) >= 0;
       case "softBall": return this.core.addSoft(stuff, ...centre, shape.radius, 0, 0, shape.spacing, ...velocity) >= 0;
@@ -124,6 +134,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
 
   use(tool: Tool | null): void {
     this.tool = tool;
+    if (tool?.freeze !== undefined) this.core.freezeAll(tool.freeze);
     this.core.setAir(tool?.air?.temperature ?? 293, tool?.air?.touch ?? 10);
     this.point();
   }
@@ -161,6 +172,14 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       const t = meets(from, ray, corners, i);
       if (t < best) best = t;
     }
+    const ice = this.watery ? this.blocks() : null;
+    for (const { first, count, at, turn } of ice?.blocks ?? []) {  // in the frame of the lump
+      const back = (v: Vector): Vector => spin([turn[0], -turn[1], -turn[2], -turn[3]], v), o = back([from[0] - at[0], from[1] - at[1], from[2] - at[2]]), d = back(ray);
+      for (let i = first; i < first + count; i += 3) {
+        const t = meets(o, d, ice!.corners, i * 6, 6);
+        if (t < best) best = t;
+      }
+    }
     return best < Infinity ? [from[0] + ray[0] * best, from[1] + ray[1] * best, from[2] + ray[2] * best] : null;
   }
 
@@ -171,15 +190,24 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       balls: view(core.balls(), core.drawBalls() * ballSize),
       drops: view(core.drops(), core.dropCount() * dropSize),
       dropSize,
-      ...(this.watery ? { film: this.film() } : {}),
+      ...(this.watery ? { water: this.surface(), ice: this.blocks() } : {}),
     };
   }
-  private film(): Film {
-    const { core } = this, at = core.film(), sides: Vector = [core.filmSide(0), core.filmSide(1), core.filmSide(2)];
+  private surface(): Shapes["water"] {
+    const { core } = this, corners = core.drawWater();
     return {
-      sides, number: core.filmed(), full: new Uint8Array(core.memory.buffer, at, sides[0] * sides[1] * sides[2]),
+      corners: new Float32Array(core.memory.buffer, core.waterCorners(), corners * 6), number: core.waterPicture(),
       loose: new Float32Array(core.memory.buffer, core.looseDrops(), core.looseCount() * 3),
     };
+  }
+  private blocks(): NonNullable<Shapes["ice"]> {
+    const { core } = this, count = core.drawIce(), b = new Float32Array(core.memory.buffer, core.iceBlocks(), count * 10);
+    const blocks = Array.from({ length: count }, (_, i): Block => {
+      const [first, corners, x, y, z, w, i_, j, k, stuff] = b.subarray(i * 10, i * 10 + 10) as unknown as number[];
+      return { first: first!, count: corners!, at: [x!, y!, z!], turn: [w!, i_!, j!, k!], stuff: stuff! };
+    });
+    const end = Math.max(0, ...blocks.map((q) => q.first + q.count));
+    return { blocks, number: core.icePicture(), corners: new Float32Array(core.memory.buffer, core.iceCorners(), end * 6) };
   }
   /** Water and rubber have stopped for good. */
   still(): boolean {
@@ -203,8 +231,8 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
 }
 
 /** Distance along the ray to a triangle that starts at `i`, or infinity (Moeller and Trumbore). */
-function meets(from: Vector, ray: Vector, c: Float32Array, i: number): number {
-  const at = (k: number, a: number) => c[i + k * cornerSize + a]!;
+function meets(from: Vector, ray: Vector, c: Float32Array, i: number, size = cornerSize): number {
+  const at = (k: number, a: number) => c[i + k * size + a]!;
   const e = [0, 1, 2].map((a) => at(1, a) - at(0, a)), f = [0, 1, 2].map((a) => at(2, a) - at(0, a)), s = [0, 1, 2].map((a) => from[a]! - at(0, a));
   const px = ray[1] * f[2]! - ray[2] * f[1]!, py = ray[2] * f[0]! - ray[0] * f[2]!, pz = ray[0] * f[1]! - ray[1] * f[0]!, d = e[0]! * px + e[1]! * py + e[2]! * pz;
   if (Math.abs(d) < 1e-12) return Infinity;
@@ -213,3 +241,8 @@ function meets(from: Vector, ray: Vector, c: Float32Array, i: number): number {
   const v = (ray[0] * qx + ray[1] * qy + ray[2] * qz) / d, t = (f[0]! * qx + f[1]! * qy + f[2]! * qz) / d;
   return u >= 0 && v >= 0 && u + v <= 1 && t > 0 ? t : Infinity;
 }
+
+const spin = ([w, x, y, z]: readonly [number, number, number, number], v: Vector): Vector => {
+  const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])] as const;
+  return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]];
+};

@@ -12,7 +12,8 @@ class Water {
  public:
   static constexpr int maxPatches = 4000;
   static constexpr int maxDrops = 90000, maxCells = 130000, perCell = 8;
-  static constexpr real density = 1000, heatCapacity = 4186, boiling = 373.15f, steamHeat = 2.26e6f, freezing = 273.15f, iceHeat = 3.34e5f;
+  static constexpr real density = 1000, heatCapacity = 4186, boiling = 373.15f, steamHeat = 2.26e6f;
+  real freezing = 273.15f, iceHeat = 3.34e5f;  // K, J/kg: always those of the solid this liquid turns into
 
   struct Drop { Vec3 x, v; Vec3 slope[3]; real temperature, hidden; };  // hidden: J/kg on the way to steam (+) or to ice (-)
   int rounds = 0;  // the last solve took so many
@@ -38,6 +39,7 @@ class Water {
     poured = idle = quiet = unheated = 0;
     turn = 0;
     asleep = drawn = false;
+    drawnKey[1] = -1;
     most = maxDrops;
     cell = h;
     per = 1 / h;
@@ -87,7 +89,7 @@ class Water {
     if (count) {
       move(w, dt);
       if (++turn % 8 == 0) sort();
-      if (turn % 2) evenOut(w);  // drops crowd slowly: every second step is enough
+      if (turn % 2) evenOut(w, dt);  // drops crowd slowly: every second step is enough
       gather();
       project(w, dt);
       scatter(w, dt);
@@ -100,23 +102,25 @@ class Water {
   }
 
   // --- the surface, for drawing ------------------------------------------------------------------------------------
-  // How full of water each eighth of a cell is, 0..255; the surface runs at one half. Water at a wall is counted as if it went on
-  // behind it, and matter in water as if it were not there, so the surface reaches walls, corners and bodies exactly.
-  static constexpr int maxFine = 900000, maxLoose = 20000;
-  unsigned char film[maxFine];
-  int fine[3] = {0, 0, 0}, filmed = 0;  // filmed: number of the picture, changes only when the water does
-  Vec3 loose[maxLoose];                 // drops too small to be seen in the field
+  // Water at a wall is counted as if it went on behind it, and matter in water as if it were not there, so the surface reaches
+  // walls, corners and bodies exactly.
+  static constexpr int maxFine = 900000, maxLoose = 20000, maxCorners = 360000;
+  struct Corner { Vec3 at, normal; } corner[maxCorners];
+  int corners = 0, pictured = 0;  // pictured: number of the picture, changes only when the water does
+  Vec3 loose[maxLoose];           // drops too small to be seen in the field
   int looses = 0;
 
   void draw() {
-    if (!n[0]) { fine[0] = looses = 0; return; }
+    if (!n[0]) { corners = looses = 0; return; }
     if (asleep && drawn) return;
     drawn = asleep;
-    filmed++;
+    pictured++;
+    corners = looses = 0;
+    if (!count) return;
     const real perHalf = 2 * per;
     for (int a = 0; a < 3; a++) fine[a] = 2 * n[a];
     const int X = 1, Y = fine[0], Z = fine[0] * fine[1], total = Z * fine[2];
-    if (total > maxFine) { fine[0] = looses = 0; return; }
+    if (total > maxFine) return;
     for (int i = 0; i < total; i++) thick[i] = 0;
     auto locate = [&](Vec3 x, real* t) {
       int c[3];
@@ -135,8 +139,9 @@ class Water {
       for (int pass = 0; pass < 3; pass++) blur(room, Y, Z);
       for (int e = 0; e < total; e++) thick[e] /= max(room[e], real(0.12));
     }
-    for (int e = 0; e < total; e++) film[e] = static_cast<unsigned char>(clamp(thick[e] * real(255) + real(0.5), 0, 255));
-    looses = 0;
+    const real half = cell / 2;
+    skin.wrap(fine, true, [&](int i, int j, int k) { return thick[i + j * Y + k * Z]; }, [&](Vec3 at, Vec3 normal) { if (corners < maxCorners) corner[corners++] = {at * half, normal}; });
+    corners -= corners % 3;
     for (int i = 0; i < count && looses < maxLoose; i++) {
       real t[3];
       const int e = locate(drop[i].x, t);
@@ -145,6 +150,8 @@ class Water {
   }
 
  private:
+  int fine[3] = {0, 0, 0};
+  Skin<24000> skin;
   bool drawn = false;
   // Distance to the nearest body at the middle of an eighth of a cell.
   real gap(int i, int j, int k) const {
@@ -221,14 +228,26 @@ class Water {
   // --- bodies on the grid ---------------------------------------------------------------------------------------
   // Which body stands in each cell, and which share of every face between cells it covers.
   void drawBodies(World& w) {
+    // Nothing has moved or changed its shape since the last time: the picture still holds.
+    real key[4] = {real(w.frozen.number), real(w.bodies), 0, 0};
+    for (int b = 0; b < w.bodies; b++) {
+      const Body& body = w.body[b];
+      if (!body.alive || (body.ball && body.radius < cell)) continue;
+      key[2] += (body.x.x * 3 + body.x.y * 5 + body.x.z * 7) * real(b + 1) + real(b);
+      key[3] += (body.q.x * 3 + body.q.y * 5 + body.q.z * 7) * real(b + 1);
+    }
+    bool same = drawnKey[1] >= 0;
+    for (int c = 0; c < 4; c++) same &= key[c] == drawnKey[c], drawnKey[c] = key[c];
+    if (same) return;
     int total = at(n[0], n[1], n[2]) + 1;
-    for (int i = 0; i < total; i++) owner[i] = none, distance[i] = 1e30f;
+    for (int i = 0; i < total; i++) owner[i] = icy[i] = plain[i] = none, distance[i] = 1e30f;
     for (int a = 0; a < 3; a++) for (int i = 0; i < total; i++) cover[a][i] = 0;
     anyBody = false;
     for (int b = 0; b < w.bodies; b++) {
       const Body& body = w.body[b];
       if (!body.alive || (body.ball && body.radius < cell)) continue;
       anyBody = true;
+      if (body.lump >= 0) { drawIce(w, b); continue; }
       if (body.ball) { drawShape(b, body.x, body.radius, none, [&](Vec3 x) { return length(x - body.x) - body.radius; }); continue; }
       Mat3 r = body.q.matrix();
       for (int p = body.piece; p >= 0; p = w.piece[p].next) {
@@ -245,6 +264,51 @@ class Water {
       }
     }
   }
+  // Ice of small cells: the share of a water cell, and of the space around each of its faces, that it fills (Batty et al. 2007).
+  void drawIce(const World& w, int b) {
+    const Body& body = w.body[b];
+    const Lump& l = w.frozen.lump[body.lump];
+    const Mat3 r = body.q.matrix();
+    const Vec3 dx = r * Vec3{l.h, 0, 0} * per, dy = r * Vec3{0, l.h, 0} * per, dz = r * Vec3{0, 0, l.h} * per, x0 = (body.x + r * l.middle(0, 0, 0)) * per;
+    const real part = l.h * per * l.h * per * l.h * per * real(1.08);  // cells at a slant fall unevenly: a full cell must count as full
+    int lo[3] = {n[0], n[1], n[2]}, hi[3] = {-1, -1, -1};
+    const int step[3] = {1, rowY, rowZ};
+    for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) {
+      Vec3 x = x0 + dy * real(j) + dz * real(k);
+      const real* f = w.frozen.fill + l.at(0, j, k);
+      for (int i = 0; i < l.n[0]; i++, x += dx) {
+        if (f[i] <= 0) continue;
+        int c[3], half[3];
+        for (int a = 0; a < 3; a++) {
+          const real q = clamp(x[a], 0, real(n[a]) - real(0.001));
+          c[a] = int(q); half[a] = int(q + real(0.5));
+          if (c[a] < lo[a]) lo[a] = c[a];
+          if (c[a] > hi[a]) hi[a] = c[a];
+        }
+        const int e = at(c[0], c[1], c[2]);
+        const real own = f[i] * part;
+        iceShare[e] += own;
+        for (int a = 0; a < 3; a++) iceCover[a][e + (half[a] - c[a]) * step[a]] += own;
+      }
+    }
+    for (int k = lo[2]; k <= (hi[2] < 0 ? -1 : hi[2] + 1); k++) for (int j = lo[1]; j <= hi[1] + 1; j++) for (int i = lo[0]; i <= hi[0] + 1; i++) {
+      const int e = at(i, j, k);
+      const real share = min(iceShare[e], 1);
+      iceShare[e] = 0;
+      for (int a = 0; a < 3; a++) {
+        const real c = min(iceCover[a][e], 1);
+        iceCover[a][e] = 0;
+        if (c > cover[a][e]) cover[a][e] = c, coverBy[a][e] = b;
+      }
+      if (share <= real(0.01) || i >= n[0] || j >= n[1] || k >= n[2]) continue;
+      const real d = (real(0.5) - share) * real(1.7) * cell;
+      if (d < distance[e]) distance[e] = d, nearBody[e] = b, ownPiece[e] = none;
+      if (share > real(0.5)) owner[e] = b;
+      for (int q = -1; q <= 1; q++) for (int p = -1; p <= 1; p++) for (int o = -1; o <= 1; o++)  // ice is felt a cell away
+        if (i + o >= 0 && j + p >= 0 && k + q >= 0 && i + o < n[0] && j + p < n[1] && k + q < n[2]) icy[at(i + o, j + p, k + q)] = b;
+    }
+  }
+
   template <class F>
   void drawShape(int b, Vec3 centre, real radius, int p, F&& far) {
     int lo[3], hi[3];
@@ -259,6 +323,7 @@ class Water {
           Vec3 x = Vec3{real(i), real(j), real(k)} * cell;
           real h = cell / 2, d = far(x + Vec3{h, h, h});
           if (d < distance[e]) distance[e] = d, ownPiece[e] = p, nearBody[e] = b;
+          if (d < cell * real(1.5)) plain[e] = b;
           if (d < 0) owner[e] = b;
           Vec3 middle[3] = {{0, h, h}, {h, 0, h}, {h, h, 0}};
           for (int a = 0; a < 3; a++) {
@@ -307,9 +372,25 @@ class Water {
         if (d.x[a] > hi) d.x[a] = hi, d.v[a] = min(d.v[a], 0);
       }
       int e = cellOf(d.x);
-      if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
+      if (icy[e] != none) leaveIce(w, d, icy[e]);
+      else if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
       d.v += w.gravity.at(d.x) * dt;
     }
+  }
+  void leaveIce(const World& w, Drop& d, int b) {
+    const Body& body = w.body[b];
+    if (!body.alive || body.lump < 0) return;
+    const Lump& l = w.frozen.lump[body.lump];
+    const Mat3 r = body.q.matrix();
+    const Vec3 y = back(r, d.x - body.x);
+    if (w.frozen.full(l, y) < real(0.5)) return;
+    Vec3 out;
+    const real deep = -w.frozen.gap(l, y, out);
+    out = r * out;
+    d.x += out * min(deep, cell * real(0.5));
+    const real into = dot(d.v - body.at(d.x - body.x), out);
+    if (into < 0) d.v = d.v - out * into;
+    for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a], edge(), n[a] * cell - edge());
   }
   // A drop that got inside a body goes out by the shortest way.
   void leave(World& w, Drop& d, int b, int nearest) {
@@ -495,7 +576,7 @@ class Water {
 
   // Moves drops from where they crowd to where they lack, so the volume of water never changes: the density equation
   // div(shift) = density / wanted density - 1, whose solution is a gradient like that of pressure.
-  void evenOut(World& w) {
+  void evenOut(World& w, real dt) {
     const int s[3] = {stride(0), stride(1), stride(2)};
     int total = at(n[0], n[1], n[2]) + 1;
     for (int i = 0; i < total; i++) crowd[i] = 0, kind[i] = 0;
@@ -530,9 +611,14 @@ class Water {
       Drop& d = drop[i];
       Vec3 by;
       for (int a = 0; a < 3; a++) by[a] = between(speed[a], faceWeights(a, d.x));
+      // Drops crowd only because they move, so none is shifted farther than its own motion could have misplaced it. Otherwise the
+      // error of counting eight drops to a cell would lift still water again and again, and it would never come to rest.
+      const real far = length(d.v) * dt + cell * real(0.0005), long_ = length(by);
+      if (long_ > far) by = by * (far / long_);
       for (int a = 0; a < 3; a++) d.x[a] = clamp(d.x[a] + clamp(by[a], -cell / 2, cell / 2), edge(), n[a] * cell - edge());
       int e = cellOf(d.x);
-      if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
+      if (icy[e] != none) leaveIce(w, d, icy[e]);
+      else if (owner[e] != none) leave(w, d, owner[e], ownPiece[e]);
     }
   }
   real between(const real* f, const Weights& q) const {
@@ -584,12 +670,14 @@ class Water {
   }
 
   // --- heat ----------------------------------------------------------------------------------------------------------
-  // Between water and the bodies it washes, between touching bodies, and between bodies and air.
+  // Between water and the bodies it washes, between touching bodies, between bodies, water and air; and ice, cell by cell.
+  bool icyBody(const World& w, int b) const { return b >= 0 && w.body[b].lump >= 0; }
   void heat(World& w, real dt) {
+    if (ice >= 0) freezing = w.stuff[ice].melting, iceHeat = w.stuff[ice].meltingHeat;
     constexpr real stirred = 2;  // W/(m2 K); water mixes heat far better than it conducts
     const int s[3] = {stride(0), stride(1), stride(2)};
     int total = at(n[0], n[1], n[2]) + 1;
-    for (int i = 0; i < total; i++) warmth[i] = amount[i] = gain[i] = rush[i] = chill[i] = 0;
+    for (int i = 0; i < total; i++) warmth[i] = amount[i] = gain[i] = rush[i] = 0;
     for (int i = 0; i < count; i++) { int e = cellOf(drop[i].x); warmth[e] += drop[i].temperature; rush[e] += length(drop[i].v); amount[e]++; }
     for (int i = 0; i < total; i++) if (amount[i] > 0) warmth[i] /= amount[i], rush[i] /= amount[i];
     for (int b = 0; b < w.bodies; b++) {
@@ -617,50 +705,40 @@ class Water {
         }
         int wet = amount[e] > 0 ? e : amount[o] > 0 ? o : -1, dry = wet == e ? o : e;
         if (wet >= 0) {
-          if (owner[dry] == none) {  // open surface: water meets the air, unless a sheet thinner than a cell lies between them
-            const int skin = distance[wet] < distance[dry] ? wet : dry;
-            const int beyond = 2 * wet - dry;  // on the other side of the water
-            const bool deep = (c_(beyond, a) >= 0 && c_(beyond, a) < n[a]) && (amount[beyond] > 0 || owner[beyond] != none);
-            if (deep && crowd[dry] < real(0.5) * perCell && distance[skin] < cell / 2 && ownPiece[skin] >= 0) {
-              blow(w, skin, through(w, skin, airTouch, airTemperature) * area * slant(wet, a, 0) * dt, dry);
-              if (owner[wet] != none) continue;  // reckoned below
-              if (grow(w, skin, wet, area * slant(wet, a, 0) * dt)) continue;
-              const real q = min(through(w, skin, wash(w, skin, wet), warmth[wet]) * area * slant(wet, a, 0) * dt, amount[wet] * piece / 6) * (warmth[wet] - w.body[nearBody[skin]].temperature);
-              gain[wet] -= q;
-              warm(w, skin, q, wet);
-              continue;
-            }
-            if (crowd[dry] < real(0.5) * perCell) gain[wet] += min(airTouch * area * slant(wet, a, 0) * dt, amount[wet] * piece / 6) * (airTemperature - warmth[wet]);
+          if (owner[dry] == none) {  // open surface: water meets the air, unless ice lies between
+            if (crowd[dry] < real(0.5) * perCell && !(icy[wet] != none && roofed(w, wet, dry, a))) gain[wet] += min(airTouch * area * slant(wet, a, 0) * dt, amount[wet] * piece / 6) * (airTemperature - warmth[wet]);
             continue;
           }
+          if (icyBody(w, owner[dry])) continue;
           // the faster water runs along a wall, the more heat it passes: from hundreds in still water to ten thousand under a jet
-          if (grow(w, dry, wet, area * slant(dry, a, 1) * dt)) continue;
-          real washed = through(w, dry, wash(w, dry, wet), warmth[wet]);
-          real q = min(washed * area * slant(dry, a, 1) * dt, amount[wet] * piece / 6) * (warmth[wet] - w.body[owner[dry]].temperature);
+          real q = min(through(w, dry, wash(rush[wet])) * area * slant(dry, a, 1) * dt, amount[wet] * piece / 6) * (warmth[wet] - w.body[owner[dry]].temperature);
           gain[wet] -= q;
-          warm(w, dry, q, wet);
+          warm(w, owner[dry], q);
           continue;
         }
         if ((owner[e] == none) != (owner[o] == none)) {
           int body = owner[e] == none ? o : e, air = body == e ? o : e;
-          if (distance[air] > 0 && (nearBody[air] == owner[body] || distance[air] > cell)) blow(w, body, through(w, body, airTouch, airTemperature) * area * slant(body, a, 1) * dt, air);
+          if (!icyBody(w, owner[body]) && distance[air] > 0 && (nearBody[air] == owner[body] || distance[air] > cell)) blown[owner[body]] += through(w, body, airTouch) * area * slant(body, a, 1) * dt;
         }
         // Two bodies meet through a gap thinner than a cell: the body nearest to either centre is known.
         int p = nearBody[e], q = nearBody[o];
-        if (distance[e] > cell || distance[o] > cell || p == q) continue;
-        meet(w, e, o, area * dt);
+        if (distance[e] > cell || distance[o] > cell || p == q || icyBody(w, p) || icyBody(w, q)) continue;
+        const real flow = 1 / (1 / through(w, e, 4000) + 1 / through(w, o, 4000)) * area * dt * (w.body[q].temperature - w.body[p].temperature);
+        warm(w, p, flow);
+        warm(w, q, -flow);
       }
     // Drops and a thin piece of a body in the same cell.
     for (int e = 0; e < total; e++) {
-      if (amount[e] <= 0 || owner[e] == none) continue;
-      if (grow(w, e, e, area * dt)) continue;
-      real q = min(through(w, e, wash(w, e, e), warmth[e]) * area * dt, amount[e] * piece / 6) * (warmth[e] - w.body[owner[e]].temperature);
+      if (amount[e] <= 0 || owner[e] == none || icyBody(w, owner[e])) continue;
+      real q = min(through(w, e, wash(rush[e])) * area * dt, amount[e] * piece / 6) * (warmth[e] - w.body[owner[e]].temperature);
       gain[e] -= q;
-      warm(w, e, q, e);
+      warm(w, owner[e], q);
     }
+    iceHeat_(w, dt);
     for (int i = 0; i < count;) {
       Drop& d = drop[i];
       int e = cellOf(d.x);
+      if (amount[e] <= 0) { i++; continue; }  // has only just thawed
       real change = gain[e] / (amount[e] * piece) + (warmth[e] - d.temperature) * real(0.1);
       // melting and boiling points hold the temperature until the hidden heat is paid
       if (d.hidden != 0) {
@@ -673,135 +751,32 @@ class Water {
       if (d.hidden > steamHeat) { d = drop[--count]; boiled++; continue; }
       i++;
     }
-    frost(w, total);
-    for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && (w.body[b].warmed != 0 || blown[b] != 0)) take(w, b);
-    melt(w);
-    join(w);
-  }
-  // Slush beside ice sorts itself: the cold gathered by all drops of a cell turns some of them to ice completely.
-  void frost(World& w, int total) {
-    for (int i = 0; i < total; i++) gain[i] = -chill[i], list[i] = -1;
-    for (int i = 0; i < count;) {
-      Drop& d = drop[i];
-      int e = cellOf(d.x);
-      if (d.hidden >= 0 && gain[e] >= 0) { i++; continue; }
-      if (d.hidden < 0) gain[e] += d.hidden, d.hidden = 0;
-      if (gain[e] <= -iceHeat && freeze(w, d, e)) { gain[e] += iceHeat; d = drop[--count]; frozen++; continue; }
-      list[e] = i++;
-    }
-    for (int i = 0; i < total; i++)
-      if (gain[i] < 0) {
-        if (list[i] >= 0) drop[list[i]].hidden = gain[i];
-        else if (nearBody[i] >= 0 && distance[i] < 1e29f) w.body[nearBody[i]].warmed += gain[i] * density * volumeOfDrop();
-      }
+    for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && w.body[b].lump < 0 && (w.body[b].warmed != 0 || blown[b] != 0)) take(w, b);
     if (ice >= 0) sprout(w);
+    if (++meltTurn % 3 == 0) reshape(w);
   }
-  // Cold water with no ice around starts a floe: crystals run along the cold surface and lock the coldest drops of a patch.
-  static constexpr int patch = 5;  // cells
-  void sprout(World& w) {
-    const Vec3 g = w.gravity.at(w.size * real(0.5));
-    const int up = abs(g.y) >= abs(g.x) && abs(g.y) >= abs(g.z) ? 1 : abs(g.x) > abs(g.z) ? 0 : 2, a = up == 0 ? 1 : 0, b = up == 2 ? 1 : 2;
-    const int wide = (n[a] + patch - 1) / patch, deep = (n[b] + patch - 1) / patch;
-    static real cold[maxPatches], top[maxPatches];
-    if (wide * deep > maxPatches) return;
-    auto place = [&](Vec3 x) { return along(x[a], a) / patch + wide * (along(x[b], b) / patch); };
-    for (int q = 0; q < wide * deep; q++) cold[q] = 0, top[q] = -1e30f;
-    for (int i = 0; i < count; i++) if (drop[i].hidden < 0) { int q = place(drop[i].x); cold[q] += drop[i].hidden; top[q] = max(top[q], -dot(drop[i].x, g)); }
-    for (int e = 0; e <= at(n[0], n[1], n[2]); e++) if (distance[e] < cell && ownPiece[e] >= 0) {  // ice is here already: it will grow
-      const int b_ = nearBody[e], c[3] = {e % stride(1), e / stride(1) % (n[1] + 1), e / stride(2)};
-      if (c[a] < n[a] && c[b] < n[b] && w.stuff[w.body[b_].stuff].melting == freezing) cold[c[a] / patch + wide * (c[b] / patch)] = 0;
-    }
-    for (int q = 0; q < wide * deep; q++) {
-      const int i0 = q % wide * patch, j0 = q / wide * patch, i1 = min(i0 + patch, n[a]), j1 = min(j0 + patch, n[b]);
-      const real share = real((i1 - i0) * (j1 - j0));
-      if (cold[q] > -iceHeat * share * real(0.8)) continue;
-      int want = int(-cold[q] / iceHeat), taken = 0;
-      Vec3 x, v;
-      for (real layer = 0; taken < want && layer < 2; layer += real(0.25))  // the highest first
-        for (int i = 0; i < count && taken < want;) {
-          Drop& d = drop[i];
-          if (place(d.x) != q || -dot(d.x, g) < top[q] - (layer + real(0.25)) * cell * length(g)) { i++; continue; }
-          x += d.x, v += d.v, taken++;
-          d = drop[--count];
-        }
-      if (!taken) continue;
-      const real gap = cell * real(0.05), volume = taken * volumeOfDrop() * density / w.stuff[ice].density;
-      Vec3 half, at_ = x * (real(1) / taken);
-      half[a] = (i1 - i0) * cell / 2 - gap; half[b] = (j1 - j0) * cell / 2 - gap;
-      half[up] = volume / (8 * half[a] * half[b]);
-      at_[a] = real(i0 + i1) / 2 * cell; at_[b] = real(j0 + j1) / 2 * cell;
-      at_[up] = clamp(at_[up], half[up], n[up] * cell - half[up]);
-      const int o = w.addBox(ice, at_, half, v * (real(1) / taken));
-      if (o < 0) continue;
-      w.body[o].temperature = freezing - real(0.1);
-      frozen += taken;
-      // whatever the patch had gathered beyond (or short of) the heat of melting stays with the ice
-      for (int i = 0; i < count; i++) if (drop[i].hidden < 0 && place(drop[i].x) == q) drop[i].hidden = 0;
-      w.body[o].warmed += (cold[q] + taken * iceHeat) * density * volumeOfDrop();
-    }
+
+  // Does ice, however thin, lie between the middle of a cell of water and the air beyond?
+  bool roofed(const World& w, int wet, int dry, int a) const {
+    const Body& body = w.body[icy[wet]];
+    if (!body.alive || body.lump < 0) return false;
+    const Lump& l = w.frozen.lump[body.lump];
+    const Mat3 r = body.q.matrix();
+    Vec3 x = Vec3{c_(wet, 0) + real(0.5), c_(wet, 1) + real(0.5), c_(wet, 2) + real(0.5)} * cell, d;
+    d[a] = dry > wet ? l.h : -l.h;
+    x = back(r, x - body.x - d * real(iceParts));
+    d = back(r, d);
+    for (int k = 0; k <= iceParts * 3; k++, x += d) if (w.frozen.full(l, x) > real(0.4)) return true;
+    return false;
   }
-  // Floes that touch while they are colder than their melting point grow together.
-  void join(World& w) {
-    for (int k = 0; k < w.contacts; k++) {
-      const Contact& c = w.contact[k];
-      if (c.b < 0 || c.a == c.b || c.gap > cell * real(0.15)) continue;
-      const Body &a = w.body[c.a], &b = w.body[c.b];
-      if (!a.alive || !b.alive || a.ball || b.ball || a.stuff != b.stuff || w.stuff[a.stuff].melting != freezing) continue;
-      if (max(a.temperature, b.temperature) > freezing - real(0.02)) continue;
-      if (w.weld(c.a, c.b, cell * real(0.2))) return;  // the list of contacts is out of date now
-    }
-  }
-  // A drop that has given away its heat of melting grows onto the ice beside it.
-  bool freeze(World& w, const Drop& d, int e) {
-    int p = ownPiece[e], b = nearBody[e];
-    if (distance[e] > cell * real(1.5) || p < 0 || !w.body[b].alive || w.piece[p].body != b) return false;
-    const Body& body = w.body[b];
-    const Stuff& s = w.stuff[body.stuff];
-    if (s.melting != freezing || body.temperature > freezing) return false;
-    int f;
-    World::depth(w.piece[p], back(body.q.matrix(), d.x - body.x), f, 1e30f);
-    if (f < 0) return false;
-    melting[p][f] -= volumeOfDrop() * density / s.density;
-    grown[p] += volumeOfDrop();
-    return true;
-  }
+  static real wash(real speed) { return min(500 + 4000 * speed, 15000); }
   // Heat reaches the inside of a body through its own thickness: half of it over the conductivity when heat only passes
   // through, a third of that when the body itself soaks it up (both are exact for a plate).
-  real depthOf(int b, int p) const { return max(inside[p] * (real(1) / 3 + passing[b] * real(2) / 3), real(1e-7)); }
-  // W/(m2 K) between what is outside and the inside. The surface cannot be hotter than its melting point:
-  // the heat that does not go in through it melts it, though there may still be frost inside (Stefan's condition).
-  real through(const World& w, int e, real touch, real outer) {
-    const Body& body = w.body[nearBody[e]];
-    const int p = ownPiece[e];
-    const real melting_ = w.stuff[body.stuff].melting;
-    share = 0;
-    if (p < 0) return touch;
-    const real r = depthOf(nearBody[e], p), whole = touch * (outer - melting_), in = max(melting_ - body.temperature, 0) / r;
-    if (outer <= melting_ || whole <= in) return 1 / (1 / touch + r);
-    share = 1 - in / whole;
-    return whole / (outer - body.temperature);
+  real through(const World& w, int e, real touch) const {
+    const int p = ownPiece[e], b = nearBody[e];
+    if (p < 0 || b < 0 || !w.body[b].alive) return touch;
+    return 1 / (1 / touch + inside[p] * (real(1) / 3 + passing[b] * real(2) / 3));
   }
-  // Heat from the air. A cooling body follows the air without overtaking it, however small it is.
-  void blow(World& w, int e, real touch, int air) {
-    const Body& body = w.body[nearBody[e]];
-    if (share > 0) warm(w, e, touch * (airTemperature - body.temperature), air);
-    else blown[nearBody[e]] += touch;
-  }
-  // Frosty ice takes heat in through itself; warmer water brings some to its surface. If it brings less than the ice takes,
-  // the rest comes from water freezing right there, though the water a little farther off is still warm (Stefan's condition).
-  bool grow(World& w, int e, int wet, real areaTime) {
-    const int b = nearBody[e], p = ownPiece[e];
-    if (b < 0 || p < 0 || w.stuff[w.body[b].stuff].melting != freezing || w.body[b].temperature >= freezing) return false;
-    const real takes = (freezing - w.body[b].temperature) / depthOf(b, p), brings = min(500 + 4000 * rush[wet], 15000) * max(warmth[wet] - freezing, 0);
-    if (takes <= brings) return false;
-    const real most = amount[wet] * density * volumeOfDrop() * iceHeat / 4, all = min(takes * areaTime, most), warm_ = min(brings * areaTime, all);
-    gain[wet] -= warm_;
-    chill[wet] += (all - warm_) / (density * volumeOfDrop());
-    w.body[b].warmed += all;
-    note(b, all);
-    return true;
-  }
-  real wash(const World&, int, int wet) const { return min(500 + 4000 * rush[wet], 15000); }
   // A slanted surface crosses cells in steps, whose sides together are larger than itself. Counting every step by the
   // cosine of its slope gives back the true area. 0 for how full of water or matter cells are, 1 for distance to bodies.
   real slant(int e, int a, int what) const {
@@ -816,152 +791,375 @@ class Water {
   }
   real full(int e) const { return min(crowd[e] / perCell, 1) + 1 - clamp(real(0.5) + distance[e] / cell, 0, 1); }
   int c_(int e, int a) const { return e < 0 ? -1 : a == 0 ? e % stride(1) : a == 1 ? e / stride(1) % (n[1] + 1) : e / stride(2); }
-  real share = 0;  // of the heat just reckoned by `through` that melts the surface
-  // Two touching bodies: each brings its own depth, the hotter one is `outer` for the other.
-  void meet(World& w, int e, int o, real areaTime) {
-    if (w.body[nearBody[e]].temperature > w.body[nearBody[o]].temperature) { int t = e; e = o; o = t; }
-    const real hot = w.body[nearBody[o]].temperature, cold = w.body[nearBody[e]].temperature;
-    const real touch = ownPiece[o] >= 0 ? 1 / (1 / real(2000) + depthOf(nearBody[o], ownPiece[o])) : real(2000);
-    const real flow = through(w, e, touch, hot) * areaTime * (hot - cold);
-    warm(w, e, flow, o);
-    share = 0;
-    warm(w, o, -flow, e);
+  void warm(World& w, int b, real joules) {
+    w.body[b].warmed += joules;
+    if (joules > 0) taken[b] += joules; else given[b] -= joules;
   }
-  void note(int b, real joules) { if (joules > 0) taken[b] += joules; else given[b] -= joules; }
-  void warm(World& w, int e, real joules, int from) {
-    int b = nearBody[e];
-    Body& body = w.body[b];
-    const Stuff& s = w.stuff[body.stuff];
-    int p = ownPiece[e];
-    if (joules > 0 && p >= 0 && share > 0) {
-      // The heat enters through the face that looks at its source, and that face retreats.
-      int i = from % stride(1), j = from / stride(1) % (n[1] + 1), k = from / stride(2);
-      Vec3 x = back(body.q.matrix(), (Vec3{real(i), real(j), real(k)} + Vec3{1, 1, 1} * real(0.5)) * cell - body.x);
-      int f;
-      World::depth(w.piece[p], x, f, 1e30f);
-      if (f >= 0) { melting[p][f] += joules * share / (s.density * s.meltingHeat); joules *= 1 - share; }
-    }
-    body.warmed += joules;
-    note(b, joules);
-  }
+  // A cooling body follows the air without overtaking it, however small it is.
   void take(World& w, int b) {
     Body& body = w.body[b];
     const Stuff& s = w.stuff[body.stuff];
-    real mass = s.density * w.volumeOf(b);
-    if (mass <= 0) return;
-    if (blown[b] > 0) {
-      const real q = (airTemperature - body.temperature) * mass * s.heatCapacity * (1 - exp(-blown[b] / (mass * s.heatCapacity)));
-      body.warmed += q;
-      note(b, q);
-    }
-    body.temperature += body.warmed / (mass * s.heatCapacity);
+    const real capacity = s.density * w.volumeOf(b) * s.heatCapacity;
+    if (capacity <= 0) return;
+    if (blown[b] > 0) warm(w, b, (airTemperature - body.temperature) * capacity * (1 - exp(-blown[b] / capacity)));
+    body.temperature += body.warmed / capacity;
     body.warmed = 0;
-    if (body.temperature <= s.melting) return;
-    // What is left over melts the outside, wherever it is open.
-    real extra = (body.temperature - s.melting) * mass * s.heatCapacity / (s.density * s.meltingHeat), open = 0;
-    body.temperature = s.melting;
-    for (int turn = 0; turn < 2; turn++)
-      for (int p = body.piece; p >= 0; p = w.piece[p].next)
-        for (int f = 0; f < w.piece[p].shape.faces; f++) {
-          if (w.piece[p].shape.face[f].neighbour >= 0) continue;
-          real a;
-          w.piece[p].shape.middle(w.piece[p].shape.face[f], a);
-          if (turn) melting[p][f] += extra * a / max(open, real(1e-9)); else open += a;
-        }
   }
 
-  // Faces retreat by what has melted behind them and advance by what has frozen onto them.
-  void melt(World& w) {
-    if (++meltTurn % 2) return;
+  // --- ice, cell by cell ---------------------------------------------------------------------------------------------
+  void iceHeat_(World& w, real dt) {
+    for (int b = 0; b < w.bodies; b++) {
+      if (!w.body[b].alive || w.body[b].lump < 0) continue;
+      conduct(w, b, dt);
+      skinHeat(w, b, dt);
+    }
+    // drops that have become ice
+    for (int i = 0; i < count;) if (drop[i].temperature < 0) drop[i] = drop[--count], frozen++; else i++;
+  }
+  // Fourier's law between neighbouring cells of ice.
+  void conduct(World& w, int b, real dt) {
+    const Stuff& s = w.stuff[w.body[b].stuff];
+    Frozen& f = w.frozen;
+    const Lump& l = f.lump[w.body[b].lump];
+    const real spread = s.conductivity / (s.density * s.heatCapacity) / (l.h * l.h);
+    const int parts = int(dt * spread * real(6.5)) + 1, step[3] = {1, l.n[0], l.n[0] * l.n[1]};
+    const real rate = spread * dt / parts;
+    for (int part = 0; part < parts; part++) {
+      for (int e = l.first; e < l.first + l.total; e++) f_[e - l.first] = 0;
+      for (int a = 0; a < 3; a++)
+        for (int k = a == 2; k < l.n[2]; k++) for (int j = a == 1; j < l.n[1]; j++) for (int i = a == 0; i < l.n[0]; i++) {
+          const int e = l.at(i, j, k), o = e - step[a];
+          const real least = min(f.fill[e], f.fill[o]);
+          if (least <= 0) continue;
+          const real q = rate * least * (f.warm[o] - f.warm[e]);
+          f_[e - l.first] += q; f_[o - l.first] -= q;
+        }
+      for (int e = l.first; e < l.first + l.total; e++) if (f.fill[e] > 0) f.warm[e] = min(f.warm[e] + f_[e - l.first] / f.fill[e], 0);
+    }
+  }
+  // Heat into one cell of ice. What it cannot take without thawing thaws it; the melt gathers into drops.
+  void give(World& w, int b, int e, real joules, Vec3 outside) {
+    const Stuff& s = w.stuff[w.body[b].stuff];
+    Lump& l = w.frozen.lump[w.body[b].lump];
+    const real room = l.h * l.h * l.h * s.density;
+    real &fill = w.frozen.fill[e], &cold = w.frozen.warm[e];
+    if (fill <= 0) return;
+    cold += joules / (room * fill * s.heatCapacity);
+    if (cold <= 0) return;
+    const real melt = min(cold * fill * s.heatCapacity / s.meltingHeat, fill);
+    cold = 0;
+    fill -= melt;
+    if (fill < real(1e-4)) owing += fill * room / density, fill = 0;
+    owing += melt * room / density;
+    thawed[b] += melt;
+    while (owing >= volumeOfDrop()) {
+      owing -= volumeOfDrop();
+      if (!add(outside, w.body[b].v, freezing)) { owing += volumeOfDrop(); break; }
+    }
+  }
+  // Which drop fills the space at each cell of a lattice: the nearest one, no farther than drops of full water stand apart.
+  void wet(const World& w, int b) {
+    const Body& body = w.body[b];
+    const Lump& l = w.frozen.lump[body.lump];
+    const Mat3 r = body.q.matrix();
+    const real reach = cell / 2 * real(0.87) / l.h;
+    for (int e = 0; e < l.total; e++) film_[e] = -1, apart_[e] = reach * reach;
+    for (int i = 0; i < count; i++) {
+      if (icy[cellOf(drop[i].x)] == none || drop[i].temperature < 0) continue;
+      const Vec3 y = (back(r, drop[i].x - body.x) - l.corner) * (1 / l.h) - Vec3{1, 1, 1} * real(0.5);
+      int lo[3], hi[3];
+      bool out = false;
+      for (int a = 0; a < 3; a++) { lo[a] = int(max(y[a] - reach + 1, 0)); hi[a] = int(min(y[a] + reach + 1, real(l.n[a])) ) - 1; out |= y[a] + reach < 0 || lo[a] > hi[a]; }
+      if (out) continue;
+      for (int k = lo[2]; k <= hi[2]; k++) for (int j = lo[1]; j <= hi[1]; j++) for (int p = lo[0]; p <= hi[0]; p++) {
+        const Vec3 d = Vec3{real(p), real(j), real(k)} - y;
+        const real far = dot(d, d);
+        const int e = l.at(p, j, k) - l.first;
+        if (far < apart_[e]) apart_[e] = far, film_[e] = i;
+      }
+    }
+  }
+  // Heat through the skin of ice. Every open side of a cell looks at what lies beyond it, water, air or another body, and the
+  // same balance holds for all: so much is brought from outside, so much the ice draws into itself. The surface stands at the
+  // melting point (Stefan). More brought than drawn thaws the ice; less makes water, if it is there, freeze onto this very place.
+  void skinHeat(World& w, int b, real dt) {
+    const Body& body = w.body[b];
+    const Stuff& s = w.stuff[body.stuff];
+    const Lump l = w.frozen.lump[body.lump];
+    const Mat3 r = body.q.matrix();
+    const real half = l.h / (2 * s.conductivity), area = l.h * l.h, air = airTemperature - freezing, piece = l.h * l.h * l.h * s.density, mass = volumeOfDrop() * density;
+    const int step[3] = {1, l.n[0], l.n[0] * l.n[1]};
+    real *fill = w.frozen.fill, *cold = w.frozen.warm;
+    const real* soft = w.frozen.soft;
+    wet(w, b);
+    for (int k = 1; k + 1 < l.n[2]; k++) for (int j = 1; j + 1 < l.n[1]; j++) for (int i = 1; i + 1 < l.n[0]; i++) {
+      const int e = l.at(i, j, k);
+      if (fill[e] < real(0.02)) continue;
+      int open = 0;
+      for (int a = 0; a < 3; a++) open += (fill[e - step[a]] < real(0.5)) + (fill[e + step[a]] < real(0.5));
+      if (!open) continue;
+      const Vec3 y = l.middle(i, j, k), g = {soft[e - 1] - soft[e + 1], soft[e - step[1]] - soft[e + step[1]], soft[e - step[2]] - soft[e + step[2]]};
+      const real steep = length(g) + real(1e-6);
+      for (int a = 0; a < 3; a++) for (int d = -1; d < 2; d += 2) {
+        const int o = e + d * step[a];
+        // Between two cells of ice the surface belongs to the fuller one, as far as the other leaves it open.
+        const real bare = fill[o] >= fill[e] ? real(0) : 1 - fill[o] / fill[e];
+        const real part = area * bare * clamp(g[a] * d / steep, 0, 1);
+        if (part <= 0 || fill[e] <= 0) continue;
+        Vec3 z = y;
+        z[a] += d * l.h;
+        const Vec3 x = body.x + r * z;
+        bool in = true;
+        for (int c = 0; c < 3; c++) in &= x[c] > 0 && x[c] < w.size[c];
+        if (!in) continue;
+        const real most = real(0.7) * fill[e] * piece * s.heatCapacity;  // a nearly empty cell comes to the temperature around it, not beyond
+        const int i_ = film_[o - l.first];
+        if (i_ >= 0 && drop[i_].temperature > 0) {
+          Drop& near = drop[i_];
+          real brought = min(wash(length(near.v - body.v)) * part * dt, mass * heatCapacity * real(0.5)) * (near.temperature - freezing);
+          near.temperature -= brought / (mass * heatCapacity);
+          if (near.hidden < 0) brought += near.hidden * mass, near.hidden = 0;  // cold gathered before
+          const real drawn_ = min(part * dt / half, most) * -cold[e];
+          give(w, b, e, min(brought, drawn_) > 0 ? min(brought, drawn_) : real(0), x);
+          if (brought > drawn_) { give(w, b, e, brought - max(drawn_, 0), x); continue; }
+          cold[e] = min(cold[e] + (drawn_ - max(min(brought, drawn_), 0)) / (fill[e] * piece * s.heatCapacity), 0);
+          real more = (drawn_ - brought) / (s.meltingHeat * piece);
+          const int into[2] = {e, o};
+          for (int c : into) {
+            if (c == o && fill[o] <= 0 && !free(w, b, x, l.h * real(0.5))) break;
+            const real put = min(1 - fill[c], more);
+            if (put <= 0) continue;
+            cold[c] *= fill[c] / (fill[c] + put);
+            fill[c] += put;
+            more -= put;
+            thawed[b] += put;
+            owing -= put * piece / density;
+          }
+          near.hidden -= more * piece * s.meltingHeat / mass;  // no room: the cold stays in the drop
+          if (owing <= -volumeOfDrop()) owing += volumeOfDrop(), near.temperature = -1;
+          continue;
+        }
+        const int q = cellOf(x), against = nearBody[q] == b || icyBody(w, nearBody[q]) ? plain[q] : nearBody[q];
+        if (against >= 0 && gapTo(w, against, x) < l.h) {
+          const real t = w.body[against].temperature - freezing, touch = 1 / (1 / real(2000) + bodyDepth(w, against));
+          const real q_ = t > 0 ? t * touch * part * dt : min(part * dt / (1 / touch + half), most) * (t - cold[e]);
+          give(w, b, e, q_, x);
+          warm(w, against, -q_);
+        } else if (crowd[q] < real(0.4) * perCell) give(w, b, e, air > 0 ? airTouch * air * part * dt : min(part * dt / (1 / max(airTouch, real(1e-3)) + half), most) * (air - cold[e]), x);
+      }
+    }
+  }
+  real bodyDepth(const World& w, int b) const { const int p = w.body[b].piece; return p < 0 ? real(0) : inside[p] * (real(1) / 3 + passing[b] * real(2) / 3); }
+  real gapTo(const World& w, int b, Vec3 x) const {
+    const Body& body = w.body[b];
+    if (body.ball) return length(x - body.x) - body.radius;
+    const Vec3 y = back(body.q.matrix(), x - body.x);
+    real best = 1e30f;
+    for (int p = body.piece; p >= 0; p = w.piece[p].next) { int f; best = min(best, World::depth(w.piece[p], y, f, real(1e-3))); }
+    return best;
+  }
+  bool free(const World& w, int b, Vec3 x, real room) const {
+    for (int a = 0; a < 3; a++) if (x[a] < 0 || x[a] > w.size[a]) return false;
+    const int q = cellOf(x), other = nearBody[q] == b ? plain[q] : nearBody[q];
+    return other < 0 || other == b || icyBody(w, other) || gapTo(w, other, x) > room;
+  }
+
+  // Ice has changed: its shape is drawn anew, it is weighed, what no longer hangs together parts, and floes that touch while
+  // wet and cold grow together.
+  void reshape(World& w) {
     const int bodies = w.bodies;
     for (int b = 0; b < bodies; b++) {
+      if (!w.body[b].alive || w.body[b].lump < 0 || thawed[b] == 0) continue;
+      thawed[b] = 0;
       Body& body = w.body[b];
-      if (!body.alive || body.ball) continue;
-      bool changed = false;
-      int gone = 0;
-      static int lost[World::maxPieces];
-      Mat3 r = body.q.matrix();
-      for (int p = body.piece; p >= 0; p = w.piece[p].next) {
-        Piece& piece = w.piece[p];
-        bool own = false;
-        int faces = piece.shape.faces, main = 0;
-        for (int f = 0; f < faces; f++) own |= melting[p][f] != 0;
-        if (!own) continue;
-        Polyhedron shape = Polyhedron::box(Vec3{1, 1, 1} * (2 * piece.radius + length(piece.centre) + real(0.02)));
-        static Face old[Polyhedron::maxFaces];
-        for (int f = 0; f < faces; f++) {
-          old[f] = piece.shape.face[f];
-          real a, m = melting[p][f];
-          piece.shape.middle(old[f], a);
-          melting[p][f] = 0;
-          if (m > melting[p][main]) main = f;
-          if (a < real(1e-6) || old[f].neighbour >= 0) continue;
-          old[f].distance -= clamp(m / a, -real(0.01), piece.radius);
-        }
-        bool left = true;
-        for (int f = 0; f < faces && left; f++) left = shape.cut(old[f].normal, old[f].distance, old[f].neighbour, old[f].fresh);
-        real was = piece.volume, now = 0;
-        if (left && shape.faces >= 4) { Moments m; m.add(shape); now = m.volume; }
-        // The water is what the shape really lost; what it gained was already taken from the drops.
-        real ratio = w.stuff[body.stuff].density / density;
-        if (now < real(2e-7)) now = 0;
-        spill(body, r, piece, old[main], (was - now) * ratio + piece.melted + grown[p] + owing);
-        owing = grown[p] = 0;
-        changed = true;
-        if (now <= 0) { lost[gone++] = p; piece.volume = 0; owing = piece.melted; piece.melted = 0; continue; }
-        piece.shape = shape;
-        piece.volume = now;
-        if (!piece.carved && now < real(0.85) * piece.whole) {
-          piece.carved = true;
-          for (int k = 0; k < w.bonds; k++) if (w.bond[k].a == p || w.bond[k].b == p) w.expose(w.bond[k], false);
-        }
-      }
-      if (!changed) continue;
-      for (int k = 0; k < gone; k++) w.dissolve(lost[k]);
-      if (body.piece < 0) { body.alive = false; continue; }
-      real v = 0;
-      for (int p = body.piece; p >= 0; p = w.piece[p].next) v += w.piece[p].volume;
-      if (v < real(3e-6)) {
-        for (int p = body.piece; p >= 0; p = w.piece[p].next) owing += w.piece[p].melted + w.piece[p].volume * w.stuff[body.stuff].density / density;
-        w.remove(b);
-        continue;
-      }
-      if (gone) w.separate(b); else w.weigh(b);
-      body.calm = 0;
+      w.frozen.widen(body.lump);
+      w.frozen.crop(body.lump);
+      w.frozen.lump[body.lump].changed = true;
+      const int had = w.bodies;
+      const real crumbs = w.parted(b, [](int, int) { return true; });
+      owing += crumbs * w.stuff[body.stuff].density / density;
+      for (int o = had; o < w.bodies; o++) if (w.body[o].alive && w.body[o].lump >= 0 && !w.frozen.lump[w.body[o].lump].knobs) thawed[o] = 1;
+      if (!body.alive) continue;
+      if (w.frozen.volume(body.lump) < volumeOfDrop() * 2) { owing += w.frozen.volume(body.lump) * w.stuff[body.stuff].density / density; w.remove(b); continue; }
+      if (w.frozen.lump[body.lump].changed) w.weigh(b);
+      if (!w.frozen.lump[body.lump].knobs) { owing += w.frozen.volume(body.lump) * w.stuff[body.stuff].density / density; w.remove(b); continue; }  // slush without a surface
+      if (!body.fixed) body.calm = min(body.calm, Body::sleepAfter - 8);
     }
-  }
-  void spill(const Body& body, const Mat3& r, Piece& piece, const Face& f, real volume) {
-    real one = volumeOfDrop();
-    while (volume > one) {
-      volume -= one;
-      // a random place on the face
-      Vec3 a = piece.shape.vertex[piece.shape.loop[f.first]], x = a;
-      if (f.count >= 3) {
-        int k = 1 + int(chance() * real(f.count - 2) * real(0.9999));
-        Vec3 b = piece.shape.vertex[piece.shape.loop[f.first + k]], c = piece.shape.vertex[piece.shape.loop[f.first + k + 1]];
-        real u = chance(), v = chance();
-        if (u + v > 1) u = 1 - u, v = 1 - v;
-        x = a + (b - a) * u + (c - a) * v;
-      }
-      add(body.x + r * (x + f.normal * (cell * real(0.15))), body.v, 273.15f);
+    for (int k = 0; k < w.contacts; k++) {
+      const Contact& c = w.contact[k];
+      if (c.b < 0 || c.gap > cell * real(0.1)) continue;
+      const Body &a = w.body[c.a], &b = w.body[c.b];
+      if (!a.alive || !b.alive || a.lump < 0 || b.lump < 0 || a.fixed || b.fixed) continue;
+      const Vec3 x = a.x + c.ra;
+      if (crowd[cellOf(x)] < real(0.2) * perCell) continue;
+      const int large = w.frozen.lump[a.lump].total >= w.frozen.lump[b.lump].total ? c.a : c.b;
+      if (w.merge(large, large == c.a ? c.b : c.a)) return;  // the list of contacts is out of date now
     }
-    piece.melted = volume;
   }
 
+  // Cold water with no ice around: crystals run along the cold surface and lock the coldest drops of a patch.
+  static constexpr int patch = 5;  // cells
+  void sprout(World& w) {
+    const Vec3 g = w.gravity.at(w.size * real(0.5));
+    const int up = abs(g.y) >= abs(g.x) && abs(g.y) >= abs(g.z) ? 1 : abs(g.x) > abs(g.z) ? 0 : 2, a = up == 0 ? 1 : 0, b = up == 2 ? 1 : 2;
+    const int wide = (n[a] + patch - 1) / patch, deep = (n[b] + patch - 1) / patch;
+    static real cold[maxPatches], top[maxPatches];
+    if (wide * deep > maxPatches) return;
+    auto place = [&](Vec3 x) { return along(x[a], a) / patch + wide * (along(x[b], b) / patch); };
+    for (int q = 0; q < wide * deep; q++) cold[q] = 0, top[q] = -1e30f;
+    bool any = false;
+    for (int i = 0; i < count; i++) if (drop[i].hidden < 0 && !iced(drop[i].x)) { int q = place(drop[i].x); cold[q] += drop[i].hidden; top[q] = max(top[q], -dot(drop[i].x, g)); any = true; }
+    if (!any) return;
+    for (int q = 0; q < wide * deep; q++) {
+      const int i0 = q % wide * patch, j0 = q / wide * patch, i1 = min(i0 + patch, n[a]), j1 = min(j0 + patch, n[b]);
+      // enough for a skin one cell of ice thick
+      if (cold[q] > -iceHeat * real((i1 - i0) * (j1 - j0) * perCell) / iceParts * real(0.95)) continue;
+      const int want = int(-cold[q] / iceHeat);
+      const int l = sheet(w);
+      if (l < 0) return;
+      int got = 0;
+      for (real layer = 0; got < want && layer < 2; layer += real(0.25))  // the highest first
+        for (int i = 0; i < count && got < want;) {
+          Drop& d = drop[i];
+          if (place(d.x) != q || iced(d.x) || -dot(d.x, g) < top[q] - (layer + real(0.25)) * cell * length(g)) { i++; continue; }
+          pourInto(w, l, d.x, volumeOfDrop());
+          got++;
+          d = drop[--count];
+        }
+      frozen += got;
+      for (int i = 0; i < count; i++) if (drop[i].hidden < 0 && place(drop[i].x) == q && !iced(drop[i].x)) drop[i].hidden = 0;
+      finish(w, l);
+      return;  // one patch at a time: the grid has to learn of the new ice first
+    }
+  }
+  bool iced(Vec3 x) const { const int e = cellOf(x); return icy[e] != none && distance[e] < cell * real(0.8); }
+  // An empty lattice as large as the vessel, for ice born in open water.
+  int sheet(World& w) {
+    int m[3];
+    const real h = cell / iceParts;
+    for (int c = 0; c < 3; c++) m[c] = n[c] * iceParts + 4;
+    const int b = w.addIce(ice, w.size * real(0.5), Vec3{h, h, h}, h, 0, false);
+    if (b < 0) return -1;
+    w.frozen.release(w.body[b].lump);
+    const int l = w.frozen.create(b, m, h, Vec3{1, 1, 1} * (-2 * h));
+    w.body[b].lump = l;
+    w.body[b].x = {};
+    w.body[b].v = w.body[b].w = {};
+    if (l < 0) { w.body[b].alive = false; return -1; }
+    return b;
+  }
+  void pourInto(World& w, int b, Vec3 x, real volume) {
+    Lump& l = w.frozen.lump[w.body[b].lump];
+    const real amount_ = volume * density / (w.stuff[ice].density * l.h * l.h * l.h);
+    int c[3];
+    real t[3];
+    for (int a = 0; a < 3; a++) { const real q = (x[a] - l.corner[a]) / l.h - real(0.5); c[a] = int(q); t[a] = q - real(c[a]); }
+    for (int m = 0; m < 8; m++) w.frozen.fill[l.at(c[0] + (m & 1), c[1] + (m >> 1 & 1), c[2] + (m >> 2))] += amount_ * ((m & 1 ? t[0] : 1 - t[0]) * (m >> 1 & 1 ? t[1] : 1 - t[1]) * (m >> 2 ? t[2] : 1 - t[2]));
+  }
+  // Loose ice in a lattice sinks into solid ice, column by column, around whatever stands there; the lattice then becomes a body.
+  void finish(World& w, int b) {
+    Lump& l = w.frozen.lump[w.body[b].lump];
+    const Vec3 g = w.gravity.at(w.size * real(0.5));
+    const int up = abs(g.y) >= abs(g.x) && abs(g.y) >= abs(g.z) ? 1 : abs(g.x) > abs(g.z) ? 0 : 2, p = (up + 1) % 3, q = (up + 2) % 3;
+    real over = 0;
+    for (int j = 0; j < l.n[q]; j++) for (int i = 0; i < l.n[p]; i++) {
+      // Each run of cells that hold anything is packed towards its lowest cell.
+      auto index = [&](int k) { int c[3]; c[up] = g[up] < 0 ? k : l.n[up] - 1 - k; c[p] = i; c[q] = j; return l.at(c[0], c[1], c[2]); };
+      auto room = [&](int k) { int c[3]; c[up] = g[up] < 0 ? k : l.n[up] - 1 - k; c[p] = i; c[q] = j; const Vec3 x = l.middle(c[0], c[1], c[2]); if (x[p] < 0 || x[q] < 0 || x[p] > w.size[p] || x[q] > w.size[q] || x[up] < 0 || x[up] > w.size[up]) return false; return free(w, b, x, l.h * real(0.6)); };
+      for (int k = 0; k < l.n[up];) {
+        if (w.frozen.fill[index(k)] <= 0) { k++; continue; }
+        int end = k;
+        real sum = 0;
+        while (end < l.n[up] && w.frozen.fill[index(end)] > 0) sum += w.frozen.fill[index(end)], w.frozen.fill[index(end)] = 0, end++;
+        sum += over;
+        over = 0;
+        int put = k;
+        for (; put < l.n[up] && sum > 0; put++) {
+          if (!room(put)) continue;
+          real& f = w.frozen.fill[index(put)];
+          const real part = min(1 - f, sum);
+          if (part <= 0) continue;
+          f += part;
+          sum -= part;
+        }
+        over = max(sum, 0);
+        k = put > end ? put : end;
+      }
+    }
+    owing += over * l.h * l.h * l.h * w.stuff[ice].density / density;
+    w.frozen.crop(w.body[b].lump);
+    l.changed = true;
+    w.weigh(b);
+    owing += w.parted(b, [](int, int) { return true; }) * w.stuff[ice].density / density;
+  }
+
+ public:
+  // All the heat is taken away at once: the water becomes ice in the very shape its surface has, only a twelfth larger, as ice is.
+  // Where the heat goes is not asked: this is a wish, not a process. Ice that is already there is taken into the same block.
+  void freezeAll(World& w, real degrees) {
+    if (ice < 0 || !n[0] || !count) return;
+    drawBodies(w);
+    drawn = false;
+    draw();
+    const int b = sheet(w);
+    if (b < 0) return;
+    const Lump& l = w.frozen.lump[w.body[b].lump];
+    real* fill = w.frozen.fill;
+    const real perHalf = 2 * per, want = real(count) * volumeOfDrop() * density / (w.stuff[ice].density * l.h * l.h * l.h);
+    for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) for (int i = 0; i < l.n[0]; i++) {
+      const Vec3 x = l.middle(i, j, k);
+      real& f = f_[l.at(i, j, k)];
+      f = 0;
+      if (!free(w, b, x, l.h * real(0.6))) continue;
+      int c[3];
+      real t[3];
+      for (int a = 0; a < 3; a++) { const real q = clamp(x[a] * perHalf - real(0.5), 0, real(fine[a]) - real(1.0005)); c[a] = int(q); t[a] = q - real(c[a]); }
+      const real* r = thick + c[0] + c[1] * fine[0] + c[2] * fine[0] * fine[1];
+      for (int m = 0; m < 8; m++) f += r[(m & 1) + (m >> 1 & 1) * fine[0] + (m >> 2) * fine[0] * fine[1]] * ((m & 1 ? t[0] : 1 - t[0]) * (m >> 1 & 1 ? t[1] : 1 - t[1]) * (m >> 2 ? t[2] : 1 - t[2]));
+      if (f > 0) for (int o = 0; o < w.bodies; o++) {
+        const Body& other = w.body[o];
+        if (o == b || !other.alive || other.lump < 0) continue;
+        const Vec3 y = back(other.q.matrix(), x - other.x);
+        if (length(y) < other.radius + l.h && w.frozen.full(w.frozen.lump[other.lump], y) > real(0.5)) f = 0;
+      }
+    }
+    // The height at which the surface is drawn is the one that leaves as much ice as there was water.
+    real low = real(0.01), high = 1;
+    for (int turn = 0; turn < 20; turn++) {
+      const real level = (low + high) / 2;
+      real sum = 0;
+      for (int e = l.first; e < l.first + l.total; e++) sum += fill[e] = f_[e] > 0 ? clamp(real(0.5) + (f_[e] - level) * 3, 0, 1) : real(0);
+      (sum > want ? low : high) = level;
+      if (abs(sum - want) < real(0.001) * want || turn == 19) { owing += (want - sum) * l.h * l.h * l.h * w.stuff[ice].density / density; break; }
+    }
+    frozen += count;
+    count = 0;
+    for (int e = l.first; e < l.first + l.total; e++) w.frozen.warm[e] = degrees;
+    finish(w, b);
+    for (int o = 0; o < w.bodies && w.body[b].alive; o++) if (o != b && w.body[o].alive && w.body[o].lump >= 0 && length(w.body[o].x - w.body[b].x) < w.body[o].radius + w.body[b].radius) w.merge(b, o);
+    asleep = drawn = false;
+  }
+  int iceParts = 3;  // cells of ice along one cell of water
+
+ private:
+  real iceShare[maxCells] = {}, iceCover[3][maxCells] = {};
+  real drawnKey[4] = {0, -1, 0, 0};
+  int icy[maxCells], plain[maxCells];  // body of ice in a cell or beside it; the nearest body of another kind
+  int film_[Frozen::maxCells];
+  real apart_[Frozen::maxCells];
+  real f_[Frozen::maxCells], thawed[World::maxBodies] = {};
   int owner[maxCells], nearBody[maxCells], ownPiece[maxCells], coverBy[3][maxCells], list[maxCells];
   unsigned char kind[maxCells];  // 0 air, 1 water, 2 body in water
   real distance[maxCells], cover[3][maxCells], speed[3][maxCells], before[3][maxCells], weight[3][maxCells], ease[3][maxCells];
   real crowd[maxCells], excess[maxCells], pressure[maxCells], warmth[maxCells], amount[maxCells], gain[maxCells];
-  real rush[maxCells], chill[maxCells];  // chill: J/kg taken straight from freezing, not from warmth
+  real rush[maxCells];
   Poisson balance;
   real thick[maxFine], room[maxFine], line[maxFine / 8];
   Drop sorted[maxDrops];
   int turn = 0, rowY = 1, rowZ = 1;  // steps to the next cell along y and z
-  real grown[World::maxPieces] = {};  // m3 of water that froze onto a piece and is not yet in its shape
   real owing = 0;  // m3 of melt too small to be a drop when its piece vanished
   real poured = 0, idle = 0, quiet = 0, unheated = 0;
   int sleepers = 0, changes = 0;
-  real melting[World::maxPieces][Polyhedron::maxFaces] = {};
   Vec3 coming[World::maxBodies];
   real blown[World::maxBodies] = {}, inside[World::maxPieces] = {};  // W/K times seconds from the air; m2 K/W from the skin to the heart
   real taken[World::maxBodies] = {}, given[World::maxBodies] = {}, passing[World::maxBodies] = {};  // J of one look; share that only passes through

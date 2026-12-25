@@ -40,11 +40,9 @@ EXPORT int addBox(int s, float x, float y, float z, float hx, float hy, float hz
   if (i >= 0) world.body[i].temperature = t;
   return i;
 }
-EXPORT int addCrystals(int s, float x, float y, float z, float hx, float hy, float hz, float grain, float t, int fixed) {
-  int i = world.addCrystals(s, {x, y, z}, {hx, hy, hz}, grain, fixed != 0);
-  if (i >= 0) world.body[i].temperature = t;
-  return i;
-}
+// Ice made of small cells, a few along each cell of water; degrees Celsius.
+EXPORT int addIce(int s, float x, float y, float z, float hx, float hy, float hz, float degrees, int fixed) { return world.addIce(s, {x, y, z}, {hx, hy, hz}, water.cell / real(water.iceParts), degrees, fixed != 0); }
+EXPORT void freezeAll(float degrees) { water.freezeAll(world, degrees); }
 EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float vz, float r, float t) {
   water.jet.on = on != 0;
   water.jet.at = {x, y, z};
@@ -69,7 +67,7 @@ EXPORT float massOf(int phase) {
   real m = 0;
   for (int i = 0; i < world.bodies; i++) {
     const Stuff& s = world.stuff[world.body[i].stuff];
-    if (world.body[i].alive && s.melting == Water::freezing) m += world.volumeOf(i) * s.density;
+    if (world.body[i].alive && world.body[i].lump >= 0) m += world.volumeOf(i) * s.density;
   }
   return m;
 }
@@ -146,11 +144,26 @@ EXPORT int bodyCount() {
 }
 EXPORT int isStill() { bool a = water.asleep || !water.count; for (int s = 0; s < elastic.solids; s++) a &= elastic.solid[s].asleep; return a; }
 EXPORT int dropCount() { return water.count; }
-EXPORT const unsigned char* film() { water.draw(); return water.film; }  // call first; the rest describes what it made
-EXPORT int filmSide(int axis) { return water.fine[axis]; }
-EXPORT int filmed() { return water.filmed; }
+EXPORT int drawWater() { water.draw(); return water.corners; }  // call first; corners are places and normals
+EXPORT const Water::Corner* waterCorners() { return water.corner; }
+EXPORT int waterPicture() { return water.pictured; }
 EXPORT const Vec3* looseDrops() { return water.loose; }
 EXPORT int looseCount() { return water.looses; }
+// Skins of ice: corners in the frame of each lump, and where the lumps are.
+struct Block { real first, count; Vec3 at; Quat turn; real stuff; } block[Frozen::maxLumps];
+EXPORT const Block* iceBlocks() { return block; }
+EXPORT int drawIce() {
+  int n = 0;
+  for (int l = 0; l < Frozen::maxLumps; l++) {
+    const int b = world.frozen.lump[l].body;
+    if (b < 0 || !world.frozen.corners[l]) continue;
+    const Body& body = world.body[b];
+    block[n++] = {real(world.frozen.cornerFirst[l]), real(world.frozen.corners[l]), body.x, body.q, real(body.stuff)};
+  }
+  return n;
+}
+EXPORT const Frozen::Corner* iceCorners() { return world.frozen.corner; }
+EXPORT int icePicture() { return world.frozen.number; }
 EXPORT float waterCell() { return water.cell; }
 EXPORT float temperature(int body) { return world.body[body].temperature; }
 

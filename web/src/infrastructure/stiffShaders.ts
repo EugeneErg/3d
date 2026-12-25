@@ -44,8 +44,9 @@ return shine(grain*(fresh?1.12:.96),n,ray,p,.05,12.);}`;
 
 export const solidVertex = `${camera}
 layout(location=0) in vec3 at;layout(location=1) in vec3 normal;layout(location=2) in vec3 rest;layout(location=3) in float look;layout(location=4) in float heat;
-uniform int looks[16],clear;out vec3 P,N,R;flat out float L,K;
-void main(){P=at;K=heat;N=normal;R=rest;L=look;gl_Position=(looks[int(look+.1)]==1)==(clear==1)?project(at):vec4(2,2,2,1);}`;
+uniform int looks[16],clear;uniform vec3 place;uniform vec4 turn;out vec3 P,N,R;flat out float L,K;
+vec3 spin(vec3 v){return v+2.*cross(turn.yzw,cross(turn.yzw,v)+turn.x*v);}
+void main(){P=place+spin(at);K=heat;N=spin(normal);R=rest;L=look;gl_Position=(looks[int(look+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
 export const solidFragment = `${camera}${light}${matter}
 in vec3 P,N,R;flat in float L,K;uniform vec3 colors[16];uniform int looks[16];out vec4 color;
 // Light that hot matter gives off by itself: Planck's law for red, green and blue.
@@ -65,7 +66,7 @@ in vec3 P,N,R;flat in float L;out vec4 far;void main(){far=vec4(normalize(N),dot
 
 /** Light bends on entering, is absorbed and scattered on the way, bends again or bounces on leaving (Snell, Fresnel, Beer). */
 export const clearFragment = `${camera}${light}
-in vec3 P,N,R;flat in float L;uniform sampler2D picture,depthMap,back,wet;uniform vec3 absorb[16];uniform float refraction[16],haze[16];out vec4 color;
+in vec3 P,N,R;flat in float L;uniform sampler2D picture,depthMap,back,wet;uniform vec3 absorb[16],glow;uniform float refraction[16],haze[16],liquid;out vec4 color;
 float w(ivec2 p){return texelFetch(wet,clamp(p,ivec2(0),textureSize(wet,0)-1),0).x;}
 vec3 place(ivec2 p,float z){vec2 q=(vec2(p)+.5)/vec2(textureSize(wet,0))*2.-1.;return eye+(right*q.x*spread.x+up*q.y*spread.y+forward)*z;}
 vec2 screen(vec3 p){vec3 d=p-eye;return vec2(dot(d,right),dot(d,up))/spread/dot(d,forward)*.5+.5;}
@@ -74,14 +75,19 @@ vec3 around(vec3 d){return d.y>0.||dark>.5?sky(d):mix(vec3(.52,.53,.53),vec3(.70
 void main(){int s=int(L+.1);bool fresh=fract(L+.1)>.4;bool soft=!fresh&&fract(L+.1)>.3;vec3 ray=normalize(P-eye),n=normalize(N);float k=refraction[s];
 if(soft){ivec2 p=ivec2(gl_FragCoord.xy),X=ivec2(3,0),Y=ivec2(0,3);float z0=w(p),a=w(p+X),b=w(p-X),u=w(p+Y),d=w(p-Y);vec3 c0=place(p,z0),dx=abs(a-z0)<abs(z0-b)?place(p+X,a)-c0:c0-place(p-X,b),dy=abs(u-z0)<abs(z0-d)?place(p+Y,u)-c0:c0-place(p-Y,d);
 if(z0<50.&&length(dx)<.05&&length(dy)<.05){vec3 m=normalize(cross(dx,dy));if(dot(m,ray)>0.)m=-m;n=normalize(m+n*.12);}}
-float rough=fresh?.10:.018;n=normalize(n+(vec3(noise(R*90.),noise(R*90.+31.),noise(R*90.+57.))-.5)*rough);if(dot(n,ray)>0.)n=normalize(n-ray*dot(n,ray)*1.01);
-vec3 in_=refract(ray,n,1./k);ivec2 q=ivec2(gl_FragCoord.xy);vec4 b=texelFetch(back,q,0);float z=dot(P-eye,forward),solid=distanceOf(texelFetch(depthMap,q,0).x);
-float slope=max(dot(in_,forward),.2),way=max(b.w-z,.001)/slope;bool stopped=solid<b.w;if(stopped)way=max(solid-z,.001)/slope;vec3 out_=P+in_*way,through;
-if(stopped)through=texture(picture,clamp(screen(out_),vec2(.002),vec2(.998))).rgb;
-else{vec3 m=soft?normalize(n*.85-normalize(b.xyz)*.15):-normalize(b.xyz),go=refract(in_,m,k);float f=fresnel(clamp(dot(-in_,m),0.,1.),k,1.);vec3 mirror=around(reflect(in_,m));
-if(dot(go,go)<.5)through=mirror*.92;else{vec2 u=screen(out_+go*max(solid-b.w,0.)/max(dot(go,forward),.2));bool off=any(lessThan(u,vec2(.002)))||any(greaterThan(u,vec2(.998)));vec3 seen=off?around(go):texture(picture,u).rgb;through=mix(seen,mirror,f);}}
-through*=exp(-absorb[s]*way);
-vec3 c=R+in_*way*.5;float bubbles=smoothstep(.42,.78,noise(c*16.)*.65+noise(c*47.)*.35),milk=1.-exp(-haze[s]*way*(.25+3.2*bubbles));if(fresh)milk=max(milk,.32+.3*noise(R*60.));
+float rough=liquid>.5?0.:fresh?.10:.018;n=normalize(n+(vec3(noise(R*90.),noise(R*90.+31.),noise(R*90.+57.))-.5)*rough);if(dot(n,ray)>0.)n=normalize(n-ray*dot(n,ray)*1.01);
+vec3 in_=refract(ray,n,1./k);ivec2 q=ivec2(gl_FragCoord.xy);vec4 b=texelFetch(back,q,0);float z=dot(P-eye,forward);
+float slope=max(dot(in_,forward),.2),way=max(b.w-z,.001)/slope;
+// The bent ray meets what the picture shows at its own end, not at the start: two corrections are enough.
+bool stopped=false;vec2 u=screen(P);for(int i=0;i<3;i++){float solid=distanceOf(texture(depthMap,u).x);stopped=solid<b.w+.006;float to=stopped?solid:b.w;if(to<z-.004){stopped=true;break;}way=max(to-z,.001)/slope;u=clamp(screen(P+in_*way),vec2(.002),vec2(.998));}
+if(distanceOf(texture(depthMap,u).x)<z-.004){u=screen(P);way=max(min(distanceOf(texelFetch(depthMap,q,0).x),b.w)-z,.001)/slope;}
+vec3 out_=P+in_*way,through;
+if(stopped)through=texture(picture,u).rgb;
+else{vec3 m=soft?normalize(n*.85-normalize(b.xyz)*.15):-normalize(b.xyz),go=refract(in_,m,k);float f=fresnel(clamp(dot(-in_,m),0.,1.),k,1.);vec3 back_=reflect(in_,m),mirror=around(back_);
+if(back_.y<-.02){vec2 v=screen(out_+back_*(out_.y/-back_.y));if(all(greaterThan(v,vec2(.002)))&&all(lessThan(v,vec2(.998))))mirror=texture(picture,v).rgb;}
+if(dot(go,go)<.5)through=mirror*.92;else{float solid=distanceOf(texture(depthMap,u).x);vec2 e=screen(out_+go*max(solid-b.w,0.)/max(dot(go,forward),.2));bool off=any(lessThan(e,vec2(.002)))||any(greaterThan(e,vec2(.998)));vec3 seen=off?around(go):texture(picture,e).rgb;through=mix(seen,mirror,f);}}
+vec3 kept=exp(-absorb[s]*way);through=through*kept+glow*liquid*(1.-kept)*1.6;
+vec3 c=R+in_*way*.5;float bubbles=smoothstep(.35,.95,noise(c*vec3(34.,11.,34.))*.6+noise(c*90.)*.4),milk=.6*(1.-exp(-haze[s]*way*(.35+1.5*bubbles)));if(fresh)milk=max(milk,.32+.3*noise(R*60.));
 float day=lit(P+n*.004);vec3 white=vec3(.95,.97,1.)*daylight(P,normalize(n+vec3(0,.8,0)),day);vec3 inside=mix(through,white,milk*.8);
 vec3 h=normalize(sun-ray);color=vec4(mix(inside,sky(reflect(ray,n)),fresnel(clamp(dot(-ray,n),0.,1.),1.,k))+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),fresh?60.:260.)*(fresh?.35:1.3)*day,1);}`;
 
@@ -138,46 +144,11 @@ for(int i=1;i<=int(ceil(r));i++){float a=texelFetch(source,clamp(p+along*i,ivec2
 if(a>50.||b>50.)break;float m=2.*a*b/(a+b);if(abs(m-z)>radius*.9)continue;float w=2.*exp(-2.*float(i*i)/(r*r));sum+=m*w;weight+=w;}
 result=sum/weight;}`;
 
-/**
- * Water by rays: a ray enters it (at its surface or flat against a wall), bends by Snell's law, goes on inside, meets the bottom
- * or a body, or comes to the other side, where it leaves or is mirrored back. Everything opaque is already in the picture.
- */
-export const waterFragment = `${camera}${light}
-in vec2 at;uniform sampler2D picture,depthMap,drops;uniform highp sampler3D film;uniform vec3 tank,waterAbsorb;uniform float grain,some;out vec4 color;
-float full(vec3 p){return texture(film,p/tank).x-.5;}
-float around3(vec3 p){return textureLod(film,p/tank,2.).x;}
-bool within(vec3 p){return all(greaterThan(p,vec3(0)))&&all(lessThan(p,tank));}
-vec3 slope(vec3 p){float e=grain*1.6;return vec3(full(p+vec3(e,0,0))-full(p-vec3(e,0,0)),full(p+vec3(0,e,0))-full(p-vec3(0,e,0)),full(p+vec3(0,0,e))-full(p-vec3(0,0,e)));}
-vec3 screen(vec3 p){vec3 d=p-eye;float z=dot(d,forward);return vec3(vec2(dot(d,right),dot(d,up))/spread/z*.5+.5,z);}
-float solidAt(vec2 u){return distanceOf(texture(depthMap,u).x);}
-float fresnel(float c,float a,float b){float s=a/b*sqrt(max(0.,1.-c*c));if(s>=1.)return 1.;float t=sqrt(1.-s*s),x=(a*c-b*t)/(a*c+b*t),y=(a*t-b*c)/(a*t+b*c);return .5*(x*x+y*y);}
-vec3 around(vec3 d){return d.y>0.||dark>.5?sky(d):mix(vec3(.50,.52,.53),vec3(.70,.71,.71),pow(1.+d.y,2.));}
-// The picture along a ray that has left the water: where it meets something opaque, or the open world.
-vec3 beyond(vec3 p,vec3 d){vec3 was=p;for(int i=1;i<=10;i++){vec3 q=p+d*(float(i*i)*.018),u=screen(q);if(u.z<.05||any(lessThan(u.xy,vec2(.001)))||any(greaterThan(u.xy,vec2(.999))))break;float z=solidAt(u.xy);if(u.z>z&&u.z<z+.12+float(i)*.05){for(int k=0;k<4;k++){vec3 m=(was+q)*.5,v=screen(m);if(v.z>solidAt(v.xy)){q=m;u=v;}else was=m;}return texture(picture,u.xy).rgb;}was=q;}
-if(d.y<-.02){vec3 u=screen(p+d*(p.y/-d.y));if(u.z>.05&&all(greaterThan(u.xy,vec2(.001)))&&all(lessThan(u.xy,vec2(.999))))return texture(picture,u.xy).rgb;}return around(d);}
-// Which wall a point on the box lies against, pointing outward.
-vec3 wall(vec3 p){vec3 q=(p/tank-.5)*2.,a=abs(q);return a.x>a.y&&a.x>a.z?vec3(sign(q.x),0,0):a.y>a.z?vec3(0,sign(q.y),0):vec3(0,0,sign(q.z));}
-void main(){ivec2 px=ivec2(gl_FragCoord.xy);vec2 uv=at*.5+.5;float behind=distanceOf(texelFetch(depthMap,px,0).x);vec3 c=texture(picture,uv).rgb;
-vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);float to=dot(ray,forward),last=behind/to;
-float bead=texelFetch(drops,px,0).x/to;
-if(some>.5){vec3 inv=1./ray,a=-eye*inv,b=(tank-eye)*inv,lo=min(a,b),hi=max(a,b);float t0=max(max(lo.x,max(lo.y,lo.z)),0.)+1e-4,t1=min(min(hi.x,min(hi.y,hi.z)),last+grain);
-float t=t0,entry=-1.;vec3 n=vec3(0);
-if(t0<t1){if(full(eye+ray*t0)>0.){entry=t0;n=wall(eye+ray*t0);}
-else{float before=t;for(int i=0;i<100;i++){t=min(t,t1);vec3 p=eye+ray*t;if(full(p)>0.){float l=before,h=t;for(int k=0;k<5;k++){float m=(l+h)*.5;if(full(eye+ray*m)>0.)h=m;else l=m;}entry=h;break;}if(t>=t1)break;before=t;t+=around3(p)<.004?grain*3.:grain*.7;}
-if(entry>0.)n=-normalize(slope(eye+ray*entry)+vec3(0,-1e-5,0));}}
-if(entry>0.&&entry<last+grain*.5&&entry<bead){vec3 p=eye+ray*entry;if(dot(n,ray)>0.)n=normalize(n-ray*dot(n,ray)*1.02);
-float mirror=fresnel(clamp(dot(-ray,n),0.,1.),1.,1.333);vec3 d=refract(ray,n,1./1.333),q=p+d*grain*.3,seen=vec3(0);float way=0.,s=grain*1.1;bool done=false;int turns=0;
-for(int i=0;i<80;i++){vec3 was=q;q+=d*s;way+=s;vec3 u=screen(q);bool shown=u.z>.05&&all(greaterThan(u.xy,vec2(.001)))&&all(lessThan(u.xy,vec2(.999)));
-if(shown){float z=solidAt(u.xy);if(u.z>z&&u.z<z+.10&&u.z>.05){vec3 l=was,h=q;for(int k=0;k<4;k++){vec3 m=(l+h)*.5,v=screen(m);if(v.z>solidAt(v.xy)){h=m;u=v;}else l=m;}seen=texture(picture,u.xy).rgb;done=true;break;}}
-if(q.y<0.){vec3 g=was+d*(was.y/-d.y);vec3 v=screen(g);bool in_=v.z>.05&&all(greaterThan(v.xy,vec2(0)))&&all(lessThan(v.xy,vec2(1)));seen=in_?texture(picture,v.xy).rgb:vec3(.55);done=true;break;}
-bool out_=!within(q);if(out_||full(q)<0.){vec3 l=was,h=q;for(int k=0;k<5;k++){vec3 m=(l+h)*.5;if(!within(m)||full(m)<0.)h=m;else l=m;}
-vec3 m=!within(h)?-wall(l):normalize(slope(l)+vec3(0,-1e-5,0));if(dot(m,d)>0.)m=-m;vec3 go=refract(d,m,1.333);float f=fresnel(clamp(dot(-d,m),0.,1.),1.333,1.);
-if(dot(go,go)<.5&&turns<2){turns++;d=reflect(d,m);q=l+d*grain*.4+m*grain*.2;continue;}
-vec3 b_=dot(go,go)<.5?around(d):beyond(l,go);seen=mix(b_,around(reflect(d,m)),f);done=true;break;}}
-if(!done)seen=around(d)*.6;
-vec3 r=reflect(ray,n);vec3 h=normalize(sun-ray);float bright=lit(p+n*.01);
-c=mix(seen*exp(-way*waterAbsorb),beyond(p,r),mirror)+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),420.)*1.2*bright*(1.-space);last=entry;}}
-if(bead<last&&bead<50.){ivec2 X=ivec2(1,0),Y=ivec2(0,1);float z=texelFetch(drops,px,0).x;vec3 p=eye+ray*bead;float a=texelFetch(drops,px+X,0).x,b=texelFetch(drops,px-X,0).x,u=texelFetch(drops,px+Y,0).x,d=texelFetch(drops,px-Y,0).x;
+/** The finished picture with lone drops over it: each bends what is behind it and mirrors the sky. */
+export const dropsFragment = `${camera}${light}
+in vec2 at;uniform sampler2D picture,depthMap,drops;out vec4 color;
+void main(){ivec2 px=ivec2(gl_FragCoord.xy);vec2 uv=at*.5+.5;vec3 c=texture(picture,uv).rgb;float z=texelFetch(drops,px,0).x;
+if(z<50.&&z<distanceOf(texelFetch(depthMap,px,0).x)){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);ivec2 X=ivec2(1,0),Y=ivec2(0,1);float a=texelFetch(drops,px+X,0).x,b=texelFetch(drops,px-X,0).x,u=texelFetch(drops,px+Y,0).x,d=texelFetch(drops,px-Y,0).x;
 vec2 g=vec2(clamp((abs(a-z)<abs(b-z)?a-z:z-b)*400.,-1.2,1.2),clamp((abs(u-z)<abs(d-z)?u-z:z-d)*400.,-1.2,1.2));vec3 n=normalize(-forward-right*g.x-up*g.y);
 c=mix(texture(picture,clamp(uv-g*.012,vec2(.002),vec2(.998))).rgb,sky(reflect(ray,n)),.06+.6*pow(1.-max(dot(-ray,n),0.),3.))+vec3(1)*pow(max(dot(n,normalize(sun-ray)),0.),120.)*.8;}
 color=vec4(pow(c,vec3(1./1.08)),1);}`;
