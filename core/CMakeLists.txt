@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(matter CXX)
+set(CMAKE_CXX_STANDARD 20)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+add_library(matter INTERFACE)
+target_include_directories(matter INTERFACE include)
+
+enable_testing()
+add_executable(matter_tests tests/main.cpp tests/mechanics_test.cpp tests/solids_test.cpp tests/loose_test.cpp)
+target_link_libraries(matter_tests matter)
+target_compile_options(matter_tests PRIVATE -O3 -march=native -ffast-math -Wall -Wextra)
+add_test(NAME physics COMMAND matter_tests)

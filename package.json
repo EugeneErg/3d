@@ -1,0 +1,19 @@
+{
+  "name": "3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "core": "bash scripts/build-core.sh",
+    "test:core": "cmake -S core -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ && cmake --build build && ./build/matter_tests",
+    "test:web": "node --test web/tests/*.test.ts",
+    "check": "tsc -p web",
+    "speed": "node web/tests/speed.mjs",
+    "build": "npm run core && node scripts/build-web.mjs",
+    "test": "npm run test:core && npm run core && npm run check && npm run test:web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}
