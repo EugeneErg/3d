@@ -11,6 +11,21 @@ inline real min(real a, real b) { return a < b ? a : b; }
 inline real max(real a, real b) { return a > b ? a : b; }
 inline real clamp(real x, real lo, real hi) { return x < lo ? lo : x > hi ? hi : x; }
 
+// exp and natural log without libm, relative error below 1e-4.
+inline real exp(real x) {
+  x = clamp(x, -80, 80) * real(1.44269504);  // 2^x now
+  int whole = static_cast<int>(x) - (x < 0);
+  real f = x - static_cast<real>(whole);
+  real p = 1 + f * (real(0.6931472) + f * (real(0.2402265) + f * (real(0.0555041) + f * (real(0.0096181) + f * real(0.0013333)))));
+  return p * __builtin_bit_cast(real, (whole + 127) << 23);
+}
+inline real log(real x) {
+  int bits = __builtin_bit_cast(int, x);
+  int power = ((bits >> 23) & 255) - 127;
+  real m = __builtin_bit_cast(real, (bits & 0x7fffff) | 0x3f800000), z = (m - 1) / (m + 1), z2 = z * z;
+  return static_cast<real>(power) * real(0.6931472) + 2 * z * (1 + z2 * (real(1.0 / 3) + z2 * (real(0.2) + z2 * real(1.0 / 7))));
+}
+
 // x^(-1/3) for x near 1: Newton iterations, no libm needed.
 inline real inverseCubeRoot(real x) {
   real y = 1 - (x - 1) / 3;
@@ -77,6 +92,9 @@ inline real normSquared(Sym3 a) {
 inline real determinant(Sym3 a) {
   return a.xx * (a.yy * a.zz - a.yz * a.yz) - a.xy * (a.xy * a.zz - a.yz * a.xz) +
          a.xz * (a.xy * a.yz - a.yy * a.xz);
+}
+inline Sym3 symmetric(const Mat3& m) {
+  return {m(0, 0), m(1, 1), m(2, 2), (m(0, 1) + m(1, 0)) / 2, (m(0, 2) + m(2, 0)) / 2, (m(1, 2) + m(2, 1)) / 2};
 }
 // f * a * transpose(f)
 inline Sym3 congruent(const Mat3& f, Sym3 a) {

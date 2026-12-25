@@ -1,7 +1,10 @@
 import type { Body, Scene } from "../domain/scene.ts";
 import type { Substance } from "../domain/substance.ts";
 
-/** Pieces of matter, four numbers each: x, y, z and look = substance index + 0.5 if broken. */
+/** Numbers per piece in `Pieces.data`. */
+export const pieceSize = 5;
+
+/** Pieces of matter: x, y, z, look = substance index + 0.25 if melted or 0.5 if broken, temperature in kelvin. */
 export interface Pieces {
   readonly count: number;
   readonly data: Float32Array;

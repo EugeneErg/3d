@@ -3,7 +3,7 @@ import binary from "../../build/matter.wasm";
 import { Simulation } from "./application/simulation.ts";
 import type { SceneId } from "./domain/scene.ts";
 import { ball, scenes } from "./domain/scene.ts";
-import { metal } from "./domain/substance.ts";
+import { hardened } from "./domain/substance.ts";
 import { add, scale } from "./domain/vector.ts";
 import { WasmEngine } from "./infrastructure/wasmEngine.ts";
 import { WebglRenderer } from "./infrastructure/webglRenderer.ts";
@@ -18,11 +18,12 @@ async function start(): Promise<void> {
   const simulation = new Simulation(engine, performance);
   const renderer = new WebglRenderer(canvas);
   let scene: (typeof scenes)[SceneId] = scenes.row;
-  const camera = new OrbitCamera([1, 0.45, 0.5]);
+  const camera = new OrbitCamera();
 
   const open = (id: SceneId) => {
     scene = scenes[id];
     simulation.load(scene);
+    camera.frame(scene.vessel);
     controls.show(id, scene.hint);
   };
 
@@ -36,7 +37,7 @@ async function start(): Promise<void> {
     if (!hit) return;
     const radius = 0.1, inside = (v: number, size: number) => Math.min(size - radius - 0.02, Math.max(radius + 0.02, v));
     const from = add(hit, scale(ray, -0.45)), [w, h, d] = scene.vessel;
-    const body = ball(metal, [inside(from[0], w), inside(from[1], h), inside(from[2], d)], radius, scale(ray, 5));
+    const body = ball(hardened, [inside(from[0], w), inside(from[1], h), inside(from[2], d)], radius, scale(ray, 5));
     if (!simulation.throw(body)) controls.say("Больше не помещается: начните сцену заново");
   };
 

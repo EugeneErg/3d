@@ -7,7 +7,7 @@ namespace {
 using namespace matter;
 constexpr int maxParticles = 40000;
 World<maxParticles, 200000> world;
-struct Piece { real x, y, z, look; };  // look = material + damage / 2
+struct Piece { real x, y, z, look, temperature; };  // look = material + 0.25 if melted, 0.5 if broken
 Piece piece[maxParticles];
 }  // namespace
 
@@ -18,17 +18,19 @@ EXPORT void initialize() { __wasm_call_ctors(); }
 
 EXPORT int open(float x, float y, float z, float spacing) { return world.open({x, y, z}, spacing); }
 EXPORT int addMass(float x, float y, float z, float gm) { return world.gravity.add(world.origin() + Vec3{x, y, z}, gm); }
-EXPORT int addMaterial(int law, float density, float bulk, float shear, float strength, float friction, float grip) {
-  Material m;
-  m.law = law; m.density = density; m.bulk = bulk; m.shear = shear;
-  m.strength = strength; m.friction = friction; m.grip = grip;
-  return world.addMaterial(m);
+// Numbers of a new material, in the order of the fields of Material; written by the caller before addMaterial().
+static Material draft;
+EXPORT float* materialDraft() { return &draft.density; }
+EXPORT int materialFields() { return sizeof(Material) / sizeof(real); }
+EXPORT int addMaterial() { return world.addMaterial(draft); }
+EXPORT void setHeatPace(float pace) { world.heatPace = pace; }
+EXPORT int addBox(int material, float x, float y, float z, float hx, float hy, float hz,
+                  float vx, float vy, float vz, float temperature, int broken) {
+  return world.addBox(material, {x, y, z}, {hx, hy, hz}, {{vx, vy, vz}, temperature, broken != 0});
 }
-EXPORT int addBox(int material, float x, float y, float z, float hx, float hy, float hz, float vx, float vy, float vz) {
-  return world.addBox(material, {x, y, z}, {hx, hy, hz}, {vx, vy, vz});
-}
-EXPORT int addBall(int material, float x, float y, float z, float r, float vx, float vy, float vz) {
-  return world.addBall(material, {x, y, z}, r, {vx, vy, vz});
+EXPORT int addBall(int material, float x, float y, float z, float r,
+                   float vx, float vy, float vz, float temperature, int broken) {
+  return world.addBall(material, {x, y, z}, r, {{vx, vy, vz}, temperature, broken != 0});
 }
 EXPORT float advance(float time, int maxSteps) { return world.advance(time, maxSteps); }
 EXPORT int count() { return world.particles.count; }
@@ -38,7 +40,9 @@ EXPORT const Piece* pieces() {
     const Body& body = world.particles.body[b];
     for (int i = body.begin; i < body.end; i++) {
       Vec3 p = world.particles.position[i] - o;
-      piece[i] = {p.x, p.y, p.z, real(body.material) + (world.particles.state[i].damage >= 1 ? real(0.5) : real(0))};
+const State& s = world.particles.state[i];
+      real shape = s.phase == Phase::liquid ? real(0.25) : s.broken ? real(0.5) : real(0);
+      piece[i] = {p.x, p.y, p.z, real(body.material) + shape, s.temperature};
     }
   }
   return piece;

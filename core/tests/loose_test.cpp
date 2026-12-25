@@ -14,7 +14,7 @@ static double tallest(TestWorld& w, int body) {
 TEST(sandPile, "sand slides, but keeps a slope") {
   auto w = vessel({1.2f, 0.5f, 0.2f}, 0.025f);
   earth(*w);
-  int body = w->addBox(w->addMaterial(substances::sand()), {0.15f, 0.15f, 0.1f}, {0.15f, 0.15f, 0.1f}, {});
+  int body = w->addBox(w->addMaterial(substances::sand()), {0.15f, 0.15f, 0.1f}, {0.15f, 0.15f, 0.1f}, {.broken = true});
   run(*w, 2);
   double peak = tallest(*w, body);
   holds("height of the pile, m (was 0.3, level is 0.075)", peak > 0.12 && peak < 0.29, peak);

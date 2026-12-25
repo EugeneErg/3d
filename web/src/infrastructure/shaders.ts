@@ -1,16 +1,16 @@
 export const splatVertex = `
-layout(location=0) in vec4 piece;
+layout(location=0) in vec4 piece;layout(location=1) in float heat;
 uniform vec3 eye,right,up,forward;uniform vec2 spread;uniform float radius,pixels,parallel;
-flat out float look;out vec3 centre;
-void main(){vec3 d=piece.xyz-eye;centre=vec3(dot(d,right),dot(d,up),dot(d,forward));look=piece.w;
+flat out float look,kelvin;out vec3 centre;
+void main(){vec3 d=piece.xyz-eye;centre=vec3(dot(d,right),dot(d,up),dot(d,forward));look=piece.w;kelvin=heat;
 float w=mix(centre.z,1.,parallel);gl_Position=vec4(centre.xy/spread,(centre.z/20.*2.-1.)*w,w);gl_PointSize=2.*radius*pixels/w;}`;
 
 /** Depth and substance of the nearest piece. */
 export const splatFragment = `
-flat in float look;in vec3 centre;uniform float radius;
+flat in float look,kelvin;in vec3 centre;uniform float radius;
 layout(location=0) out float depth;layout(location=1) out vec4 substance;
 void main(){vec2 q=gl_PointCoord*2.-1.;float k=1.-dot(q,q);if(k<0.)discard;
-float z=centre.z-radius*sqrt(k);depth=z;substance=vec4(look/16.,0,0,1);gl_FragDepth=z/20.;}`;
+float z=centre.z-radius*sqrt(k);depth=z;substance=vec4(look/16.,kelvin/3000.,0,1);gl_FragDepth=z/20.;}`;
 
 export const screenVertex = `out vec2 at;
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);at=p;gl_Position=vec4(p,0,1);}`;
@@ -32,6 +32,8 @@ vec3 place(ivec2 p,float z){vec2 q=(vec2(p)+.5)/vec2(textureSize(surface,0))*2.-
 float depthAt(ivec2 p){return texelFetch(surface,clamp(p,ivec2(0),textureSize(surface,0)-1),0).x;}
 float lit(vec3 p){vec3 d=p-sunEye;vec2 q=vec2(dot(d,sunRight),dot(d,sunUp))/sunSpread*.5+.5;float z=dot(d,-sun),s=0.;vec2 t=1./vec2(textureSize(shadow,0));
 for(int i=0;i<9;i++)s+=texture(shadow,q+vec2(i%3-1,i/3-1)*t*1.5).x<z-grain*1.1?0.:1.;return s/9.;}
+// Light that hot matter gives off by itself: Planck's law for three wavelengths, exposure set for a room.
+vec3 glow(float t){return t<700.?vec3(0):min(vec3(3),7e5*exp(-14388./(vec3(.61,.55,.465)*t))*vec3(1.,1.68,3.9)*4.);}
 float hash(vec3 p){return fract(sin(dot(floor(p),vec3(127.1,311.7,74.7)))*43758.5);}
 vec3 sky(vec3 d){return mix(vec3(.86,.90,.92),vec3(.45,.62,.78),pow(max(d.y,0.),.6));}
 void main(){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);ivec2 p=ivec2(gl_FragCoord.xy);float z=depthAt(p);vec3 c=sky(ray);
@@ -41,8 +43,8 @@ vec3 floorColor=(inside?vec3(.80,.80,.78):vec3(.66,.67,.67))*(1.-.18*line);c=mix
 if(z<50.){vec3 P=place(p,z);float a=depthAt(p+ivec2(1,0)),b=depthAt(p-ivec2(1,0)),u=depthAt(p+ivec2(0,1)),w=depthAt(p-ivec2(0,1));
 vec3 dx=abs(a-z)<abs(z-b)?place(p+ivec2(1,0),a)-P:P-place(p-ivec2(1,0),b),dy=abs(u-z)<abs(z-w)?place(p+ivec2(0,1),u)-P:P-place(p-ivec2(0,1),w);
 vec3 n=normalize(cross(dx,dy));if(dot(n,ray)>0.)n=-n;if(z*length(ray)>0.&&!(ray.y<0.&&-eye.y/ray.y*dot(ray,forward)<z)){
-float look=texelFetch(substance,p,0).x*16.;int kind=int(look+.1);bool broken=fract(look+.1)>.4;vec3 base=palette[kind]*(broken?.82:1.)*(.94+.1*hash(P/grain));
-float day=max(dot(n,sun),0.)*lit(P+n*grain*.6);vec3 h=normalize(sun-ray);c=base*(.38+.12*n.y+.85*day)+.22*pow(max(dot(n,h),0.),40.)*day;}}
+vec4 what=texelFetch(substance,p,0);float look=what.x*16.;int kind=int(look+.1);float form=fract(look+.1);bool broken=form>.45,melted=form>.25&&!broken;vec3 base=palette[kind]*(broken?.6:melted?.7:1.)*(melted?1.:.94+.1*hash(P/grain));
+float day=max(dot(n,sun),0.)*lit(P+n*grain*.6);vec3 h=normalize(sun-ray);c=base*(.38+.12*n.y+.85*day)+(melted?.9:.22)*pow(max(dot(n,h),0.),melted?160.:40.)*day;if(melted)c=mix(c,sky(reflect(ray,n)),.04+.5*pow(1.-max(dot(-ray,n),0.),4.));c+=glow(what.y*3000.);}}
 color=vec4(pow(c,vec3(1./1.12)),1);}`;
 
 export const edgeVertex = `

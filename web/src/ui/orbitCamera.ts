@@ -1,15 +1,18 @@
+import { pieceSize } from "../application/ports.ts";
 import type { Vector } from "../domain/vector.ts";
 import { add, cross, dot, scale, unit } from "../domain/vector.ts";
 
 /** A viewer walking around a point. */
 export class OrbitCamera {
   yaw = 0.5;
-  pitch = 0.35;
+  pitch = 0.5;
   distance = 3.4;
-  readonly target: Vector;
+  private target: Vector = [0, 0, 0];
 
-  constructor(target: Vector) {
-    this.target = target;
+  /** Puts a box standing at the origin into view. */
+  frame([x, y, z]: Vector): void {
+    this.target = [x / 2, y * 0.3, z / 2];
+    this.distance = 1.55 * Math.hypot(x, z);
   }
 
   turn(dx: number, dy: number): void {
@@ -45,7 +48,7 @@ export class OrbitCamera {
 export function pick(from: Vector, ray: Vector, count: number, data: Float32Array, reach: number): Vector | null {
   let best = Infinity, found: Vector | null = null;
   for (let i = 0; i < count; i++) {
-    const p: Vector = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]], m = add(p, scale(from, -1)), t = dot(m, ray);
+    const p: Vector = [data[i * pieceSize], data[i * pieceSize + 1], data[i * pieceSize + 2]], m = add(p, scale(from, -1)), t = dot(m, ray);
     if (t > 0 && t < best && dot(m, m) - t * t < reach * reach) { best = t; found = p; }
   }
   return found;

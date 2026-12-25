@@ -3,15 +3,14 @@
 
 namespace matter {
 
-// Ideal gas at constant temperature: pressure is proportional to density, so it fills any vessel.
+// Ideal gas: pressure = density * gasConstant * temperature, so it fills any vessel and pushes harder when hot.
 struct Gas {
-  static constexpr int id = 4;
   static constexpr real settling = 100;
-  static Sym3 stress(const Material& m, State& s, const Mat3& velocityGradient, real dt) {
-    s.volume *= 1 + velocityGradient.trace() * dt;
+  static Sym3 stress(const Material& m, State& s, const Mat3& gradient, real dt) {
+    s.volume *= 1 + gradient.trace() * dt;
     s.volume += (s.room - s.volume) * min(1, dt * settling);
     s.volume = clamp(s.volume, real(0.05), real(1000));
-    return Sym3::identity(-m.bulk);  // Kirchhoff stress = -p * J, and p * J is constant (Boyle)
+    return Sym3::identity(-m.density * m.gasConstant * s.temperature);  // Kirchhoff stress = -p * volume
   }
 };
 

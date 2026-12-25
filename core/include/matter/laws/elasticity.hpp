@@ -1,4 +1,4 @@
-// Shared building block: compressible neo-Hookean elasticity (Simo, 1988), split into volume and shape.
+// Compressible neo-Hookean elasticity (Simo, 1988), split into volume and shape.
 #pragma once
 #include "../material.hpp"
 
@@ -18,12 +18,12 @@ inline real volumetric(const Material& m, const State& s) {
 }
 inline Sym3 shape(const Material& m, const State& s) { return deviator(s.stretch) * m.shear; }
 
-// Brings the shape stress back to the given limit and forgets the excess: this is plastic flow.
-inline Sym3 yieldTo(const Material& m, State& s, Sym3 stress, real limit) {
-  real n2 = normSquared(stress);
-  if (n2 <= limit * limit) return stress;
-  Sym3 reduced = stress * (limit / sqrt(n2));
+// Brings the shape stress of size n back to the given limit and forgets the excess: this is plastic flow.
+// Nine tenths of the work become heat (Taylor and Quinney, 1934).
+inline Sym3 yieldTo(const Material& m, State& s, Sym3 stress, real n, real limit) {
+  Sym3 reduced = stress * (limit / n);
   s.stretch = reduced * (1 / m.shear) + Sym3::identity(s.stretch.trace() / 3);
+  s.heat += real(0.9) * limit * (n - limit) / (2 * m.shear) / m.density;
   return reduced;
 }
 

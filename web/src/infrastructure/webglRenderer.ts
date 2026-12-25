@@ -1,3 +1,4 @@
+import { pieceSize } from "../application/ports.ts";
 import type { Pieces } from "../application/ports.ts";
 import type { Scene } from "../domain/scene.ts";
 import type { Substance } from "../domain/substance.ts";
@@ -58,7 +59,9 @@ export class WebglRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, pieces.data, gl.STREAM_DRAW);
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, pieceSize * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 1, gl.FLOAT, false, pieceSize * 4, 16);
     gl.enable(gl.DEPTH_TEST);
     this.splat.use();
     gl.uniform1f(this.splat.at("radius"), radius);
@@ -68,6 +71,7 @@ export class WebglRenderer {
     this.scatter(front, pieces.count, front.height / 2 / spread[1], 0);
     gl.disable(gl.DEPTH_TEST);
     gl.disableVertexAttribArray(0);
+    gl.disableVertexAttribArray(1);
 
     this.smooth.use();
     gl.uniform1f(this.smooth.at("pixels"), front.height / 2 / spread[1]);

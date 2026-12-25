@@ -3,13 +3,13 @@
 #pragma once
 #include "gravity.hpp"
 #include "grid.hpp"
-#include "laws/registry.hpp"
+#include "laws/matter.hpp"
 #include "particles.hpp"
 #include "vessel.hpp"
 
 namespace matter {
 
-template <class Particles, class Grid, class Gravity, class Laws = AllLaws>
+template <class Particles, class Grid, class Gravity, ConstitutiveLaw Law = AnyMatter>
 class Solver {
  public:
   Solver(Particles& p, Grid& g, const Gravity& gravity, const Vessel& vessel, const Material* materials)
@@ -19,7 +19,7 @@ class Solver {
   real stableStep() const {
     real sound = 0, speed2 = 0;
     for (int b = 0; b < particles.bodyCount; b++)
-      sound = max(sound, soundSpeed(materials[particles.body[b].material]));
+      sound = max(sound, soundSpeed(materials[particles.body[b].material], particles.body[b].hottest));
     for (int i = 0; i < particles.count; i++) speed2 = max(speed2, dot(particles.velocity[i], particles.velocity[i]));
     return courant * grid.spacing / (sound + sqrt(speed2) + real(1e-6));
   }
@@ -37,10 +37,7 @@ class Solver {
 
   void step(real dt) {
     grid.clear();
-    for (int b = 0; b < particles.bodyCount; b++) {
-      const Body& body = particles.body[b];
-      Laws::visit(materials[body.material].law, [&](auto law) { scatter<decltype(law)>(body, dt); });
-    }
+    for (int b = 0; b < particles.bodyCount; b++) scatter(particles.body[b], dt);
     moveNodes(dt);
     gather(dt);
   }
@@ -50,7 +47,6 @@ class Solver {
 
  private:
   // Matter -> grid: momentum and internal forces.
-  template <class Law>
   void scatter(const Body& body, real dt) {
     const Material& m = materials[body.material];
     const real inv = 1 / grid.spacing, k = -4 * inv * inv * dt;

@@ -1,6 +1,6 @@
 // Measurements of the world. Used by tests and by the interface; never changes anything.
 #pragma once
-#include "math.hpp"
+#include "material.hpp"
 
 namespace matter::diagnostics {
 
@@ -54,10 +54,25 @@ double kineticEnergy(const World& w) {
 }
 
 template <class World>
+double heatContent(const World& w) {
+  double q = 0;
+  for (int i = 0; i < w.particles.count; i++) q += double(w.particles.mass[i]) * w.particles.state[i].heat;
+  return q;
+}
+
+template <class World>
+double meltedShare(const World& w, int body) {
+  const auto& b = w.particles.body[body];
+  int melted = 0;
+  for (int i = b.begin; i < b.end; i++) melted += w.particles.state[i].phase == Phase::liquid;
+  return double(melted) / (b.end - b.begin);
+}
+
+template <class World>
 double brokenShare(const World& w, int body) {
   const auto& b = w.particles.body[body];
   int broken = 0;
-  for (int i = b.begin; i < b.end; i++) broken += w.particles.state[i].damage >= 1;
+  for (int i = b.begin; i < b.end; i++) broken += w.particles.state[i].broken;
   return double(broken) / (b.end - b.begin);
 }
 

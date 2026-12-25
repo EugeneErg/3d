@@ -17,8 +17,8 @@ TEST(conservation, "collision in empty space keeps momentum") {
   auto w = vessel({1.2f, 1.2f, 1.2f}, 0.04f);
   w->vessel.closed = false;
   int m = w->addMaterial(substances::rubber());
-  w->addBall(m, {0.4f, 0.55f, 0.6f}, 0.12f, {2, 0, 0});
-  w->addBall(m, {0.8f, 0.65f, 0.6f}, 0.12f, {-1, 0, 0});
+  w->addBall(m, {0.4f, 0.55f, 0.6f}, 0.12f, {.velocity = {2, 0, 0}});
+  w->addBall(m, {0.8f, 0.65f, 0.6f}, 0.12f, {.velocity = {-1, 0, 0}});
   Vec3 p0 = diagnostics::momentum(*w), l0 = diagnostics::angularMomentum(*w);
   double e0 = diagnostics::kineticEnergy(*w);
   run(*w, 0.25);

@@ -1,12 +1,13 @@
 // Storage of matter: pieces of bodies laid out for fast traversal.
 #pragma once
-#include "material.hpp"
+#include "laws/thermal.hpp"
 
 namespace matter {
 
 struct Body {
   int begin = 0, end = 0;
   int material = 0;
+  real hottest = 293;  // K, for the speed of sound in gases
 };
 
 template <int Capacity, int MaxBodies = 256>
@@ -19,13 +20,12 @@ struct Particles {
   real mass[Capacity], volume[Capacity];
   Body body[MaxBodies];
 
-  bool add(Vec3 x, Vec3 v, real m, real vol, real flaw) {
+  bool add(Vec3 x, Vec3 v, real m, real vol, const State& s) {
     if (count >= Capacity) return false;
     position[count] = x;
     velocity[count] = v;
     gradient[count] = Mat3{};
-    state[count] = State{};
-    state[count].flaw = flaw;
+    state[count] = s;
     mass[count] = m;
     volume[count++] = vol;
     return true;
