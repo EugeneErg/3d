@@ -65,6 +65,10 @@ interface Core {
   icePicture(): number;
   looseDrops(): number;
   looseCount(): number;
+  drawAir(x: number, y: number, z: number, point: number): number;
+  airPicture(): number;
+  airCells(axis: number): number;
+  airCell(): number;
 }
 
 /** What there is to draw. Numbers per item: corner 11, ball 9, drop `dropSize`. */
@@ -79,8 +83,17 @@ export interface Shapes {
   readonly ice?: Skin & { readonly blocks: readonly Block[] };
   /** Pieces and balls as planes for rays, `solidSize` numbers each. */
   readonly solids?: Float32Array;
+  /** What air carries, lit by the sun (a direction) or by a lamp (a place); null when there is nothing to see. */
+  readonly air?: (light: Vector, point: boolean) => Gas | null;
   /** Loose matter at rest. */
   readonly dune?: Skin & { readonly blocks: readonly Block[] };
+}
+/** A block of cells from the corner of the vessel, four bytes each: mist, soot, warmth, light that gets there. */
+export interface Gas {
+  readonly cells: Uint8Array;
+  readonly size: readonly [number, number, number];
+  readonly cell: number;
+  readonly number: number;
 }
 /** Triangles of a smooth surface: position and normal. `number` changes only when they do. */
 export interface Skin {
@@ -238,8 +251,15 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       ...(this.watery ? { water: this.surface() } : {}),
       ice: this.blocks(),
       dune: this.heap(),
+      ...(this.airless ? {} : { air: (light: Vector, point: boolean) => this.air(light, point) }),
       ...(this.reflects() ? { solids: view(core.solids(), core.drawSolids() * solidSize) } : {}),
     };
+  }
+  private air(light: Vector, point: boolean): Gas | null {
+    const { core } = this, number = core.drawAir(...light, Number(point));
+    if (!number) return null;
+    const size = [core.airCells(0), core.airCells(1), core.airCells(2)] as const;
+    return { cells: new Uint8Array(core.memory.buffer, core.airPicture(), size[0] * size[1] * size[2] * 4), size, cell: core.airCell(), number };
   }
   private surface(): Shapes["water"] {
     const { core } = this, corners = core.drawWater();

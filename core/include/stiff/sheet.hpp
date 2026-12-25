@@ -6,7 +6,7 @@
 namespace stiff {
 
 struct Sheet {
-  static constexpr int maxNodes = 700, maxTris = 1300;
+  static constexpr int maxNodes = 1800, maxTris = 2600;
   struct Node { real x, y, w; } node[maxNodes];  // place in the plane and how far it has been pushed out of it
   struct Tri { short a, b, c; int piece; } tri[maxTris];  // a-b is the side that is halved next
   int body = -1, nodes = 0, tris = 0;
@@ -79,6 +79,35 @@ struct Sheet {
       const real u = (a.x + b.x + c.x) / 3 - x, v = (a.y + b.y + c.y) / 3 - y;
       if (u * u + v * v < radius * radius) tri[t] = tri[--tris]; else t++;
     }
+  }
+  // Corners that belong to no triangle any more give their places back.
+  void tidy() {
+    static short now[maxNodes];
+    for (int k = 0; k < nodes; k++) now[k] = -1;
+    int kept = 0;
+    for (int t = 0; t < tris; t++) now[tri[t].a] = now[tri[t].b] = now[tri[t].c] = 0;
+    for (int k = 0; k < nodes; k++) if (now[k] == 0) node[kept] = node[k], now[k] = short(kept++);
+    nodes = kept;
+    for (int t = 0; t < tris; t++) tri[t].a = now[tri[t].a], tri[t].b = now[tri[t].b], tri[t].c = now[tri[t].c];
+  }
+  real area(int t) const { const Node &a = node[tri[t].a], &b = node[tri[t].b], &c = node[tri[t].c]; return abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2; }
+  // Which triangles still hang together, side by side: a number for each, and how many such parts there are.
+  int groups(short* group) const {
+    static short stack[maxTris];
+    int many = 0;
+    for (int t = 0; t < tris; t++) group[t] = -1;
+    for (int t = 0; t < tris; t++) {
+      if (group[t] >= 0) continue;
+      int put = 0;
+      stack[put++] = short(t); group[t] = short(many);
+      while (put) {
+        const Tri o = tri[stack[--put]];
+        const int own = stack[put], e[3][2] = {{o.a, o.b}, {o.b, o.c}, {o.c, o.a}};
+        for (auto& s : e) { const int n = across(own, s[0], s[1]); if (n >= 0 && group[n] < 0) group[n] = short(many), stack[put++] = short(n); }
+      }
+      many++;
+    }
+    return many;
   }
   bool sound(int t) const {  // not turned over and not a needle
     const Node &a = node[tri[t].a], &b = node[tri[t].b], &c = node[tri[t].c];

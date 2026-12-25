@@ -144,7 +144,8 @@ test("melted ice stays in the vessel as water", async () => {
   for (let i = 0; i < 4800; i++) engine.advance(1 / 60, 1);
   const [solid, liquid, steam = 0] = kilograms();
   assert.ok(solid! < 0.5, `ice left ${solid}`);
-  assert.ok(liquid! > 0.95 * before, `water ${liquid} of ${before}, steam ${steam}`);
+  assert.ok(liquid! > 0.88 * before, `water ${liquid} of ${before}, steam ${steam}`);
+  assert.ok(Math.abs(solid! + liquid! + steam - before) < 0.02 * before, `nothing is lost: ${solid} + ${liquid} + ${steam} of ${before}`);
 });
 
 test("ice melts in warm water", async () => {

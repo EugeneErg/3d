@@ -201,6 +201,21 @@ color=vec4(pow(c,vec3(1./1.08)),1);}`;
 /** Marks where a mirror is seen, and tones what is seen in it: silver and glass take a part of the light. */
 export const markFragment = `${camera}
 in vec3 P,N,R;flat in float L,K;void main(){if(hidden(P))discard;}`;
+/** Mist, smoke and flame: the ray goes through the block of air and gathers what is on its way. */
+export const gasFragment = `precision highp sampler3D;${camera}${light}
+in vec2 at;uniform sampler3D gas;uniform sampler2D depthMap;uniform vec3 block;out vec4 color;
+vec3 hot(float t){return t<700.?vec3(0):pow(vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t)),vec3(.4545));}
+void main(){vec3 ray=right*at.x*spread.x+up*at.y*spread.y+forward;float long_=length(ray);ray/=long_;
+vec3 a=(vec3(0)-eye)/ray,b=(block-eye)/ray,lo=min(a,b),hi=max(a,b);float from=max(max(lo.x,max(lo.y,lo.z)),0.),to=min(hi.x,min(hi.y,hi.z));
+to=min(to,distanceOf(texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).x)*long_);if(to<=from)discard;
+const int N=40;float d=(to-from)/float(N),t=from+d*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 sum=vec3(0);float free=1.;
+vec3 sunny=lamp>.5?vec3(1.,.86,.66):vec3(1.,.97,.90),airy=lamp>.5?vec3(.085,.075,.062)*1.6:vec3(.50,.56,.64);
+float ahead=lamp>.5?.0:pow(max(dot(ray,sun),0.),6.);  // droplets throw light mostly forward
+for(int i=0;i<N;i++){vec3 p=eye+ray*t;t+=d;vec4 g=texture(gas,p/block);if(g.x+g.y<.004)continue;
+float mist=-log(1.-min(g.x,.996))/.05,soot=-log(1.-min(g.y,.996))/.05,stop=1.-exp(-(mist+soot)*d),white=mist/(mist+soot+1e-5);
+float light_=g.w*(lamp>.5?power_(p)*.6:.62+.5*ahead);vec3 c=mix(vec3(.10),vec3(1.),white)*(sunny*light_+airy*(.55+.45*g.w))+hot(300.+g.z*2200.)*(1.-white)*1.3;
+sum+=free*stop*c;free*=1.-stop;if(free<.01)break;}
+color=vec4(sum,1.-free);}`;
 export const toneFragment = `uniform vec3 tone;out vec4 color;void main(){color=vec4(tone,1);}`;
 
 /**

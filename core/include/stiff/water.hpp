@@ -43,6 +43,8 @@ class Water {
     for (decltype(sizeof(0)) i = 0; i < sizeof(Water); i++) byte[i] = 0;
     new (static_cast<void*>(this), Anew{}) Water;
     count = boiled = frozen = drained = 0;
+    vapoured = 0; puffs = 0;
+    for (real& d : dry_) d = 0;
     owing = 0;
     jet = Jet{};
     airTemperature = 293; airTouch = 10;
@@ -85,6 +87,33 @@ class Water {
           add(Vec3{x, y, z} + Vec3{chance() - real(0.5), chance() - real(0.5), chance() - real(0.5)} * (s * real(0.5)), {}, temperature);
   }
 
+  // Steam for the air: where it has come up and how much, kg.
+  struct Puff { Vec3 x; real kg; } puff[256];
+  int puffs = 0;
+  void puffed(Vec3 x, real kg) { if (puffs < 256) puff[puffs++] = {x, kg}; else puff[puffs - 1].kg += kg; }
+  // Is this place under water, and how warm is it there?
+  bool fills(Vec3 x, real& t) const {
+    if (!n[0] || !count) return false;
+    const int e = cellOf(x);
+    if (crowd[e] < real(0.45) * perCell || amount[e] <= 0) return false;
+    t = warmth[e];
+    return true;
+  }
+  // Vapour taken from the surface: it leaves as mass and takes its heat along.
+  void lose(Vec3 x, real kg) { dry_[cellOf(x)] += kg; }
+  void dry() {
+    const real one = volumeOfDrop() * density;
+    for (int i = 0; i < count; i++) {
+      Drop& d = drop[i];
+      const int e = cellOf(d.x);
+      if (dry_[e] <= 0 || amount[e] <= 0) continue;
+      const real gone = min(dry_[e] * d.share / amount[e], max(d.share - real(0.004), 0) * one * real(0.2));
+      d.temperature -= gone * steamHeat / (d.share * one * heatCapacity);
+      d.share -= gone / one; vapoured += gone / one;
+    }
+    for (int e = 0; e < maxCells; e++) dry_[e] = 0;
+  }
+  real vapoured = 0;  // in whole drops: gone without boiling
   void step(World& w, real dt, real heatPace) {
     if (!n[0]) return;
     // Without water only heat is left to follow, and it is slow.
@@ -95,6 +124,7 @@ class Water {
     if (asleep && !disturbed(w)) {
       if (waited < real(0.05)) { idle = waited; return; }  // only heat goes on, seldom
       drawBodies(w);
+      dry();
       heat(w, (waited + unheated) * heatPace);
       unheated = 0;
       return;
@@ -116,6 +146,7 @@ class Water {
     unheated += waited;
     // Heat is slower than motion: through a cell of ice it goes for minutes, so a quarter of a second at once is exact enough.
     if ((turn % 3 && count) || unheated * heatPace < real(0.25)) return;
+    dry();
     heat(w, unheated * heatPace);
     unheated = 0;
   }
@@ -1156,7 +1187,7 @@ class Water {
       d.temperature += change;
       if (d.temperature > boiling) d.hidden += (d.temperature - boiling) * heatCapacity, d.temperature = boiling;
       if (d.temperature < freezing) d.hidden += (d.temperature - freezing) * heatCapacity, d.temperature = freezing;
-      if (d.hidden > steamHeat) { boiled += d.share; d = drop[--count]; continue; }
+      if (d.hidden > steamHeat) { puffed(d.x, d.share * volumeOfDrop() * density); boiled += d.share; d = drop[--count]; continue; }
       i++;
     }
     for (int i = 0; i < melts; i++) if (!add(melt_[i].x, melt_[i].v, freezing, real(0.125))) owing += volumeOfDrop() / 8;
@@ -1671,6 +1702,7 @@ class Water {
   real distance[maxCells], cover[3][maxCells], speed[3][maxCells], before[3][maxCells], weight[3][maxCells], ease[3][maxCells];
   real gives[3][maxCells];  // how readily the part taken by a body yields to pressure, against water
   real gape[3][maxCells], moved_[3][maxCells];  // share of a face that immovable things leave to water, and what they carry through it themselves
+  real dry_[maxCells];
   real crowd[maxCells], excess[maxCells], pressure[maxCells], warmth[maxCells], amount[maxCells], gain[maxCells];
   bool thin_[maxCells];
   real sheetOf[maxCells], topOf[maxCells]; int wait_[maxCells];  // height of water in cells it only covers thinly

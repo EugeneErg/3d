@@ -694,3 +694,19 @@ TEST(moon, "in space a cloud of sand gathers into a moon that keeps its orbit, a
   near("sand, kg", sand(), was, 0.005);
   holds("the moon keeps between, m", near_ > 0.6f && far < 1.3f, far);
 }
+
+TEST(perforated, "a sheet shot through from corner to corner falls into two, and the loose part lies on the floor") {
+  Bench b({1, 1, 1});
+  const int t = b.world->addStuff(steel()), f = b.world->addStuff(iron());
+  b.world->addSheet(f, {0.5f, 0.3f, 0.5f}, {0.13f, 0.22f, 0.0005f}, true);
+  for (int k = 0; k < 30; k++) {
+    const float q = (k + 0.5f) / 15 - 1;
+    const int i = b.world->addBall(t, {0.5f + q * 0.135f, 0.3f + q * 0.225f, 0.7f}, 0.01f, {0, 0, -400});
+    b.run(1 / 60.0);
+    b.world->remove(i);
+  }
+  holds("parts", b.world->sheets == 2, b.world->sheets);
+  b.run(4);
+  const auto& part = b.world->body[b.world->sheet[1].body];
+  holds("height of the loose part, m", !part.fixed && part.x.y > 0 && part.x.y < 0.04f, part.x.y);
+}

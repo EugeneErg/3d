@@ -51,7 +51,7 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "floorSky" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "gas" | "floorSky" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
   private readonly cornerBuffer: WebGLBuffer;
   private readonly silverBuffer: WebGLBuffer;
   private readonly roundBuffer: WebGLBuffer;
@@ -63,6 +63,8 @@ export class StiffRenderer {
   private readonly shadow: DepthMap;
   /** Heights of the scene seen from above and from below: between them there is matter that hides the sky. */
   private readonly floorSky: Target;
+  private readonly gas: WebGLTexture;
+  private gasNumber = 0;
   private readonly above: DepthMap;
   private readonly below: DepthMap;
   private picture: Picture | null = null;
@@ -90,7 +92,7 @@ export class StiffRenderer {
       solid: make(shader.solidVertex, shader.solidFragment), clearShadow: make(shader.solidVertex, shader.clearShadowFragment),
       clearFront: make(shader.solidVertex, shader.clearFrontFragment), clearBack: make(shader.solidVertex, shader.clearBackFragment), clear: make(shader.solidVertex, shader.clearFragment), crumb: make(shader.crumbVertex, shader.solidFragment),
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
-      floorSky: make(shader.screenVertex, shader.floorSkyFragment), ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
+      gas: make(shader.screenVertex, shader.gasFragment), floorSky: make(shader.screenVertex, shader.floorSkyFragment), ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
       drops: make(shader.screenVertex, shader.dropsFragment), mark: make(shader.solidVertex, shader.markFragment), tone: make(shader.screenVertex, shader.toneFragment),
       windowGround: make(shader.windowVertex, shader.windowGroundFragment), windowPane: make(shader.windowVertex, shader.windowPaneFragment), floor: make(shader.floorVertex, shader.floorFragment),
       solidDepth: make(shader.solidVertex, shader.depthFragment), crumbDepth: make(shader.crumbVertex, shader.depthFragment),
@@ -106,6 +108,7 @@ export class StiffRenderer {
     this.iceNames = gl.createBuffer()!;
     this.poses = gl.createTexture()!;
     this.solids = gl.createTexture()!;
+    this.gas = gl.createTexture()!;
     this.shadow = this.depthMap(shadowSize);
     this.above = this.depthMap(reliefSize);
     this.below = this.depthMap(reliefSize);
@@ -450,8 +453,34 @@ export class StiffRenderer {
       gl.disable(gl.STENCIL_TEST);
     }
     transparent();
-
     this.drops(shapes, setup);
+    const gas = shapes.air?.(lamp ? sunEye : sun, lamp);
+    if (gas) {
+      forget();
+      setup(programs.gas, null);
+      this.bind(programs.gas, "depthMap", 2, picture.depth);
+      gl.activeTexture(gl.TEXTURE10);
+      gl.bindTexture(gl.TEXTURE_3D, this.gas);
+      if (gas.number !== this.gasNumber) {
+        this.gasNumber = gas.number;
+        gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, ...gas.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, gas.cells);
+        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR);
+        for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+      }
+      gl.uniform1i(programs.gas.at("gas"), 10);
+      gl.uniform3f(programs.gas.at("block"), gas.size[0] * gas.cell, gas.size[1] * gas.cell, gas.size[2] * gas.cell);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      blend(true);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      blend(false);
+      gl.depthMask(true);
+      gl.enable(gl.DEPTH_TEST);
+      gl.activeTexture(gl.TEXTURE10);
+      gl.bindTexture(gl.TEXTURE_3D, null);
+      forget();
+    }
   }
 
   private send(skin: { readonly buffer: WebGLBuffer; number: number }, shape: Skin | undefined): void {

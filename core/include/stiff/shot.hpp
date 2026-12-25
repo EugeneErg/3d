@@ -76,6 +76,52 @@ inline void World::slabs(Sheet& s) {
   b.calm = 0;
 }
 
+// Holes in a row cut a sheet in two: what no longer hangs on the largest part goes its own way.
+inline void World::fallApart(int k) {
+  static short group[Sheet::maxTris];
+  const int many = sheet[k].groups(group);
+  if (many < 2) return;
+  static real area[Sheet::maxTris];
+  for (int g = 0; g < many; g++) area[g] = 0;
+  for (int t = 0; t < sheet[k].tris; t++) area[group[t]] += sheet[k].area(t);
+  int largest = 0;
+  for (int g = 1; g < many; g++) if (area[g] > area[largest]) largest = g;
+  const Sheet whole = sheet[k];
+  const Body was = body[whole.body];
+  for (int g = 0; g < many; g++) {
+    if (g == largest) continue;
+    const real volume = area[g] * 2 * whole.half;
+    const int i = area[g] > real(4e-4) && sheets < maxSheets ? newBody() : -1;
+    if (i < 0) {  // a scrap
+      Vec3 at;
+      real sum = 0;
+      for (int t = 0; t < whole.tris; t++) if (group[t] == g) at += whole.at(whole.tri[t].a), sum += 1;
+      const Vec3 where = was.x + was.q.matrix() * (at * (1 / sum));
+      const int b = addBall(was.stuff, where, real(0.62035) * exp(log(volume) / 3), was.at(where - was.x));
+      if (b >= 0) body[b].temperature = was.temperature, body[b].angular = true;
+      continue;
+    }
+    Sheet& s = sheet[sheets];
+    s = whole;
+    s.tris = 0;
+    for (int t = 0; t < whole.tris; t++) if (group[t] == g) { s.tri[s.tris] = whole.tri[t]; s.tri[s.tris++].piece = -1; }
+    s.tidy();
+    s.body = i;
+    body[i] = was;
+    body[i].fixed = false;
+    body[i].piece = -1;
+    body[i].sheet = sheets++;
+    slabs(s);
+  }
+  Sheet& s = sheet[k];
+  int left = 0;
+  for (int t = 0; t < s.tris; t++) if (group[t] == largest) s.tri[left++] = s.tri[t];
+  s.tris = left;
+  s.tidy();
+  slabs(s);
+  broken++;
+}
+
 // --- cutting a shape out of matter ------------------------------------------------------------------------------------
 // Takes a convex shape, given by planes in the frame of the body, out of all its pieces. Returns the volume taken.
 inline real World::carve(int i, const Vec3* normal, const real* distance, int planes) {
@@ -390,11 +436,12 @@ inline void World::dent(int i, int j, Vec3& x) {
   }
   if (d.torn) {
     s.punch(y.x, y.y, b.radius * real(1.05));
+    s.tidy();
     spray(o.stuff, x + across * (2 * b.radius), across, max(d.speed, 1) * real(0.5), real(3.14159) * b.radius * b.radius * 2 * s.half, o.temperature + 100, b.v * real(0.4));
     x += across * (2 * b.radius + d.deep(0) + 2 * s.half);
   } else x += across * (d.deep(0) - real(0.0005));
   slabs(s);
-  o.radius += 0;
+  if (d.torn) fallApart(o.sheet);
 }
 
 // A ball meets a body with depth.

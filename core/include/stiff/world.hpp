@@ -14,7 +14,7 @@ namespace stiff {
 class World {
  public:
   static constexpr int floatCalm = 20;  // a floating body never falls asleep: water moves it
-  static constexpr int maxBodies = 26000, maxPieces = 4000, maxBonds = 9000, maxSheets = 6, maxContacts = 120000, maxStuff = 16, maxRods = 24;
+  static constexpr int maxBodies = 26000, maxPieces = 6000, maxBonds = 12000, maxSheets = 24, maxContacts = 120000, maxStuff = 16, maxRods = 24;
 
   Vec3 size;
   bool walls = true;
@@ -411,6 +411,7 @@ class World {
   void gather(real dt);
   void mantleContacts(real dt);
   void slabs(Sheet& s);
+  void fallApart(int k);
   real carve(int i, const Vec3* normal, const real* distance, int planes);
   real drill(int i, Vec3 from, Vec3 way, real radius, real deep, real end);
   void unlink(int p);
@@ -495,7 +496,14 @@ class World {
   Point point[maxPoints];
   int points = 0;
   void offer(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
-    if (points < maxPoints) point[points++] = {feature, at, normal, gap, memory.find(a, b, feature) >= 0, false};
+    int to = points;
+    if (points < maxPoints) points++;
+    else {  // full: the least pressed one gives way, or a sheet of a thousand corners would sink with those that found no room
+      to = 0;
+      for (int i = 1; i < points; i++) if (point[i].gap > point[to].gap) to = i;
+      if (point[to].gap <= gap) return;
+    }
+    point[to] = {feature, at, normal, gap, memory.find(a, b, feature) >= 0, false};
   }
   void choose(int a, int b, int most) {
     if (points <= most) { for (int i = 0; i < points; i++) touch(a, b, point[i].feature, point[i].at, point[i].normal, point[i].gap); points = 0; return; }
@@ -749,6 +757,17 @@ class World {
               const real g = d + dot(n, x);
               if (g < m) offer(i, -1, k * 8 + a * 2 + side, b.x + x - n * g, n, g);
             }
+          }
+          if (b.sheet >= 0) {  // each corner of the net once, not once for every slab that shares it
+            const Sheet& s = sheet[b.sheet];
+            const real thick = abs(dot(n, r * s.frame.column[2])) * s.half;
+            for (int k = 0; k < s.nodes; k++) {
+              const Vec3 x = r * s.at(k);
+              const real g = d + dot(n, x) - thick;
+              if (g < m) offer(i, -1, k * 8 + a * 2 + side, b.x + x - n * (g + thick), n, g);
+            }
+            choose(i, -1, 8);
+            continue;
           }
           for (int p = b.piece; p >= 0; p = piece[p].next) {
             const Polyhedron& s = piece[p].shape;
@@ -1014,7 +1033,7 @@ class World {
         Vec3 cs = b.x + rb * piece[s].centre;
         if (length(cp - cs) > piece[p].radius + piece[s].radius + m) continue;
         const bool first = i < j;
-        const int base = int((first ? unsigned(p) * 4096u + unsigned(s) : unsigned(s) * 4096u + unsigned(p)) << 8);
+        const int base = int((first ? unsigned(p) * 6007u + unsigned(s) : unsigned(s) * 6007u + unsigned(p)) << 8);
         auto place = [&](int feature, Vec3 x, Vec3 n, real gap) { offer(first ? i : j, first ? j : i, base ^ feature * 7919, x, n, gap); };
 const Vec3 u = a.v - b.v;
         if (length(u) * frame > real(0.01)) {  // seen at the moment they meet, and from there told back to now
