@@ -622,3 +622,43 @@ TEST(shots, "a bullet makes a hole in iron and wood, and a pit in granite") {
   b.run(6);
   holds("fastest after 6 s, m/s", b.fastest() < 1, b.fastest());
 }
+
+TEST(hollow, "a ball in a hollow of ice swings less and less and stops") {
+  Bench b({1, 1, 1});
+  Stuff cold = ice();
+  cold.tensile = 1e30f;
+  Stuff heavy = steel();
+  heavy.rolling = 0.012f;
+  const int s = b.world->addStuff(cold), t = b.world->addStuff(heavy);
+  const int block = b.world->addIce(s, {0.5f, 0.2f, 0.5f}, {0.4f, 0.15f, 0.3f}, 0.012f, -10, true);
+  auto& l = b.world->frozen.lump[b.world->body[block].lump];
+  for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) for (int i = 0; i < l.n[0]; i++) {
+    float& f = b.world->frozen.fill[l.at(i, j, k)];
+    f = std::min(f, std::clamp((stiff::length(l.middle(i, j, k) - Vec3{0, 0.25f, 0}) - 0.12f) / l.h + 0.5f, 0.f, 1.f));
+  }
+  l.changed = true;
+  b.world->weigh(block);
+  const int ball = b.world->addBall(t, {0.53f, 0.45f, 0.5f}, 0.06f, {});
+  auto swing = [&](double time) { float lo = 9, hi = -9; for (double u = 0; u < time; u += 1 / 60.0) { b.run(1 / 60.0); lo = std::min(lo, b.world->body[ball].x.x); hi = std::max(hi, b.world->body[ball].x.x); } return hi - lo; };
+  const float first = swing(3), later = swing(3);
+  holds("swing in the next 3 s, share of the first", later < 0.7f * first, later / first);
+  b.run(8);
+  holds("speed after 14 s, m/s", stiff::length(b.world->body[ball].v) < 0.01f, stiff::length(b.world->body[ball].v));
+}
+
+TEST(harder, "a harder blow breaks ice into more pieces") {
+  int was = 1;
+  for (float v : {1.f, 10.f}) {
+    Bench b({1, 0.9f, 0.8f});
+    const int s = b.world->addStuff(ice()), t = b.world->addStuff(steel());
+    b.world->addBox(t, {0.18f, 0.1f, 0.4f}, {0.07f, 0.1f, 0.25f}, {}, true);
+    b.world->addBox(t, {0.82f, 0.1f, 0.4f}, {0.07f, 0.1f, 0.25f}, {}, true);
+    b.world->addIce(s, {0.5f, 0.255f, 0.4f}, {0.34f, 0.055f, 0.24f}, 0.01f, -30, false);
+    b.world->addBall(t, {0.5f, 0.4f, 0.4f}, 0.08f, {0, -v, 0});
+    b.run(0.1);
+    int lumps = 0;
+    for (int i = 0; i < b.world->bodies; i++) lumps += b.world->body[i].alive && b.world->body[i].lump >= 0;
+    holds("pieces", v < 2 ? lumps <= 8 : lumps > was, lumps);
+    was = lumps;
+  }
+}

@@ -465,6 +465,7 @@ inline void World::strike(int i, int j, Vec3& x, real deep) {
   if (brittle && body[j].alive) {
     target = j; targetContact = 0; hit = back(r, x - body[j].x) + dir * min(deep, a) * real(0.5);
     felt = 1;
+    rush = speed; tip = a;
     feel[0] = {hit, dir * force};
     if (o.lump >= 0) {
       if (through || goes > a || crack_ > real(0.03)) breakIce(j);

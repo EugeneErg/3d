@@ -880,6 +880,42 @@ class World {
     }
     return false;
   }
+  // How far a ball is from ice and which way is out, in the frame of the ice.
+  bool iceField(const Lump& l, Vec3 x, real radius, real m, real& nearest, Vec3& out) const {
+    const real reach = radius + m + l.h;
+    int lo[3], hi[3];
+    for (int k = 0; k < 3; k++) {
+      lo[k] = int(max((x[k] - reach - l.corner[k]) / l.h, 0));
+      hi[k] = int(min((x[k] + reach - l.corner[k]) / l.h, real(l.n[k] - 1)));
+      if (x[k] + reach < l.corner[k] || lo[k] > hi[k]) return false;
+    }
+    // The distance is a soft minimum over cells, and the direction is exactly its slope. When the two did not agree (the nearest cell
+    // for one, a mean over cells for the other), the ice drove a ball in a hollow to and fro for ever.
+    const real edge = l.h * real(0.12);
+    out = {};
+    nearest = 1e30f;
+    real whole = 0;
+    for (int pass = 0; pass < 2; pass++) {
+      if (pass && nearest - radius > m + 8 * edge) return false;
+      for (int p = lo[2]; p <= hi[2]; p++) for (int q = lo[1]; q <= hi[1]; q++) for (int s = lo[0]; s <= hi[0]; s++) {
+        const real f = frozen.soft[l.at(s, q, p)];
+        if (f < real(0.25)) continue;
+        const Vec3 d = x - l.middle(s, q, p);
+        const real far = length(d), away = far - (f - real(0.5)) * l.h * 2;
+        if (!pass) { nearest = min(nearest, away); continue; }
+        if (away > nearest + 10 * edge) continue;
+        const real part = exp((nearest - away) / edge);
+        whole += part; out += d * (part / (far + real(1e-6)));
+      }
+    }
+    if (whole <= 0) return false;
+    // on a flat face about 2 pi R edge / h^2 cells take part; that much is not depth
+    nearest -= edge * log(whole / max(real(6.2832) * radius * edge / (l.h * l.h), 1));
+    nearest -= radius;
+    if (nearest > m || length(out) < real(1e-6)) return false;
+    out = Polyhedron::unit(out);
+    return true;
+  }
   // The cell of ice nearest to a ball holds it; the direction is the mean over all cells it presses on.
   void ballIce(int i, int j, const Mat3& r, real dt) {
     const Body &a = body[i], &b = body[j];
@@ -902,27 +938,11 @@ class World {
       }
       if (!met) return;
     }
-    const real reach = a.radius + m + l.h;
-    int lo[3], hi[3];
-    for (int k = 0; k < 3; k++) {
-      lo[k] = int(max((x[k] - reach - l.corner[k]) / l.h, 0));
-      hi[k] = int(min((x[k] + reach - l.corner[k]) / l.h, real(l.n[k] - 1)));
-      if (x[k] + reach < l.corner[k] || lo[k] > hi[k]) return;
-    }
     Vec3 out;
-    real nearest = 1e30f;
-    for (int p = lo[2]; p <= hi[2]; p++) for (int q = lo[1]; q <= hi[1]; q++) for (int s = lo[0]; s <= hi[0]; s++) {
-      const real f = frozen.soft[l.at(s, q, p)];
-      if (f < real(0.25)) continue;
-      const Vec3 d = x - l.middle(s, q, p);
-      const real away = length(d) - (f - real(0.5)) * l.h * 2 * (f < 1 ? real(1) : real(1));
-      nearest = min(nearest, away);
-      const real press_ = a.radius + m - away;
-      if (press_ > 0) out += d * (press_ / (length(d) + real(1e-6)));
-    }
-    if (nearest - a.radius > m || length(out) < real(1e-6)) return;
+    real nearest;
+    if (!iceField(l, x, a.radius, m, nearest, out)) return;
     const Vec3 n = r * Polyhedron::unit(out);
-    touch(i, j, 0, a.x - n * a.radius, n, max(nearest - a.radius, -real(0.03)) + max(-dot(u, Polyhedron::unit(out)) * ahead, 0));
+    touch(i, j, 0, a.x - n * a.radius, n, max(nearest, -real(0.03)) + max(-dot(u, Polyhedron::unit(out)) * ahead, 0));
   }
 
   void lumpContacts(real dt) {
@@ -1072,6 +1092,22 @@ const Vec3 u = a.v - b.v;
         b.v += outer;
         b.w += b.twist * (1 / real(substeps));
         b.support = b.support - outer;
+      }
+      // A ball rolling in a hollow of ice turns with it at every small step: with one slope for a whole frame it was lifted a little too
+      // high each time and swung for ever.
+      for (int k = 0; k < contacts; k++) {
+        Contact& c = contact[k];
+        if (c.b < 0 || body[c.b].lump < 0 || !body[c.a].ball || body[c.a].radius < real(0.02)) continue;
+        const Body &a = body[c.a], &b = body[c.b];
+        const real run = length(a.v - b.v) * dt;
+        if (a.asleep() || run > a.radius * real(0.5) || run < real(0.0002)) continue;
+        const Mat3 r = b.q.matrix();
+        real gap;
+        Vec3 out;
+        if (!iceField(frozen.lump[b.lump], back(r, a.x - b.x), a.radius, real(0.02), gap, out)) continue;
+        c.normal = r * out; c.gap = max(gap, -real(0.03));
+        c.ra = c.normal * -a.radius; c.rb = a.x + c.ra - b.x;
+        c.tangentPush = c.tangentPush - c.normal * dot(c.tangentPush, c.normal);
       }
       solver.warmStart();
       solver.solve(false);
@@ -1321,6 +1357,16 @@ const Vec3 u = a.v - b.v;
     const real q = real(0.05) * force / stuff[s].toughness;
     return q > real(1e-9) ? exp(log(q) * real(0.6667)) : real(0);
   }
+  // The size of pieces at a distance from a blow (Grady 1982): matter stretched faster has less time to let one crack take the strain
+  // off its neighbours, so s = (sqrt(24) K / (density c rate))^(2/3). Near the tip the rate is speed / size of the tip, and falls
+  // with the square of the distance (an estimate).
+  real rush = 1, tip = real(0.05);  // of the blow being looked at
+  real splinter(real far, int s) const {
+    const Stuff& m = stuff[s];
+    if (m.toughness > real(1e29)) return 0;
+    const real near = tip / (tip + far), rate = rush / (2 * tip) * near * near;
+    return exp(log(real(4.9) * m.toughness / (sqrt(m.density * m.young) * rate)) * real(0.6667));
+  }
   // A soft brittle body is crushed where it is struck, and that bounds the force: the energy of the blow E goes into a dent of
   // volume E / p under a tip of radius R, and p times its area is 2 sqrt(pi R p E). Without this every small splinter of ice
   // struck the floor like steel and broke again and again.
@@ -1379,6 +1425,9 @@ const Vec3 u = a.v - b.v;
     }
     const Contact& c = contact[targetContact];
     hit = back(r, c.a == target ? c.ra : c.rb);
+    const int by = c.a == target ? c.b : c.a;
+    rush = c.approach;
+    tip = by >= 0 && body[by].ball ? body[by].radius : real(0.05);
     return true;
   }
   Quat quatOf(int i) const { return kept[i].q; }
@@ -1407,7 +1456,7 @@ const Vec3 u = a.v - b.v;
     static int link[most][most];
     const Lump l = frozen.lump[body[i].lump];
     int seeds = 0;
-    const real room = 2 * body[i].radius;
+    const real room = 2 * body[i].radius, largest = real(0.9) * body[i].radius;
     for (int k = 0; k < 6000 && seeds < most; k++) {
       const real u = uniform(), radius = room * u * u;
       Vec3 d = {uniform() * 2 - 1, uniform() * 2 - 1, uniform() * 2 - 1};
@@ -1415,7 +1464,7 @@ const Vec3 u = a.v - b.v;
       if (s > 1 || s < real(0.05)) continue;
       d = hit + d * (radius / s);
       bool good = frozen.full(l, d) > real(0.6);
-      for (int o = 0; o < seeds && good; o++) good = length(seed[o] - d) > l.h * 2 + real(0.12) * length(d - hit);
+      for (int o = 0; o < seeds && good; o++) good = length(seed[o] - d) > max(l.h * 2 + real(0.12) * length(d - hit), min(splinter(length(d - hit), body[i].stuff), largest));
       if (good) seed[seeds++] = d;
     }
     if (seeds < 2) { body[i].borne = contact[targetContact].total; return; }
