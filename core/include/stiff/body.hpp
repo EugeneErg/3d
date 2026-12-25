@@ -56,6 +56,7 @@ struct Body {
   int stuff = 0, piece = -1;  // first piece of a lump
   int rod = -1;        // a bar that can bend
   int sheet = -1;      // thin metal that can be dented
+  int mantle = -1;     // loose matter lying around this ball
   bool flown = false;  // its way in this step is known already
   int lump = -1;       // ice made of small cells
   int calm = 0;        // frames without motion

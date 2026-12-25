@@ -32,6 +32,44 @@ EXPORT int open(float x, float y, float z, float waterCell, float pace) {
   return waterCell > 0 ? water.open(world.size, waterCell) : 1;
 }
 EXPORT int addMass(float x, float y, float z, float gm) { return world.gravity.add({x, y, z}, gm); }
+EXPORT void setAttraction(float g) { world.attraction = g; }
+// Heaps around bodies: corners in the frame of the core, places and normals; ten numbers for each heap as for lumps of ice.
+static Dune::Corner mantleCorner[World::maxMantles * 6 * Mantle::N * Mantle::N * 6];
+static float mantleBlock[World::maxMantles * 10];
+static int mantlePicture_ = 1000000, mantleKey = -1;
+EXPORT int drawMantles() {
+  int blocks = 0, key = 0;
+  for (int m = 0; m < World::maxMantles; m++) key = key * 31 + (world.mantle[m].body < 0 ? 0 : world.mantle[m].number + 1);
+  const bool fresh = key != mantleKey;
+  if (fresh) mantleKey = key, mantlePicture_++;
+  constexpr int N = Mantle::N, each = 6 * N * N * 6;
+  static Vec3 lean[Mantle::tips], spot[Mantle::tips];
+  for (int m = 0; m < World::maxMantles; m++) {
+    const Mantle& o = world.mantle[m];
+    if (o.body < 0) continue;
+    const Body& b = world.body[o.body];
+    const float data[10] = {float(m * each), float(each), b.x.x, b.x.y, b.x.z, b.q.w, b.q.x, b.q.y, b.q.z, float(o.stuff)};
+    for (int k = 0; k < 10; k++) mantleBlock[blocks * 10 + k] = data[k];
+    blocks++;
+    if (!fresh) continue;
+    for (int f = 0; f < 6; f++) for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+      const int t = f * (N + 1) * (N + 1) + i + (N + 1) * j;
+      const Vec3 way = Mantle::place(f, float(i), float(j));
+      spot[t] = way * (o.tip[t] - (o.tip[t] < o.core + 0.0008f ? 0.002f : 0.f));  // where there is no sand the core itself is seen
+      lean[t] = o.normal(way);
+    }
+    int c = m * each;
+    for (int f = 0; f < 6; f++) for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+      const int t = f * (N + 1) * (N + 1) + i + (N + 1) * j, order[6] = {t, t + 1, t + N + 1, t + 1, t + N + 2, t + N + 1};
+      for (int k : order) mantleCorner[c++] = {spot[k], lean[k]};
+    }
+  }
+  return blocks;
+}
+EXPORT const Dune::Corner* mantleCorners() { return mantleCorner; }
+EXPORT int mantleTotal() { return World::maxMantles * 6 * Mantle::N * Mantle::N * 6; }
+EXPORT const float* mantleBlocks() { return mantleBlock; }
+EXPORT int mantlePicture() { return mantlePicture_; }
 EXPORT float* stuffDraft() { return &draft.density; }
 EXPORT int stuffFields() { return sizeof(Stuff) / sizeof(real); }
 EXPORT int addStuff() { return world.addStuff(draft); }
@@ -103,7 +141,7 @@ EXPORT int addBall(int s, float x, float y, float z, float r, float vx, float vy
   if (i >= 0) world.body[i].temperature = t;
   return i;
 }
-EXPORT int addGrains(int s, float x, float y, float z, float hx, float hy, float hz, float r) { return world.addGrains(s, {x, y, z}, {hx, hy, hz}, r); }
+EXPORT int addGrains(int s, float x, float y, float z, float hx, float hy, float hz, float r, float apart, float vx, float vy, float vz) { return world.addGrains(s, {x, y, z}, {hx, hy, hz}, r, apart, {vx, vy, vz}); }
 EXPORT void fillWater(float x, float y, float z, float hx, float hy, float hz, float t) { water.fill({x - hx, y - hy, z - hz}, {x + hx, y + hy, z + hz}, t); }
 
 EXPORT float advance(float time, int maxSteps) {

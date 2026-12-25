@@ -30,6 +30,8 @@ export interface StiffScene extends AnyScene {
   readonly drain?: boolean;
   /** No floor, no walls, no air and no light but the sun's. */
   readonly space?: boolean;
+  /** The constant of gravity between all bodies, m3 / (kg s2). In life 6.7e-11: on a table it cannot be seen. */
+  readonly attraction?: number;
   /** The jet stops when there is so much water, litres. */
   readonly mostWater?: number;
   readonly tools?: readonly Tool[];
@@ -181,16 +183,16 @@ export const scenes = {
   },
   // Down is wherever the mass is. Around it: a ring of balls on circular orbits, v = sqrt(GM / r), and matter at rest that falls.
   space: {
-    kind: "stiff", title: "Космос", planets: [{ centre: [1, 0.8, 0.8], pull: 0.12 }], heatPace: 1, vessel: [2, 1.6, 1.6], space: true,
-    hint: "Ни пола, ни воздуха: одна масса в центре. Песок и камни падают к ней со всех сторон, шарики летят по орбитам. Масса взята огромной, чтобы не ждать часами.",
+    kind: "stiff", title: "Космос", planets: [{ centre: [1, 0.8, 0.8], pull: 0.12 }], heatPace: 1, vessel: [2, 1.6, 1.6], space: true, attraction: 1.35e-3,
+    hint: "Ни пола, ни воздуха. Всё притягивает всё: одно облако песка падает на планету, другое на орбите стягивается в луну. Притяжение усилено в 20 миллионов раз, чтобы не ждать годами.",
     bodies: [
       { stuff: granite, shape: { kind: "ball", radius: 0.2 }, centre: [1, 0.8, 0.8], fixed: true },
       ...Array.from({ length: 12 }, (_, i): StiffBody => {
-        const a = (i / 12) * Math.PI * 2, r = 0.62 + 0.05 * (i % 3), v = Math.sqrt(0.12 / r);
+        const a = (i / 12) * Math.PI * 2, r = 0.4 + 0.05 * (i % 3), v = Math.sqrt(0.12 / r);
         return { stuff: rigidSteel, shape: { kind: "ball", radius: 0.022 }, centre: [1 + r * Math.cos(a), 0.8, 0.8 + r * Math.sin(a)], velocity: [-v * Math.sin(a), 0, v * Math.cos(a)] };
       }),
-      { stuff: sand, shape: { kind: "grains", half: [0.13, 0.13, 0.13], radius: 0.011 }, centre: [1, 1.32, 0.8] },
-      { stuff: sand, shape: { kind: "grains", half: [0.1, 0.1, 0.1], radius: 0.011 }, centre: [1.05, 0.33, 0.75] },
+      { stuff: sand, shape: { kind: "grains", half: [0.18, 0.18, 0.18], radius: 0.011, apart: 1.5 }, centre: [1, 1.4, 0.8] },
+      { stuff: sand, shape: { kind: "grains", half: [0.16, 0.16, 0.16], radius: 0.011, apart: 1.25 }, centre: [1, -0.05, 0.8], velocity: [0.4, 0, 0] },
       { stuff: ice, shape: { kind: "box", half: [0.06, 0.04, 0.05] }, centre: [0.62, 1.1, 0.8] },
       { stuff: granite, shape: { kind: "box", half: [0.05, 0.05, 0.05] }, centre: [1.4, 1.1, 0.9] },
       { stuff: wood, shape: { kind: "box", half: [0.09, 0.02, 0.03] }, centre: [1.3, 0.45, 0.6] },

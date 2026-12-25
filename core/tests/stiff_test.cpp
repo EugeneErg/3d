@@ -662,3 +662,35 @@ TEST(harder, "a harder blow breaks ice into more pieces") {
     was = lumps;
   }
 }
+
+TEST(moon, "in space a cloud of sand gathers into a moon that keeps its orbit, and sand covers a planet") {
+  Bench b({2, 1.6f, 1.6f});
+  auto& w = *b.world;
+  w.walls = false;
+  w.gravity.clear();
+  w.gravity.add({1, 0.8f, 0.8f}, 0.12f);
+  w.attraction = 1.35e-3f;
+  Stuff dust = granite();
+  dust.friction = 0.6f; dust.rolling = 0.2f; dust.bounce = 0.05f; dust.tensile = 1e30f;
+  const int g = w.addStuff(granite()), s = w.addStuff(dust);
+  w.hold(w.addBall(g, {1, 0.8f, 0.8f}, 0.2f, {}));
+  w.addGrains(s, {1, 1.4f, 0.8f}, {0.18f, 0.18f, 0.18f}, 0.011f, 1.5f);
+  w.addGrains(s, {1, -0.05f, 0.8f}, {0.16f, 0.16f, 0.16f}, 0.011f, 1.25f, {0.4f, 0, 0});
+  auto sand = [&] {
+    double kg = 0;
+    for (const auto& m : w.mantle) if (m.body >= 0) kg += m.volume() * m.density + (w.body[m.body].fixed ? 0 : 2650 * 4.18879 * std::pow(m.core, 3));
+    for (int i = 0; i < w.bodies; i++) if (w.body[i].alive && w.speck_(w.body[i])) kg += 1 / w.body[i].inverseMass;
+    return kg;
+  };
+  const double was = sand();
+  float near_ = 9, far = 0;
+  for (int k = 0; k < 60; k++) {
+    b.run(0.5);
+    for (const auto& m : w.mantle) if (k > 10 && m.body >= 0 && !w.body[m.body].fixed) { const float r = stiff::length(w.body[m.body].x - Vec3{1, 0.8f, 0.8f}); near_ = std::min(near_, r); far = std::max(far, r); }
+  }
+  int heaps = 0;
+  for (const auto& m : w.mantle) heaps += m.body >= 0;
+  holds("heaps: the planet's and the moon", heaps == 2, heaps);
+  near("sand, kg", sand(), was, 0.005);
+  holds("the moon keeps between, m", near_ > 0.6f && far < 1.3f, far);
+}

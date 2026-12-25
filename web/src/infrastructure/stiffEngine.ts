@@ -33,6 +33,12 @@ interface Core {
   solids(): number;
   drawSolids(): number;
   duneCorners(): number;
+  setAttraction(g: number): void;
+  drawMantles(): number;
+  mantleCorners(): number;
+  mantleTotal(): number;
+  mantleBlocks(): number;
+  mantlePicture(): number;
   dunePicture(): number;
   duneStuff(): number;
   addRod(stuff: number, ...rest: number[]): number;
@@ -129,6 +135,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     this.target = scale(scene.vessel, 0.5);
     if (!this.core.open(...scene.vessel, scene.waterCell ?? 0, scene.heatPace)) throw new Error(`Сцена «${scene.title}» не помещается в сетку`);
     this.core.setWalls(Number(!scene.space));
+    this.core.setAttraction(scene.attraction ?? 0);
     this.core.setDrain(Number(scene.drain ?? false));
     this.watery = scene.waterCell !== undefined;
     if (this.watery) this.core.setIce(this.idOf(ice));
@@ -152,7 +159,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       case "rod": return this.core.addRod(stuff, ...centre, ...shape.half, ...velocity, temperature) >= 0;
       case "sheet": return this.core.addSheet(stuff, ...centre, ...shape.half, temperature, Number(body.fixed ?? false)) >= 0;
       case "heap": return this.core.addHeap(stuff, ...centre) > 0;
-      case "grains": return this.core.addGrains(stuff, ...centre, ...shape.half, shape.radius) > 0;
+      case "grains": return this.core.addGrains(stuff, ...centre, ...shape.half, shape.radius, shape.apart ?? 1, ...velocity) > 0;
     }
   }
 
@@ -246,7 +253,16 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     return this.stuffs().some((s) => s.look === "mirror");
   }
   private heap(): NonNullable<Shapes["dune"]> {
-    const { core } = this, count = core.drawDune();
+    const { core } = this, heaps = this.airless ? core.drawMantles() : 0;
+    if (heaps) {
+      const b = new Float32Array(core.memory.buffer, core.mantleBlocks(), heaps * 10);
+      const blocks = Array.from({ length: heaps }, (_, i): Block => {
+        const [first, corners, x, y, z, w, i_, j, k, stuff] = b.subarray(i * 10, i * 10 + 10) as unknown as number[];
+        return { first: first!, count: corners!, at: [x!, y!, z!], turn: [w!, i_!, j!, k!], stuff: stuff! };
+      });
+      return { corners: new Float32Array(core.memory.buffer, core.mantleCorners(), core.mantleTotal() * 6), number: core.mantlePicture(), blocks };
+    }
+    const count = core.drawDune();
     return { corners: new Float32Array(core.memory.buffer, core.duneCorners(), count * 6), number: core.dunePicture(), blocks: count ? [{ first: 0, count, at: [0, 0, 0], turn: [1, 0, 0, 0], stuff: core.duneStuff() }] : [] };
   }
   private blocks(): NonNullable<Shapes["ice"]> {

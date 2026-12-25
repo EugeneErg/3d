@@ -6,6 +6,7 @@
 #include "dune.hpp"
 #include "meet.hpp"
 #include "sheet.hpp"
+#include "mantle.hpp"
 #include "stress.hpp"
 
 namespace stiff {
@@ -31,6 +32,11 @@ class World {
   Sheet sheet[maxSheets];
   int sheets = 0;
   static constexpr real quickest = 40;  // m/s: faster things are followed along their whole way at once
+  static constexpr int maxMantles = 4;
+  Mantle mantle[maxMantles];
+  real bare[maxMantles];  // masses of their cores
+  real attraction = 0;    // the constant of gravity between all bodies; on the ground it is too small to matter
+  int loose = -1, looked = 0;
   Frozen frozen;
   Contact contact[maxContacts];
   int contacts = 0;
@@ -42,6 +48,8 @@ class World {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = sheets = 0;
     dune.close();
+    attraction = 0; loose = -1; looked = 0;
+    for (Mantle& m : mantle) m.body = -1;
     skips = heats = strucks = 0;
     crumbled = 0;
     wind.on = false;
@@ -173,17 +181,22 @@ class World {
   }
 
   // A heap of separate grains, slightly disordered.
-  int addGrains(int material, Vec3 centre, Vec3 half, real radius) {
+  int addGrains(int material, Vec3 centre, Vec3 half, real radius, real apart = 1, Vec3 velocity = {}) {
+    loose = material;
     int added = 0;
-    real d = radius * real(2.02), row = d * real(0.8660254), layer = d * real(0.8164966);
+    real d = radius * real(2.02) * apart, row = d * real(0.8660254), layer = d * real(0.8164966);
     for (int j = 0; (j + real(0.5)) * layer < 2 * half.y; j++)
       for (int k = 0; (k + real(0.5)) * row < 2 * half.z; k++)
         for (int i = 0; (i + real(0.5)) * d < 2 * half.x; i++) {
           real shift = ((k + j) & 1) ? d / 2 : 0;
           Vec3 p = {radius + i * d + shift, radius + j * layer, radius + k * row + ((j & 1) ? row / 3 : 0)};
           if (p.x > 2 * half.x - radius * real(0.9) || p.z > 2 * half.z - radius * real(0.9)) continue;
-          Vec3 jitter = Vec3{uniform(), uniform(), uniform()} * (radius * real(0.02));
-          if (addBall(material, centre - half + p + jitter, radius * (real(0.86) + real(0.14) * uniform()), {}) < 0) return added;
+          if (apart > 1) {  // a cloud is round
+            const Vec3 off = {p.x / half.x - 1, p.y / half.y - 1, p.z / half.z - 1};
+            if (dot(off, off) > 1) continue;
+          }
+          Vec3 jitter = Vec3{uniform(), uniform(), uniform()} * (radius * (real(0.02) + (apart - 1)));
+          if (addBall(material, centre - half + p + jitter, radius * (real(0.86) + real(0.14) * uniform()), velocity) < 0) return added;
           added++;
         }
     return added;
@@ -265,6 +278,7 @@ class World {
     if (dune.here()) loosen_(dt);
     if (still && !wind.on) return;  // nothing moves: there is nothing to compute
     blow(dt);
+    attract(dt);
     shots(dt);
     // Small steps make a heap of thin plates come to rest (Macklin et al. 2019): with 5 they trembled for ever, with 12 never.
     // Where contacts are many, as in a crowd of grains, time does not allow it.
@@ -296,6 +310,7 @@ class World {
     }
     settle(dt);
     if (dune.here()) sift();
+    gather(dt);
   }
 
   // Signed distance from the surface of a piece (free faces only), and the free face it was measured to.
@@ -386,6 +401,15 @@ class World {
   }
 
  private:
+ public:
+  bool speck_(const Body& b) const { return speck(b); }
+ private:
+  bool speck(const Body& b) const;
+  void attract(real dt);
+  int cover(int i, int stuff);
+  void reckon(int m);
+  void gather(real dt);
+  void mantleContacts(real dt);
   void slabs(Sheet& s);
   real carve(int i, const Vec3* normal, const real* distance, int planes);
   real drill(int i, Vec3 from, Vec3 way, real radius, real deep, real end);
@@ -510,6 +534,7 @@ class World {
     contacts = 0;
     vesselContacts(dt);
     duneContacts(dt);
+    mantleContacts(dt);
     sortGrains(dt);
     grainContacts(dt);
     lumpContacts(dt);
@@ -2013,3 +2038,4 @@ inline void World::separate(int i) {
 }  // namespace stiff
 
 #include "shot.hpp"
+#include "cosmos.hpp"
