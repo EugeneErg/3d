@@ -28,7 +28,7 @@ export const water: Optics = { index: 1.33, absorption: [0.34, 0.057, 0.015], ha
 export interface Stuff {
   readonly name: string;
   /** How it is drawn. */
-  readonly look: "rock" | "metal" | "sand" | "wood" | "clear";
+  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope";
   readonly color: Vector;
   readonly density: number;
   /** Young's modulus and tensile strength, Pa. Without the latter it does not break. */
@@ -37,6 +37,8 @@ export interface Stuff {
   readonly friction: number;
   readonly rolling?: number;
   readonly bounce: number;
+  /** Flow of metals, Pa: a part heat does not touch, and a part it helps to overcome, fading with temperature. */
+  readonly yield?: { readonly cold: number; readonly thermal: number; readonly cooling: number; readonly hurry: number };
   readonly optics?: Optics;
   readonly structure?: Structure;
   readonly heatCapacity: number;
@@ -66,6 +68,12 @@ export const steel: Stuff = {
   name: "Сталь", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11,
   friction: 0.4, bounce: 0.35, heatCapacity: 460,
 };
+/** Soft iron after Zerilli and Armstrong (1987), without any lowering of strength. */
+export const iron: Stuff = {
+  name: "Железо", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11, tensile: 6.5e8,
+  yield: { cold: 65e6, thermal: 1033e6, cooling: 0.00698, hurry: 0.0595 },
+  friction: 0.4, bounce: 0.2, heatCapacity: 460, melting: 1800, meltingHeat: 2.5e5,
+};
 export const wood: Stuff = {
   name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10,
   friction: 0.5, bounce: 0.3, heatCapacity: 1700,
@@ -81,7 +89,11 @@ export type StiffShape =
   | { readonly kind: "ball"; readonly radius: number }
   /** A box grown together of crystals of about this size: heat can eat holes in it. */
   | { readonly kind: "crystals"; readonly half: Vector; readonly grain: number }
-  | { readonly kind: "grains"; readonly half: Vector; readonly radius: number };
+  /** A bar that bends when overloaded, along its longer horizontal side. */
+  | { readonly kind: "rod"; readonly half: Vector }
+  | { readonly kind: "grains"; readonly half: Vector; readonly radius: number }
+  /** A cone at rest: `centre` is its top above the floor, `slope` rise over run. */
+  | { readonly kind: "heap"; readonly slope: number; readonly radius: number };
 
 export interface StiffBody {
   readonly stuff: Stuff;

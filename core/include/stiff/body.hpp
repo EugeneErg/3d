@@ -11,6 +11,16 @@ struct Stuff {
   real friction = 0.6f, rolling = 0;
   real bounce = 0.2f;
   real heatCapacity = 1000, melting = 1e9f, meltingHeat = 0;
+  // Flow of metals (Zerilli and Armstrong 1987), Pa: a part heat does not touch, and a part it helps to overcome.
+  real yield = 1e30f, thermalYield = 0, yieldCooling = 0, yieldHurry = 0;
+
+  // Stress at which it flows at this temperature when strained so many times per second.
+  real flow(real temperature, real rate) const {
+    if (yield > real(1e29)) return yield;
+    real soft = temperature <= 293 ? real(1) : clamp(1 - (temperature - 293) / (melting - 293), 0, 1);
+    real hurry = rate > 1 ? min(1, yieldHurry * log(rate)) : real(0);
+    return (yield + thermalYield * exp(-yieldCooling * temperature * (1 - hurry))) * soft;
+  }
 };
 
 struct Quat {
@@ -39,6 +49,7 @@ struct Body {
   real radius = 0;     // of a ball; for a lump, of the sphere around it
   bool ball = false, alive = false, fixed = false;
   int stuff = 0, piece = -1;  // first piece of a lump
+  int rod = -1;        // a bar that can bend
   int calm = 0;        // frames without motion
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;
@@ -57,6 +68,17 @@ struct Piece {
   real melted = 0;      // m3 waiting to become water
   real whole = 0;       // volume before it began to melt
   bool carved = false;  // melting has opened its sides: they must be drawn and washed too
+};
+
+// A long bar: cross-sections one after another, a piece between each two. It bends by turning its sections.
+struct Rod {
+  static constexpr int most = 40;
+  int body = -1, count = 0;  // pieces; sections are one more
+  real half[2] = {0, 0};     // half of the depth (up) and of the breadth (side)
+  Vec3 at[most + 1];
+  Mat3 frame[most + 1];      // columns: along, up, side
+  int piece[most];
+  bool torn[2] = {false, false};
 };
 
 struct Bond {

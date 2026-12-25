@@ -1,7 +1,7 @@
 import type { Substance } from "./substance.ts";
 import type { Pool, StiffBody, Tool } from "./stiff.ts";
-import { granite, ice, sand, steel as rigidSteel, wood } from "./stiff.ts";
-import { hardened, rubber, steel } from "./substance.ts";
+import { granite, ice, iron, sand, steel as rigidSteel, wood } from "./stiff.ts";
+import { rubber } from "./substance.ts";
 import type { Vector } from "./vector.ts";
 
 export type Shape =
@@ -53,10 +53,25 @@ export interface StiffScene extends AnyScene {
   readonly waterCell?: number;
   /** Water leaves through the floor. */
   readonly drain?: boolean;
+  /** No floor, no walls, no air and no light but the sun's. */
+  readonly space?: boolean;
+  /** The jet stops when there is so much water, litres. */
+  readonly mostWater?: number;
   readonly tools?: readonly Tool[];
 }
 
-export type Scene = SoftScene | StiffScene;
+/** A rope between two points that can be dragged. */
+export interface RopeScene extends AnyScene {
+  readonly kind: "rope";
+  readonly from: Vector;
+  readonly to: Vector;
+  readonly length: number;
+  readonly line: number;
+  /** A small planet to try instead of the Earth. */
+  readonly small: Planet & { readonly radius: number };
+}
+
+export type Scene = SoftScene | StiffScene | RopeScene;
 
 const rest: Vector = [0, 0, 0];
 const warm = 293;
@@ -89,13 +104,13 @@ export const scenes = {
     pools: [],
   },
   sand: {
-    kind: "stiff", title: "Песок", ...ground, vessel: [1.5, 1, 0.9],
-    hint: "Каждое зерно считается отдельно. Бросьте в песок шар: он уйдёт внутрь, а зёрна разлетятся.",
-    bodies: [{ stuff: sand, shape: { kind: "grains", half: [0.27, 0.26, 0.45], radius: 0.0165 }, centre: [0.27, 0.262, 0.45] }],
+    kind: "stiff", title: "Песок", ...ground, vessel: [1.3, 0.9, 1.1],
+    hint: "Куча уже лежит под своим углом покоя, считать её не нужно. Бросьте шар: просчитаются только те зёрна, которых он коснётся.",
+    bodies: [{ stuff: sand, shape: { kind: "heap", slope: 0.5, radius: 0.0082 }, centre: [0.65, 0.25, 0.55] }],
     pools: [],
   },
   ice: {
-    kind: "stiff", title: "Лёд", planets: [earth], heatPace: 20, vessel: [1, 0.7, 0.8], waterCell: 0.025, drain: true,
+    kind: "stiff", title: "Лёд", planets: [earth], heatPace: 20, vessel: [0.99, 0.69, 0.81], waterCell: 0.03, mostWater: 130,
     hint: "Ледяная плита, −30°. Включите струю и касайтесь льда, чтобы навести её. Тепло идёт в 20 раз быстрее, чем в жизни.",
     bodies: [
       { stuff: granite, shape: { kind: "box", half: [0.07, 0.1, 0.25] }, centre: [0.18, 0.1, 0.4], temperature: 273, fixed: true },
@@ -110,36 +125,62 @@ export const scenes = {
     ],
   },
   melt: {
-    kind: "stiff", title: "Таяние", planets: [earth], heatPace: 10, vessel: [0.9, 0.7, 0.8], waterCell: 0.025,
-    hint: "Лёд, 25 кг, на стальной плите в 700°. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    kind: "stiff", title: "Таяние", planets: [earth], heatPace: 20, vessel: [0.9, 0.7, 0.8], waterCell: 0.025,
+    hint: "Лёд, 25 кг, на стальной плите в 200°. Тепло идёт в 20 раз быстрее, чем в жизни.",
     bodies: [
-      { stuff: rigidSteel, shape: { kind: "box", half: [0.33, 0.05, 0.28] }, centre: [0.45, 0.05, 0.4], temperature: 973, fixed: true },
+      { stuff: rigidSteel, shape: { kind: "box", half: [0.33, 0.05, 0.28] }, centre: [0.45, 0.05, 0.4], temperature: 473, fixed: true },
       { stuff: ice, shape: { kind: "box", half: [0.15, 0.15, 0.15] }, centre: [0.45, 0.255, 0.4], temperature: 263 },
     ],
     pools: [],
   },
   water: {
-    kind: "stiff", title: "Вода", ...ground, vessel: [1.02, 0.68, 0.612], waterCell: 0.034,
-    hint: "Лёд, сосна и гранит в одной воде. Всплывают и тонут сами: закон Архимеда нигде не записан.",
+    kind: "stiff", title: "Вода", planets: [earth], heatPace: 60, vessel: [1.02, 0.68, 0.612], waterCell: 0.034,
+    hint: "Лёд −40°, сосна и гранит в воде 2°. Сначала вода намерзает на лёд, потом он тает. Тепло идёт в 60 раз быстрее, чем в жизни.",
     bodies: [
-      { stuff: ice, shape: { kind: "box", half: [0.1, 0.08, 0.1] }, centre: [0.2, 0.45, 0.3], temperature: 268 },
+      { stuff: ice, shape: { kind: "box", half: [0.1, 0.08, 0.1] }, centre: [0.2, 0.45, 0.3], temperature: 233 },
       { stuff: wood, shape: { kind: "box", half: [0.14, 0.05, 0.08] }, centre: [0.52, 0.45, 0.3] },
       { stuff: granite, shape: { kind: "box", half: [0.08, 0.08, 0.08] }, centre: [0.84, 0.45, 0.3] },
     ],
-    pools: [{ centre: [0.51, 0.153, 0.306], half: [0.51, 0.153, 0.306], temperature: 288 }],
+    pools: [{ centre: [0.51, 0.153, 0.306], half: [0.51, 0.153, 0.306], temperature: 275 }],
+  },
+  // Down is wherever the mass is. Around it: a ring of balls on circular orbits, v = sqrt(GM / r), and matter at rest that falls.
+  space: {
+    kind: "stiff", title: "Космос", planets: [{ centre: [1, 0.8, 0.8], pull: 0.12 }], heatPace: 1, vessel: [2, 1.6, 1.6], space: true,
+    hint: "Ни пола, ни воздуха: одна масса в центре. Песок и камни падают к ней со всех сторон, шарики летят по орбитам. Масса взята огромной, чтобы не ждать часами.",
+    bodies: [
+      { stuff: granite, shape: { kind: "ball", radius: 0.2 }, centre: [1, 0.8, 0.8], fixed: true },
+      ...Array.from({ length: 12 }, (_, i): StiffBody => {
+        const a = (i / 12) * Math.PI * 2, r = 0.62 + 0.05 * (i % 3), v = Math.sqrt(0.12 / r);
+        return { stuff: rigidSteel, shape: { kind: "ball", radius: 0.022 }, centre: [1 + r * Math.cos(a), 0.8, 0.8 + r * Math.sin(a)], velocity: [-v * Math.sin(a), 0, v * Math.cos(a)] };
+      }),
+      { stuff: sand, shape: { kind: "grains", half: [0.13, 0.13, 0.13], radius: 0.011 }, centre: [1, 1.32, 0.8] },
+      { stuff: sand, shape: { kind: "grains", half: [0.1, 0.1, 0.1], radius: 0.011 }, centre: [1.05, 0.33, 0.75] },
+      { stuff: ice, shape: { kind: "box", half: [0.06, 0.04, 0.05] }, centre: [0.62, 1.1, 0.8] },
+      { stuff: granite, shape: { kind: "box", half: [0.05, 0.05, 0.05] }, centre: [1.4, 1.1, 0.9] },
+      { stuff: wood, shape: { kind: "box", half: [0.09, 0.02, 0.03] }, centre: [1.3, 0.45, 0.6] },
+    ],
+    pools: [],
   },
   // Charpy's test: the same bars, supports and blows, only temperature differs.
   temper: {
-    title: "Одна сталь",
-    hint: "Одна и та же сталь и одинаковый удар. Слева −196°: лопается. Посередине 20°: гнётся. Справа 1200°: оседает сама.",
-    kind: "soft", vessel: [2, 1, 1.2], grain: 0.05, planets: [earth], heatPace: 1,
-    bodies: [77, warm, 1473].flatMap((t, i) => {
+    kind: "stiff", title: "Одна сталь", ...ground, vessel: [2, 1, 1.2],
+    hint: "Одно и то же железо, шар 33 кг, 8 м/с. Слева −196°: лопается. Посередине 20°: гнётся. Справа 1200°: складывается. Прочность настоящая.",
+    bodies: [77, 293, 1473].flatMap((temperature, i): StiffBody[] => {
       const x = 0.4 + i * 0.6;
       return [
-        box(hardened, [x, 0.15, 0.2], [0.1, 0.15, 0.075]), box(hardened, [x, 0.15, 1], [0.1, 0.15, 0.075]),
-        box(steel, [x, 0.375, 0.6], [0.1, 0.075, 0.5], t), ball(hardened, [x, 0.75, 0.6], 0.1, [0, -8, 0]),
+        { stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.17, 0.06] }, centre: [x, 0.17, 0.2], fixed: true },
+        { stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.17, 0.06] }, centre: [x, 0.17, 1], fixed: true },
+        { stuff: iron, shape: { kind: "rod", half: [0.035, 0.02, 0.47] }, centre: [x, 0.3605, 0.6], temperature },
+        { stuff: rigidSteel, shape: { kind: "ball", radius: 0.1 }, centre: [x, 0.8, 0.6], velocity: [0, -7.5, 0] },
       ];
     }),
+    pools: [],
+  },
+  rope: {
+    kind: "rope", title: "Верёвка", ...ground, vessel: [2, 1.4, 1],
+    hint: "Тяните концы. Форма покоя находится сразу, из одного уравнения, без ожидания, пока верёвка докачается.",
+    from: [0.25, 0.95, 0.5], to: [1.75, 1.15, 0.5], length: 1.9, line: 0.25,
+    small: { centre: [1, -0.2, 0.5], pull: 20, radius: 0.55 },
   },
   rubber: {
     kind: "soft", title: "Резина", ...ground, vessel: [1.5, 1.2, 0.9], grain: 0.05,

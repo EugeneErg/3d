@@ -1,5 +1,4 @@
 import type { View } from "../application/ports.ts";
-import type { StiffScene } from "../domain/scene.ts";
 import { type Stuff, water as waterOptics } from "../domain/stiff.ts";
 import type { Vector } from "../domain/vector.ts";
 import { add, cross, scale, unit } from "../domain/vector.ts";
@@ -10,9 +9,30 @@ import { ballSize, cornerSize, type Shapes } from "./stiffEngine.ts";
 
 const sun = unit([0.42, 1, 0.55]);
 const sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
-const sunSpread = 1.6, shadowSize = 1536;
-const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4 };
-const finePerGrain = 22, big = 0.05;
+const sunSpread = 1.6, shadowSize = 1536, reliefSize = 512, reliefEye = 5;
+const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4, rope: 5 };
+const finePerGrain = 12, big = 0.05;
+
+interface DepthMap {
+  readonly framebuffer: WebGLFramebuffer;
+  readonly texture: WebGLTexture;
+}
+/** Where parallel rays come from when a depth map is drawn. */
+interface Lookout {
+  readonly position: Vector;
+  readonly right: Vector;
+  readonly up: Vector;
+  readonly forward: Vector;
+  readonly spread: number;
+  readonly size: number;
+}
+
+/** What the renderer has to know of a scene. */
+export interface Place {
+  readonly vessel: Vector;
+  readonly waterCell?: number;
+  readonly space?: boolean;
+}
 
 interface Picture {
   readonly many: WebGLFramebuffer;
@@ -32,7 +52,10 @@ export class StiffRenderer {
   private readonly dropBuffer: WebGLBuffer;
   private readonly stoneBuffer: WebGLBuffer;
   private readonly wireBuffer: WebGLBuffer;
-  private readonly shadow: { framebuffer: WebGLFramebuffer; texture: WebGLTexture };
+  private readonly shadow: DepthMap;
+  /** Heights of the scene seen from above and from below: between them there is matter that hides the sky. */
+  private readonly above: DepthMap;
+  private readonly below: DepthMap;
   private picture: Picture | null = null;
   private front: Target | null = null;
   private back: Target | null = null;
@@ -58,14 +81,12 @@ export class StiffRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, stone(), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.wireBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(wires), gl.STATIC_DRAW);
-    const texture = this.depthTexture(shadowSize, shadowSize), framebuffer = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
-    gl.drawBuffers([gl.NONE]);
-    this.shadow = { framebuffer, texture };
+    this.shadow = this.depthMap(shadowSize);
+    this.above = this.depthMap(reliefSize);
+    this.below = this.depthMap(reliefSize);
   }
 
-  draw(scene: StiffScene, shapes: Shapes, stuffs: readonly Stuff[], view: View): void {
+  draw(scene: Place, shapes: Shapes, stuffs: readonly Stuff[], view: View): void {
     this.fit();
     const { gl, programs, width, height } = this, spread = view.spread(width / height), { balls } = shapes;
     const sunEye = add(scale(scene.vessel, 0.5), scale(sun, 5));
@@ -75,39 +96,48 @@ export class StiffRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ballBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, groups.data, gl.STREAM_DRAW);
 
-    const fromSun = { position: sunEye, right: sunRight, up: sunUp, forward: scale(sun, -1) };
-    const setup = (p: Program, sunlit: boolean) => {
+    const [w, , d] = scene.vessel, middle: Vector = [w / 2, 0, d / 2], wide = Math.max(w, d) / 2 + 0.25;
+    const fromSun: Lookout = { position: sunEye, right: sunRight, up: sunUp, forward: scale(sun, -1), spread: sunSpread, size: shadowSize };
+    const fromAbove: Lookout = { position: add(middle, [0, reliefEye, 0]), right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: wide, size: reliefSize };
+    const fromBelow: Lookout = { position: add(middle, [0, -reliefEye, 0]), right: [1, 0, 0], up: [0, 0, -1], forward: [0, 1, 0], spread: wide, size: reliefSize };
+    const setup = (p: Program, from: Lookout | null) => {
       p.use();
-      const v = sunlit ? fromSun : view;
+      const v = from ?? view;
       for (const [name, value] of [["eye", v.position], ["right", v.right], ["up", v.up], ["forward", v.forward], ["sun", sun], ["sunRight", sunRight], ["sunUp", sunUp], ["sunEye", sunEye], ["vessel", scene.vessel]] as const)
         gl.uniform3f(p.at(name), ...value);
-      gl.uniform2f(p.at("spread"), ...(sunlit ? ([sunSpread, sunSpread] as const) : spread));
-      gl.uniform1f(p.at("parallel"), Number(sunlit));
+      gl.uniform2f(p.at("spread"), ...(from ? ([from.spread, from.spread] as const) : spread));
+      gl.uniform1f(p.at("parallel"), Number(!!from));
+      gl.uniform1f(p.at("space"), Number(!!scene.space));
+      gl.uniform1f(p.at("dark"), Number(!!scene.space));
+      gl.uniform4f(p.at("plan"), middle[0], middle[2], wide, reliefEye);
       gl.uniform1f(p.at("sunSpread"), sunSpread);
-      gl.uniform1f(p.at("pixels"), sunlit ? shadowSize / 2 / sunSpread : height / 2 / spread[1]);
+      gl.uniform1f(p.at("pixels"), from ? from.size / 2 / from.spread : height / 2 / spread[1]);
       gl.uniform3fv(p.at("colors"), Float32Array.from({ length: 48 }, (_, i) => stuffs[Math.floor(i / 3)]?.color[i % 3] ?? 0.5));
       gl.uniform1iv(p.at("looks"), Int32Array.from({ length: 16 }, (_, i) => looks[stuffs[i]?.look ?? "rock"]));
       const grown = stuffs.find((s) => s.structure)?.structure;
       gl.uniform1f(p.at("crystalSize"), grown?.grain ?? 0.007);
       gl.uniform1fv(p.at("shares"), Array.from({ length: 4 }, (_, i) => grown?.minerals[i]?.share ?? 0));
       gl.uniform3fv(p.at("minerals"), Array.from({ length: 4 }, (_, i) => grown?.minerals[i]?.color ?? [0.5, 0.5, 0.5]).flat());
-      if (!sunlit) this.bind(p, "shadow", 0, this.shadow.texture);
+      if (from) return;
+      this.bind(p, "shadow", 0, this.shadow.texture);
+      this.bind(p, "above", 5, this.above.texture);
+      this.bind(p, "below", 6, this.below.texture);
     };
     const anyClear = stuffs.some((s) => s.look === "clear");
-    const facets = (p: Program, sunlit: boolean, clear: boolean, more?: () => void) => {
-      setup(p, sunlit);
+    const facets = (p: Program, from: Lookout | null, clear: boolean, more?: () => void) => {
+      setup(p, from);
       gl.uniform1i(p.at("clear"), Number(clear));
       more?.();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuffer);
-      this.attributes([[0, 3], [1, 3], [2, 3], [3, 1]], cornerSize, 0, 0);
+      this.attributes([[0, 3], [1, 3], [2, 3], [3, 1], [4, 1]], cornerSize, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, shapes.corners.length / cornerSize);
-      this.release(4);
+      this.release(5);
     };
-    const matter = (sunlit: boolean) => {
-      facets(programs.solid, sunlit, false);
-      if (sunlit && anyClear) facets(programs.clearShadow, true, true);
+    const matter = (from: Lookout | null) => {
+      facets(programs.solid, from, false);
+      if (from === fromSun && anyClear) facets(programs.clearShadow, from, true);
       if (groups.crumbs[1]) {
-        setup(programs.crumb, sunlit);
+        setup(programs.crumb, from);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.stoneBuffer);
         this.attributes([[0, 3], [1, 3]], 6, 0, 0);
         this.ballAttributes(groups.crumbs[0]);
@@ -115,16 +145,16 @@ export class StiffRenderer {
         this.release(5);
       }
       if (groups.big[1]) {
-        setup(programs.sphere, sunlit);
+        setup(programs.sphere, from);
         this.ballAttributes(groups.big[0]);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, groups.big[1]);
         this.release(5);
       }
       if (groups.sand[1]) {
-        setup(programs.sand, sunlit);
-        gl.uniform1f(programs.sand.at("share"), sunlit ? 0.6 : 0.25);
+        setup(programs.sand, from);
+        gl.uniform1f(programs.sand.at("share"), from ? 0.6 : 0.3);
         this.ballAttributes(groups.sand[0]);
-        gl.drawArraysInstanced(gl.POINTS, 0, sunlit ? 4 : finePerGrain, groups.sand[1]);
+        gl.drawArraysInstanced(gl.POINTS, 0, from ? 3 : finePerGrain, groups.sand[1]);
         this.release(5);
       }
     };
@@ -133,25 +163,28 @@ export class StiffRenderer {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     this.unbind();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow.framebuffer);
-    gl.viewport(0, 0, shadowSize, shadowSize);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    matter(true);
+    for (const [map, from] of [[this.shadow, fromSun], [this.above, fromAbove], [this.below, fromBelow]] as const) {
+      if (scene.space && from !== fromSun) continue;  // there is no sky to hide
+      gl.bindFramebuffer(gl.FRAMEBUFFER, map.framebuffer);
+      gl.viewport(0, 0, from.size, from.size);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      matter(from);
+    }
 
     const picture = this.picture!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
     gl.viewport(0, 0, width, height);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
-    setup(programs.ground, false);
+    setup(programs.ground, null);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    matter(false);
-    setup(programs.wire, false);
+    matter(null);
+    setup(programs.wire, null);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.wireBuffer);
     this.attributes([[0, 3]], 3, 0, 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    gl.drawArrays(gl.LINES, 0, wires.length / 3);
+    if (!scene.space) gl.drawArrays(gl.LINES, 0, wires.length / 3);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     this.release(1);
@@ -168,17 +201,17 @@ export class StiffRenderer {
       gl.clearBufferfv(gl.COLOR, 0, [0, 1, 0, 0]);
       gl.clearBufferfv(gl.DEPTH, 0, [0]);
       gl.depthFunc(gl.GREATER);
-      facets(programs.clearBack, false, true);
+      facets(programs.clearBack, null, true);
       gl.depthFunc(gl.LEQUAL);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.front!.framebuffer);
       gl.clearBufferfv(gl.COLOR, 0, [99, 0, 0, 0]);
       gl.clearBufferfv(gl.DEPTH, 0, [1]);
-      facets(programs.clearFront, false, true);
+      facets(programs.clearFront, null, true);
       gl.disable(gl.DEPTH_TEST);
       this.smoothen(spread, 0.03, [1.6, 1]);
       gl.enable(gl.DEPTH_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, picture.many);
-      facets(programs.clear, false, true, () => {
+      facets(programs.clear, null, true, () => {
         const p = programs.clear, each = <T>(f: (s: Stuff | undefined) => T) => Array.from({ length: 16 }, (_, i) => f(stuffs[i]));
         gl.uniform3fv(p.at("absorb"), each((s) => s?.optics?.absorption ?? [0, 0, 0]).flat());
         gl.uniform1fv(p.at("refraction"), each((s) => s?.optics?.index ?? 1));
@@ -195,7 +228,7 @@ export class StiffRenderer {
     this.water(scene, shapes, setup, spread);
   }
 
-  private water(scene: StiffScene, shapes: Shapes, setup: (p: Program, sunlit: boolean) => void, spread: readonly [number, number]): void {
+  private water(scene: Place, shapes: Shapes, setup: (p: Program, from: Lookout | null) => void, spread: readonly [number, number]): void {
     const { gl, programs, width, height } = this, front = this.front!, thick = this.thick!, picture = this.picture!;
     const count = shapes.drops.length / shapes.dropSize, radius = (scene.waterCell ?? 0) * 0.62;
     gl.bindFramebuffer(gl.FRAMEBUFFER, front.framebuffer);
@@ -206,7 +239,7 @@ export class StiffRenderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.dropBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, shapes.drops, gl.STREAM_DRAW);
       this.attributes([[0, 3]], shapes.dropSize, 0, 0);
-      setup(programs.dropDepth, false);
+      setup(programs.dropDepth, null);
       gl.uniform1f(programs.dropDepth.at("radius"), radius);
       this.bind(programs.dropDepth, "depthMap", 1, picture.depth);
       gl.drawArrays(gl.POINTS, 0, count);
@@ -217,7 +250,7 @@ export class StiffRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, thick.framebuffer);
       gl.viewport(0, 0, thick.width, thick.height);
       gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
-      setup(programs.dropThick, false);
+      setup(programs.dropThick, null);
       gl.uniform1f(programs.dropThick.at("radius"), radius * 1.5);
       gl.uniform1f(programs.dropThick.at("pixels"), thick.height / 2 / spread[1]);
       this.bind(programs.dropThick, "depthMap", 1, picture.depth);
@@ -230,7 +263,7 @@ export class StiffRenderer {
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, height);
-    setup(programs.water, false);
+    setup(programs.water, null);
     gl.uniform1f(programs.water.at("softness"), radius * 0.4);
     gl.uniform3f(programs.water.at("waterAbsorb"), ...waterOptics.absorption);
     this.bind(programs.water, "picture", 1, picture.color);
@@ -284,7 +317,14 @@ export class StiffRenderer {
   }
   private unbind(): void {
     const { gl } = this;
-    for (let i = 0; i < 5; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
+    for (let i = 0; i < 7; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, null); }
+  }
+  private depthMap(size: number): DepthMap {
+    const { gl } = this, texture = this.depthTexture(size, size), framebuffer = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+    gl.drawBuffers([gl.NONE]);
+    return { framebuffer, texture };
   }
   private depthTexture(w: number, h: number): WebGLTexture {
     const { gl } = this, t = gl.createTexture()!;
@@ -343,7 +383,7 @@ type Range = readonly [first: number, count: number];
 function split(balls: Float32Array, stuffs: readonly Stuff[]): { data: Float32Array; big: Range; crumbs: Range; sand: Range } {
   const n = balls.length / ballSize, kind = new Uint8Array(n), count = [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    kind[i] = balls[i * ballSize + 3]! >= big ? 0 : stuffs[balls[i * ballSize + 8]!]?.look === "sand" ? 2 : 1;
+    kind[i] = balls[i * ballSize + 3]! >= big || stuffs[balls[i * ballSize + 8]!]?.look === "metal" ? 0 : stuffs[balls[i * ballSize + 8]!]?.look === "sand" ? 2 : 1;
     count[kind[i]!]!++;
   }
   const first = [0, count[0]!, count[0]! + count[1]!], next = [...first], data = new Float32Array(balls.length);

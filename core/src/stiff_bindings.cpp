@@ -9,7 +9,7 @@ World world;
 Water water;
 Stuff draft;
 real heatPace = 1;
-struct Corner { Vec3 at, normal, rest; real look; };  // look = stuff + 0.5 on a fresh break, 0.25 where it was melting
+struct Corner { Vec3 at, normal, rest; real look, heat; };  // look = stuff + 0.5 on a fresh break, 0.25 where it was melting
 constexpr int maxCorners = 160000;
 Corner corner[maxCorners];
 struct Round { Vec3 at; real radius; Quat turn; real look; };
@@ -49,9 +49,31 @@ EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float 
   water.jet.temperature = t;
 }
 EXPORT void setAir(float t, float touch) { water.airTemperature = t; water.airTouch = touch; }
+EXPORT int addRod(int s, float x, float y, float z, float hx, float hy, float hz, float vx, float vy, float vz, float t) {
+  int i = world.addRod(s, {x, y, z}, {hx, hy, hz}, {vx, vy, vz});
+  if (i >= 0) world.body[i].temperature = t;
+  return i;
+}
+EXPORT int addHeap(int s, float x, float top, float z, float slope, float r) { return world.addHeap(s, {x, top, z}, slope, r); }
+EXPORT void setMostWater(float litres) {
+  int n = int(litres * real(0.001) / water.volumeOfDrop());
+  water.most = n < Water::maxDrops ? n : Water::maxDrops;
+}
+// Kilograms: 0 of what can melt and is solid, 1 of water, 2 of steam.
+EXPORT float massOf(int phase) {
+  if (phase) return real(phase == 1 ? water.count : water.boiled) * water.volumeOfDrop() * Water::density;
+  real m = 0;
+  for (int i = 0; i < world.bodies; i++) {
+    const Stuff& s = world.stuff[world.body[i].stuff];
+    if (world.body[i].alive && s.melting == Water::freezing) m += world.volumeOf(i) * s.density;
+  }
+  return m;
+}
 EXPORT void setDrain(int on) { water.drain = on != 0; }
-EXPORT int addBall(int s, float x, float y, float z, float r, float vx, float vy, float vz, float t) {
+EXPORT void setWalls(int on) { world.walls = on != 0; }
+EXPORT int addBall(int s, float x, float y, float z, float r, float vx, float vy, float vz, float t, int fixed) {
   int i = world.addBall(s, {x, y, z}, r, {vx, vy, vz});
+  if (i >= 0 && fixed) world.hold(i);
   if (i >= 0) world.body[i].temperature = t;
   return i;
 }
@@ -87,7 +109,7 @@ EXPORT int drawCorners() {
           const int fan[3] = {0, k, k + 1};
           for (int v : fan) {
             Vec3 q = s.shape.vertex[s.shape.loop[a.first + v]];
-            corner[c++] = {b.x + r * q, n, q + s.shift, real(b.stuff) + (a.fresh ? real(0.5) : s.carved || abs(s.volume - s.whole) > real(0.01) * s.whole ? real(0.25) : real(0))};
+            corner[c++] = {b.x + r * q, n, q + s.shift, real(b.stuff) + (a.fresh ? real(0.5) : s.carved || abs(s.volume - s.whole) > real(0.01) * s.whole ? real(0.25) : real(0)), b.temperature};
           }
         }
       }

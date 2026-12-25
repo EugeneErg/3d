@@ -27,7 +27,8 @@ class World {
     gravity.clear();
     materialCount = 0;
     heatPace = 1;
-    heatDebt = 0;
+    heatDebt = quiet = 0;
+    asleep = false;
     random = 77123;
     int n[3];
     for (int a = 0; a < 3; a++) n[a] = static_cast<int>(interior[a] / spacing + real(0.5)) + 1 + 2 * Vessel::margin;
@@ -83,16 +84,20 @@ class World {
 
   // Heat is slow, so it moves once per many steps of motion.
   real advance(real time, int maxSteps) {
+    if (asleep && particles.bodyCount == sleepers) return time;  // rest is a finished answer until something new appears
+    asleep = false;
     Solver solver(particles, grid, gravity, vessel, material);
     real done = 0;
     lastSteps = 0;
     while (time - done > real(1e-7) && lastSteps < maxSteps) {
+      if (asleep) return time;
       real part = solver.advance(min(time - done, heatEvery - heatDebt), maxSteps - lastSteps);
       lastSteps += solver.steps;
       done += part;
       heatDebt += part;
       if (heatDebt < heatEvery - real(1e-6)) continue;
       calmVibrations(particles, material, heatDebt);
+      rest(heatDebt);
       HeatSolver(particles, grid, heat, material, heatPace).advance(heatDebt);
       heatDebt = 0;
       measureHeat();
@@ -100,10 +105,27 @@ class World {
     return done;
   }
   int lastSteps = 0;
+  bool asleep = false;
 
  private:
   static constexpr real heatEvery = real(1.0 / 30);
-  real heatDebt = 0;
+  real heatDebt = 0, quiet = 0;
+  int sleepers = 0;
+  // Slow bodies are slowed more and more, then stop for good. Only for matter that has internal friction.
+  void rest(real dt) {
+    real sum = 0, mass = 0;
+    for (int b = 0; b < particles.bodyCount; b++) if (material[particles.body[b].material].loss <= 0) return;
+    for (int i = 0; i < particles.count; i++) sum += particles.mass[i] * dot(particles.velocity[i], particles.velocity[i]), mass += particles.mass[i];
+    const real speed2 = mass > 0 ? sum / mass : real(0);
+    quiet = speed2 < real(0.2 * 0.2) ? quiet + dt : max(0, quiet - 3 * dt);
+    if (quiet <= 0) return;
+    const real keep = exp(-dt * 10 * min(quiet, 1));
+    for (int i = 0; i < particles.count; i++) particles.velocity[i] = particles.velocity[i] * keep, particles.gradient[i] = particles.gradient[i] * keep;
+    if (quiet < 1 || speed2 > real(0.012 * 0.012)) return;
+    asleep = true;
+    sleepers = particles.bodyCount;
+    for (int i = 0; i < particles.count; i++) particles.velocity[i] = {}, particles.gradient[i] = {};
+  }
   void measureHeat() {
     for (int b = 0; b < particles.bodyCount; b++) {
       Body& body = particles.body[b];

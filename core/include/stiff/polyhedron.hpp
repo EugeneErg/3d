@@ -37,6 +37,19 @@ struct Polyhedron {
     return p;
   }
 
+  // Six quadrilaterals over eight corners, numbered as in a box.
+  static Polyhedron block(const Vec3 corner[8]) {
+    Polyhedron p = box({1, 1, 1});
+    for (int i = 0; i < 8; i++) p.vertex[i] = corner[i];
+    for (int f = 0; f < 6; f++) {
+      Face& a = p.face[f];
+      const Vec3 v[4] = {corner[p.loop[a.first]], corner[p.loop[a.first + 1]], corner[p.loop[a.first + 2]], corner[p.loop[a.first + 3]]};
+      a.normal = unit(cross(v[2] - v[0], v[3] - v[1]));
+      a.distance = dot(a.normal, v[0] + v[1] + v[2] + v[3]) / 4;
+    }
+    return p;
+  }
+
   // Keeps the part where normal . x <= distance. Returns false when nothing is left.
   bool cut(Vec3 normal, real distance, int neighbour, bool fresh) {
     real side[maxVertices], far = -1e30f, near = 1e30f;

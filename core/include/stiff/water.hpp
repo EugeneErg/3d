@@ -21,6 +21,8 @@ class Water {
   // Air around: its temperature and how well it passes heat, W/(m2 K). Still air 10, a hot fan about 60.
   real airTemperature = 293, airTouch = 10;
   bool drain = false;  // the floor is a grate
+  int most = maxDrops;  // the jet stops when the vessel holds so many
+  bool asleep = false;  // still water is a finished answer: nothing to compute until something touches it
 
   bool open(Vec3 size, real h) {
     count = boiled = frozen = drained = 0;
@@ -28,7 +30,9 @@ class Water {
     jet = Jet{};
     airTemperature = 293; airTouch = 10;
     drain = false;
-    poured = idle = 0;
+    poured = idle = quiet = 0;
+    asleep = false;
+    most = maxDrops;
     cell = h;
     for (int a = 0; a < 3; a++) n[a] = int(size[a] / h + real(0.5));
     if ((n[0] + 1) * (n[1] + 1) * (n[2] + 1) > maxCells) { n[0] = n[1] = n[2] = 0; return false; }
@@ -60,6 +64,12 @@ class Water {
     if (!count && !jet.on && idle < real(0.066)) return;
     const real waited = idle;
     idle = 0;
+    if (asleep && !disturbed(w)) {
+      if (waited < real(0.05)) { idle = waited; return; }  // only heat goes on, seldom
+      drawBodies(w);
+      heat(w, waited * heatPace);
+      return;
+    }
     pour(dt);
     drawBodies(w);
     if (count) {
@@ -68,11 +78,45 @@ class Water {
       project(w, dt);
       scatter(w, dt);
       level(w);
+      rest(w, dt);
     }
     heat(w, waited * heatPace);
   }
 
  private:
+  bool disturbed(World& w) {
+    bool wake = jet.on || count != sleepers || boiled + frozen != changes;
+    for (int b = 0; b < w.bodies && !wake; b++) {
+      const Body& body = w.body[b];
+      wake = body.alive && !body.fixed && !body.asleep();
+    }
+    if (!wake) return false;
+    asleep = false;
+    // Ice that slowly melts or grows is no reason for waves.
+    real fastest = jet.on ? real(1) : real(0);
+    for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && !w.body[b].fixed) fastest = max(fastest, length(w.body[b].v));
+    quiet = fastest < real(0.12) ? real(1.2) : real(0);
+    return true;
+  }
+  // Slow water is slowed more and more, and then stops for good. Real water does the same, only by friction in films thinner than a cell.
+  void rest(World& w, real dt) {
+    real sum = 0, fastest = 0;
+    for (int i = 0; i < count; i++) sum += dot(drop[i].v, drop[i].v);
+    for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && !w.body[b].fixed && !w.body[b].asleep()) fastest = max(fastest, length(w.body[b].v) + length(w.body[b].w) * w.body[b].radius);
+    const bool slow = !jet.on && sum < count * real(0.06 * 0.06) && fastest < real(0.12);
+    quiet = slow ? quiet + dt : max(0, quiet - 3 * dt);
+    if (quiet <= 0) return;
+    const real keep = exp(-dt * 6 * min(quiet, 2));
+    for (int i = 0; i < count; i++) drop[i].v = drop[i].v * keep;
+    for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && !w.body[b].ball) w.body[b].v = w.body[b].v * keep, w.body[b].w = w.body[b].w * keep;
+    if (quiet < real(1.6)) return;
+    asleep = true;
+    sleepers = count;
+    changes = boiled + frozen;
+    for (int i = 0; i < count; i++) drop[i].v = {}, drop[i].slope[0] = drop[i].slope[1] = drop[i].slope[2] = {};
+    for (int b = 0; b < w.bodies; b++) if (w.body[b].alive && !w.body[b].fixed) w.body[b].calm = Body::sleepAfter, w.body[b].v = w.body[b].w = w.body[b].push = w.body[b].twist = {};
+  }
+
   static constexpr int none = -1;
   real edge() const { return cell * real(0.02); }
   int at(int i, int j, int k) const { return i + (n[0] + 1) * (j + (n[1] + 1) * k); }
@@ -132,7 +176,7 @@ class Water {
   }
 
   void pour(real dt) {
-    if (jet.on) {
+    if (jet.on && count < most) {
       real speed = length(jet.velocity);
       poured += real(3.1416) * jet.radius * jet.radius * speed * dt / volumeOfDrop();
       Vec3 f = jet.velocity * (1 / speed), a = Polyhedron::unit(cross(f, abs(f.x) < real(0.6) ? Vec3{1, 0, 0} : Vec3{0, 1, 0})), b = cross(f, a);
@@ -637,7 +681,8 @@ class Water {
   real rush[maxCells];
   real grown[World::maxPieces] = {};  // m3 of water that froze onto a piece and is not yet in its shape
   real owing = 0;  // m3 of melt too small to be a drop when its piece vanished
-  real poured = 0, idle = 0;
+  real poured = 0, idle = 0, quiet = 0;
+  int sleepers = 0, changes = 0;
   real melting[World::maxPieces][Polyhedron::maxFaces] = {};
   Vec3 coming[World::maxBodies];
   bool anyBody = false;

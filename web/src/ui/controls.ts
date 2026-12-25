@@ -9,6 +9,10 @@ export class Controls {
   /** Screen coordinates from -1 to 1, y up. */
   onTap: (x: number, y: number) => void = () => {};
 
+  /** A finger went down: returns true when it took hold of something. */
+  onGrab: (x: number, y: number) => boolean = () => false;
+  onDrag: (x: number, y: number) => void = () => {};
+
   private readonly buttons = new Map<SceneId, HTMLButtonElement>();
   /** A tool switched on, or null when all are off. */
   onTool: (tool: number | null) => void = () => {};
@@ -33,7 +37,8 @@ export class Controls {
     this.gestures(page.querySelector("#view")!);
   }
 
-  show(current: SceneId, hint: string): void {
+  show(current: SceneId, hint: string, dark: boolean): void {
+    document.body.classList.toggle("dark", dark);
     this.hint.textContent = hint;
     for (const [id, b] of this.buttons) b.setAttribute("aria-pressed", String(id === current));
   }
@@ -58,17 +63,21 @@ export class Controls {
     this.quietUntil = performance.now() + 4000;
   }
 
-  report(framesPerSecond: number, pace: number, pieces: number): void {
+  report(framesPerSecond: number, pace: number, pieces: number, note: string | null): void {
     this.frames += (framesPerSecond - this.frames) * 0.05;
     if (performance.now() < this.quietUntil) return;
-    this.status.textContent = `Кадров в секунду ${Math.round(this.frames)} · частиц ${pieces} · время идёт на ${Math.min(100, Math.round(pace * 100))} %`;
+    this.status.textContent = `${note ? `${note}\n` : ""}Кадров в секунду ${Math.round(this.frames)} · частиц ${pieces} · время идёт на ${Math.min(100, Math.round(pace * 100))} %`;
   }
 
   private gestures(view: HTMLElement): void {
     const fingers = new Map<number, PointerEvent>();
-    let travelled = 0;
+    let travelled = 0, holding = false;
+    const place = (e: PointerEvent): [number, number] => {
+      const r = view.getBoundingClientRect();
+      return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2];
+    };
     view.onpointerdown = (e) => {
-      if (!fingers.size) travelled = 0;
+      if (!fingers.size) { travelled = 0; holding = this.onGrab(...place(e)); }
       fingers.set(e.pointerId, e);
       view.setPointerCapture(e.pointerId);
     };
@@ -77,6 +86,7 @@ export class Controls {
       if (!before) return;
       const dx = e.clientX - before.clientX, dy = e.clientY - before.clientY;
       travelled += Math.hypot(dx, dy);
+      if (holding) { this.onDrag(...place(e)); fingers.set(e.pointerId, e); return; }
       const other = [...fingers.values()].find((f) => f.pointerId !== e.pointerId);
       if (other) {
         const gap = (f: PointerEvent) => Math.hypot(f.clientX - other.clientX, f.clientY - other.clientY);
@@ -85,9 +95,8 @@ export class Controls {
       fingers.set(e.pointerId, e);
     };
     view.onpointerup = (e) => {
-      const r = view.getBoundingClientRect();
-      if (fingers.size === 1 && travelled <= 6)
-        this.onTap(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+      if (fingers.size === 1 && travelled <= 6 && !holding) this.onTap(...place(e));
+      if (fingers.size === 1) holding = false;
       fingers.delete(e.pointerId);
     };
     view.onpointercancel = (e) => void fingers.delete(e.pointerId);

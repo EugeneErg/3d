@@ -28,6 +28,7 @@ export function stage<Scene extends AnyScene & { readonly bodies: readonly Body[
     load: () => simulation.load(scene),
     tick: (elapsed) => simulation.tick(elapsed),
     count: () => engine.count(),
+    note: () => engine.note?.() ?? null,
     strike: (from, ray) => {
       const hit = engine.pick(from, ray);
       if (!hit) return true;

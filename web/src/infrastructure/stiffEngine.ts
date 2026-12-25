@@ -20,6 +20,11 @@ interface Core {
   setJet(on: number, ...rest: number[]): void;
   setAir(temperature: number, touch: number): void;
   setDrain(on: number): void;
+  setWalls(on: number): void;
+  addRod(stuff: number, ...rest: number[]): number;
+  addHeap(stuff: number, ...rest: number[]): number;
+  setMostWater(litres: number): void;
+  massOf(phase: number): number;
   fillWater(...rest: number[]): void;
   advance(time: number, maxSteps: number): number;
   corners(): number;
@@ -32,21 +37,22 @@ interface Core {
   bodyCount(): number;
 }
 
-/** What there is to draw. Numbers per item: corner 10, ball 9, drop `dropSize`. */
+/** What there is to draw. Numbers per item: corner 11, ball 9, drop `dropSize`. */
 export interface Shapes {
-  /** Triangles: position, normal, place in the uncut body, look = stuff + 0.5 on a fresh break. */
+  /** Triangles: position, normal, place in the uncut body, look = stuff + 0.5 on a fresh break, temperature. */
   readonly corners: Float32Array;
   /** Position, radius, turn (w, x, y, z), stuff. */
   readonly balls: Float32Array;
   readonly drops: Float32Array;
   readonly dropSize: number;
 }
-export const cornerSize = 10, ballSize = 9;
+export const cornerSize = 11, ballSize = 9;
 
 const never = 1e30;
 /** The order of the fields of `Stuff` in core/include/stiff/body.hpp. */
 const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
+  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -56,6 +62,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   private vessel: Vector = [1, 1, 1];
   private target: Vector = [0, 0, 0];
   private tool: Tool | null = null;
+  private watery = false;
 
   private constructor(core: Core) {
     this.core = core;
@@ -72,7 +79,10 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     this.vessel = scene.vessel;
     this.target = scale(scene.vessel, 0.5);
     if (!this.core.open(...scene.vessel, scene.waterCell ?? 0, scene.heatPace)) throw new Error(`Сцена «${scene.title}» не помещается в сетку`);
+    this.core.setWalls(Number(!scene.space));
     this.core.setDrain(Number(scene.drain ?? false));
+    this.watery = scene.waterCell !== undefined;
+    if (scene.mostWater) this.core.setMostWater(scene.mostWater);
     this.use(null);
     for (const p of scene.planets) this.core.addMass(...p.centre, p.pull);
     for (const p of scene.pools) this.core.fillWater(...p.centre, ...p.half, p.temperature);
@@ -83,7 +93,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     switch (shape.kind) {
       case "box": return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
       case "crystals": return this.core.addCrystals(stuff, ...centre, ...shape.half, shape.grain, temperature, Number(body.fixed ?? false)) >= 0;
-      case "ball": return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature) >= 0;
+      case "ball": return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
+      case "rod": return this.core.addRod(stuff, ...centre, ...shape.half, ...velocity, temperature) >= 0;
+      case "heap": return this.core.addHeap(stuff, ...centre, shape.slope, shape.radius) > 0;
       case "grains": return this.core.addGrains(stuff, ...centre, ...shape.half, shape.radius) > 0;
     }
   }
@@ -109,6 +121,14 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
 
   count(): number {
     return this.core.bodyCount() + this.core.dropCount();
+  }
+
+  /** Where the water is: in ice, in the vessel, in the air. */
+  note(): string | null {
+    if (!this.watery) return null;
+    const [solid, liquid, steam] = [0, 1, 2].map((p) => this.core.massOf(p).toFixed(1).replace(".", ",")) as [string, string, string];
+    const air = Math.round((this.tool?.air?.temperature ?? 293) - 273);
+    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${steam === "0,0" ? "" : ` · пар ${steam} кг`}`;
   }
 
   pick(from: Vector, ray: Vector): Vector | null {

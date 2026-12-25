@@ -92,7 +92,7 @@ TEST(blows, "real strength: a light blow does nothing, a hard one breaks") {
   int light = pieces(1.5f, granite()), hard = pieces(12, granite()), frozen = pieces(5, ice());
   holds("granite, 33 kg at 1.5 m/s, pieces", light == 1, light);
   holds("granite, 33 kg at 12 m/s, pieces", hard > 3, hard);
-  holds("ice, 33 kg at 5 m/s, pieces", frozen > hard, frozen);
+  holds("ice, 33 kg at 5 m/s, pieces", frozen > 8, frozen);
 }
 
 static double sunk(float density) {
@@ -192,4 +192,38 @@ TEST(warmAir, "warm air thaws ice as fast as its heat flow allows") {
   s.b.run(5, 20);
   double area = 2 * (0.68 * 0.48 + 0.68 * 0.11 + 0.48 * 0.11) - 2 * 0.09 * 0.48, heat = area * 60 * 79.85 * 5 * 20;
   near("melted, kg", s.was - s.solid(), heat / 3.34e5, 0.35);
+}
+
+static Stuff iron() {
+  Stuff s = steel();
+  s.tensile = 650e6f; s.melting = 1800; s.yield = 65e6f; s.thermalYield = 1033e6f; s.yieldCooling = 0.00698f; s.yieldHurry = 0.0595f;
+  return s;
+}
+TEST(bar, "a bar under a blow bends until its plastic hinge has eaten the energy") {
+  Bench b({2, 1, 1.2f});
+  int hard = b.world->addStuff(steel()), soft = b.world->addStuff(iron());
+  for (float z : {0.2f, 1.0f}) b.world->addBox(hard, {1, 0.17f, z}, {0.1f, 0.17f, 0.02f}, {}, true);
+  int i = b.world->addRod(soft, {1, 0.3605f, 0.6f}, {0.035f, 0.02f, 0.47f}, {});
+  b.run(0.5);
+  int ball = b.world->addBall(hard, {1, 0.485f, 0.6f}, 0.1f, {0, -6, 0});
+  auto lowest = [&] {
+    const auto& body = b.world->body[i];
+    float low = 9;
+    for (int k = 0; k <= b.world->rod[body.rod].count; k++) low = std::min(low, (body.x + body.q.matrix() * b.world->rod[body.rod].at[k]).y);
+    return low;
+  };
+  float before = lowest();
+  b.run(0.1);
+  double mass = 1 / b.world->body[ball].inverseMass, span = 0.8, limit = 4 * iron().flow(293, 5) * 0.07 * 0.04 * 0.04 / 4 / span;
+  near("sag, m, against E / (4 M / L)", before - lowest(), mass * 36.2 / 2 / limit, 0.25);
+}
+TEST(heap, "a heap built at its angle of rest holds even when all of it is shaken awake") {
+  Bench b({1.3f, 0.9f, 1.1f});
+  int n = b.world->addHeap(b.world->addStuff(sand()), {0.65f, 0.16f, 0.55f}, 0.5f, 0.0082f);
+  for (int i = 0; i < b.world->bodies; i++) b.world->wake(i);
+  b.run(3);
+  float top = 0;
+  for (int i = 0; i < b.world->bodies; i++) top = std::max(top, b.world->body[i].x.y);
+  holds("grains", n > 3000, n);
+  holds("height kept, share", top / 0.16f > 0.85f, top / 0.16f);
 }

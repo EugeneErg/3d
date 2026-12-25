@@ -9,7 +9,7 @@ namespace stiff {
 class World {
  public:
   static constexpr int floatCalm = 20;  // a floating body never falls asleep: water moves it
-  static constexpr int maxBodies = 12000, maxPieces = 900, maxBonds = 9000, maxContacts = 60000, maxStuff = 16;
+  static constexpr int maxBodies = 26000, maxPieces = 900, maxBonds = 9000, maxContacts = 120000, maxStuff = 16, maxRods = 24;
 
   Vec3 size;
   bool walls = true;
@@ -22,6 +22,8 @@ class World {
   int pieces = 0;
   Bond bond[maxBonds];
   int bonds = 0;
+  Rod rod[maxRods];
+  int rods = 0;
   Contact contact[maxContacts];
   int contacts = 0;
   int substeps = 5;
@@ -30,7 +32,8 @@ class World {
 
   void open(Vec3 interior) {
     size = interior;
-    bodies = pieces = bonds = contacts = stuffs = blows = broken = 0;
+    bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = 0;
+    skips = 0;
     walls = true;
     gravity.clear();
     random = 77123;
@@ -50,6 +53,12 @@ class World {
     b.localInverse = b.inverseInertia = Sym3::identity(1 / (real(0.4) * mass * radius * radius));
     return i;
   }
+  // Makes a ball immovable.
+  void hold(int i) {
+    body[i].fixed = true;
+    body[i].inverseMass = 0;
+    body[i].localInverse = body[i].inverseInertia = {};
+  }
   int addBox(int material, Vec3 at, Vec3 half, Vec3 velocity, bool fixed = false) {
     int i = newBody(), p = newPiece();
     if (i < 0 || p < 0) return -1;
@@ -63,6 +72,40 @@ class World {
     weigh(i);
     return i;
   }
+  // A bar along x or z (whichever is longer) that bends when overloaded.
+  int addRod(int material, Vec3 at, Vec3 half, Vec3 velocity) {
+    int i = newBody();
+    if (i < 0 || rods >= maxRods) return -1;
+    Body& b = body[i];
+    b.x = at; b.v = velocity;
+    b.stuff = material;
+    b.rod = rods;
+    Rod& r = rod[rods++];
+    r.body = i;
+    bool alongX = half.x >= half.z;
+    real reach = alongX ? half.x : half.z;
+    r.half[0] = half.y;
+    r.half[1] = alongX ? half.z : half.x;
+    r.count = int(clamp(2 * reach / real(0.03), 8, Rod::most));
+    Vec3 t = alongX ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, up = {0, 1, 0};
+    for (int k = 0; k <= r.count; k++) {
+      r.at[k] = t * (reach * (2 * real(k) / real(r.count) - 1));
+      r.frame[k] = {{t, up, cross(t, up)}};
+    }
+    for (int k = 0; k < r.count; k++) {
+      int p = newPiece();
+      if (p < 0) return -1;
+      r.piece[k] = p;
+      piece[p].body = i;
+      piece[p].next = b.piece;
+      b.piece = p;
+    }
+    shape(r);
+    for (int k = 1; k < r.count; k++) bond[bonds++] = {r.piece[k - 1], r.piece[k], {}, {}, 4 * r.half[0] * r.half[1], 0};
+    weigh(i);
+    return i;
+  }
+
   // The same box, but grown together of small crystals, so that heat can eat holes in it.
   int addCrystals(int material, Vec3 at, Vec3 half, real grain, bool fixed) {
     int i = addBox(material, at, half, {}, fixed);
@@ -102,6 +145,24 @@ class World {
   // Pieces that no longer hang together become bodies of their own, moving as the whole did.
   void separate(int i);
 
+  // A cone of grains at rest: the slope of a heap at rest is known beforehand, so there is nothing to wait for.
+  int addHeap(int material, Vec3 top, real slope, real radius) {
+    int added = 0;
+    real d = radius * 2, row = d * real(0.8660254), layer = d * real(0.8164966), wide = top.y / slope;
+    for (int j = 0; radius + j * layer < top.y; j++)
+      for (int k = -int(wide / row) - 1; k * row < wide; k++)
+        for (int i = -int(wide / d) - 1; i * d < wide; i++) {
+          Vec3 p = {top.x + i * d + (((k + j) & 1) ? d / 2 : real(0)), radius + j * layer, top.z + k * row + ((j & 1) ? row / 3 : real(0))};
+          Vec3 off = {p.x - top.x, 0, p.z - top.z};
+          if (p.y > top.y - length(off) * slope + (uniform() - real(0.6)) * d) continue;
+          if (walls && (p.x < radius || p.z < radius || p.x > size.x - radius || p.z > size.z - radius)) continue;
+          int g = addBall(material, p, radius * (real(0.97) + real(0.03) * uniform()), {});
+          if (g < 0) return added;
+          body[g].calm = Body::sleepAfter;
+          added++;
+        }
+    return added;
+  }
   // A heap of separate grains, slightly disordered.
   int addGrains(int material, Vec3 centre, Vec3 half, real radius) {
     int added = 0;
@@ -120,14 +181,21 @@ class World {
   }
 
   void step(real dt) {
-    for (int attempt = 0; attempt < 2; attempt++) {
+    bool still = true;
+    for (int i = 0; i < bodies && still; i++) still = !body[i].alive || body[i].fixed || body[i].asleep();
+    if (still) return;  // nothing moves: there is nothing to compute
+    skips = 0;
+    for (int attempt = 0, bent = 0; attempt < 2; attempt++) {
       collide(dt);
       remember();
       solve(dt);
-      if (attempt == 1 || !findBlow(dt)) break;
+      if (bent < maxSkips && overload(dt)) { bent++; attempt = -1; continue; }  // steel gives way by bending or tearing
+      if (attempt == 1) break;
+      if (!findBlow(dt)) break;
       recall();  // the body gives way instead of stopping the blow: replay the moment with the broken pieces
       breakUp();
     }
+    skips = 0;
     settle(dt);
   }
 
@@ -174,6 +242,11 @@ class World {
     b.inverseMass = b.fixed ? 0 : 1 / (density * all.volume);
     b.localInverse = b.fixed ? Sym3{} : inverse(all.inertia() * density);
     turnInertia(b);
+    if (b.rod >= 0) {
+      Rod& r = rod[b.rod];
+      for (int k = 0; k <= r.count; k++) r.at[k] = r.at[k] - c;
+      join(r);
+    }
   }
   real volumeOf(int i) const {
     const Body& b = body[i];
@@ -224,6 +297,7 @@ class World {
 
   // --- finding contacts -----------------------------------------------------------------------------------------
   void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
+    for (int i = 0; i < skips; i++) if ((a == skip[i][0] && b == skip[i][1]) || (a == skip[i][1] && b == skip[i][0])) return;
     if (contacts >= maxContacts) return;
     const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : s;
     Contact& c = contact[contacts];
@@ -539,7 +613,186 @@ class World {
       if (b.asleep()) continue;
       real speed = length(b.v) + length(b.w) * min(b.radius, real(0.3));
       if (speed < real(0.05)) { b.calm++; b.v = b.v * real(0.98); b.w = b.w * real(0.96); } else b.calm = 0;
+      if (b.asleep()) b.v = b.w = {};
     }
+  }
+
+  // --- bars ----------------------------------------------------------------------------------------------------
+  // Pieces follow the sections, so a bent bar has no gaps.
+  void shape(Rod& r) {
+    for (int k = 0; k < r.count; k++) {
+      Vec3 c[8];
+      for (int v = 0; v < 8; v++) {
+        const int s = k + (v & 1);
+        c[v] = r.at[s] + r.frame[s].column[1] * (v & 2 ? r.half[0] : -r.half[0]) + r.frame[s].column[2] * (v & 4 ? r.half[1] : -r.half[1]);
+      }
+      Piece& p = piece[r.piece[k]];
+      p.shape = Polyhedron::block(c);
+      p.shape.face[0].neighbour = k ? r.piece[k - 1] : -1;
+      p.shape.face[1].neighbour = k + 1 < r.count ? r.piece[k + 1] : -1;
+      p.shape.face[0].fresh = k == 0 && r.torn[0];
+      p.shape.face[1].fresh = k + 1 == r.count && r.torn[1];
+    }
+  }
+  void join(const Rod& r) {
+    for (int k = 1; k < r.count; k++)
+      for (int b = 0; b < bonds; b++)
+        if (bond[b].a == r.piece[k - 1] && bond[b].b == r.piece[k]) {
+          const Face& f = piece[r.piece[k - 1]].shape.face[1];
+          bond[b].centre = r.at[k];
+          bond[b].normal = f.normal;
+          bond[b].distance = f.distance;
+        }
+  }
+
+  // A bar under a blow. Its supports and its ends determine the bending moment at once, no iterations:
+  // the moment at a section is that of all forces on one side of it.
+  bool overload(real dt) {
+    int hitAt = -1;
+    real hardest = 0;
+    for (int i = 0; i < contacts; i++) {
+      const Contact& c = contact[i];
+      if (c.approach < real(0.3) || c.total <= hardest) continue;
+      bool a = body[c.a].rod >= 0 && stuff[body[c.a].stuff].yield < real(1e29), b = c.b >= 0 && body[c.b].rod >= 0 && stuff[body[c.b].stuff].yield < real(1e29);
+      if (a || b) hardest = c.total, hitAt = i;
+    }
+    if (hitAt < 0) return false;
+    const Contact blow = contact[hitAt];
+    const bool first = body[blow.a].rod >= 0 && stuff[body[blow.a].stuff].yield < real(1e29);
+    const int i = first ? blow.a : blow.b, other = first ? blow.b : blow.a;
+    Rod& r = rod[body[i].rod];
+    const Stuff& s = stuff[body[i].stuff];
+    const Mat3 turn = quatOf(i).matrix();
+
+    // All forces on the bar while it is being hit, as impulses; scale does not matter yet.
+    static Vec3 force[Rod::most], torque[Rod::most];
+    Vec3 sum, spin;
+    for (int k = 0; k < r.count; k++) force[k] = torque[k] = {};
+    real low = 1e30f, high = -1e30f;  // the outermost supports, as section numbers
+    Vec3 press;
+    for (int c = 0; c < contacts; c++) {
+      const Contact& q = contact[c];
+      if ((q.a != i && q.b != i) || q.total <= 0) continue;
+      real sign = q.a == i ? real(1) : real(-1);
+      Vec3 at = back(turn, q.a == i ? q.ra : q.rb), f = back(turn, q.normal * q.total) * sign;
+      int k = 0;
+      for (int j = 1; j < r.count; j++) if (length(piece[r.piece[j]].centre - at) < length(piece[r.piece[k]].centre - at)) k = j;
+      force[k] += f;
+      torque[k] += cross(at - piece[r.piece[k]].centre, f);
+      sum += f;
+      spin += cross(at, f);
+      if ((q.a == i ? q.b : q.a) == other) press += f; else low = min(low, real(k)), high = max(high, real(k) + 1);
+    }
+    const real unit = length(press);
+    if (unit <= 0) return false;
+    Vec3 drift = sum * body[i].inverseMass, whirl = body[i].localInverse * spin;
+    for (int k = 0; k < r.count; k++) force[k] = force[k] - (drift + cross(whirl, piece[r.piece[k]].centre)) * (s.density * piece[r.piece[k]].volume);
+
+    // Bending moment, greatest stress and compliance per newton of the blow.
+    static Vec3 moment[Rod::most + 1];
+    static real stressed[Rod::most + 1];
+    const real h = r.half[0], w = r.half[1], area = 4 * h * w, stiffUp = area * h * h / 3, stiffSide = area * w * w / 3;
+    real worstStress = 0, give = 0;
+    int weakest = 1;
+    for (int k = 1; k < r.count; k++) {
+      Vec3 m;
+      for (int j = k; j < r.count; j++) m += torque[j] + cross(piece[r.piece[j]].centre - r.at[k], force[j]);
+      const Mat3& f = r.frame[k];
+      real aboutSide = dot(m, f.column[2]), aboutUp = dot(m, f.column[1]), step = length(r.at[k + 1] - r.at[k - 1]) / 2;
+      moment[k] = f.column[2] * aboutSide + f.column[1] * aboutUp;
+      stressed[k] = (abs(aboutSide) * h / stiffUp + abs(aboutUp) * w / stiffSide) / unit;
+      give += (aboutSide * aboutSide / stiffUp + aboutUp * aboutUp / stiffSide) * step / s.young / (unit * unit);
+      if (stressed[k] > worstStress) worstStress = stressed[k], weakest = k;
+    }
+    if (worstStress <= 0 || give <= 0) return false;
+    // The greatest force if everything stayed elastic: that of a mass on a spring, or of a hard blow if it is shorter.
+    const real striker = other >= 0 && body[other].inverseMass > 0 ? 1 / body[other].inverseMass : 1 / max(body[i].inverseMass, real(1e-6));
+    const real peak = min(blow.approach * sqrt(striker / give), real(1.57) * blow.approach * striker / blowTime(blow));
+    const real rise = real(1.57) * sqrt(striker * give), rate = s.flow(body[i].temperature, 1) / s.young / rise;
+    const real flow = s.flow(body[i].temperature, rate);
+    if (peak * worstStress < min(flow, s.tensile)) return false;  // springs back
+
+    if (flow >= s.tensile) {  // tears before it can flow
+      recall();
+      blows++; broken++;
+      split(body[i].rod, weakest);
+      return true;
+    }
+    // Fully plastic: a rectangular section bears 3/2 of what makes its skin flow, and no more.
+    const real limit = real(1.5) * flow / worstStress, stop = blow.approach * striker / limit;
+    const real travel = stop < dt ? blow.approach * stop / 2 : (blow.approach - limit * dt / striker / 2) * dt;
+    real share[Rod::most + 1], work = 0;
+    for (int k = 1; k < r.count; k++) {
+      share[k] = max(stressed[k] / worstStress - real(0.72), 0);
+      work += share[k] * length(moment[k]) / unit;
+    }
+    if (work <= 0) return false;
+    recall();
+    const Vec3 fixedLow = section(r, low < 1e29f ? low : real(0)), fixedHigh = section(r, high > -1e29f && high > low + 1 ? high : real(r.count));
+    const Vec3 before = fixedHigh - fixedLow;
+    for (int k = 1; k < r.count; k++) {
+      if (share[k] <= 0) continue;
+      const Vec3 by = moment[k] * (min(share[k] * travel / work, real(0.5)) / length(moment[k]));
+      const Mat3 half_ = turnBy(by * real(0.5)), full = turnBy(by);
+      for (int j = k + 1; j <= r.count; j++) r.at[j] = r.at[k] + full * (r.at[j] - r.at[k]), r.frame[j] = full * r.frame[j];
+      r.frame[k] = half_ * r.frame[k];
+    }
+    // What stood on supports still stands on them.
+    const Vec3 newLow = section(r, low < 1e29f ? low : real(0)), newHigh = section(r, high > -1e29f && high > low + 1 ? high : real(r.count)), after = newHigh - newLow;
+    Vec3 axis = cross(after, before);
+    real sine = length(axis) / (length(after) * length(before));
+    const Mat3 fix = sine > real(1e-6) ? turnBy(axis * (atSine(sine) / length(axis))) : Mat3::identity();
+    const Vec3 centre = (fixedLow + fixedHigh) * real(0.5), middle = (newLow + newHigh) * real(0.5);
+    for (int k = 0; k <= r.count; k++) r.at[k] = centre + fix * (r.at[k] - middle), r.frame[k] = fix * r.frame[k];
+    shape(r);
+    weigh(i);
+    body[i].calm = 0;
+    if (other >= 0) {
+      const Vec3 away = first ? blow.normal * -1 : blow.normal;  // from the bar to the other body
+      const real lost = stop < dt ? blow.approach : limit * dt / striker;
+      body[other].v += away * lost;
+      skip[skips][0] = i; skip[skips][1] = other;
+      skips++;
+    }
+    blows++;
+    return true;
+  }
+  static real atSine(real s) { return s + s * s * s / 6 + s * s * s * s * s * real(0.075); }
+  static Vec3 section(const Rod& r, real k) { int a = int(clamp(k, 0, real(r.count))); return r.at[a]; }
+  static Mat3 turnBy(Vec3 by) {
+    Quat q;
+    const int parts = 1 + int(length(by) * 20);
+    for (int i = 0; i < parts; i++) q.turn(by * (1 / real(parts)));
+    return q.matrix();
+  }
+  // The bar parts at a section; each half is a bar again.
+  void split(int which, int k) {
+    if (rods >= maxRods) return;
+    Rod& r = rod[which];
+    Rod& far = rod[rods];
+    const int body_ = r.body;
+    for (int b = 0; b < bonds; b++) if (bond[b].a == r.piece[k - 1] && bond[b].b == r.piece[k]) { loosen(b); break; }
+    far = r;
+    far.count = r.count - k;
+    for (int j = 0; j < far.count; j++) far.piece[j] = r.piece[j + k];
+    for (int j = 0; j <= far.count; j++) far.at[j] = r.at[j + k], far.frame[j] = r.frame[j + k];
+    r.count = k;
+    r.torn[1] = far.torn[0] = true;
+    body[body_].rod = -1;  // until the halves know their bodies
+    separate(body_);
+    for (int side = 0; side < 2; side++) {
+      Rod& q = side ? far : r;
+      q.body = piece[q.piece[0]].body;
+      body[q.body].rod = side ? rods : which;
+      // sections as they stand in the new frame
+      for (int j = 0; j <= q.count; j++) {
+        const Polyhedron& s = piece[q.piece[j < q.count ? j : j - 1]].shape;
+        const int end = j < q.count ? 0 : 1;
+        q.at[j] = (s.vertex[end] + s.vertex[end + 2] + s.vertex[end + 4] + s.vertex[end + 6]) * real(0.25);
+      }
+      join(q);
+    }
+    rods++;
   }
 
   // --- breaking ------------------------------------------------------------------------------------------------
@@ -567,7 +820,7 @@ class World {
       if (c.approach < real(0.4) || c.total <= 0) continue;
       for (int side = 0; side < 2; side++) {
         int b = side ? c.b : c.a;
-        if (b < 0 || body[b].ball || stuff[body[b].stuff].tensile > real(1e20)) continue;
+        if (b < 0 || body[b].ball || body[b].rod >= 0 || stuff[body[b].stuff].tensile > real(1e20)) continue;
         if (c.total > worst[b].push) worst[b] = {i, c.total};
       }
     }
@@ -753,6 +1006,8 @@ class World {
   static constexpr real smallest = real(6e-5);  // m3: a piece about 4 cm across is not cut further
   static constexpr real bigBall = real(0.05);
   static constexpr int maxCells = 110000, maxFelt = 256;
+  static constexpr int maxSkips = 8;
+  int skip[maxSkips][2], skips = 0;  // while a bar yields under a body, that body sinks into the bend instead of hitting it
   unsigned random = 77123;
   struct Kept { Vec3 x, v, w; Quat q; } kept[maxBodies];
   real held[maxBodies];

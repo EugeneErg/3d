@@ -2,11 +2,13 @@
 import soft from "../../build/matter.wasm";
 import stiff from "../../build/stiff.wasm";
 import type { Stage } from "./application/ports.ts";
+import { ropeStage } from "./application/ropeStage.ts";
 import { stage } from "./application/stage.ts";
 import type { Scene, SceneId } from "./domain/scene.ts";
 import { ball, scenes } from "./domain/scene.ts";
 import { steel } from "./domain/stiff.ts";
 import { hardened } from "./domain/substance.ts";
+import { ropeShapes, ropeStuffs } from "./infrastructure/ropeShapes.ts";
 import { StiffEngine } from "./infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "./infrastructure/stiffRenderer.ts";
 import { WasmEngine } from "./infrastructure/wasmEngine.ts";
@@ -26,6 +28,7 @@ async function start(): Promise<void> {
 
   const make = (id: SceneId): Stage => {
     const scene: Scene = scenes[id];
+    if (scene.kind === "rope") return ropeStage(scene, performance, (picture, view) => stiffRenderer.draw(scene, ropeShapes(picture), ropeStuffs, view));
     return scene.kind === "soft"
       ? stage(scene, {
           tools: [], engine: softEngine, clock: performance, stepsPerSlice: 8, ball: { radius: 0.1, speed: 5 },
@@ -44,22 +47,26 @@ async function start(): Promise<void> {
     current = make(id);
     current.load();
     camera.frame(scenes[id].vessel);
-    controls.show(id, scenes[id].hint);
+    const scene = scenes[id];
+    controls.show(id, scene.hint, "space" in scene && scene.space);
     controls.offer(current.tools.map((t) => t.title));
   };
   controls.onScene = open;
   controls.onTool = (tool) => current.use(tool);
   controls.onTurn = (dx, dy) => camera.turn(dx, dy);
   controls.onZoom = (factor) => camera.zoom(factor);
+  const ray = (x: number, y: number) => camera.ray(x, y, canvas.clientWidth / canvas.clientHeight);
+  controls.onGrab = (x, y) => current.grab?.(camera.position, ray(x, y)) ?? false;
+  controls.onDrag = (x, y) => current.drag?.(camera.position, ray(x, y));
   controls.onTap = (x, y) => {
-    if (!current.strike(camera.position, camera.ray(x, y, canvas.clientWidth / canvas.clientHeight))) controls.say("Больше не помещается: начните сцену заново");
+    if (!current.strike(camera.position, ray(x, y))) controls.say("Больше не помещается: начните сцену заново");
   };
 
   open("blow");
   let last = performance.now();
   const frame = (now: number) => {
     current.tick((now - last) / 1000);
-    controls.report(1000 / Math.max(1, now - last), current.pace, current.count());
+    controls.report(1000 / Math.max(1, now - last), current.pace, current.count(), current.note());
     last = now;
     current.draw(camera);
     requestAnimationFrame(frame);

@@ -9,6 +9,8 @@ export interface MatterEngine<Scene, Body> {
   advance(seconds: number, maxSteps: number): number;
   /** Pieces of all kinds, for the counter on the screen. */
   count(): number;
+  /** A line about the state of things, if there is something to say. */
+  note?(): string | null;
   /** Where a ray first meets matter. */
   pick(from: Vector, ray: Vector): Vector | null;
 }
@@ -39,6 +41,10 @@ export interface Stage {
   load(): void;
   tick(elapsed: number): void;
   count(): number;
+  note(): string | null;
+  /** Takes hold of something under the ray that can be dragged. */
+  grab?(from: Vector, ray: Vector): boolean;
+  drag?(from: Vector, ray: Vector): void;
   /** Aims the jet if one is on; otherwise a ball flies along the ray. Returns false when there is no room for it. */
   strike(from: Vector, ray: Vector): boolean;
   draw(view: View): void;
