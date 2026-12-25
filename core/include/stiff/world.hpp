@@ -448,7 +448,7 @@ class World {
     }
     contacts = 0;
     vesselContacts(dt);
-    sortGrains();
+    sortGrains(dt);
     grainContacts(dt);
     lumpContacts(dt);
   }
@@ -490,7 +490,7 @@ class World {
   }
 
   // Grains are sorted into cells no smaller than a grain, so only neighbours meet.
-  void sortGrains() {
+  void sortGrains(real dt) {
     cellSize = real(0.01);
     for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].ball && body[i].radius < bigBall) cellSize = max(cellSize, 2 * body[i].radius + real(0.004));
     for (int a = 0; a < 3; a++) cells[a] = int(min(size[a] / cellSize + 1, 64));
@@ -500,12 +500,14 @@ class World {
     bigs = 0;
     for (int i = 0; i < bodies; i++) {
       if (!body[i].alive || !body[i].ball) continue;
-      if (body[i].radius >= bigBall) { if (bigs < 64) big[bigs++] = i; continue; }
+      // one that flies past its neighbours within a step has to be tried against everything on its way
+      quick[i] = false;
+      if (body[i].radius >= bigBall || length(body[i].v) * dt > cellSize) { if (bigs < maxBigs) { big[bigs++] = i; quick[i] = true; continue; } if (body[i].radius >= bigBall) continue; }
       start[cellOf(body[i].x) + 1]++;
     }
     for (int c = 0; c < n; c++) start[c + 1] += start[c];
     for (int c = 0; c < n; c++) fillAt[c] = start[c];
-    for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].ball && body[i].radius < bigBall) grain[fillAt[cellOf(body[i].x)]++] = i;
+    for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].ball && body[i].radius < bigBall && !quick[i]) grain[fillAt[cellOf(body[i].x)]++] = i;
   }
   int cellAlong(real x, int a) const { return int(clamp(x / cellSize, 0, real(cells[a]) - real(0.5))); }
   int cellOf(Vec3 x) const { return cellAlong(x.x, 0) + cells[0] * (cellAlong(x.y, 1) + cells[1] * cellAlong(x.z, 2)); }
@@ -518,6 +520,15 @@ class World {
     if (l2 >= (reach + m) * (reach + m) || l2 <= 0) return;
     real l = sqrt(l2);
     Vec3 n = d * (1 / l);
+    const Vec3 u = a.v - b.v;
+    if (l > reach + real(0.002) && length(u) * dt > min(a.radius, b.radius)) {  // when do they meet? |d + u t| = reach
+      const real uu = dot(u, u), ud = dot(u, d), under = ud * ud - uu * (l2 - reach * reach);
+      if (ud >= 0 || under <= 0) return;
+      const real t = (-ud - sqrt(under)) / uu;
+      if (t > dt) return;
+      n = Polyhedron::unit(d + u * t);
+      l = reach - dot(u, n) * t;
+    }
     if (i < j) touch(i, j, 0, b.x + n * b.radius, n, l - reach); else touch(j, i, 0, a.x - n * a.radius, n * -1, l - reach);
   }
   void grainContacts(real dt) {
@@ -552,6 +563,15 @@ class World {
       }
   }
 
+  static Vec3 closest(const Piece& p, Vec3 q) {
+    for (int pass = 0; pass < 4; pass++)
+      for (int e = 0; e < p.shape.faces; e++) {
+        const Face& w = p.shape.face[e];
+        const real o = dot(w.normal, q) - w.distance;
+        if (o > 0) q = q - w.normal * o;
+      }
+    return q;
+  }
   void ballPiece(int i, int p, const Mat3& r, real dt) {
     const Body &a = body[i], &b = body[piece[p].body];
     if (resting(a) && resting(b)) return;
@@ -561,28 +581,78 @@ class World {
     int f;
     real s = depth(piece[p], x, f, 0) - a.radius;
     if (f < 0 || s > m) return;
-    Vec3 n = r * piece[p].shape.face[f].normal;
-    // Beyond an edge or a corner the nearest point is not on that plane.
-    Vec3 q = x;
-    for (int pass = 0; pass < 4; pass++)
+    const Vec3 u = back(r, a.v - b.v);
+    if (s > real(0.002) && length(u) * dt > a.radius) {
+      // When does it meet the piece? Every face, moved out by the radius, is entered or left at one moment; the last to be
+      // entered is the one struck, if none is left before.
+      real in = 0, out = dt;
+      int struck_ = -1;
       for (int e = 0; e < piece[p].shape.faces; e++) {
         const Face& w = piece[p].shape.face[e];
-        real o = dot(w.normal, q) - w.distance;
-        if (o > 0) q = q - w.normal * o;
+        const real gap = dot(w.normal, x) - w.distance - a.radius, pace = dot(w.normal, u);
+        if (abs(pace) < real(1e-6)) { if (gap > 0) return; continue; }
+        const real t = -gap / pace;
+        if (pace < 0) { if (t > in) in = t, struck_ = e; } else out = min(out, t);
       }
-    Vec3 out = x - q;
+      if (struck_ < 0 || in > out || piece[p].shape.face[struck_].neighbour >= 0) return;  // a cut inside the body belongs to its neighbour
+      // Edges and corners of the moved-out piece are sharp, the true ones are round: there the ball still has some way to go.
+      Vec3 n = piece[p].shape.face[struck_].normal;
+      for (int k = 0; k < 12; k++) {
+        const Vec3 y = x + u * in, away = y - closest(piece[p], y);
+        const real l = length(away);
+        if (l < real(1e-5)) break;
+        n = away * (1 / l);
+        if (l < a.radius + real(0.0005)) break;
+        const real pace = -dot(n, u);
+        if (pace <= 0) return;
+        in += (l - a.radius) / pace;
+        if (in > min(out, dt)) return;
+      }
+      touch(i, piece[p].body, p, a.x - r * n * a.radius, r * n, -dot(n, u) * in);
+      return;
+    }
+    Vec3 n = r * piece[p].shape.face[f].normal;
+    // Beyond an edge or a corner the nearest point is not on that plane.
+    Vec3 out = x - closest(piece[p], x);
     real away = length(out);
     if (away > real(1e-4)) { s = away - a.radius; if (s > m) return; n = r * (out * (1 / away)); }
     touch(i, piece[p].body, p, a.x - n * a.radius, n, s);
   }
 
+  // Is there ice in front of a ball: on its axis or at its rim?
+  bool inFront(const Lump& l, Vec3 y, Vec3 u, real radius) const {
+    const Vec3 f = Polyhedron::unit(u), s = Polyhedron::unit(cross(f, abs(f.x) < real(0.6) ? Vec3{1, 0, 0} : Vec3{0, 1, 0})), q = cross(f, s);
+    if (frozen.full(l, y + f * radius) > real(0.4) || frozen.full(l, y) > real(0.4)) return true;
+    for (int k = 0; k < 8; k++) {
+      const real c = k % 4 == 0 ? real(1) : k % 4 == 2 ? real(0) : real(0.707), z = k % 4 == 0 ? real(0) : k % 4 == 2 ? real(1) : real(0.707);
+      const real a = k < 3 || k > 5 ? c : -c, b = k < 5 ? z : -z;
+      if (frozen.full(l, y + (s * a + q * b) * (radius * real(0.8)) + f * (radius * real(0.5))) > real(0.4)) return true;
+    }
+    return false;
+  }
   // The cell of ice nearest to a ball holds it; the direction is the mean over all cells it presses on.
   void ballIce(int i, int j, const Mat3& r, real dt) {
     const Body &a = body[i], &b = body[j];
     if (resting(a) && resting(b)) return;
     const Lump& l = frozen.lump[b.lump];
-    const Vec3 x = back(r, a.x - b.x);
-    const real m = real(0.002) + length(a.v - b.v) * dt + length(b.w) * b.radius * dt, reach = a.radius + m + l.h;
+    Vec3 x = back(r, a.x - b.x);
+    const Vec3 u = back(r, a.v - b.v);
+    const real run = length(u) * dt;
+    real ahead = 0, m = real(0.002) + run + length(b.w) * b.radius * dt;
+    if (run > a.radius) {  // goes along its way to the first place where it touches
+      const real step = max(a.radius * real(0.5), l.h);
+      const int steps = int(run / step) + 1;
+      m = step + real(0.002);
+      bool met = false;
+      for (int k = 0; k < steps && !met; k++) {
+        const Vec3 y = x + u * (dt * k / steps);
+        if (dot(y, y) > (b.radius + a.radius + m) * (b.radius + a.radius + m)) continue;
+        met = inFront(l, y, u, a.radius + step);
+        if (met) ahead = dt * k / steps, x = y;
+      }
+      if (!met) return;
+    }
+    const real reach = a.radius + m + l.h;
     int lo[3], hi[3];
     for (int k = 0; k < 3; k++) {
       lo[k] = int(max((x[k] - reach - l.corner[k]) / l.h, 0));
@@ -602,7 +672,7 @@ class World {
     }
     if (nearest - a.radius > m || length(out) < real(1e-6)) return;
     const Vec3 n = r * Polyhedron::unit(out);
-    touch(i, j, 0, a.x - n * a.radius, n, max(nearest - a.radius, -real(0.03)));
+    touch(i, j, 0, a.x - n * a.radius, n, max(nearest - a.radius, -real(0.03)) + max(-dot(u, Polyhedron::unit(out)) * ahead, 0));
   }
 
   void lumpContacts(real dt) {
@@ -1426,7 +1496,9 @@ class World {
   struct Past { real push; Vec3 tangent, spin; } past[maxContacts];
   ContactMemory<maxContacts> memory;
   real cellSize = 1;
-  int cells[3], start[maxCells + 1], fillAt[maxCells + 1], grain[maxBodies], big[64], bigs = 0;
+  int cells[3], start[maxCells + 1], fillAt[maxCells + 1], grain[maxBodies], big[400], bigs = 0;
+  static constexpr int maxBigs = 400;
+  bool quick[maxBodies] = {};
   int lump[maxBodies], lumps = 0;
   struct Worst { int contact; real push; } worst[maxBodies];
   int target = -1, targetContact = -1, felt = 0;

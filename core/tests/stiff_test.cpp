@@ -89,6 +89,31 @@ TEST(crowd, "heavy balls dropped into sand do not make it fly, and their fall tu
   near("heat of the fall, J", (c.world->body[ball].temperature - was) * m * 460, m * 9.81, 0.15);
 }
 
+TEST(bullet, "nothing flies through a thin wall, however fast, and a miss stays a miss") {
+  int through = 0, tried = 0, bent = 0;
+  for (int kind = 0; kind < 3; kind++) for (float v : {20.f, 200.f, 900.f}) for (float slant : {0.f, 0.6f}) for (int shift = 0; shift < 8; shift++) for (bool aside : {false, true}) {
+    Bench b({3, 2, 3});
+    int glass = b.world->addStuff(steel());
+    if (kind == 0) b.world->addBox(glass, {1.5f, 1, 1.5f}, {0.3f, 0.3f, 0.003f}, {}, true);
+    if (kind == 1) b.world->addIce(glass, {1.5f, 1, 1.5f}, {0.3f, 0.3f, 0.012f}, 0.012f, 0, true);
+    if (kind == 2) b.world->hold(b.world->addBall(glass, {1.5f, 1, 1.5f}, 0.06f, {}));
+    const float far = 1.f + 0.013f * shift, off = !aside ? 0 : kind == 2 ? 0.11f : 0.36f;
+    int ball = b.world->addBall(glass, {1.5f - far * std::tan(slant), 1 + off, 1.5f + far}, 0.02f, {v * std::sin(slant), 0, -v * std::cos(slant)});
+    const Vec3 was = b.world->body[ball].v;
+    bool behind = false, turned = false;
+    b.world->walls = false;
+    for (int i = 0; i < 20 && !behind && !turned; i++) {
+      b.world->step(1 / 60.f);
+      behind = b.world->body[ball].x.z < 1.45f;
+      turned = b.world->body[ball].v.z >= 0;
+    }
+    if (aside) bent += turned || std::abs(b.world->body[ball].v.x - was.x) > 0.01f * v; else tried++, through += behind;
+  }
+  holds("flew through", through == 0, through);
+  holds("of shots", tried == 144, tried);
+  holds("misses turned aside by nothing", bent == 0, bent);
+}
+
 TEST(wind, "wind presses on things with the drag of ordinary air") {
   Bench b({3, 1.5f, 1});
   Stuff f = steel(); f.density = 50;

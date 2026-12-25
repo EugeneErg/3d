@@ -80,7 +80,7 @@ export const glass: Stuff = {
 export const mirror: Stuff = { ...glass, name: "Зеркало", look: "mirror" };
 export const steel: Stuff = {
   name: "Сталь", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11,
-  friction: 0.4, bounce: 0.35, heatCapacity: 460, conductivity: 50,
+  friction: 0.4, rolling: 0.012, bounce: 0.35, heatCapacity: 460, conductivity: 50,
 };
 /** Soft iron after Zerilli and Armstrong (1987), without any lowering of strength. */
 export const iron: Stuff = {
