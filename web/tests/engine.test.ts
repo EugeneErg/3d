@@ -67,15 +67,21 @@ test("water and what floats in it come to complete rest", async () => {
   assert.ok(same(engine.shapes().drops, before));
 });
 
-test("in space matter gathers round the mass and orbits stay round", async () => {
-  const engine = await openStiff(scenes.space), [cx, cy, cz] = scenes.space.planets[0]!.centre;
-  const away = () => { const { balls } = engine.shapes(), r: number[] = []; for (let i = 0; i < balls.length; i += ballSize) r.push(Math.hypot(balls[i]! - cx, balls[i + 1]! - cy, balls[i + 2]! - cz)); return r; };
+test("in space orbits round one mass stay round, and clouds of sand gather into a moon and a cover of the planet", async () => {
+  const { attraction: _, ...space } = scenes.space;
+  const calm = await openStiff({ ...space, bodies: space.bodies.slice(0, 13) }), [cx, cy, cz] = space.planets[0]!.centre;
+  const away = () => { const { balls } = calm.shapes(), r: number[] = []; for (let i = 0; i < balls.length; i += ballSize) r.push(Math.hypot(balls[i]! - cx, balls[i + 1]! - cy, balls[i + 2]! - cz)); return r; };
   const before = away();
-  for (let i = 0; i < 360; i++) engine.advance(1 / 60, 1);
+  for (let i = 0; i < 360; i++) calm.advance(1 / 60, 1);
   const after = away();
   for (let i = 1; i <= 12; i++) assert.ok(Math.abs(after[i]! / before[i]! - 1) < 0.05, `orbit ${before[i]} -> ${after[i]}`);
-  const grains = after.slice(13).sort((a, b) => a - b), middle = grains[Math.floor(grains.length / 2)]!;
-  assert.ok(middle < 0.3, `half of the sand lies within ${middle} m of the centre, the stone ends at 0.2`);
+
+  const engine = await openStiff(scenes.space);
+  for (let i = 0; i < 600; i++) engine.advance(1 / 60, 1);
+  const { dune, balls } = engine.shapes(), far = dune!.blocks.map(({ at }) => Math.hypot(at[0] - cx, at[1] - cy, at[2] - cz)).sort((a, b) => a - b);
+  assert.equal(far.length, 2, "one heap on the planet, one moon");
+  assert.ok(far[0]! < 0.001 && far[1]! > 0.6 && far[1]! < 1.2, `the moon is ${far[1]} m away`);
+  assert.ok(balls.length / ballSize < 100, "hardly any grain is left alone");
 });
 
 test("rubber and what lies on it come to complete rest", async () => {
