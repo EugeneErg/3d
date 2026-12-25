@@ -60,6 +60,11 @@ EXPORT void setWind(int on, float x, float y, float z, float ax, float ay, float
   world.wind.on = on != 0; world.wind.at = {x, y, z}; world.wind.along = {ax, ay, az}; world.wind.speed = speed; world.wind.radius = radius;
 }
 EXPORT void setAir(float t, float touch) { water.airTemperature = t; water.airTouch = touch; }
+EXPORT int addSheet(int s, float x, float y, float z, float hx, float hy, float hz, float t, int fixed) {
+  const int i = world.addSheet(s, {x, y, z}, {hx, hy, hz}, fixed != 0);
+  if (i >= 0) world.body[i].temperature = t;
+  return i;
+}
 EXPORT int addRod(int s, float x, float y, float z, float hx, float hy, float hz, float vx, float vy, float vz, float t) {
   int i = world.addRod(s, {x, y, z}, {hx, hy, hz}, {vx, vy, vz});
   if (i >= 0) world.body[i].temperature = t;
@@ -124,9 +129,28 @@ EXPORT int drawCorners() {
     const Body& b = world.body[i];
     if (!b.alive || b.ball) continue;
     Mat3 r = b.q.matrix();
+    // A dented sheet is one smooth surface: its corners take the mean direction of the slabs around them.
+    static Vec3 lean[Sheet::maxNodes];
+    const Sheet* net = b.sheet >= 0 ? &world.sheet[b.sheet] : nullptr;
+    if (net) {
+      for (int k = 0; k < net->nodes; k++) lean[k] = {};
+      for (int t = 0; t < net->tris; t++) {
+        const Sheet::Tri& q = net->tri[t];
+        Vec3 n = cross(net->at(q.b) - net->at(q.a), net->at(q.c) - net->at(q.a));
+        if (dot(n, net->frame.column[2]) < 0) n = n * -1;
+        lean[q.a] += n; lean[q.b] += n; lean[q.c] += n;
+      }
+      for (int t = 0; t < net->tris; t++) for (int side = -1; side < 2; side += 2) {
+        const int own[3] = {net->tri[t].a, net->tri[t].b, net->tri[t].c};
+        for (int k : own) if (c < maxCorners) {
+          const Vec3 q = net->at(k) + net->frame.column[2] * (net->half * real(side));
+          corner[c++] = {b.x + r * q, r * lean[k] * (real(side) / length(lean[k])), q - net->origin, real(b.stuff), b.temperature};
+        }
+      }
+    }
     for (int p = b.piece; p >= 0; p = world.piece[p].next) {
       const Piece& s = world.piece[p];
-      for (int f = 0; f < s.shape.faces; f++) {
+      for (int f = net ? 2 : 0; f < s.shape.faces; f++) {
         const Face& a = s.shape.face[f];
         if (a.neighbour >= 0 && !s.carved) continue;
         Vec3 n = r * a.normal;

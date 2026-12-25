@@ -51,6 +51,8 @@ export interface Stuff {
   readonly toughness?: number;
   /** Pa: pressed harder than this at one spot, it is crushed there. */
   readonly hardness?: number;
+  /** How far thin metal stretches before it tears, a share of its length. */
+  readonly stretch?: number;
   readonly melting?: number;
   readonly meltingHeat?: number;
   /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
@@ -66,7 +68,7 @@ const graniteStructure: Structure = {
   ],
 };
 export const granite: Stuff = {
-  name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7, toughness: 1.7e6,
+  name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7, toughness: 1.7e6, hardness: 3e9,
   friction: 0.7, bounce: 0.25, heatCapacity: 790, conductivity: 2.8,
 };
 export const ice: Stuff = {
@@ -77,7 +79,7 @@ export const ice: Stuff = {
 };
 /** Window glass. Its strength is that of a sheet with ordinary scratches, far below that of the bonds. */
 export const glass: Stuff = {
-  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 2.5e7, toughness: 7.5e5,
+  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 2.5e7, toughness: 7.5e5, hardness: 5.5e9,
   friction: 0.4, bounce: 0.3, heatCapacity: 840, conductivity: 1,
 };
 /** The same glass with silver on one side. */
@@ -93,7 +95,7 @@ export const iron: Stuff = {
   friction: 0.4, bounce: 0.2, heatCapacity: 460, conductivity: 75, melting: 1800, meltingHeat: 2.5e5,
 };
 export const wood: Stuff = {
-  name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10,
+  name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10, hardness: 3e7,
   friction: 0.5, bounce: 0.3, heatCapacity: 1700, conductivity: 0.12,
 };
 /** Soft rubber, about 20 on the Shore A scale. */
@@ -112,6 +114,8 @@ export type StiffShape =
   | { readonly kind: "ball"; readonly radius: number }
   /** A bar that bends when overloaded, along its longer horizontal side. */
   | { readonly kind: "rod"; readonly half: Vector }
+  /** Thin metal that can be dented and pierced, flat across its smallest side. */
+  | { readonly kind: "sheet"; readonly half: Vector }
   /** Matter that bends, cut into pieces of about `spacing`. */
   | { readonly kind: "softBox"; readonly half: Vector; readonly spacing: number }
   | { readonly kind: "softBall"; readonly radius: number; readonly spacing: number }

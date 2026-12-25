@@ -36,6 +36,7 @@ interface Core {
   dunePicture(): number;
   duneStuff(): number;
   addRod(stuff: number, ...rest: number[]): number;
+  addSheet(stuff: number, ...rest: number[]): number;
   addHeap(stuff: number, ...rest: number[]): number;
   setMostWater(litres: number): void;
   massOf(phase: number): number;
@@ -96,7 +97,7 @@ const never = 1e30;
 /** The order of the fields of `Stuff` in core/include/stiff/body.hpp. */
 const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
-  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never,
+  s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never, s.stretch ?? 0.5,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -149,6 +150,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       case "softBox": return this.core.addSoft(stuff, ...centre, ...shape.half, shape.spacing, ...velocity) >= 0;
       case "softBall": return this.core.addSoft(stuff, ...centre, shape.radius, 0, 0, shape.spacing, ...velocity) >= 0;
       case "rod": return this.core.addRod(stuff, ...centre, ...shape.half, ...velocity, temperature) >= 0;
+      case "sheet": return this.core.addSheet(stuff, ...centre, ...shape.half, temperature, Number(body.fixed ?? false)) >= 0;
       case "heap": return this.core.addHeap(stuff, ...centre) > 0;
       case "grains": return this.core.addGrains(stuff, ...centre, ...shape.half, shape.radius) > 0;
     }

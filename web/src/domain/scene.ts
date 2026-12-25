@@ -64,6 +64,8 @@ const wind: Tool = { title: "Ветер 40 м/с (магия)", wind: { speed: 4
 const pool = (title: string, bath: number): Tool => ({ title, bath });
 const iceBall: Tool = { title: "Бросать лёд −20°", ball: { stuff: ice, radius: 0.09, speed: 4, temperature: 253 } };
 const hotBall: Tool = { title: "Бросать железо 1100°", ball: { stuff: iron, radius: 0.07, speed: 3, temperature: 1373 } };
+const slow: Tool = { title: "Дробь 150 м/с", ball: { stuff: rigidSteel, radius: 0.01, speed: 150, temperature: 293 } };
+const heavy: Tool = { title: "Ядро 9 кг, 12 м/с", ball: { stuff: rigidSteel, radius: 0.065, speed: 12, temperature: 293 } };
 const pillar: Vector = [0.09, 0.32, 0.12];
 
 export const scenes = {
@@ -73,6 +75,21 @@ export const scenes = {
     bodies: [granite, ice, glass, rigidSteel, granite].map((stuff, i): StiffBody => ({ stuff, shape: { kind: "box", half: pillar }, centre: [0.24 + i * 0.38, 0.32, 0.5], temperature: stuff === ice ? 268 : 293 })),
     pools: [],
     tools: [wind],
+  },
+  range: {
+    kind: "stiff", title: "Тир", ...ground, vessel: [1.7, 0.9, 1.1], waterCell: 0.034, ball: { radius: 0.01, speed: 400 },
+    hint: "Стальной шарик 20 мм, 33 г, 400 м/с. Слева направо: железо 1 мм, железо 4 мм, сосна, стекло, лёд, гранит. Меньшая скорость и ядро дают вмятины.",
+    bodies: [
+      { stuff: iron, shape: { kind: "sheet", half: [0.13, 0.22, 0.0005] }, centre: [0.18, 0.24, 0.62], fixed: true },
+      { stuff: iron, shape: { kind: "sheet", half: [0.13, 0.22, 0.002] }, centre: [0.47, 0.24, 0.62], fixed: true },
+      { stuff: wood, shape: { kind: "box", half: [0.1, 0.22, 0.02] }, centre: [0.73, 0.221, 0.62], fixed: true },
+      { stuff: glass, shape: { kind: "box", half: [0.12, 0.2, 0.003] }, centre: [0.98, 0.201, 0.62], fixed: true },
+      { stuff: ice, shape: { kind: "box", half: [0.1, 0.17, 0.1] }, centre: [1.24, 0.171, 0.6], temperature: 263 },
+      { stuff: granite, shape: { kind: "box", half: [0.09, 0.2, 0.1] }, centre: [1.5, 0.201, 0.6] },
+      { stuff: wood, shape: { kind: "box", half: [0.42, 0.25, 0.09] }, centre: [0.45, 0.251, 0.2] },
+    ],
+    pools: [],
+    tools: [slow, heavy],
   },
   mirror: {
     kind: "stiff", title: "Зеркало", ...ground, vessel: [1.6, 1, 1.3],

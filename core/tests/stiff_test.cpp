@@ -169,8 +169,11 @@ TEST(bullet, "nothing flies through a thin wall, however fast, and a miss stays 
   for (int kind = 0; kind < 3; kind++) for (float v : {20.f, 200.f, 900.f}) for (float slant : {0.f, 0.6f}) for (int shift = 0; shift < 8; shift++) for (bool aside : {false, true}) {
     Bench b({3, 2, 3});
     int glass = b.world->addStuff(steel());
-    if (kind == 0) b.world->addBox(glass, {1.5f, 1, 1.5f}, {0.3f, 0.3f, 0.003f}, {}, true);
-    if (kind == 1) b.world->addIce(glass, {1.5f, 1, 1.5f}, {0.3f, 0.3f, 0.012f}, 0.012f, 0, true);
+    Stuff firm = steel();
+    firm.hardness = 1e13f;  // nothing pierces it
+    int wall = b.world->addStuff(firm);
+    if (kind == 0) b.world->addBox(wall, {1.5f, 1, 1.5f}, {0.3f, 0.3f, 0.003f}, {}, true);
+    if (kind == 1) b.world->addIce(wall, {1.5f, 1, 1.5f}, {0.3f, 0.3f, 0.012f}, 0.012f, 0, true);
     if (kind == 2) b.world->hold(b.world->addBall(glass, {1.5f, 1, 1.5f}, 0.06f, {}));
     const float far = 1.f + 0.013f * shift, off = !aside ? 0 : kind == 2 ? 0.11f : 0.36f;
     int ball = b.world->addBall(glass, {1.5f - far * std::tan(slant), 1 + off, 1.5f + far}, 0.02f, {v * std::sin(slant), 0, -v * std::cos(slant)});
@@ -574,4 +577,48 @@ TEST(iceShards, "a broken block of ice comes to rest on the floor, and no splint
   holds("splinters", lumps > 3, lumps);
   holds("splinters under the floor", sunk == 0, sunk);
   holds("fastest after 12 s, m/s", v < 0.05f, v);
+}
+
+Stuff pine() { Stuff s; s.density = 520; s.young = 1e10f; s.hardness = 3e7f; s.friction = 0.5f; s.heatCapacity = 1700; return s; }
+
+TEST(dents, "a slow ball dents a sheet, a fast one goes through, and a wide dent takes the energy of the blow") {
+  stiff::Dent d;
+  const float mass = 0.0327f, r = 0.01f, thick = 0.002f, flow = 6e8f;
+  double was = 0;
+  for (float v : {50.f, 100.f, 200.f}) {
+    d.press(mass, r, v, thick, 7800, flow, 0.5f, 0.2f, true);
+    holds("depth grows with speed, mm", !d.torn && d.deep(0) > was, d.deep(0) * 1000);
+    was = d.deep(0);
+  }
+  for (float v : {300.f, 500.f}) {
+    d.press(mass, r, v, thick, 7800, flow, 0.5f, 0.2f, true);
+    holds("goes through and is slower, m/s", d.torn && d.speed > 0 && d.speed < v, d.speed);
+  }
+  // Slowly and far from the edge a stretched sheet of strength N per metre takes pi N w^2 / ln(R / a).
+  d.press(8.8f, 0.065f, 12, 0.001f, 7800, 3.5e8f, 0.5f, 0.22f, true);
+  near("depth under 9 kg at 12 m/s, m", d.deep(0), std::sqrt(8.8 * 144 / 2 * std::log(0.22 / 0.065) / (M_PI * 3.5e5)), 0.25);
+}
+
+TEST(shots, "a bullet makes a hole in iron and wood, and a pit in granite") {
+  Bench b({1.4f, 1, 1});
+  int t = b.world->addStuff(steel()), f = b.world->addStuff(iron()), w = b.world->addStuff(pine());
+  Stuff rock = granite();
+  rock.hardness = 3e9f; rock.toughness = 1.7e6f;
+  int g = b.world->addStuff(rock);
+  const int plate = b.world->addSheet(f, {0.3f, 0.3f, 0.5f}, {0.13f, 0.2f, 0.001f}, true);
+  const int plank = b.world->addBox(w, {0.7f, 0.3f, 0.5f}, {0.1f, 0.2f, 0.02f}, {}, true);
+  b.world->addBox(w, {1.0f, 0.3f, 0.4f}, {0.1f, 0.2f, 0.25f}, {}, true);
+  const int stone = b.world->addBox(g, {1.25f, 0.2f, 0.5f}, {0.08f, 0.2f, 0.1f}, {}, false);
+  auto shoot = [&](float x, float y) { const int i = b.world->addBall(t, {x, y, 0.8f}, 0.01f, {0, 0, -400}); b.run(1 / 60.0); return i; };
+  for (int k = 0; k < 4; k++) shoot(0.25f + 0.03f * k, 0.2f + 0.06f * k);
+  holds("area of four holes in the sheet, cm2", true, 1e4 * (4 * 0.13 * 0.2 - b.world->volumeOf(plate) / 0.002));
+  near("volume left of the sheet", b.world->volumeOf(plate), (4 * 0.13 * 0.2 - 4 * M_PI * 0.0105 * 0.0105) * 0.002, 0.02);
+  for (int k = 0; k < 4; k++) shoot(0.65f + 0.03f * k, 0.2f + 0.06f * k);
+  near("volume left of the plank", b.world->volumeOf(plank), 0.2 * 0.4 * 0.04 - 4 * M_PI * 0.0103 * 0.0103 * 0.04, 0.01);
+  const int in = shoot(1.0f, 0.3f);
+  holds("stops inside a thick log, m deep", b.world->body[in].x.z < 0.6f && b.world->body[in].x.z > 0.2f, 0.65 - b.world->body[in].x.z);
+  shoot(1.25f, 0.25f);
+  holds("granite stays whole, share", b.world->volumeOf(stone) > 0.97 * 0.16 * 0.4 * 0.2, b.world->volumeOf(stone) / (0.16 * 0.4 * 0.2));
+  b.run(6);
+  holds("fastest after 6 s, m/s", b.fastest() < 1, b.fastest());
 }

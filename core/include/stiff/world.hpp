@@ -5,6 +5,7 @@
 #include "frozen.hpp"
 #include "dune.hpp"
 #include "meet.hpp"
+#include "sheet.hpp"
 #include "stress.hpp"
 
 namespace stiff {
@@ -12,7 +13,7 @@ namespace stiff {
 class World {
  public:
   static constexpr int floatCalm = 20;  // a floating body never falls asleep: water moves it
-  static constexpr int maxBodies = 26000, maxPieces = 900, maxBonds = 9000, maxContacts = 120000, maxStuff = 16, maxRods = 24;
+  static constexpr int maxBodies = 26000, maxPieces = 4000, maxBonds = 9000, maxSheets = 6, maxContacts = 120000, maxStuff = 16, maxRods = 24;
 
   Vec3 size;
   bool walls = true;
@@ -27,6 +28,9 @@ class World {
   int bonds = 0;
   Rod rod[maxRods];
   int rods = 0;
+  Sheet sheet[maxSheets];
+  int sheets = 0;
+  static constexpr real quickest = 40;  // m/s: faster things are followed along their whole way at once
   Frozen frozen;
   Contact contact[maxContacts];
   int contacts = 0;
@@ -36,7 +40,7 @@ class World {
 
   void open(Vec3 interior) {
     size = interior;
-    bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = 0;
+    bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = sheets = 0;
     dune.close();
     skips = heats = strucks = 0;
     crumbled = 0;
@@ -105,6 +109,9 @@ class World {
     weigh(i);
     return i;
   }
+  // Thin metal, see sheet.hpp and shot.hpp.
+  int addSheet(int material, Vec3 at, Vec3 half, bool fixed);
+
   // A bar along x or z (whichever is longer) that bends when overloaded.
   int addRod(int material, Vec3 at, Vec3 half, Vec3 velocity) {
     int i = newBody();
@@ -211,8 +218,18 @@ class World {
       return along * (speed * radius / wide * exp(-dot(off, off) / (wide * wide)));
     }
   } wind;
+  // Still air holds back what is small and fast; for the rest it is not felt.
+  void drag(real dt) {
+    if (!walls) return;
+    for (int i = 0; i < bodies; i++) {
+      Body& b = body[i];
+      if (!b.alive || !b.ball || b.fixed || b.radius > real(0.03)) continue;
+      const real v = length(b.v);
+      if (v > 2) b.v = b.v * (1 / (1 + real(0.5) * Wind::air * real(0.47) * real(3.1416) * b.radius * b.radius * v * b.inverseMass * dt));
+    }
+  }
   void blow(real dt) {
-    if (!wind.on) return;
+    if (!wind.on) { drag(dt); return; }
     for (int i = 0; i < bodies; i++) {
       Body& b = body[i];
       if (!b.alive || b.fixed || b.inverseMass <= 0) continue;
@@ -248,6 +265,7 @@ class World {
     if (dune.here()) loosen_(dt);
     if (still && !wind.on) return;  // nothing moves: there is nothing to compute
     blow(dt);
+    shots(dt);
     // Small steps make a heap of thin plates come to rest (Macklin et al. 2019): with 5 they trembled for ever, with 12 never.
     // Where contacts are many, as in a crowd of grains, time does not allow it.
     substeps = contacts > 6000 ? 5 : contacts > 2500 ? 8 : 12;
@@ -263,6 +281,7 @@ class World {
       breakUp();
     }
     skips = 0;
+    for (int i = 0; i < bodies; i++) body[i].flown = false;
     for (int i = 0; i < heats; i++) {
       Body& b = body[heat_[i].body];
       if (!b.alive) continue;
@@ -335,6 +354,7 @@ class World {
     b.inverseMass = b.fixed ? 0 : 1 / (density * all.volume);
     b.localInverse = b.fixed ? Sym3{} : inverse(all.inertia() * density);
     turnInertia(b);
+    if (b.sheet >= 0) sheet[b.sheet].origin = sheet[b.sheet].origin - c;
     if (b.rod >= 0) {
       Rod& r = rod[b.rod];
       for (int k = 0; k <= r.count; k++) r.at[k] = r.at[k] - c;
@@ -366,6 +386,24 @@ class World {
   }
 
  private:
+  void slabs(Sheet& s);
+  real carve(int i, const Vec3* normal, const real* distance, int planes);
+  real drill(int i, Vec3 from, Vec3 way, real radius, real deep, real end);
+  void unlink(int p);
+  bool spare(int want) const { for (int i = 0; i < maxPieces && want > 0; i++) want -= i >= pieces || piece[i].body == -1; return want <= 0; }
+  static real shared(const Polyhedron& s, const Face& a, const Polyhedron& other, Vec3& centre);
+  real hardnessOf(int s, real temperature, real rate) const;
+  void spray(int stuff, Vec3 at, Vec3 way, real speed, real volume, real temperature, Vec3 own);
+  bool chord(int j, Vec3 x, Vec3 way, real far, real& in, real& out) const;
+  bool meets(int j, Vec3 x, Vec3 u, real radius, real dt, real& t) const;
+  static Vec3 back_(const Mat3& r, Vec3 v);
+  void shots(real dt);
+  void fly(int i, real dt);
+  void kick(int j, Vec3 at, Vec3 push);
+  void dent(int i, int j, Vec3& x);
+  void strike(int i, int j, Vec3& x, real deep);
+  void keepFixed(int j);
+  void bore(Vec3 x, Vec3 way, real radius, real deep, real temperature, int stuff, Vec3 out);
   int newBody() {
     for (int i = bodies < maxBodies ? bodies : 0; i < maxBodies; i++) {
       if (i < bodies && body[i].alive) continue;
@@ -401,7 +439,7 @@ class World {
   // --- finding contacts -----------------------------------------------------------------------------------------
   void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
     for (int i = 0; i < skips; i++) if ((a == skip[i][0] && b == skip[i][1]) || (a == skip[i][1] && b == skip[i][0])) return;
-    if (contacts >= maxContacts) return;
+    if (contacts >= maxContacts || body[a].flown || (b >= 0 && body[b].flown)) return;
     const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : s;
     Contact& c = contact[contacts];
     c = Contact{};
@@ -931,7 +969,7 @@ class World {
         Vec3 cs = b.x + rb * piece[s].centre;
         if (length(cp - cs) > piece[p].radius + piece[s].radius + m) continue;
         const bool first = i < j;
-        const int base = (first ? p * 1024 + s : s * 1024 + p) << 8;
+        const int base = int((first ? unsigned(p) * 4096u + unsigned(s) : unsigned(s) * 4096u + unsigned(p)) << 8);
         auto place = [&](int feature, Vec3 x, Vec3 n, real gap) { offer(first ? i : j, first ? j : i, base ^ feature * 7919, x, n, gap); };
 const Vec3 u = a.v - b.v;
         if (length(u) * frame > real(0.01)) {  // seen at the moment they meet, and from there told back to now
@@ -1308,7 +1346,7 @@ const Vec3 u = a.v - b.v;
       if (c.approach < real(0.4) || c.total <= 0) continue;
       for (int side = 0; side < 2; side++) {
         int b = side ? c.b : c.a;
-        if (b < 0 || body[b].ball || body[b].rod >= 0 || stuff[body[b].stuff].tensile > real(1e20)) continue;
+        if (b < 0 || body[b].ball || body[b].rod >= 0 || body[b].sheet >= 0 || stuff[body[b].stuff].tensile > real(1e20)) continue;
         if (c.total > worst[b].push) worst[b] = {i, c.total};
       }
     }
@@ -1924,3 +1962,5 @@ inline void World::separate(int i) {
 }
 
 }  // namespace stiff
+
+#include "shot.hpp"

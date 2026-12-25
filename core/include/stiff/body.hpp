@@ -17,6 +17,7 @@ struct Stuff {
   real poisson = 0;        // share of stretch that returns as thinning; needed only by matter that bends visibly
   real toughness = 1e30f;  // what holds the tip of a crack, Pa m^(1/2)
   real hardness = 1e30f;   // Pa: pressed harder than this at one spot, it is crushed there
+  real stretch = 0.5f;     // of a metal sheet before it tears, a share of its length
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {
@@ -54,6 +55,8 @@ struct Body {
   bool ball = false, alive = false, fixed = false, angular = false;
   int stuff = 0, piece = -1;  // first piece of a lump
   int rod = -1;        // a bar that can bend
+  int sheet = -1;      // thin metal that can be dented
+  bool flown = false;  // its way in this step is known already
   int lump = -1;       // ice made of small cells
   int calm = 0;        // frames without motion
   Vec3 place; Quat spot; int stays = 0;  // where it was, how turned, and for how many frames it has not left that
