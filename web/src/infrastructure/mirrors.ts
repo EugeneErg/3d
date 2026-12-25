@@ -19,6 +19,10 @@ export interface Mirror {
   readonly count: number;
   readonly normal: Vector;
   readonly distance: number;
+  readonly area: number;
+  /** A ball around it. */
+  readonly middle: Vector;
+  readonly reach: number;
 }
 export interface Region {
   readonly seat: Seat;
@@ -30,6 +34,8 @@ export interface Region {
   readonly depth: number;
   /** Windows that open in it: numbers of regions. */
   readonly inner: number[];
+  /** Mirrors too small for a window that may be seen in it. */
+  readonly small: number[];
 }
 type Window = readonly [left: number, bottom: number, right: number, top: number];
 
@@ -39,7 +45,7 @@ export const uncut = [0, 0, 0, 1] as const;
 /** Splits triangles into ordinary ones and silvered ones, those sorted by plane. */
 export function silvered(corners: Float32Array, stuffs: readonly Stuff[]): { readonly plain: Float32Array; readonly silver: Float32Array; readonly mirrors: readonly Mirror[] } {
   if (!stuffs.some((s) => s.look === "mirror")) return { plain: corners, silver: new Float32Array(0), mirrors: [] };
-  const planes = new Map<string, { at: number[]; normal: Vector; distance: number }>(), plain: number[] = [];
+  const planes = new Map<string, { at: number[]; normal: Vector; distance: number; area: number; low: Vector; high: Vector }>(), plain: number[] = [];
   for (let i = 0; i < corners.length; i += size) {
     const p = (k: number, o: number): Vector => [corners[i + k * cornerSize + o]!, corners[i + k * cornerSize + o + 1]!, corners[i + k * cornerSize + o + 2]!];
     if (stuffs[Math.floor(corners[i + 9]! + 0.1)]?.look !== "mirror") { plain.push(i); continue; }
@@ -47,23 +53,33 @@ export function silvered(corners: Float32Array, stuffs: readonly Stuff[]): { rea
     if (long < 1e-9 || Math.abs(dot(r, across)) >= 0.02 * long) { plain.push(i); continue; }  // the edge of the glass
     const normal = p(0, 3), distance = dot(p(0, 0), normal), key = [...normal.map((v) => Math.round(v * 400)), Math.round(distance * 1000)].join();
     const found = planes.get(key);
-    if (found) found.at.push(i); else planes.set(key, { at: [i], normal, distance });
+    const here = [p(0, 0), p(1, 0), p(2, 0)], end = (f: (...v: number[]) => number, was: Vector) => [0, 1, 2].map((a) => f(was[a]!, ...here.map((h) => h[a]!))) as unknown as Vector;
+    if (found) { found.at.push(i); found.area += long / 2; found.low = end(Math.min, found.low); found.high = end(Math.max, found.high); }
+    else planes.set(key, { at: [i], normal, distance, area: long / 2, low: end(Math.min, here[0]!), high: end(Math.max, here[0]!) });
   }
   const pick = (list: readonly number[]) => { const out = new Float32Array(list.length * size); list.forEach((at, k) => out.set(corners.subarray(at, at + size), k * size)); return out; };
   const mirrors: Mirror[] = [];
   let first = 0;
-  for (const { at, normal, distance } of planes.values()) { mirrors.push({ first, count: at.length * 3, normal, distance }); first += at.length * 3; }
+  for (const { at, normal, distance, area, low, high } of planes.values()) { mirrors.push({ first, count: at.length * 3, normal, distance, area, middle: scale(add(low, high), 0.5), reach: Math.hypot(...add(high, scale(low, -1))) / 2 }); first += at.length * 3; }
   return { plain: pick(plain), silver: pick([...planes.values()].flatMap((g) => g.at)), mirrors };
 }
 
 /** Which windows to open, the largest first. The first region is the scene itself. */
 export function regions(seat: Seat, spread: readonly [number, number], silver: Float32Array, mirrors: readonly Mirror[], pixels: number, { most = 40, least = 1000 } = {}): Region[] {
-  const all: Region[] = [{ seat, cut: uncut, window: [-1, -1, 1, 1], mirror: -1, depth: 0, inner: [] }];
+  const all: Region[] = [{ seat, cut: uncut, window: [-1, -1, 1, 1], mirror: -1, depth: 0, inner: [], small: [] }];
   const waiting: { from: number; mirror: number; window: Window; area: number }[] = [];
   const look = (from: number) => {
     const r = all[from]!;
     mirrors.forEach((m, mirror) => {
-      if (mirror === r.mirror || dot(m.normal, r.seat.position) - m.distance < 1e-3) return;
+      const high = dot(m.normal, r.seat.position) - m.distance;
+      if (mirror === r.mirror || high < 1e-3) return;
+      // no larger on the screen than this: seen from its nearest point, at the slant it is seen from
+      const v = add(m.middle, scale(r.seat.position, -1)), ahead = dot(v, r.seat.forward), close = Math.max(near, ahead - m.reach);
+      if (ahead < -m.reach || dot(r.cut.slice(0, 3) as unknown as Vector, m.middle) + r.cut[3] < -m.reach) return;
+      const reach = m.reach / close, x = dot(v, r.seat.right) / Math.max(near, ahead), y = dot(v, r.seat.up) / Math.max(near, ahead), [x0, y0, x1, y1] = r.window;
+      if (ahead > m.reach + near && ((x + reach * 1.5) / spread[0] < x0 || (x - reach * 1.5) / spread[0] > x1 || (y + reach * 1.5) / spread[1] < y0 || (y - reach * 1.5) / spread[1] > y1)) return;
+      r.small.push(mirror);
+      if (ahead > m.reach + near && m.area * Math.min(1, high / Math.max(near, Math.hypot(...v) - m.reach)) / (close ** 2 * spread[0] * spread[1]) * pixels / 4 < least) return;
       const seen = extent(r, spread, silver, m);
       if (seen && seen.area * pixels / 4 >= least) waiting.push({ from, mirror, ...seen });
     });
@@ -77,7 +93,7 @@ export function regions(seat: Seat, spread: readonly [number, number], silver: F
     r.inner.push(all.length);
     all.push({
       seat: { position: add(back(r.seat.position), scale(n, 2 * distance)), right: back(r.seat.right), up: back(r.seat.up), forward: back(r.seat.forward) },
-      cut: [...n, -distance - 1e-4], window, mirror, depth: r.depth + 1, inner: [],
+      cut: [...n, -distance - 1e-4], window, mirror, depth: r.depth + 1, inner: [], small: [],
     });
     look(all.length - 1);
   }

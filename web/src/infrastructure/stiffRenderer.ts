@@ -51,9 +51,10 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "windowGround" | "windowPane", Program>;
   private readonly cornerBuffer: WebGLBuffer;
   private readonly silverBuffer: WebGLBuffer;
+  private readonly roundBuffer: WebGLBuffer;
   private readonly ballBuffer: WebGLBuffer;
   private readonly dropBuffer: WebGLBuffer;
   private readonly stoneBuffer: WebGLBuffer;
@@ -86,10 +87,13 @@ export class StiffRenderer {
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
       ground: make(shader.screenVertex, shader.groundFragment), pane: make(shader.screenVertex, shader.paneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
       drops: make(shader.screenVertex, shader.dropsFragment), mark: make(shader.solidVertex, shader.markFragment), tone: make(shader.screenVertex, shader.toneFragment),
+      windowGround: make(shader.windowVertex, shader.windowGroundFragment), windowPane: make(shader.windowVertex, shader.windowPaneFragment),
     };
-    [this.cornerBuffer, this.ballBuffer, this.dropBuffer, this.stoneBuffer, this.silverBuffer] = Array.from({ length: 5 }, () => gl.createBuffer()!) as [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
+    [this.cornerBuffer, this.ballBuffer, this.dropBuffer, this.stoneBuffer, this.silverBuffer, this.roundBuffer] = Array.from({ length: 6 }, () => gl.createBuffer()!) as [WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer, WebGLBuffer];
     gl.bindBuffer(gl.ARRAY_BUFFER, this.stoneBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, stone(), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.roundBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, round, gl.STATIC_DRAW);
     this.waterSkin = { buffer: gl.createBuffer()!, number: -1 };
     this.duneSkin = { buffer: gl.createBuffer()!, number: -1 };
     this.iceSkin = { buffer: gl.createBuffer()!, number: -1 };
@@ -118,11 +122,11 @@ export class StiffRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ballBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, groups.data, gl.STREAM_DRAW);
 
-    const solidRows = (shapes.solids?.length ?? 0) / solidSize;
+    const bodies = largest(shapes.solids), solidRows = (bodies?.length ?? 0) / solidSize;
     if (solidRows) {
       gl.activeTexture(gl.TEXTURE7);
       gl.bindTexture(gl.TEXTURE_2D, this.solids);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, solidSize / 4, solidRows, 0, gl.RGBA, gl.FLOAT, shapes.solids!);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, solidSize / 4, solidRows, 0, gl.RGBA, gl.FLOAT, bodies!);
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     }
     this.send(this.waterSkin, shapes.water);
@@ -133,6 +137,7 @@ export class StiffRenderer {
     const fromAbove: Lookout = { position: add(middle, [0, reliefEye, 0]), right: [1, 0, 0], up: [0, 0, 1], forward: [0, -1, 0], spread: wide, size: reliefSize };
     const fromBelow: Lookout = { position: add(middle, [0, -reliefEye, 0]), right: [1, 0, 0], up: [0, 0, -1], forward: [0, 1, 0], spread: wide, size: reliefSize };
     // Most of what a program must know is the same in every window: it is told once.
+    const bounces = () => [3, 1][region.depth] ?? 0;  // deep in a mirror a round one is seen small
     const told = new Set<Program>(), forget = () => { this.unbind(); told.clear(); };
     const setup = (p: Program, from: Lookout | null) => {
       p.use();
@@ -140,12 +145,14 @@ export class StiffRenderer {
       if (!from && told.has(p)) {
         for (const [name, value] of [["eye", v.position], ["right", v.right], ["up", v.up], ["forward", v.forward]] as const) gl.uniform3f(p.at(name), ...value);
         gl.uniform4f(p.at("cut"), ...region.cut);
+        gl.uniform1i(p.at("bounces"), bounces());
         gl.uniform3f(p.at("place"), 0, 0, 0);
         gl.uniform4f(p.at("turn"), 1, 0, 0, 0);
         return;
       }
       if (from) told.delete(p); else told.add(p);
       gl.uniform4f(p.at("cut"), ...(from ? uncut : region.cut));
+      gl.uniform1i(p.at("bounces"), bounces());
       gl.uniform1i(p.at("traced"), 1);
       for (const [name, value] of [["eye", v.position], ["right", v.right], ["up", v.up], ["forward", v.forward], ["sun", sun], ["sunRight", fromSun.right], ["sunUp", fromSun.up], ["sunForward", fromSun.forward], ["sunEye", sunEye], ["vessel", scene.vessel]] as const)
         gl.uniform3f(p.at(name), ...value);
@@ -188,14 +195,17 @@ export class StiffRenderer {
         if (from) gl.drawArrays(gl.TRIANGLES, 0, silver.length / cornerSize);
         else {
           // a face that opens a window will be painted there, the rest is followed by rays
-          const open = new Set(region.inner.map((i) => windows[i]!.mirror)), kind = (i: number) => (i === region.mirror ? 2 : open.has(i) ? 0 : 1);
-          for (let i = 0, j = 0; i < mirrors.length; i = j) {
-            for (j = i + 1; j < mirrors.length && kind(j) === kind(i);) j++;
-            if (kind(i) === 2) continue;
-            const { first } = mirrors[i]!, { first: last, count } = mirrors[j - 1]!;
-            gl.uniform1i(p.at("traced"), kind(i));
-            gl.drawArrays(gl.TRIANGLES, first, last + count - first);
-          }
+          const open = new Set(region.inner.map((i) => windows[i]!.mirror)), rest = region.small.filter((i) => !open.has(i)).sort((a, b) => a - b);
+          const each = (list: readonly number[], traced: number) => {
+            gl.uniform1i(p.at("traced"), traced);
+            for (let i = 0, j = 0; i < list.length; i = j) {
+              for (j = i + 1; j < list.length && list[j] === list[j - 1]! + 1;) j++;
+              const { first } = mirrors[list[i]!]!, { first: last, count } = mirrors[list[j - 1]!]!;
+              gl.drawArrays(gl.TRIANGLES, first, last + count - first);
+            }
+          };
+          each([...open].sort((a, b) => a - b), 0);
+          each(rest, region.depth < 2 ? 1 : 0);
           gl.uniform1i(p.at("traced"), 1);
         }
       }
@@ -216,8 +226,10 @@ export class StiffRenderer {
       }
       if (groups.big[1]) {
         setup(programs.sphere, from);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.roundBuffer);
+        this.attributes([[0, 3]], 3, 0, 0);
         this.ballAttributes(groups.big[0]);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, groups.big[1]);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, round.length / 3, groups.big[1]);
         this.release(5);
       }
       if (groups.sand[1]) {
@@ -241,6 +253,7 @@ export class StiffRenderer {
       matter(from);
     }
 
+    const wet = shapes.water && shapes.water.corners.length ? { first: 0, count: shapes.water.corners.length / 6, at: [0, 0, 0], turn: [1, 0, 0, 0], stuff: waterLook } as const satisfies Block : null;
     const picture = this.picture!, mirrored = windows.length > 1;
     const enter = (r: Region) => {
       region = r;
@@ -248,6 +261,7 @@ export class StiffRenderer {
       const [x0, y0, x1, y1] = r.window, left = Math.max(0, Math.floor((x0 + 1) / 2 * width) - 2), low = Math.max(0, Math.floor((y0 + 1) / 2 * height) - 2);
       gl.scissor(left, low, Math.min(width, Math.ceil((x1 + 1) / 2 * width) + 2) - left, Math.min(height, Math.ceil((y1 + 1) / 2 * height) + 2) - low);
     };
+    const blend = (on: boolean) => { if (on) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND); };
     const only = (r: Region) => { gl.stencilFunc(gl.EQUAL, windows.indexOf(r), 0x7f); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); };
     const faces = (list: readonly number[]) => {
       setup(programs.mark, null);
@@ -265,18 +279,37 @@ export class StiffRenderer {
       enter(r);
       only(r);
       gl.depthFunc(gl.ALWAYS);  // the picture begins anew in this window
-      setup(programs.ground, null);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.depthFunc(gl.LEQUAL);
-      matter(null);
-      if (!scene.space) {  // the far walls of the vessel
-        setup(programs.pane, null);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      // On the glass itself nothing is painted in vain; only water and ice need to know how far the floor is.
+      if (r.depth && !(r.depth < 3 && (anyClear || wet))) {
+        const { first, count } = mirrors[r.mirror]!;
+        const glass = (p: Program) => {
+          setup(p, null);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.silverBuffer);
+          this.attributes([[0, 3]], cornerSize, 0, 0);
+          gl.drawArrays(gl.TRIANGLES, first, count);
+          this.release(1);
+        };
+        gl.depthRange(1, 1);
+        glass(programs.windowGround);
         gl.depthMask(false);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (!scene.space) { blend(true); glass(programs.windowPane); blend(false); }
         gl.depthMask(true);
-        gl.disable(gl.BLEND);
+        gl.depthRange(0, 1);
+        gl.depthFunc(gl.LEQUAL);
+        matter(null);
+      } else {
+        setup(programs.ground, null);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.depthFunc(gl.LEQUAL);
+        matter(null);
+        if (!scene.space) {  // the far walls of the vessel
+          setup(programs.pane, null);
+          blend(true);
+          gl.depthMask(false);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.depthMask(true);
+          blend(false);
+        }
       }
       // Pixels where a mirror is seen pass to its window: first they are marked, while depth still tells what is in front.
       gl.colorMask(false, false, false, false);
@@ -318,7 +351,6 @@ export class StiffRenderer {
       this.bind(p, "back", 3, this.rear!.textures[0]!);
       this.bind(p, "wet", 4, this.front!.textures[0]!);
     };
-    const wet = shapes.water && shapes.water.corners.length ? { first: 0, count: shapes.water.corners.length / 6, at: [0, 0, 0], turn: [1, 0, 0, 0], stuff: waterLook } as const satisfies Block : null;
     const surface = (p: Program, liquid: boolean) => {
       setup(p, null);
       gl.uniform1i(p.at("clear"), 1);
@@ -548,6 +580,14 @@ export class StiffRenderer {
   }
 }
 
+/** The largest bodies are enough for rays: crumbs cost as much and are not seen. */
+function largest(rows: Float32Array | undefined, most = 48): Float32Array | undefined {
+  if (!rows || rows.length <= most * solidSize) return rows;
+  const order = Array.from({ length: rows.length / solidSize }, (_, i) => i).sort((a, b) => rows[b * solidSize + 3]! - rows[a * solidSize + 3]!).slice(0, most), out = new Float32Array(most * solidSize);
+  order.forEach((row, k) => out.set(rows.subarray(row * solidSize, (row + 1) * solidSize), k * solidSize));
+  return out;
+}
+
 type Range = readonly [first: number, count: number];
 /** Balls sorted by the way they are drawn: smooth spheres, angular crumbs, sand. */
 function split(balls: Float32Array, stuffs: readonly Stuff[]): { data: Float32Array; big: Range; crumbs: Range; sand: Range } {
@@ -561,13 +601,22 @@ function split(balls: Float32Array, stuffs: readonly Stuff[]): { data: Float32Ar
   return { data, big: [first[0]!, count[0]!], crumbs: [first[1]!, count[1]!], sand: [first[2]!, count[2]!] };
 }
 
+const icosahedron = (() => {
+  const t = (1 + Math.sqrt(5)) / 2;
+  return ([[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]] as Vector[]).map(unit);
+})();
+const icoFaces = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]] as const;
+/** 1280 triangles that touch a ball of radius one from outside. */
+const round = (() => {
+  let faces: (readonly [Vector, Vector, Vector])[] = icoFaces.map(([a, b, c]) => [icosahedron[a]!, icosahedron[b]!, icosahedron[c]!]);
+  for (let k = 0; k < 3; k++) faces = faces.flatMap(([a, b, c]) => { const x = unit(add(a, b)), y = unit(add(b, c)), z = unit(add(c, a)); return [[a, x, z], [b, y, x], [c, z, y], [x, y, z]] as const; });
+  const inside = Math.min(...faces.map(([a, b, c]) => { const n = unit(cross(add(b, scale(a, -1)), add(c, scale(a, -1)))); return Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]); }));
+  return Float32Array.from(faces.flat().flatMap((p) => p.map((v) => v / inside)));
+})();
 /** An icosahedron with its corners pushed about: position and flat normal. */
 function stone(): Float32Array {
-  const t = (1 + Math.sqrt(5)) / 2, push = [1, 0.82, 1.1, 0.9, 0.78, 1.05, 0.95, 1.12, 0.85, 1, 0.92, 1.08];
-  const corner = ([[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]] as Vector[])
-    .map((c, i) => scale(unit(c), push[i]!));
-  const face = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-  return Float32Array.from(face.flatMap(([a, b, c]) => {
+  const push = [1, 0.82, 1.1, 0.9, 0.78, 1.05, 0.95, 1.12, 0.85, 1, 0.92, 1.08], corner = icosahedron.map((c, i) => scale(c, push[i]!));
+  return Float32Array.from(icoFaces.flatMap(([a, b, c]) => {
     const p = [corner[a!]!, corner[b!]!, corner[c!]!] as const, n = unit(cross(add(p[1], scale(p[0], -1)), add(p[2], scale(p[0], -1))));
     return p.flatMap((v) => [...v, ...n]);
   }));

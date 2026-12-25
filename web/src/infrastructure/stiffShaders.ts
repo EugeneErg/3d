@@ -52,14 +52,14 @@ return shine(grain*(fresh?1.12:.96),n,ray,p,.05,12.);}`;
 
 /** Rays for mirrors: each is followed from body to body, from mirror to mirror, until it meets something that is not one. */
 const mirrors = `
-uniform sampler2D solids;uniform int solidCount;uniform vec3 colors[16];uniform int looks[16];uniform vec3 vessel;
+uniform sampler2D solids;uniform int solidCount,bounces;uniform vec3 colors[16];uniform int looks[16];uniform vec3 vessel;
 vec4 cell_(int row,int k){return texelFetch(solids,ivec2(k,row),0);}
 vec3 unturn(vec4 q,vec3 v){vec3 u=-q.yzw;return v+2.*cross(u,cross(u,v)+q.x*v);}
 float meet(vec3 o,vec3 d,out vec3 n,out int which){float best=1e9;which=-1;for(int i=0;i<solidCount;i++){vec4 c=cell_(i,0);vec3 m=o-c.xyz;float b=dot(m,d),h=b*b-dot(m,m)+c.w*c.w;if(h<=0.||-b+sqrt(h)<0.||-b-sqrt(h)>best)continue;
 int planes=int(cell_(i,3).w+.5);if(looks[int(cell_(i,2).w+.1)]==1)continue;if(planes==0){float t=-b-sqrt(h);if(t>1e-4&&t<best){best=t;which=i;n=normalize(m+d*t);}continue;}
 float in_=-1e9,out_=1e9;vec3 face=vec3(0);for(int k=0;k<planes;k++){vec4 w=cell_(i,4+k);float gap=dot(w.xyz,o)-w.w,pace=dot(w.xyz,d);if(abs(pace)<1e-7){if(gap>0.){out_=-1e9;break;}continue;}float t=-gap/pace;if(pace<0.){if(t>in_){in_=t;face=w.xyz;}}else out_=min(out_,t);if(in_>out_)break;}
 if(in_<=out_&&in_>1e-4&&in_<best){best=in_;which=i;n=face;}}return best;}
-vec3 thrown(vec3 p,vec3 r){vec3 tint=vec3(1);for(int bounce=0;bounce<4;bounce++){vec3 n;int i;float t=meet(p,r,n,i),floor_=r.y<0.?-p.y/r.y:1e9;
+vec3 thrown(vec3 p,vec3 r){vec3 tint=vec3(1);for(int bounce=0;bounce<bounces;bounce++){vec3 n;int i;float t=meet(p,r,n,i),floor_=r.y<0.?-p.y/r.y:1e9;
 if(i<0||floor_<t){if(floor_>1e8)return tint*sky(r);vec3 g=p+r*floor_;bool inside=all(greaterThan(g.xz,vec2(0)))&&all(lessThan(g.xz,vessel.xz));vec2 q=abs(fract(g.xz/.2+.5)-.5)*.2;float line=1.-smoothstep(.0006,.0026,min(q.x,q.y));vec3 f=(inside?vec3(.74,.74,.72):vec3(.60,.61,.61))*(1.-.12*line);return tint*mix(f*daylight(g,vec3(0,1,0),lit(g)),sky(vec3(r.x,.02,r.z)),1.-exp(-max(floor_-3.,0.)*.12));}
 p+=r*t;vec4 turn=cell_(i,1),body=cell_(i,2),shift=cell_(i,3);int s=int(body.w+.1);vec3 rest=unturn(turn,p-body.xyz)+shift.xyz,rn=unturn(turn,n);
 if(looks[s]==7&&(shift.w<.5||abs(dot(rest,rn))<.02)){tint*=vec3(.93,.955,.94);r=reflect(r,n);p+=n*1e-4;continue;}
@@ -76,7 +76,7 @@ export const solidFragment = `${camera}${light}${matter}${mirrors}
 in vec3 P,N,R;flat in float L,K;out vec4 color;uniform int traced;
 // Light that hot matter gives off by itself: Planck's law for red, green and blue.
 vec3 glow(float t){return t<750.?vec3(0):min(vec3(2.5),1.6e6*exp(-14388./(vec3(.61,.55,.465)*t))*vec3(1.,1.68,3.9));}
-void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(0,0,0,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;
@@ -135,16 +135,15 @@ export const paneFragment = `${camera}${light}${panes}
 in vec2 at;out vec4 color;
 void main(){vec3 ray=normalize(right*at.x*spread.x+up*at.y*spread.y+forward);color=pane(ray,true);if(color.a<=0.)discard;vec3 a=-eye/ray,b=(vessel-eye)/ray,hi=max(a,b);gl_FragDepth=depthOf(min(min(hi.x,hi.y),hi.z)*dot(ray,forward));}`;
 
-/** A true sphere drawn in a square. */
+/** A true sphere, drawn on a ball of triangles just around it: the triangles tell the depth, so the video card can skip what is hidden before it is painted. */
 export const sphereVertex = `${camera}
-layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;out vec2 Q;out vec3 P;flat out vec4 B,T;flat out float L;
-void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;Q=q;B=ball;T=turn;L=look;vec3 f=parallel>.5?forward:normalize(ball.xyz-eye),r=normalize(cross(f,abs(f.y)>.95?vec3(1,0,0):vec3(0,1,0))),u=cross(r,f);
-P=ball.xyz+(r*q.x+u*q.y)*ball.w*1.12-f*ball.w;gl_Position=project(P);}`;
+layout(location=0) in vec3 at;layout(location=2) in vec4 ball;layout(location=3) in vec4 turn;layout(location=4) in float look;out vec3 P;flat out vec4 B,T;flat out float L;
+void main(){B=ball;T=turn;L=look;P=ball.xyz+at*ball.w;gl_Position=project(P);}`;
 export const sphereFragment = `${camera}${light}${matter}${mirrors}
-in vec2 Q;in vec3 P;flat in vec4 B,T;flat in float L;out vec4 color;
+in vec3 P;flat in vec4 B,T;flat in float L;out vec4 color;
 vec3 unspin(vec3 v){vec3 q=-T.yzw;return v+2.*cross(q,cross(q,v)+T.x*v);}
 void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;
-if(hidden(o+d*(-b-sqrt(h))))discard;vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;gl_FragDepth=depthOf(dot(p-eye,forward));if(plain>.5){color=vec4(1);return;}
+if(hidden(o+d*(-b-sqrt(h))))discard;vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;if(plain>.5){color=vec4(1);return;}
 int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),1);}`;
 
 /** Sand: every computed grain is shown as a handful of finer ones, which move and turn with it. */
@@ -196,3 +195,13 @@ color=vec4(pow(c,vec3(1./1.08)),1);}`;
 export const markFragment = `${camera}
 in vec3 P,N,R;flat in float L,K;void main(){if(hidden(P))discard;}`;
 export const toneFragment = `uniform vec3 tone;out vec4 color;void main(){color=vec4(tone,1);}`;
+
+/**
+ * Floor, sky and walls as a mirror shows them: painted on the mirror itself and without a depth of their own. A shader that writes
+ * depth is run for every pixel before the card learns that the pixel belongs to another window.
+ */
+export const windowVertex = `${camera}
+layout(location=0) in vec3 at;out vec3 W;void main(){W=at;gl_Position=project(at);}`;
+const onGlass = (fragment: string) => fragment.replace("in vec2 at;", "in vec3 W;").replace("normalize(right*at.x*spread.x+up*at.y*spread.y+forward)", "normalize(W-eye)").replace(/gl_FragDepth=[^;]*;/g, "");
+export const windowGroundFragment = onGlass(groundFragment);
+export const windowPaneFragment = onGlass(paneFragment);
