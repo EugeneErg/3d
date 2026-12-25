@@ -73,7 +73,7 @@ export const ice: Stuff = {
 };
 /** Window glass. Its strength is that of a sheet with ordinary scratches, far below that of the bonds. */
 export const glass: Stuff = {
-  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 4e7,
+  name: "Стекло", look: "clear", color: [0.86, 0.94, 0.91], optics: { index: 1.52, absorption: [1.7, 0.45, 0.9], haze: 0 }, density: 2500, young: 7e10, tensile: 2.5e7,
   friction: 0.4, bounce: 0.3, heatCapacity: 840, conductivity: 1,
 };
 /** The same glass with silver on one side. */

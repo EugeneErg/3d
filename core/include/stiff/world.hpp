@@ -329,6 +329,14 @@ class World {
       join(r);
     }
   }
+  void resize(int i, real radius) {  // of a ball that thaws
+    Body& b = body[i];
+    b.radius = radius;
+    b.inverseMass = 1 / (stuff[b.stuff].density * volumeOf(i));
+    const real spin = b.inverseMass / (real(0.4) * radius * radius);
+    b.localInverse = {spin, spin, spin, 0, 0, 0};
+    turnInertia(b);
+  }
   real volumeOf(int i) const {
     const Body& b = body[i];
     if (b.ball) return real(4.18879) * b.radius * b.radius * b.radius;
@@ -1236,8 +1244,31 @@ class World {
     broken++;
     // Cells hang together within a block and through links that held.
     for (int k = 0; k < links; k++) if (stress.beam[k].stretch <= 0) link[bondOf[k].a][bondOf[k].b] = -1;
-    const real dust = stuff[body[i].stuff].density;
-    crumbled += dust * parted(i, [&](int a, int b) { const int u = share_[a - l.first], v = share_[b - l.first]; return u == v || u < 0 || v < 0 || link[u < v ? u : v][u < v ? v : u] >= 0; }, 5);
+    // A crack is a plane between two blocks, and it cuts cells in two: each side gets its own part of a cell, so that the
+    // break is flat and sharp instead of a staircase.
+    static int group[most];
+    for (int s = 0; s < seeds; s++) group[s] = s;
+    auto find = [&](int s) { while (group[s] != s) s = group[s]; return s; };
+    for (int a = 0; a < seeds; a++) for (int b = a + 1; b < seeds; b++) if (link[a][b] >= 0) group[find(a)] = find(b);
+    for (int s = 0; s < seeds; s++) group[s] = find(s);
+    for (int k = 0; k < l.n[2]; k++) for (int j = 0; j < l.n[1]; j++) for (int x = 0; x < l.n[0]; x++) {
+      const int e = l.at(x, j, k) - l.first, own = share_[e];
+      cutTo[e] = -1;
+      if (own < 0) continue;
+      const Vec3 c = l.middle(x, j, k);
+      const int step[3] = {1, l.n[0], l.n[0] * l.n[1]}, at[3] = {x, j, k};
+      const Vec3 d1 = c - seed[own];
+      real nearest = l.h / 2;
+      for (int a = 0; a < 3; a++) for (int d = -1; d < 2; d += 2) {
+        if (at[a] + d < 0 || at[a] + d >= l.n[a]) continue;
+        const int o = e + d * step[a], other = share_[o];
+        if (other < 0 || group[other] == group[own]) continue;
+        const Vec3 d2 = c - seed[other], apart = seed[other] - seed[own];
+        const real t = max(dot(d2, d2) - dot(d1, d1), 0) / (2 * length(apart));
+        if (t < nearest) nearest = t, cutTo[e] = o, cutPart[e] = real(0.5) - t / l.h;
+      }
+    }
+    parted(i, [&](int a, int b) { const int u = share_[a - l.first], v = share_[b - l.first]; return u == v || u < 0 || v < 0 || link[u < v ? u : v][u < v ? v : u] >= 0; }, 6, true);
   }
   int crack(real bearable) {
     int cuts = 0;
@@ -1257,7 +1288,7 @@ class World {
   // Parts of a lump of ice that no longer hang together become bodies of their own. Crumbs join nothing: their ice is
   // returned, so that it can go on as water. `holds(a, b)`: do these neighbouring cells hold each other?
   template <class F>
-  real parted(int i, F&& holds, int least = 12) {
+  real parted(int i, F&& holds, int least = 12, bool broken_ = false) {
     static int queue[Frozen::maxCells], part[Frozen::maxCells];
     const int own = body[i].lump;
     const Lump l = frozen.lump[own];
@@ -1288,6 +1319,13 @@ class World {
     real crumbs = 0;
     const real cell = l.h * l.h * l.h;
     const Body whole = body[i];
+    const Mat3 turned = whole.q.matrix();
+    // What each cell gives to the block across the crack.
+    static real across[Frozen::maxCells];
+    if (broken_) for (int e = 0; e < l.total; e++) {
+      const int to = cutTo[e];
+      across[e] = part[e] >= 0 && to >= 0 && part[to] >= 0 && part[to] != part[e] ? cutPart[e] * frozen.fill[l.first + e] : real(0);
+    }
     for (int p = 0; p < parts; p++) {
       if (p == largest) continue;
       int lo[3] = {l.n[0], l.n[1], l.n[2]}, hi[3] = {-1, -1, -1};
@@ -1301,14 +1339,36 @@ class World {
         if (b >= 0 && m < 0) body[b].alive = false;
       }
       const Lump from = frozen.lump[own];  // the store may have been packed
+      real small = 0;
+      Vec3 where;
       for (int e = 0; e < l.total; e++) {
         if (part[e] != p) continue;
         if (m >= 0) {
           const int to = frozen.lump[m].at(e % l.n[0] - lo[0] + 2, e / l.n[0] % l.n[1] - lo[1] + 2, e / step[2] - lo[2] + 2);
-          frozen.fill[to] = frozen.fill[from.first + e];
+          frozen.fill[to] = frozen.fill[from.first + e] - (broken_ ? across[e] : real(0));
           frozen.warm[to] = frozen.warm[from.first + e];
-        } else crumbs += frozen.fill[from.first + e] * cell;
-        frozen.fill[from.first + e] = 0;
+        } else {
+          const real v = (frozen.fill[from.first + e] - (broken_ ? across[e] : real(0))) * cell;
+          small += v;
+          where += l.middle(e % l.n[0], e / l.n[0] % l.n[1], e / step[2]) * v;
+        }
+        // what this block leaves to the largest one stays where it is
+        frozen.fill[from.first + e] = broken_ && across[e] > 0 && part[cutTo[e]] == largest ? across[e] : real(0);
+      }
+      if (broken_) for (int e = 0; e < l.total; e++) {  // and what others leave to this one
+        if (across[e] <= 0 || part[e] == p || part[cutTo[e]] != p) continue;
+        if (m >= 0) {
+          const int to = frozen.lump[m].at(e % l.n[0] - lo[0] + 2, e / l.n[0] % l.n[1] - lo[1] + 2, e / step[2] - lo[2] + 2);
+          frozen.fill[to] = across[e];
+          frozen.warm[to] = frozen.warm[from.first + e];
+        } else small += across[e] * cell, where += l.middle(e % l.n[0], e / l.n[0] % l.n[1], e / step[2]) * (across[e] * cell);
+        if (part[e] == largest) frozen.fill[from.first + e] -= across[e];
+      }
+      if (m < 0 && small > 0) {
+        // A splinter too small for cells of its own is a grain; only melt goes on as water.
+        const Vec3 at = whole.x + turned * (where * (1 / small));
+        const int g = broken_ ? addBall(whole.stuff, at, real(0.62035) * exp(log(small) / 3), whole.at(at - whole.x)) : -1;
+        if (g < 0) crumbs += small; else body[g].temperature = whole.temperature, body[g].w = whole.w;
       }
       if (m < 0) continue;
       Body& c = body[b];
@@ -1389,6 +1449,8 @@ class World {
 
  private:
   short share_[Frozen::maxCells];
+  int cutTo[Frozen::maxCells];
+  real cutPart[Frozen::maxCells];
   // Cuts a piece into cells around points that crowd near the blow (Voronoi).
   void shatter(int p) {
     static Vec3 seed[32];

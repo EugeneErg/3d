@@ -94,6 +94,7 @@ class Water {
     pour(dt);
     drawBodies(w);
     if (count) {
+      soak(w, dt);
       move(w, dt);
       if (++turn % 8 == 0) sort(), join();
       if (turn % 4 == 1) part();
@@ -424,6 +425,24 @@ class Water {
         }
   }
 
+  // Bodies smaller than a cell are not seen by the pressure equation: water lifts and drags them by Archimedes and by drag.
+  void soak(World& w, real dt) {
+    for (int i = 0; i < w.bodies; i++) {
+      Body& b = w.body[i];
+      if (!b.alive || !b.ball || b.radius >= cell || b.inverseMass <= 0) continue;
+      const int e = cellOf(b.x);
+      const real wet_ = min(crowd[e] / perCell, 1);
+      if (wet_ < real(0.2) || sheetOf[e] > 0) continue;
+      const real light = density / w.stuff[b.stuff].density * wet_;
+      Vec3 flow;
+      for (int a = 0; a < 3; a++) flow[a] = (speed[a][e] + speed[a][e + stride(a)]) / 2;
+      const Vec3 u = flow - b.v;
+      const real rub = real(0.375) * real(0.47) * light / b.radius * length(u) * dt;
+      if (b.asleep() && light < 1 && length(u) < real(0.3)) continue;
+      b.calm = 0;
+      b.push += w.gravity.at(b.x) * (-light * dt) + u * (rub / (1 + rub));
+    }
+  }
   void pour(real dt) {
     if (jet.on && wholes() < most && count < maxDrops - 200) {
       real speed = length(jet.velocity);
@@ -1036,8 +1055,31 @@ class Water {
     }
     w.strucks = 0;
   }
+  // Grains of what thaws: the same balance of heat, over the surface of a ball.
+  void splinters(World& w, real dt) {
+    if (ice < 0) return;
+    const Stuff& s = w.stuff[ice];
+    for (int i = 0; i < w.bodies; i++) {
+      Body& b = w.body[i];
+      if (!b.alive || !b.ball || b.stuff != ice) continue;
+      const int e = cellOf(b.x);
+      const bool wet_ = crowd[e] > real(0.4) * perCell && amount[e] > 0;
+      const real area = real(12.566) * b.radius * b.radius, around = wet_ ? warmth[e] : airTemperature, mass = 1 / max(b.inverseMass, real(1e-9));
+      real joules = min((wet_ ? wash(rush[e]) : airTouch) * area * dt, wet_ ? amount[e] * volumeOfDrop() * density * heatCapacity / 6 : real(1e9)) * (around - min(b.temperature, freezing));
+      if (wet_) gain[e] -= joules;
+      const real warming = min(joules, (freezing - b.temperature) * mass * s.heatCapacity);
+      b.temperature += warming / (mass * s.heatCapacity);
+      joules -= warming;
+      if (joules <= 0) continue;
+      const real melt = min(joules / s.meltingHeat, mass), left = (mass - melt) / s.density, radius = left > 0 ? real(0.62035) * exp(log(left) / 3) : real(0);
+      owing += (radius < real(0.002) ? mass : melt) / density;
+      while (owing >= volumeOfDrop() / 8 && melts < maxMelts) melt_[melts++] = {b.x, b.v}, owing -= volumeOfDrop() / 8;
+      if (radius < real(0.002)) w.remove(i); else w.resize(i, radius);
+    }
+  }
   void iceHeat_(World& w, real dt) {
     struck(w);
+    splinters(w, dt);
     for (int b = 0; b < w.bodies; b++) {
       if (!w.body[b].alive || w.body[b].lump < 0) continue;
       conduct(w, b, dt);

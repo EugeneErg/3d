@@ -70,7 +70,7 @@ EXPORT float massOf(int phase) {
   real m = 0;
   for (int i = 0; i < world.bodies; i++) {
     const Stuff& s = world.stuff[world.body[i].stuff];
-    if (world.body[i].alive && world.body[i].lump >= 0) m += world.volumeOf(i) * s.density;
+    if (world.body[i].alive && (world.body[i].lump >= 0 || (world.body[i].ball && world.body[i].stuff == water.ice))) m += world.volumeOf(i) * s.density;
   }
   return m;
 }
