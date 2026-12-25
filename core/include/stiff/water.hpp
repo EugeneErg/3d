@@ -6,6 +6,9 @@
 #include "poisson.hpp"
 #include "world.hpp"
 
+struct Anew {};  // builds an object again where it stands
+inline void* operator new(decltype(sizeof(0)), void* where, Anew) noexcept { return where; }
+
 namespace stiff {
 
 class Water {
@@ -34,6 +37,10 @@ class Water {
   bool asleep = false;  // still water is a finished answer: nothing to compute until something touches it
 
   bool open(Vec3 size, real h) {
+    // Nothing of the scene before may live on: a list of what to reset is sure to miss something, so all of it is made anew.
+    char* byte = reinterpret_cast<char*>(this);
+    for (decltype(sizeof(0)) i = 0; i < sizeof(Water); i++) byte[i] = 0;
+    new (static_cast<void*>(this), Anew{}) Water;
     count = boiled = frozen = drained = 0;
     owing = 0;
     jet = Jet{};

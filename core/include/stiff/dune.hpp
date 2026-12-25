@@ -22,7 +22,7 @@ class Dune {
   int number = 0, rest_ = 0;  // changes when the shape does
   bool restless = false;
 
-  void close() { stuff = -1; n[0] = n[1] = 0; restless = false; number++; }
+  void close() { stuff = body = -1; n[0] = n[1] = 0; restless = false; number++; }
   void open(int which, Vec3 size, real friction, real solid) {
     d = max(real(0.01), sqrt(size.x * size.z / (maxColumns - 800)));
     n[0] = int(size.x / d + real(0.5)); n[1] = int(size.z / d + real(0.5));

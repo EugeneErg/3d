@@ -30,6 +30,24 @@ for (const [id, scene] of all)
       for (let i = 0; i < drops.length; i += dropSize) inside(drops.subarray(i), scene.vessel, "drop");
   });
 
+test("a scene opened after any other runs exactly as if it were the first", async () => {
+  const run = (engine: StiffEngine, scene: StiffScene) => {
+    engine.open(scene);
+    for (const body of scene.bodies) engine.add(body);
+    for (let i = 0; i < 40; i++) engine.advance(1 / 60, 1);
+    const { corners, balls, drops } = engine.shapes();
+    return [corners.slice(), balls.slice(), drops.slice()];
+  };
+  const worn = await stiff(), leaks: string[] = [];
+  let last = "";
+  for (const id of ["sand", "melt", "water", "blow", "sand", "ice", "rubber", "melt", "bridge", "water", "mirror", "sand"] as const) {
+    const old = run(worn, scenes[id]), fresh = run(await stiff(), scenes[id]);
+    if (!old.every((x, i) => same(x, fresh[i]!))) leaks.push(`${id} after ${last}`);
+    last = id;
+  }
+  assert.deepEqual(leaks, []);
+});
+
 for (const id of ["blow", "bridge", "sand", "temper"] as const)
   test(`scene "${id}" comes to complete rest`, async () => {
     const engine = await openStiff(scenes[id]), look = () => { const { corners, balls, drops } = engine.shapes(); return [corners.slice(), balls.slice(), drops.slice()]; };
