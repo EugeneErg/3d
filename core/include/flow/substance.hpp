@@ -1,6 +1,11 @@
 // What matter is made of. The laws know only these numbers, never a name.
 #pragma once
 #include "../stiff/math.hpp"
+#ifdef __wasm__
+namespace std { template <class T> class initializer_list { const T* a; unsigned long n; public: constexpr initializer_list() : a(nullptr), n(0) {} constexpr const T* begin() const { return a; } constexpr const T* end() const { return a + n; } constexpr unsigned long size() const { return n; } }; }
+#else
+#include <initializer_list>
+#endif
 
 namespace flow {
 
@@ -20,6 +25,24 @@ struct Substance {
   real boils = 0, steams = 2.26e6f, molar = 0.018f;  // K at the pressure of the room, 0 if it never does; J/kg; kg/mol of the vapour
   real burns = 0, fires = 600, soots = 0;  // of its vapour: J/kg, 0 if it does not burn; K at which it takes fire by itself; share that becomes soot
   real friction = 0.4f, bounce = 0.2f;    // of the solid: Coulomb's number, and the share of speed left after a blow
+
+  // It breaks up of heat: so much a second as the exponent says (Arrhenius), into a solid that stays and a gas that goes.
+  int into = -1, gas = -1;                // which substances those are, -1: none
+  real left = 0, breaks = 0, needs = 0, takes = 0;  // share of mass that stays; 1/s; K, energy over the gas constant; J/kg
+  // Its skin burns in air: J/kg, and what the skin can do at best, kg/(m2 s), K. What `into` is it leaves.
+  real glows = 0, bites = 0, stirs = 0, dust = 0;  // `dust`: share of what stays of it from the first
+  int kin = -1;                           // drawn as one body with that substance
+
+  // Numbers of a mixture are between those of its parts: by mass, and densities by volume.
+  static Substance blend(const Substance& a, const Substance& b, real part) {
+    Substance s = a;
+    auto mix = [&](real Substance::* x) { s.*x = a.*x + (b.*x - a.*x) * part; };
+    for (auto x : {&Substance::swells, &Substance::heatLiquid, &Substance::heatSolid, &Substance::sets, &Substance::melts, &Substance::latent, &Substance::friction, &Substance::bounce, &Substance::gives, &Substance::tension}) mix(x);
+    s.liquid = 1 / ((1 - part) / a.liquid + part / b.liquid); s.solid = 1 / ((1 - part) / a.solid + part / b.solid);
+    const real va = (1 - part) * s.solid / a.solid;
+    s.leads = exp(log(a.leads) * va + log(b.leads) * (1 - va)); s.viscosity = exp(log(a.viscosity) * va + log(b.viscosity) * (1 - va));
+    return s;
+  }
 
   // Heat content is counted from matter that has just set.
   real latentAll() const { return latent + (melts - sets) * (heatLiquid + heatSolid) / 2; }

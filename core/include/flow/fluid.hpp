@@ -6,6 +6,7 @@
 #include "viscosity.hpp"
 #include "heat.hpp"
 #include "boil.hpp"
+#include "react.hpp"
 #include "glow.hpp"
 #include "touch.hpp"
 
@@ -23,6 +24,7 @@ class Fluid {
   Heat heat;
   Gas gas;
   Boil boil;
+  React react;
   Glow glow;
   Rigid rigid;
   Cover cover;
@@ -39,7 +41,7 @@ class Fluid {
   struct Torch { bool on = false; Vec3 at; real watts = 1500; } torch;  // a gas burner held at a place
 
   bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); gas.close(); boil.close(); heat = Heat{}; steps = 0; spout = Spout{}; torch = Torch{}; heaters = 0; return grid.open(size, cell); }
-  int know(const Substance& s) { matter.substance[matter.substances] = s; return matter.substances++; }
+  int know(const Substance& s) { matter.substance[matter.substances] = s; matter.substances++; matter.blend(); return matter.substances - 1; }
   // Eight parcels to a cell.
   void fill(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v = {}) { fill(lo, hi, what, warmth, v, [](Vec3) { return true; }); }
   template <class In>
@@ -174,6 +176,7 @@ class Fluid {
     if (gas.on) {
       gas.shut(grid, cover);
       boil.change(grid, fields, matter, gas, heat, max(length(gravity), real(0.01)), dt * pace);
+      react.go(grid, matter, gas, heat, rigid, max(length(gravity), real(0.01)), dt * pace);
       const real g_ = length(gravity);
       gas.carry(grid, fields, cover, matter, pressure.wet, g_ > 0 ? gravity * (-1 / g_) : Vec3{}, bubble(g_), dt);
       gas.fire(grid, matter, length(gravity), dt);

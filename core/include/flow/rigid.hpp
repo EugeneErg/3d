@@ -27,6 +27,7 @@ class Rigid {
   Piece piece[most];
   int pieces = 0, versions = 0;
   int head[Grid::most], next[Matter::most];  // solid parcels by cells
+  bool worn = false;                         // parcels have gone from pieces since
   bool stale[Matter::most] = {};             // something has set or melted beside it since its skin was looked for
 
   void close() { for (int p = 0; p < pieces; p++) piece[p] = Piece{}; pieces = 0; }
@@ -34,12 +35,13 @@ class Rigid {
 
   // Which parcels are solid, and which of them hold together.
   void knit(const Grid& g, Matter& m) {
-    bool any = false, torn = false;
+    bool any = false, torn = worn;
+    worn = false;
     int left = 0;
     for (int i = 0; i < m.count; i++) {
       Parcel& p = m.parcel[i];
       const bool solid = m.of(p).rigid(p.heat);
-      if (!solid && p.piece) { Piece& q = piece[p.piece - 1]; q.lost = torn = true; q.version[p.what] = ++versions; gone[left++] = i; p.piece = 0; p.bolted = false; p.skin = 0; p.out = {}; }
+      if (!solid && p.piece) { Piece& q = piece[p.piece - 1]; q.lost = torn = true; q.version[m.kin(p.what)] = ++versions; gone[left++] = i; p.piece = 0; p.bolted = false; p.skin = 0; p.out = {}; }
       any |= solid;
     }
     if (!any) { close(); return; }
@@ -64,7 +66,7 @@ class Rigid {
     Parcel& p = m.parcel[i];
     Piece& q = piece[to];
     if (!q.count) q.now = q.rest = p.x, q.turn = Quat{};
-    p.piece = to + 1; p.flies = false; p.rest = q.rest + back(q.turn.matrix(), p.x - q.now); q.count++; p.since = q.version[p.what] = ++versions;
+    p.piece = to + 1; p.flies = false; p.rest = q.rest + back(q.turn.matrix(), p.x - q.now); q.count++; p.since = q.version[m.kin(p.what)] = ++versions;
     q.fixed |= p.bolted;
   }
 
@@ -172,7 +174,7 @@ class Rigid {
       while (top) {
         const int k = stack[--top];
         m.parcel[k].piece = to + 1;
-        if (to != p) m.parcel[k].since = versions + 1, piece[to].version[m.parcel[k].what] = piece[p].version[m.parcel[k].what] = versions + 1;
+        if (to != p) m.parcel[k].since = versions + 1, piece[to].version[m.kin(m.parcel[k].what)] = piece[p].version[m.kin(m.parcel[k].what)] = versions + 1;
         held |= m.parcel[k].bolted;
         near(g, m, k, [&](int o) { if (!seen[o] && m.parcel[o].piece == p + 1) seen[o] = true, stack[top++] = o; });
       }

@@ -45,7 +45,7 @@ class Boil {
         const int in = heat.leads[e] > 0 ? e : o, out = in == e ? o : e;
         if (gas.free[out] < real(0.02)) return;
         const real t = heat.at(in), over = Gas::thick(s, t), there = gas.vapour(k, out, cell);
-        const real through = Gas::rubs(t, gas.warmth[out], weight, a != 1) / (gas.around * Gas::airHeat) * g.h * g.h * dt;  // m3 of gas that comes by this side in the time
+        const real through = gas.rubsAt(g, heat.leads, in, out, t, weight, a) / (gas.around * Gas::airHeat) * g.h * g.h * dt;  // m3 of gas that comes by this side in the time
         real j = through * (over - there);
         if (j > 0) { const real wet = dew[k][in] > 0 ? real(1) : min(f.share[k][in] / max(f.full[in], real(1e-6)), 1); j *= wet; }
         else j = max(j, -gas.kg[k][out] * real(0.3));
@@ -106,7 +106,12 @@ class Boil {
     constexpr real wide = 0.003f, rises = 0.25f, air = 2.2e-5f;
     const real joins = 1 - exp(-dt * real(39.5) * air / (wide * wide));
     for (int e = 0; e < g.all; e++) extra[e] = 0;
-    auto deep = [&](int e) { return f.full[e] - f.firm[e] > real(0.5); };
+    // in the uppermost cells gas lies over the liquid, not in it
+    g.cells([&](int e, const int* c) {
+      inner[e] = f.full[e] - f.firm[e] > real(0.5);
+      for (int a = 0; a < 3 && inner[e]; a++) for (int up = -1; up < 2; up += 2) if (c[a] + up >= 0 && c[a] + up < g.n[a] && f.full[e + up * g.step[a]] < real(0.5)) inner[e] = false;
+    });
+    auto deep = [&](int e) { return inner[e]; };
     g.cells([&](int e, const int*) {
       if (!deep(e)) return;
       const real c = gas.capacity(e, m.substances), t = heat.at(e), q = c * (Gas::deep(gas.warmth[e]) - Gas::deep(t)) * joins;
@@ -141,6 +146,7 @@ class Boil {
     for (int e = 0; e < g.all; e++) if (extra[e] != 0 && load[e] <= 0) gas.joule[e] += extra[e];
   }
 
+  bool inner[Grid::most];
   real goes[Grid::most], has[Grid::most], extra[Grid::most], share_[Grid::most], load[Grid::most];
 };
 

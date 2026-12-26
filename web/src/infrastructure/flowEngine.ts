@@ -48,6 +48,7 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
   private drawn = 0;
   private cell = 0.01;
   private burner = false;
+  private last: Vector = [0, 0, 0];
   private vessel: Vector = [1, 1, 1];
   private jet: Tool["jet"] | null = null;
   private picture: Shapes | null = null;
@@ -61,7 +62,7 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
 
   open(scene: FlowScene): void {
     const { core } = this;
-    this.known = []; this.jet = null; this.burner = false; this.picture = null; this.vessel = scene.vessel;
+    this.known = []; this.jet = null; this.burner = false; this.picture = null; this.vessel = scene.vessel; this.last = [scene.vessel[0] / 4, scene.vessel[1] / 4, scene.vessel[2] / 2];
     if (!core.open(...scene.vessel, scene.cell, scene.heatPace)) throw new Error(`Сцена «${scene.title}» не помещается в сетку`);
     const [width, height, depth] = scene.vessel, middle: Vector = [width / 2, height / 2, depth / 2], pull = [0, 0, 0];
     for (const { centre, pull: strength } of scene.planets) {
@@ -90,9 +91,11 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
     this.burner = tool?.torch ?? false;
     this.core.torch(0, 0, 0, 0);
     this.core.spout(0, 0, 293, 0.01, 1);
+    if (this.jet) this.aim(this.last);  // it runs at once, there where one touched last
   }
   /** The nozzle hangs a quarter of a metre over the touched place, or as high as the vessel lets it. */
   aim(at: Vector): void {
+    this.last = at;
     if (this.burner) this.core.torch(1, ...at);
     const j = this.jet;
     if (!j) return;
@@ -145,8 +148,8 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
   stuffs(): readonly Stuff[] { return this.known.length ? [...this.known.map((s) => s.look), bubble] : nothing; }
   /** The greatest of the bubbles that are finer than a cell, as balls: place, radius, turn, stuff, warmth. */
   private bubbles(): Float32Array {
-    const { core } = this, n = core.drawBubbles(), from = new Float32Array(core.memory.buffer, core.bubbles(), n * 4), step = Math.max(1, Math.ceil(n / 700)), out: number[] = [];
-    for (let i = 0; i < n; i += step) if (from[i * 4 + 3]! > 0.0031) out.push(from[i * 4]!, from[i * 4 + 1]!, from[i * 4 + 2]!, from[i * 4 + 3]!, 1, 0, 0, 0, this.known.length, 293);
+    const { core } = this, n = core.drawBubbles(), from = new Float32Array(core.memory.buffer, core.bubbles(), n * 4), step = Math.max(1, Math.ceil(n / 2500)), out: number[] = [];
+    for (let i = 0; i < n; i += step) if (from[i * 4 + 3]! > 0.0015) out.push(from[i * 4]!, from[i * 4 + 1]!, from[i * 4 + 2]!, from[i * 4 + 3]!, 1, 0, 0, 0, this.known.length, 293);
     return Float32Array.from(out);
   }
 

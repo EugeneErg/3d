@@ -72,7 +72,7 @@ static real volume(const Parcel& p) { return fluid.matter.volume(p); }
 EXPORT int drawMatter() {
   corners_ = 0;
   const auto& m = fluid.matter;
-  auto soft = [&](const Parcel& p) { return !p.piece || !look.shows(p); };
+  auto soft = [&](const Parcel& p) { return !p.piece || !look.shows(m, p); };
   auto put = [&](Vec3 x, Vec3 n, Vec3 rest, int what, real heat) { if (corners_ < 900000) corner[corners_++] = {x, n, rest, float(what), float(int(heat))}; };
   look.draw(fluid.grid, m, fluid.rigid, surface, [&](Vec3 x, Vec3 n, Vec3 rest, int what, int parcel) { put(x, n, rest, what, m.warmth(m.parcel[parcel])); });
   for (int k = 0; k < m.substances; k++) {
@@ -102,9 +102,9 @@ EXPORT int drawBubbles() {
     const int many = share > 0.2f ? 2 : 1;
     for (int k = 0; k < many && n < 20000; k++) {
       float up = next() + rise; up -= float(int(up));
-      const float r = g.h * min(0.62f * cube(share / many), 0.35f);
+      const float r = g.h * min(0.62f * cube(share / many * (0.4f + 1.2f * next())), 0.4f);
       float* b = bubble_ + 4 * n++;
-      b[0] = (c[0] + 0.15f + 0.7f * next()) * g.h; b[1] = (c[1] + up) * g.h; b[2] = (c[2] + 0.15f + 0.7f * next()) * g.h; b[3] = r;
+      b[0] = (c[0] + next()) * g.h; b[1] = (c[1] + up) * g.h; b[2] = (c[2] + next()) * g.h; b[3] = r;
     }
   });
   return n;
@@ -117,7 +117,7 @@ EXPORT int drawClear() {
   bool any = false;
   for (int i = 0; i < m.count && !any; i++) any = clear_[m.parcel[i].what] && !m.parcel[i].piece;
   if (any) surface.draw({}, fluid.grid.size(), fine(2), fluid.grid.h, true,
-    [&](auto&& add) { for (int i = 0; i < m.count; i++) { const Parcel& p = m.parcel[i]; if ((clear_[p.what] && (!p.piece || !look.shows(p))) || fluid.fields.level[fluid.grid.cellOf(p.x)] > real(0.6)) add(p.x, volume(p)); } }, [](Vec3&, Vec3&) {},
+    [&](auto&& add) { for (int i = 0; i < m.count; i++) { const Parcel& p = m.parcel[i]; if ((clear_[p.what] && (!p.piece || !look.shows(m, p))) || fluid.fields.level[fluid.grid.cellOf(p.x)] > real(0.6)) add(p.x, volume(p)); } }, [](Vec3&, Vec3&) {},
     [&](Vec3 x, Vec3 n) { if (skins < 300000) skin[skins++] = {x, n}; });
   skins -= skins % 3;
   return skins;

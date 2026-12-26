@@ -309,3 +309,31 @@ TEST(flow_air, "flow: warm air goes up as fast as a plume does, and heat is neit
   // known to be a third too fast: whirls smaller than a cell do not mix air in (docs/physics-gaps.md)
   test::near("speed on the axis 25 cm over the fire, m/s", up, theory, 0.4);
 }
+
+// Numbers of pine, its coal, ash and gas, as in web/src/domain/flow.ts.
+struct Pine { int wood, coal, ash, gas; };
+static Pine pine(Fluid& f, bool burns) {
+  Pine n;
+  Substance g; g.liquid = 1100; g.solid = 1150; g.viscosity = 0.05f; g.tension = 0.015f; g.heatLiquid = 2000; g.heatSolid = 1800; g.leads = 0.15f; g.sets = 250; g.melts = 260; g.latent = 1e5f; g.boils = 430; g.steams = 4e5f; g.molar = 0.06f; g.burns = burns ? 1.35e7f : 0.f; g.fires = 640; g.soots = 0.015f;
+  Substance a = hard(600); a.heatSolid = 900; a.leads = 0.1f; a.kin = 3;
+  Substance c = hard(150 / 0.8f); c.heatSolid = 1300; c.leads = 0.12f; c.gives = 0.95f; c.kin = 3; c.into = 1; c.dust = 0.02f; if (burns) c.glows = 3.28e7f, c.bites = 53, c.stirs = 9000;
+  Substance w = hard(520); w.heatSolid = 1700; w.leads = 0.14f; w.kin = 3; w.into = 2; w.gas = 0; w.left = 0.22f; w.breaks = 7e7f; w.needs = 15150; w.takes = 3e5f;
+  n.gas = f.know(g); n.ash = f.know(a); n.coal = f.know(c); n.wood = f.know(w);
+  return n;
+}
+TEST(flow_wood, "flow: pine under a hot plate chars as deep as furnace tests have it") {
+  Tank t({0.1f, 0.12f, 0.1f}, 0.005f);
+  t.f->gas.on = true; t.f->pace = 20;
+  const Pine n = pine(*t.f, false);
+  Substance p = hard(7800); p.heatLiquid = p.heatSolid = 460; p.leads = 50; p.gives = 1;
+  const int s = t.f->know(p);
+  t.f->box({0, 0, 0}, {0.1f, 0.04f, 0.1f}, n.wood, 293);
+  t.f->box({0, 0.08f, 0}, {0.1f, 0.09f, 0.1f}, s, 1000, {}, true);  // about 50 kW/m2 on the wood
+  t.f->wire(int(t.f->matter.count) - 1, 0, 0);
+  auto deep = [&] { double kg = 0; for (int i = 0; i < t.f->matter.count; i++) { const Parcel& q = t.f->matter.parcel[i]; if (q.what == n.wood) kg += q.mass * (1 - q.part); } return 0.04 - kg / 520 / 0.01; };
+  auto hold = [&](double s_) { for (double u = 0; u < s_ / 20;) { const real dt = t.f->longest(); t.f->step(dt); u += dt; for (int i = 0; i < t.f->matter.count; i++) if (t.f->matter.parcel[i].what == s) t.f->matter.parcel[i].heat = t.f->matter.substance[s].heatAt(1000); } };
+  hold(300); const double a = deep();
+  hold(900); const double b = deep();
+  std::printf("    depth %.4f %.4f m\n", a, b);
+  test::near("charring, mm a minute", (b - a) * 1000 / 15, 0.65, 0.3);  // EN 1995-1-2: 0.65 for pine
+}

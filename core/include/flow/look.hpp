@@ -10,7 +10,7 @@ class Look {
   void close() { for (auto& p : seen) for (Seen& s : p) s = Seen{}; count = 0; left = 0; }
 
   // Is this parcel in the picture of its piece already? Until it is, it is drawn with the liquid it came from.
-  bool shows(const Parcel& p) const { return p.since <= seen[p.piece - 1][p.what].version; }
+  bool shows(const Matter& m, const Parcel& p) const { return p.since <= seen[p.piece - 1][m.kin(p.what)].version; }
 
   // `corner(place, normal, own place, substance, parcel)`: three for each triangle.
   template <class Corner>
@@ -57,7 +57,7 @@ class Look {
     const Mat3 f = q.turn.matrix();
     Vec3 lo = {1e9f, 1e9f, 1e9f}, hi = lo * real(-1);
     int n = 0;
-    for (int i = first[p]; i >= 0; i = follow[i]) { const Parcel& b = m.parcel[i]; if (b.what != k) continue; n++; for (int a = 0; a < 3; a++) lo[a] = stiff::min(lo[a], b.rest[a]), hi[a] = stiff::max(hi[a], b.rest[a]); }
+    for (int i = first[p]; i >= 0; i = follow[i]) { const Parcel& b = m.parcel[i]; if (m.kin(b.what) != k) continue; n++; for (int a = 0; a < 3; a++) lo[a] = stiff::min(lo[a], b.rest[a]), hi[a] = stiff::max(hi[a], b.rest[a]); }
     seen[p][k] = {q.version[k], count, 0};
     if (!n) return;
     const Vec3 rim = Vec3{1, 1, 1} * (g.h * real(0.8));
@@ -68,7 +68,7 @@ class Look {
     left -= nodes + 500;
     Point three[3];
     int at = 0;
-    surface.draw(lo, size, s, g.h, false, [&](auto&& add) { for (int i = first[p]; i >= 0; i = follow[i]) if (m.parcel[i].what == k) add(m.parcel[i].rest, m.volume(m.parcel[i])); },
+    surface.draw(lo, size, s, g.h, false, [&](auto&& add) { for (int i = first[p]; i >= 0; i = follow[i]) if (m.kin(m.parcel[i].what) == k) add(m.parcel[i].rest, m.volume(m.parcel[i])); },
       [&](Vec3& x, Vec3& normal) { settle(g, m, r, p, k, f, x, normal); },
       [&](Vec3 x, Vec3 normal) {
         three[at++] = {x, normal, -1};
@@ -88,7 +88,7 @@ class Look {
   int nearest(const Grid& g, const Matter& m, const Rigid& r, int p, Vec3 x, int what) const {
     int best = first[p];
     real far = 1e30f;
-    r.about(g, x, [&](int o) { if (m.parcel[o].piece != p + 1 || m.parcel[o].what != what) return; const Vec3 d = m.parcel[o].x - x; if (dot(d, d) < far) far = dot(d, d), best = o; });
+    r.about(g, x, [&](int o) { if (m.parcel[o].piece != p + 1 || m.kin(m.parcel[o].what) != what) return; const Vec3 d = m.parcel[o].x - x; if (dot(d, d) < far) far = dot(d, d), best = o; });
     return best;
   }
   // Where the skin is as it was made, it is known better than parcels tell.
@@ -105,7 +105,7 @@ class Look {
     };
     r.about(g, q.now + f * (x - q.rest), [&](int o) {
       const Parcel& b = m.parcel[o];
-      if (b.piece != p + 1 || b.what != what || (b.skin != 1 && b.skin != 3)) return;
+      if (b.piece != p + 1 || m.kin(b.what) != what || (b.skin != 1 && b.skin != 3)) return;
       const Vec3 d = x - b.rest;
       const real u = 1 - dot(d, d) / (g.h * g.h * real(0.81));
       if (u <= 0) return;

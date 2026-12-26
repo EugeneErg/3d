@@ -13,6 +13,7 @@ struct Parcel {
   Vec3 lean[3];     // how each component of speed changes over a metre (affine carrying, Jiang et al. 2015)
   real mass = 0, heat = 0;  // kg; J/kg, see Substance
   int what = 0;
+  real part = 0;    // share of its mass that is already what it turns into
   bool flies = false;  // no liquid around: only weight acts on it
   int piece = 0;    // the rigid piece it belongs to, 0 if it flows
   Vec3 rest;        // its place in that piece
@@ -24,11 +25,14 @@ struct Parcel {
 };
 
 struct Matter {
-  static constexpr int most = FLOW_PARCELS, kinds = 5;
+  static constexpr int most = FLOW_PARCELS, kinds = 12, steps = 32;
   Substance substance[kinds];
   int substances = 0, count = 0;
   Parcel parcel[most];
-  const Substance& of(const Parcel& p) const { return substance[p.what]; }
+  Substance mixed[kinds][steps + 1];  // each with what it turns into
+  const Substance& of(const Parcel& p) const { return p.part > 0 ? mixed[p.what][int(p.part * steps + real(0.5))] : substance[p.what]; }
+  void blend() { for (int k = 0; k < substances; k++) if (substance[k].into >= 0) for (int q = 0; q <= steps; q++) mixed[k][q] = Substance::blend(substance[k], substance[substance[k].into], real(q) / steps); }
+  int kin(int what) const { return substance[what].kin >= 0 ? substance[what].kin : what; }
   real volume(const Parcel& p) const { return p.mass / of(p).density(p.heat); }
   real warmth(const Parcel& p) const { return of(p).warmth(p.heat); }
 };

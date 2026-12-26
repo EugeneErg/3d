@@ -145,9 +145,9 @@ export const scenes = {
   },
   kettle: {
     kind: "flow", title: "Кипение (новое)", planets: [earth], heatPace: 1, vessel: [0.2, 0.3, 0.2], cell: 0.0125, ball: { radius: 0.025, speed: 2 },
-    hint: "Новое ядро. Вода 99° на плите в 1500 Вт, время и тепло как в жизни. Пузыри растут на дне, где вода горячее 100°, и всплывают; над водой пар остывает в туман. Бросьте железо 1100°.",
-    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.0125, 0.1] }, centre: [0.1, 0.0125, 0.1], fixed: true, temperature: 383, heater: { watts: 1500, upTo: 420 } }],
-    pools: [{ centre: [0.1, 0.075, 0.1], half: [0.1, 0.05, 0.1], temperature: 372.6 }],
+    hint: "Новое ядро. Вода почти 100° на плите в 2500 Вт, время и тепло как в жизни. Пузыри растут на дне, где вода горячее 100°, и всплывают; над водой пар остывает в туман. Бросьте железо 1100°.",
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.0125, 0.1] }, centre: [0.1, 0.0125, 0.1], fixed: true, temperature: 380, heater: { watts: 2500, upTo: 430 } }],
+    pools: [{ centre: [0.1, 0.075, 0.1], half: [0.1, 0.05, 0.1], temperature: 373.1 }],
     tools: [{ title: "Железо 1100°", ball: { stuff: iron, radius: 0.025, speed: 2, temperature: 1373 } }, iceBall_, rain],
   },
   distil: {

@@ -207,6 +207,19 @@ class Gas {
     const real t = (surface + gas) / 2, k = real(0.026) * exp(log(t / 300) * real(0.82)), nu = real(1.6e-5) * exp(log(t / 300) * real(1.7)), x = weight * abs(surface - gas) / (t * nu * nu / real(0.71));
     return max(k * (upright ? real(0.10) : real(0.15)) * exp(log(max(x, real(1))) / 3), real(0.5));
   }
+  // The same where it blows along the skin of `in`, which it has done from the edge of that skin, x metres upwind: Nu = 0.332 Re^(1/2) Pr^(1/3)
+  // (Pohlhausen 1921), whichever is more.
+  real rubsAt(const Grid& g, const real* solid, int in, int e, real surface, real weight, int axis) const {
+    const real own = rubs(surface, warmth[e], weight, axis != 1);
+    const int b = (axis + 1) % 3, d = (axis + 2) % 3;
+    const real u = (speed[b][e] + speed[b][e + g.step[b]]) / 2, v = (speed[d][e] + speed[d][e + g.step[d]]) / 2, blows = sqrt(u * u + v * v);
+    if (blows < real(0.02)) return own;
+    const int along = abs(u) > abs(v) ? b : d, back = (abs(u) > abs(v) ? u : v) > 0 ? -1 : 1, c = along == 0 ? e % g.step[1] : along == 1 ? e % g.step[2] / g.step[1] : e / g.step[2];
+    int far = 0;
+    while (far < 24 && c + back * (far + 1) >= 0 && c + back * (far + 1) < g.n[along] && solid[in + back * (far + 1) * g.step[along]] > 0 && solid[e + back * (far + 1) * g.step[along]] <= 0) far++;
+    const real t = (surface + warmth[e]) / 2, k = real(0.026) * exp(log(t / 300) * real(0.82)), nu = real(1.6e-5) * exp(log(t / 300) * real(1.7));
+    return max(own, real(0.332) * real(0.89) * k * sqrt(blows / (nu * (far + real(0.5)) * g.h)));
+  }
   // Heat from outside put into the gas around a place.
   void warm(const Grid& g, Vec3 x, real reach, real j) {
     real all = 0;

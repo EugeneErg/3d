@@ -39,7 +39,7 @@ class Heat {
         if (c[a] == 0 || c[a] == g.n[a]) { const int in = c[a] ? o : e; if (leads[in] > 0) outside(g, c, a, in, h * area); return; }
         if (leads[e] <= 0 || leads[o] <= 0) { const int in = leads[e] > 0 ? e : o; if (leads[in] <= 0) return;
           const int out = in == e ? o : e;
-          const real rub = gas && gas->on ? Gas::rubs(warmth[in], gas->warmth[out], max(weight, real(0.01)), a != 1) : touch, by = h * area / (1 / rub + g.h / 2 / leads[in]);
+          const real rub = gas && gas->on ? gas->rubsAt(g, leads, in, out, warmth[in], max(weight, real(0.01)), a) : touch, by = h * area / (1 / rub + g.h / 2 / leads[in]);
           if (touch <= 0) return;
           if (!gas || !gas->on) { take(in, by * (room - warmth[in])); return; }
           const real c_ = gas->capacity(out, m.substances), q = min(by, c_ / 6) * (gas->warmth[out] - warmth[in]);
