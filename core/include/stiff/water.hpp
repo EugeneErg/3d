@@ -66,6 +66,7 @@ class Water {
     for (int i = 0; i < maxCells; i++) pressure[i] = excess[i] = sheetOf[i] = 0;
     return true;
   }
+  real shines(real t) const { return glow_(t); }  // W/(m2 K) that a skin radiates
   real volumeOfDrop() const { return cell * cell * cell / perCell; }  // of a whole one
   real wholes() const { real sum = 0; for (int i = 0; i < count; i++) sum += drop[i].share; return sum; }
   real volume() const { return wholes() * volumeOfDrop(); }
@@ -1143,6 +1144,7 @@ class Water {
       const real most = max(taken[b], given[b]);
       if (most > 0) passing[b] += (min(taken[b], given[b]) / most - passing[b]) * real(0.1);
       blown[b] = taken[b] = given[b] = 0;
+      gust[b] = body.alive ? w.swept(b) : real(0);
       if (!body.alive || body.ball) continue;
       const real k = w.stuff[body.stuff].conductivity;
       for (int p = body.piece; p >= 0; p = w.piece[p].next) {
@@ -1176,7 +1178,7 @@ class Water {
         }
         if ((owner[e] == none) != (owner[o] == none)) {
           int body = owner[e] == none ? o : e, air = body == e ? o : e;
-          if (!icyBody(w, owner[body]) && distance[air] > 0 && (nearBody[air] == owner[body] || distance[air] > cell)) blown[owner[body]] += through(w, body, airTouch + glow_(w.body[owner[body]].temperature)) * area * slant(body, a, 1) * dt;
+          if (!icyBody(w, owner[body]) && distance[air] > 0 && (nearBody[air] == owner[body] || distance[air] > cell)) blown[owner[body]] += through(w, body, airTouch + glow_(w.body[owner[body]].temperature) + gust[owner[body]]) * area * slant(body, a, 1) * dt;
         }
         // Two bodies meet through a gap thinner than a cell: the body nearest to either centre is known.
         int p = nearBody[e], q = nearBody[o];
@@ -1744,6 +1746,7 @@ class Water {
   int melts = 0;
   real changes = 0;
   Vec3 coming[World::maxBodies];
+  real gust[World::maxBodies] = {};  // what wind adds to the air's touch, W/(m2 K)
   real blown[World::maxBodies] = {}, inside[World::maxPieces] = {};  // W/K times seconds from the air; m2 K/W from the skin to the heart
   real taken[World::maxBodies] = {}, given[World::maxBodies] = {}, passing[World::maxBodies] = {};  // J of one look; share that only passes through
   bool anyBody = false;

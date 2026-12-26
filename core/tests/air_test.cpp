@@ -1,6 +1,7 @@
 #include "harness.hpp"
 #include "stiff/film.hpp"
 #include "stiff/dew.hpp"
+#include "stiff/warmth.hpp"
 #include "stiff/fire.hpp"
 #include <memory>
 using namespace stiff;
@@ -307,4 +308,46 @@ TEST(driving, "a ball that flies drives air before it and draws air after it; a 
   // flat: m g = 1.3 rho v^2 S / 2, v = sqrt(2 * 1.2 * 9.81 / (1.3 * 1.2)) = 3.9 m/s
   test::near("the board falls at, m/s", length(w->body[board].v), 3.9, 0.35);
   test::near("the stone falls at, m/s", length(w->body[rock].v), 19.6, 0.08);
+}
+
+TEST(cooling, "without water in the scene hot things cool too, share warmth by touch, and in space only shine") {
+  auto make = [](bool space) { auto w = std::make_unique<World>(); w->open({4, 2, 4}); w->walls = !space; return w; };
+  auto water = std::make_unique<Water>();
+  Stuff s;
+  s.density = 7800; s.heatCapacity = 460; s.conductivity = 40;
+  auto heat = std::make_unique<Warmth>();
+  auto go = [&](World& w, double time) { for (int k = 0; k < time * 60; k++) heat->step(w, *water, 1 / 60.f, 10); };
+  {
+    auto w = make(false);
+    const int b = w->addBox(w->addStuff(s), {2, 1, 2}, {0.1f, 0.1f, 0.1f}, {}, true);
+    w->body[b].temperature = 1273;
+    go(*w, 60);
+    // by hand, step by step: m c dT = -(10 (T - 293) + 0.8 sigma (T^4 - 293^4)) S / (1 + touch depth) dt; m = 62.4 kg, S = 0.24 m2
+    double t = 1273;
+    for (int k = 0; k < 6000; k++) { const double q = 10 * (t - 293) + 0.8 * 5.67e-8 * (std::pow(t, 4) - std::pow(293., 4)); t -= q * 0.24 / (62.4 * 460) * 0.1; }
+    test::near("steel cube after ten minutes, degrees above the room", w->body[b].temperature - 293, t - 293, 0.06);
+  }
+  {
+    auto w = make(false);
+    water->airTouch = 0; water->radiates = false;
+    const int m = w->addStuff(s), a = w->addBox(m, {2, 0.5f, 2}, {0.1f, 0.05f, 0.1f}, {}, true), b = w->addBox(m, {2, 0.6001f, 2}, {0.1f, 0.05f, 0.1f}, {}, true), c = w->addBox(m, {3, 0.6f, 2}, {0.1f, 0.05f, 0.1f}, {}, true);
+    w->body[a].temperature = 380;
+    go(*w, 60);
+    test::near("two that touch meet halfway, K", w->body[a].temperature, 336.5, 0.01);
+    test::near("no heat is lost, K", w->body[a].temperature + w->body[b].temperature, 673, 0.0005);
+    test::holds("one that stands apart is as it was, K", w->body[c].temperature == 293, w->body[c].temperature);
+    water->airTouch = 10; water->radiates = true;
+  }
+  {
+    auto w = make(true);
+    s.density = 100;
+    const int b = w->addBall(w->addStuff(s), {2, 1, 2}, 0.05f, {});
+    heat->airless = true;
+    go(*w, 3600);
+    // 0.7 * 1361 / 4 = 0.9 sigma T^4
+    test::near("a ball in sunlight in space comes to, K", w->body[b].temperature, 261.4, 0.01);
+    heat->sunny = false;
+    go(*w, 600);
+    test::holds("and in the dark cools without end, K", w->body[b].temperature < 200, w->body[b].temperature);
+  }
 }

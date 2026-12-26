@@ -280,6 +280,15 @@ class World {
     Vec3 force[maxBodies], torque[maxBodies];
   } stream;
   Vec3 breath(Vec3 x) const { return stream.on ? stream.at(stream.self, x) : wind.on ? wind(x) : Vec3{}; }
+  // A stream carries heat off faster than still air: along a plate 3.9 sqrt(v / L), W/(m2 K).
+  real swept(int i) const {
+    if (!walls || body[i].radius < real(0.008)) return 0;
+    const Body& b = body[i];
+    const real ahead = stream.on && stream.seen[i] ? b.radius + stream.cell : real(0);
+    const Vec3 u = ahead > 0 ? breath(b.x + Vec3{0, ahead, 0}) - b.v : breath(b.x) - b.v;
+    const real v = length(u);
+    return v > real(0.5) ? real(3.9) * sqrt(v / (2 * b.radius)) : real(0);
+  }
   // Air presses on everything that moves through it or stands in its way.
   void blow(real dt) {
     if (!walls) return;
