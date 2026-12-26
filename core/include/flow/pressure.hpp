@@ -1,8 +1,9 @@
 // Matter does not shrink: pressure is what it takes to keep it so. div(dt / rho grad p) = div u, p = 0 where there is no matter; the
 // surface lies where the room that solids leave in a cell is half full (ghost fluid, Gibou et al. 2002). Pieces of solid move under the same
-// pressure in the same solution: what floats and what sinks, and how fast, is not said anywhere (Batty et al. 2007).
+// pressure in the same solution, and so does gas where there is any, open to the room above: what floats and what sinks, and how fast, is not said anywhere (Batty et al. 2007).
 #pragma once
 #include "cover.hpp"
+#include "gas.hpp"
 #include "solver.hpp"
 
 namespace flow {
@@ -11,30 +12,50 @@ class Pressure {
  public:
   real p[Grid::most] = {};  // Pa
   int rounds = 0;
-  bool inside[Grid::most];  // cells that bear pressure
+  bool wet[Grid::most];     // cells of liquid
+  bool inside[Grid::most];  // cells that bear pressure: these, and those of gas
 
   void close() { for (real& q : p) q = 0; for (real& q : apart) q = 0; }
 
+  // Which cells are of liquid.
+  void look(const Grid& g, const Fields& f) { borders(g, f); }
   // What pressure was a step ago is a good guess at what it is. `skin`: what the surface itself lends, on the sides it crosses.
-  void lean(const Grid& g, Fields& f, const Cover& s, real dt, const real (*skin)[Grid::most]) {
+  void lean(const Grid& g, Fields& f, const Cover& s, real dt, const real (*skin)[Grid::most], Gas* air = nullptr) {
     borders(g, f);
-    weigh(g, s, [&](int a, int e) { const real r = f.density(a, e); return r > 0 ? dt / (r * g.h * g.h) : real(0); }, dt);
+    gas = air && air->on ? air : nullptr;
+    if (gas) {
+      g.cells([&](int e, const int*) { if (!wet[e] && f.firm[e] < real(0.98)) inside[e] = true; });
+      for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] && c[a] < g.n[a] && (wet[e] || wet[e - g.step[a]]) && f.mass[a][e] <= 0) f.speed[a][e] = gas->speed[a][e]; });
+    }
+    weigh(g, s, [&](int a, int e) {
+      const int o = e - g.step[a];
+      if (!gas) { const real r = f.density(a, e); return r > 0 ? dt / (r * g.h * g.h) : real(0); }
+      const real light = (gas->rho[e] + gas->rho[o]) / 2;
+      if (!wet[e] && !wet[o]) return dt / (max(light, real(0.05)) * g.h * g.h);
+      const real r = f.density(a, e) > 0 ? f.density(a, e) : max(f.heavy[e], f.heavy[o]);
+      if (wet[e] && wet[o]) return r > 0 ? dt / (r * g.h * g.h) : real(0);
+      const int in = wet[e] ? e : o, out = in == e ? o : e;
+      const real deep = f.level[in] - real(0.5), high = real(0.5) - f.level[out], part = max(deep / max(deep + high, real(1e-3)), real(0.05));
+      return dt / ((part * max(r, 1) + (1 - part) * gas->rho[out]) * g.h * g.h);
+    }, dt);
     for (int e = 0; e < g.all; e++) if (!inside[e]) p[e] = 0;
     press(g, f, s, p, dt, skin);
   }
   // Takes from the flow what would squeeze or stretch matter. `last`: only what viscosity has disturbed since the first time.
   void project(const Grid& g, Fields& f, const Cover& s, real dt, bool last = false) {
-    for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) flux[a * g.all + e] = f.speed[a][e] * s.open(a, e);
+    for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) flux[a * g.all + e] = (gas && !wet[e] && !(e >= g.step[a] && wet[e - g.step[a]]) ? gas->speed[a][e] : f.speed[a][e]) * s.open(a, e);
     s.spread([&](int q, Vec3& v, Vec3& w) { v = s.rigid->piece[q].v; w = s.rigid->piece[q].w; }, [&](int k, real part, real v) { flux[k] += part * v; });
     g.cells([&](int e, const int* c) {
       real out = 0;
       if (inside[e]) for (int a = 0; a < 3; a++) out += (c[a] + 1 < g.n[a] ? flux[a * g.all + e + g.step[a]] : real(0)) - (c[a] ? flux[a * g.all + e] : real(0));
-      wants[e] = -out / g.h;
+      if (gas && inside[e] && !wet[e] && c[1] + 1 == g.n[1]) out += gas->speed[1][e + g.step[1]];
+      wants[e] = -out / g.h + (gas && inside[e] ? gas->swell[e] : real(0));
     });
     for (int e = 0; e < g.all; e++) more[e] = 0;
     run(g, more, real(0.0002) / dt, &s, dt);  // a part in five thousand of a cell's volume in a step
     press(g, f, s, more, dt, nullptr);
     if (!last) for (int e = 0; e < g.all; e++) p[e] += more[e];
+    if (gas) for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] == 0 || c[a] == g.n[a]) { if (!c[a] || a != 1) gas->speed[a][e] = 0; } else if (wet[e] || wet[e - g.step[a]]) gas->speed[a][e] = f.speed[a][e]; });
   }
   // Parcels stand a little closer here and further there than the volume of matter allows, since they are carried with errors. The same
   // law for places instead of speeds: moves them so that each cell holds what it can (Kugelstadt et al. 2019). A free surface keeps
@@ -57,11 +78,15 @@ class Pressure {
     for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
       if (c[a] == 0 || c[a] == g.n[a] || side[a][e] == 0) return;
       const int o = e - g.step[a];
-      const real out = skin && inside[e] != inside[o] ? skin[a][e] : real(0);
-      f.speed[a][e] -= bare[a][e] * ((inside[e] ? by[e] : out) - (inside[o] ? by[o] : out)) * g.h;
+      const real lent = skin && wet[e] != wet[o] ? skin[a][e] : real(0);
+      const real step = bare[a][e] * ((inside[e] ? by[e] : real(0)) + (wet[e] ? real(0) : lent) - (inside[o] ? by[o] : real(0)) - (wet[o] ? real(0) : lent)) * g.h;
+      if (gas && !wet[e] && !wet[o]) gas->speed[a][e] -= step; else f.speed[a][e] -= step;
     });
+    if (gas) for (int k = 0; k < g.n[2]; k++) for (int i = 0; i < g.n[0]; i++) { const int e = g.at(i, g.n[1] - 1, k); if (inside[e] && !wet[e]) gas->speed[1][e + g.step[1]] += lid(g, e, dt) * by[e] * g.h; }
     s.collect([&](int k) { return lift(g, k, by) * g.h * g.h * dt; }, [&](int q, Vec3 j, Vec3 l) { Piece& r = s.rigid->piece[q]; r.v += j * (1 / r.mass); r.w += r.turned(l); });
   }
+  // Between the gas under the brim and the room.
+  real lid(const Grid& g, int e, real dt) const { return 2 * dt / (max(gas->rho[e], real(0.05)) * g.h * g.h); }
   // Pressure on the lower cell of a side less that on the upper one: what pushes a solid that takes this side.
   real lift(const Grid& g, int k, const real* by) const {
     const int a = k / g.all, e = k % g.all, o = e - g.step[a], c = a == 0 ? e % g.step[1] : a == 1 ? e % g.step[2] / g.step[1] : e / g.step[2];
@@ -72,7 +97,8 @@ class Pressure {
   Solver<Grid::most> solver;
   struct Shift : Fields {} shift;
 
-  void borders(const Grid& g, const Fields& f) { for (int e = 0; e < g.all; e++) inside[e] = false; g.cells([&](int e, const int*) { inside[e] = f.level[e] >= real(0.5) && f.full[e] - f.firm[e] > real(0.001); }); own = &f; }
+  Gas* gas = nullptr;
+  void borders(const Grid& g, const Fields& f) { gas = nullptr; for (int e = 0; e < g.all; e++) inside[e] = wet[e] = false; g.cells([&](int e, const int*) { inside[e] = wet[e] = f.level[e] >= real(0.5) && f.full[e] - f.firm[e] > real(0.001); }); own = &f; }
   const Fields* own = nullptr;
   void shutPore(const Grid& g, int e) {
     inside[e] = false;
@@ -90,7 +116,7 @@ class Pressure {
       const int o = e - g.step[a];
       if (!inside[e] && !inside[o]) return;
       real s = w(a, e);
-      if (inside[e] != inside[o]) {
+      if (!gas && inside[e] != inside[o]) {
         const int in = inside[e] ? e : o, out = in == e ? o : e;
         const real deep = own->level[in] - real(0.5), high = real(0.5) - own->level[out];
         s /= max(deep / max(deep + high, real(1e-3)), real(0.05));
@@ -101,8 +127,9 @@ class Pressure {
       if (inside[o]) sum[o] += s;
     });
     if (dt > 0) by.spread([&](int q, Vec3& v, Vec3& w) { v = Vec3{1, 1, 1} * (dt / by.rigid->piece[q].mass); w = {}; }, [&](int k, real part, real v) { const int e = k % g.all, o = e - g.step[k / g.all]; heavy[e] += part * part * v * g.h; if (o >= 0) heavy[o] += part * part * v * g.h; });
+    if (gas && dt > 0) for (int k = 0; k < g.n[2]; k++) for (int i = 0; i < g.n[0]; i++) { const int e = g.at(i, g.n[1] - 1, k); if (inside[e] && !wet[e]) sum[e] += lid(g, e, dt); }
     // A pore with next to no way out is a part of the solid around it: what is in it goes nowhere and presses on nothing.
-    if (dt > 0) g.cells([&](int e, const int*) { if (inside[e] && own->firm[e] > 0 && sum[e] * own->heavy[e] * g.h * g.h < dt / 10) shutPore(g, e); });
+    if (dt > 0) g.cells([&](int e, const int*) { if (inside[e] && own->firm[e] > 0 && sum[e] * (wet[e] || !gas ? own->heavy[e] : gas->rho[e]) * g.h * g.h < dt / 10) shutPore(g, e); });
     // An incomplete factor of the same matrix leads the search (Bridson 2008).
     g.cells([&](int e, const int*) {
       pivot[e] = 0;

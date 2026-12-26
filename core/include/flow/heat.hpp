@@ -1,7 +1,7 @@
 // Heat flows from warm to cold, conductivity x gradient, and melting takes its share (it is part of the heat content). What it flows
 // through is in cells, whose it is stays with the parcels.
 #pragma once
-#include "parcels.hpp"
+#include "gas.hpp"
 
 namespace flow {
 
@@ -12,7 +12,7 @@ class Heat {
   real room = 293, touch = 10, glass = 0.008f;  // K; W/(m2 K) of still air; thickness of the walls over their conductivity, m2 K/W
   double given = 0;  // J taken from outside in all, for checks
 
-  void flow(const Grid& g, const Fields& f, Matter& m, real dt) {
+  void flow(const Grid& g, const Fields& f, Matter& m, real dt, Gas* gas = nullptr) {
     const real cell = g.h * g.h * g.h;
     for (int e = 0; e < g.all; e++) holds[e] = has[e] = bears[e] = gains[e] = hard[e] = full[e] = 0;
     for (int i = 0; i < m.count; i++) {
@@ -35,7 +35,14 @@ class Heat {
       for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
         const int o = e - g.step[a];
         if (c[a] == 0 || c[a] == g.n[a]) { const int in = c[a] ? o : e; if (leads[in] > 0) outside(g, c, a, in, h * area); return; }
-        if (leads[e] <= 0 || leads[o] <= 0) { const int in = leads[e] > 0 ? e : o; if (leads[in] > 0) take(in, h * area / (1 / touch + g.h / 2 / leads[in]) * (room - warmth[in])); return; }
+        if (leads[e] <= 0 || leads[o] <= 0) { const int in = leads[e] > 0 ? e : o; if (leads[in] <= 0) return;
+          const int out = in == e ? o : e;
+          const real by = h * area / (1 / touch + g.h / 2 / leads[in]);
+          if (!gas || !gas->on) { take(in, by * (room - warmth[in])); return; }
+          const real c_ = gas->capacity(out, m.substances), q = min(by, c_ / 6) * (gas->warmth[out] - warmth[in]);
+          gains[in] += q; gas->joule[out] -= q; if (c_ > 0) gas->warmth[out] -= q / c_;
+          return;
+        }
         const real q = h * g.h * 2 * leads[e] * leads[o] / (leads[e] + leads[o]) * (warmth[o] - warmth[e]);
         gains[e] += q; gains[o] -= q;
       });
@@ -66,8 +73,10 @@ class Heat {
 
  real at(int e) const { return warmth[e]; }
 
+  real leads[Grid::most];  // W/(m K), nought where there is no matter
+
  private:
-  real holds[Grid::most], has[Grid::most], bears[Grid::most], full[Grid::most], hard[Grid::most], leads[Grid::most], warmth[Grid::most], before[Grid::most], gains[Grid::most], change[Grid::most], own[Matter::most];  // J/K of each parcel
+  real holds[Grid::most], has[Grid::most], bears[Grid::most], full[Grid::most], hard[Grid::most], warmth[Grid::most], before[Grid::most], gains[Grid::most], change[Grid::most], own[Matter::most];  // J/K of each parcel
 
   void take(int e, real j) { gains[e] += j; given += j; }
   void outside(const Grid& g, const int* c, int a, int in, real at) {

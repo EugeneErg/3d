@@ -16,8 +16,27 @@ class Surface {
     for (int a = 0; a < 3; a++) n[a] = int(size[a] / s + real(0.5)) + 3;  // a point on each wall and one behind it
     const int Y = n[0], Z = n[0] * n[1], all = Z * n[2];
     if (all > most) return false;
-    for (int e = 0; e < all; e++) sum[e] = 0, to[e] = {};
-    const real reach = h * real(1.6), far = reach / s, one = 1 / (h * h * h);
+    for (int e = 0; e < all; e++) all_[e] = Four{};
+    // Deep inside, a block of a cell from any that is not full, there is no skin; and matter two more blocks from it does not reach to where one may be.
+    int b[3];
+    for (int a = 0; a < 3; a++) b[a] = int(size[a] / h + (glass ? real(0.5) : real(1)));
+    const int blocks = b[0] * b[1] * b[2];
+    auto block = [&](Vec3 x) { int c[3]; for (int a = 0; a < 3; a++) c[a] = max(min(int((x[a] - lo[a]) / h), b[a] - 1), 0); return c[0] + b[0] * (c[1] + b[1] * c[2]); };
+    if (blocks <= tiles) {
+      for (int e = 0; e < blocks; e++) load[e] = 0;
+      each([&](Vec3 x, real volume) { load[block(x)] += volume / (h * h * h); });
+      for (int e = 0; e < blocks; e++) deep[e] = load[e] > real(0.35);
+      for (int turn = 0; turn < 3; turn++) { for (int a = 0; a < 3; a++) {
+        const int go = a == 0 ? 1 : a == 1 ? b[0] : b[0] * b[1];
+        for (int e = 0; e < blocks; e++) {
+          const int c = a == 0 ? e % b[0] : a == 1 ? e / b[0] % b[1] : e / (b[0] * b[1]);
+          was[e] = deep[e] && (c == 0 ? glass : deep[e - go]) && (c + 1 >= b[a] ? glass : deep[e + go]);
+        }
+        for (int e = 0; e < blocks; e++) deep[e] = was[e];
+      }
+      if (!turn) for (int e = 0; e < blocks; e++) filled[e] = deep[e]; }
+    } else for (int e = 0; e < tiles; e++) deep[e] = false;
+    const real reach = h * real(1.6), far = reach / s, one = 1 / (h * h * h), less = 1 / (far * far);
     auto splat = [&](Vec3 at, real v) {  // in steps of the box
       int from[3], till[3];
       for (int a = 0; a < 3; a++) { from[a] = max(int(at[a] - far) + (at[a] - far > 0), -1); till[a] = min(int(at[a] + far), n[a] - 2); if (at[a] + far < 0) return; }
@@ -25,16 +44,16 @@ class Surface {
         const real y = j - at.y, z = k - at.z, yz = y * y + z * z;
         if (yz >= far * far) continue;
         const int row = (from[0] + 1) + Y * (j + 1) + Z * (k + 1);
-        for (int i = from[0]; i <= till[0]; i++) {
-          const real x = i - at.x, u = 1 - (x * x + yz) / (far * far);
-          if (u <= 0) continue;
-          const real w = v * u * u * u;
-          const int e = row + i - from[0];
-          sum[e] += w; to[e] += Vec3{x, y, z} * w;
+        const real across = stiff::sqrt(far * far - yz);
+        const int first = max(from[0], int(at.x - across) + (at.x - across > 0)), last = min(till[0], int(at.x + across));
+        for (int i = first; i <= last; i++) {
+          const real x = i - at.x, u = 1 - (x * x + yz) * less, w = v * u * u * u;
+          all_[row + i - from[0]] += Four{x, y, z, 1} * w;
         }
       }
     };
     each([&](Vec3 x, real volume) {
+      if (blocks <= tiles && deep[block(x)]) return;
       const Vec3 at = (x - lo) * (1 / s);
       const real v = volume * one;
       splat(at, v);
@@ -46,10 +65,12 @@ class Surface {
     });
     const real full = real(1.5667) / (real(1.6) * real(1.6) * real(1.6));  // of the weight over a ball where all is matter
     for (int e = 0; e < all; e++) {
-      if (sum[e] <= 0) { f[e] = -1; continue; }
-      const real mean = sum[e] * full, t = min(mean * real(2.5), real(1));
-      f[e] = (real(0.31) + real(0.084) * t) * h / s - length(to[e]) / sum[e];
+      const real sum = all_[e][3];
+      if (sum <= 0) { f[e] = -1; continue; }
+      const real mean = sum * full, t = min(mean * real(2.5), real(1));
+      f[e] = (real(0.31) + real(0.084) * t) * h / s - stiff::sqrt(all_[e][0] * all_[e][0] + all_[e][1] * all_[e][1] + all_[e][2] * all_[e][2]) / sum;
     }
+    if (blocks <= tiles) for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) if (filled[block(lo + Vec3{real(i - 1), real(j - 1), real(k - 1)} * s)]) f[i + Y * j + Z * k] = 1;
     const int go[3] = {1, Y, Z};
     // behind the walls there is nothing to be seen
     if (glass) for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) if (!i || !j || !k || i == n[0] - 1 || j == n[1] - 1 || k == n[2] - 1) f[i + Y * j + Z * k] = -1;
@@ -90,8 +111,13 @@ class Surface {
   }
 
  private:
-  real f[most], sum[most];
-  Vec3 to[most], mid[most], lean[most];
+  static constexpr int tiles = 80000;
+  real load[tiles];
+  bool deep[tiles], was[tiles], filled[tiles];
+  typedef real Four __attribute__((vector_size(16)));
+  Four all_[most];  // weighted way to parcels, and the weight
+  real f[most];
+  Vec3 mid[most], lean[most];
   template <class Corner>
   void side(int e, int p, int q, bool first, Corner&& corner) const {
     const int four[4] = {e - p - q, e - q, e, e - p};

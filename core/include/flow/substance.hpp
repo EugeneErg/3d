@@ -17,6 +17,7 @@ struct Substance {
   real leads = 0.6f;                      // conductivity, W/(m K)
   real sets = 273.15f, melts = 273.65f;   // wholly solid below the first, wholly liquid above the second, K
   real latent = 3.34e5f;                  // J/kg between the two
+  real boils = 0, steams = 2.26e6f, molar = 0.018f;  // K at the pressure of the room, 0 if it never does; J/kg; kg/mol of the vapour
   real friction = 0.4f, bounce = 0.2f;    // of the solid: Coulomb's number, and the share of speed left after a blow
 
   // Heat content is counted from matter that has just set.

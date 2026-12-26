@@ -6,80 +6,84 @@ namespace flow {
 
 class Look {
  public:
-  static constexpr int most = 600000;
-  void close() { for (Seen& s : seen) s = Seen{}; count = 0; }
+  static constexpr int most = 900000;
+  void close() { for (auto& p : seen) for (Seen& s : p) s = Seen{}; count = 0; left = 0; }
+
+  // Is this parcel in the picture of its piece already? Until it is, it is drawn with the liquid it came from.
+  bool shows(const Parcel& p) const { return p.since <= seen[p.piece - 1][p.what].version; }
 
   // `corner(place, normal, own place, substance, parcel)`: three for each triangle.
   template <class Corner>
   void draw(const Grid& g, const Matter& m, Rigid& r, Surface& surface, Corner&& corner) {
     bool listed = false;
-    int tries = 0;
-    for (int p = 0; p < r.pieces; p++) {
+    left = min_(left + share, 2 * share);
+    for (int turn = 0; turn < r.pieces; turn++) {
+      const int p = (turn + start) % r.pieces;
       const Piece& q = r.piece[p];
-      if (!q.used || seen[p].version == q.version) continue;
-      if (seen[p].version && q.count > 3000 && tries++) continue;  // great ones one at a time
-      if (!listed) { r.list(g, m); listed = true; group(m, r); }
-      if (count + 60000 > most) { pack(r); if (count + 60000 > most) break; }
-      find(g, m, r, surface, p);
+      for (int k = 0; k < m.substances; k++) {
+        if (!q.used) { seen[p][k] = Seen{}; continue; }
+        if (seen[p][k].version >= q.version[k]) continue;
+        if (left <= 0) { start = p; turn = r.pieces; break; }  // the rest of them in the coming frames
+        if (!listed) { r.list(g, m); listed = true; group(m, r); }
+        if (count > most / 2) pack(r);
+        find(g, m, r, surface, p, k);
+      }
     }
     for (int p = 0; p < r.pieces; p++) {
       const Piece& q = r.piece[p];
-      if (!q.used || !seen[p].version) continue;
+      if (!q.used) continue;
       const Mat3 f = q.turn.matrix();
-      for (int k = seen[p].from; k < seen[p].from + seen[p].count; k++) corner(q.now + f * (point[k].at - q.rest), f * point[k].normal, point[k].at, point[k].what, point[k].parcel);
+      for (int k = 0; k < m.substances; k++) for (int i = seen[p][k].from; i < seen[p][k].from + seen[p][k].count; i++) corner(q.now + f * (point[i].at - q.rest), f * point[i].normal, point[i].at, k, point[i].parcel);
     }
   }
 
  private:
-  struct Seen { int version = 0, from = 0, count = 0; } seen[Rigid::most];
-  struct Point { Vec3 at, normal; int what, parcel; } point[most];
-  int count = 0, first[Rigid::most], follow[Matter::most];
+  static constexpr real share = 150000;  // so many points of a box are looked at in one frame
+  struct Seen { int version = 0, from = 0, count = 0; } seen[Rigid::most][Matter::kinds];
+  struct Point { Vec3 at, normal; int parcel; } point[most], spare[most];
+  int count = 0, start = 0, first[Rigid::most], follow[Matter::most];
+  real left = 0;
+  static real min_(real a, real b) { return a < b ? a : b; }
 
   void group(const Matter& m, const Rigid& r) { for (int p = 0; p < r.pieces; p++) first[p] = -1; for (int i = 0; i < m.count; i++) if (const int p = m.parcel[i].piece) follow[i] = first[p - 1], first[p - 1] = i; }
   void pack(const Rigid& r) {
     int to = 0;
-    for (;;) {  // in the order they lie
-      int next = -1;
-      for (int p = 0; p < r.pieces; p++) if (r.piece[p].used && seen[p].count && seen[p].from >= to && (next < 0 || seen[p].from < seen[next].from)) next = p;
-      if (next < 0) break;
-      for (int k = 0; k < seen[next].count; k++) point[to + k] = point[seen[next].from + k];
-      seen[next].from = to; to += seen[next].count;
-      if (!seen[next].count) break;
-    }
+    for (int p = 0; p < r.pieces; p++) for (Seen& s : seen[p]) { for (int i = 0; i < s.count; i++) spare[to + i] = point[s.from + i]; s.from = to; to += s.count; }
+    for (int i = 0; i < to; i++) point[i] = spare[i];
     count = to;
   }
-  void find(const Grid& g, const Matter& m, const Rigid& r, Surface& surface, int p) {
+  void find(const Grid& g, const Matter& m, const Rigid& r, Surface& surface, int p, int k) {
     const Piece& q = r.piece[p];
     const Mat3 f = q.turn.matrix();
     Vec3 lo = {1e9f, 1e9f, 1e9f}, hi = lo * real(-1);
-    unsigned kinds = 0;
-    for (int i = first[p]; i >= 0; i = follow[i]) { const Parcel& b = m.parcel[i]; kinds |= 1u << b.what; for (int a = 0; a < 3; a++) lo[a] = stiff::min(lo[a], b.rest[a]), hi[a] = stiff::max(hi[a], b.rest[a]); }
+    int n = 0;
+    for (int i = first[p]; i >= 0; i = follow[i]) { const Parcel& b = m.parcel[i]; if (b.what != k) continue; n++; for (int a = 0; a < 3; a++) lo[a] = stiff::min(lo[a], b.rest[a]), hi[a] = stiff::max(hi[a], b.rest[a]); }
+    seen[p][k] = {q.version[k], count, 0};
+    if (!n) return;
     const Vec3 rim = Vec3{1, 1, 1} * (g.h * real(0.8));
     lo = lo - rim; hi = hi + rim;
     const Vec3 size = hi - lo;
-    real s = g.h / 3;
-    while ((size.x / s + 4) * (size.y / s + 4) * (size.z / s + 4) > Surface::most) s *= real(1.2);
-    seen[p] = {q.version, count, 0};
-    for (int k = 0; k < m.substances; k++) if (kinds >> k & 1) {
-      Point three[3];
-      int n = 0;
-      surface.draw(lo, size, s, g.h, false, [&](auto&& add) { for (int i = first[p]; i >= 0; i = follow[i]) if (m.parcel[i].what == k) add(m.parcel[i].rest, m.volume(m.parcel[i])); },
-        [&](Vec3& x, Vec3& normal) { settle(g, m, r, p, k, f, x, normal); },
-        [&](Vec3 x, Vec3 normal) {
-          three[n++] = {x, normal, k, -1};
-          if (n < 3) return;
-          n = 0;
-          const Vec3 c = cross(three[1].at - three[0].at, three[2].at - three[0].at);
-          const real l = length(c);
-          if (l < real(1e-12) || count + 3 > most) return;
-          for (Point& t : three) {
-            if (dot(t.normal, c) < real(0.85) * l) t.normal = c * (1 / l);  // over an edge light breaks
-            t.parcel = nearest(g, m, r, p, q.now + f * (t.at - q.rest), k);
-            point[count++] = t;
-          }
-        });
-    }
-    seen[p].count = count - seen[p].from;
+    real s = g.h / (n > 3000 ? 2 : 3), nodes;
+    while ((nodes = (size.x / s + 4) * (size.y / s + 4) * (size.z / s + 4)) > Surface::most) s *= real(1.2);
+    left -= nodes + 500;
+    Point three[3];
+    int at = 0;
+    surface.draw(lo, size, s, g.h, false, [&](auto&& add) { for (int i = first[p]; i >= 0; i = follow[i]) if (m.parcel[i].what == k) add(m.parcel[i].rest, m.volume(m.parcel[i])); },
+      [&](Vec3& x, Vec3& normal) { settle(g, m, r, p, k, f, x, normal); },
+      [&](Vec3 x, Vec3 normal) {
+        three[at++] = {x, normal, -1};
+        if (at < 3) return;
+        at = 0;
+        const Vec3 c = cross(three[1].at - three[0].at, three[2].at - three[0].at);
+        const real l = length(c);
+        if (l < real(1e-12) || count + 3 > most) return;
+        for (Point& t : three) {
+          if (dot(t.normal, c) < real(0.85) * l) t.normal = c * (1 / l);  // over an edge light breaks
+          t.parcel = nearest(g, m, r, p, q.now + f * (t.at - q.rest), k);
+          point[count++] = t;
+        }
+      });
+    seen[p][k].count = count - seen[p][k].from;
   }
   int nearest(const Grid& g, const Matter& m, const Rigid& r, int p, Vec3 x, int what) const {
     int best = first[p];

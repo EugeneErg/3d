@@ -150,7 +150,7 @@ export const scenes = {
     tools: [rain, { title: "Кипяток 99°", jet: { temperature: 372, radius: 0.012, speed: 1.2 } }, { title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.01, speed: 1 } }],
   },
   wax: {
-    kind: "flow", title: "Воск (новое)", planets: [earth], heatPace: 30, vessel: [0.15, 0.5, 0.15], cell: 0.0125, bodies: [],
+    kind: "flow", title: "Воск (новое)", planets: [earth], heatPace: 30, vessel: [0.15, 0.495, 0.15], cell: 0.015, bodies: [],
     hint: "Новое ядро, с нуля: масса, давление, вязкость, натяжение, тепло. Застывая, воск густеет и твердеет сам. Попробуйте «Вода 20°», потом «Вода 80°». Тепло идёт в 30 раз быстрее, чем в жизни.",
     fills: [{ what: water, from: [0, 0.075, 0], to: [0.15, 0.4, 0.15], temperature: 328 }, { what: paraffin, from: [0, 0, 0], to: [0.15, 0.075, 0.15], temperature: 336 }],
     plate: { from: [0, 0], to: [0.15, 0.15], temperature: 372 },

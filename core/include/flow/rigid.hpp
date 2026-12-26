@@ -11,7 +11,7 @@ using stiff::Quat;
 
 struct Piece {
   bool used = false, lost = false, fixed = false;
-  int count = 0, version = 0;  // the last tells that parcels have joined or left
+  int count = 0, version[Matter::kinds] = {};  // the last tells that parcels of a substance have joined or left
   Quat turn;
   Vec3 now, rest, v, w;  // middle in the world and in its own frame; speed and spin
   real mass = 0;
@@ -39,7 +39,7 @@ class Rigid {
     for (int i = 0; i < m.count; i++) {
       Parcel& p = m.parcel[i];
       const bool solid = m.of(p).rigid(p.heat);
-      if (!solid && p.piece) { Piece& q = piece[p.piece - 1]; q.lost = torn = true; q.version = ++versions; gone[left++] = i; p.piece = 0; p.bolted = false; p.skin = 0; p.out = {}; }
+      if (!solid && p.piece) { Piece& q = piece[p.piece - 1]; q.lost = torn = true; q.version[p.what] = ++versions; gone[left++] = i; p.piece = 0; p.bolted = false; p.skin = 0; p.out = {}; }
       any |= solid;
     }
     if (!any) { close(); return; }
@@ -64,7 +64,7 @@ class Rigid {
     Parcel& p = m.parcel[i];
     Piece& q = piece[to];
     if (!q.count) q.now = q.rest = p.x, q.turn = Quat{};
-    p.piece = to + 1; p.flies = false; p.rest = q.rest + back(q.turn.matrix(), p.x - q.now); q.count++; q.version = ++versions;
+    p.piece = to + 1; p.flies = false; p.rest = q.rest + back(q.turn.matrix(), p.x - q.now); q.count++; p.since = q.version[p.what] = ++versions;
     q.fixed |= p.bolted;
   }
 
@@ -149,7 +149,9 @@ class Rigid {
   int merge(Matter& m, int a, int b) {
     if (piece[b].count > piece[a].count) { const int t = a; a = b; b = t; }
     const Mat3 r = piece[a].turn.matrix();
-    for (int i = 0; i < m.count; i++) { Parcel& p = m.parcel[i]; if (p.piece == b + 1) p.piece = a + 1, p.rest = piece[a].rest + back(r, p.x - piece[a].now); }
+    for (int i = 0; i < m.count; i++) { Parcel& p = m.parcel[i]; if (p.piece == b + 1) p.piece = a + 1, p.since = versions + 1, p.rest = piece[a].rest + back(r, p.x - piece[a].now); }
+    versions++;
+    for (int k = 0; k < Matter::kinds; k++) if (piece[b].version[k]) piece[a].version[k] = versions;
     piece[a].count += piece[b].count; piece[a].lost |= piece[b].lost; piece[a].fixed |= piece[b].fixed;
     piece[b] = Piece{};
     return a;
@@ -170,10 +172,12 @@ class Rigid {
       while (top) {
         const int k = stack[--top];
         m.parcel[k].piece = to + 1;
+        if (to != p) m.parcel[k].since = versions + 1, piece[to].version[m.parcel[k].what] = piece[p].version[m.parcel[k].what] = versions + 1;
         held |= m.parcel[k].bolted;
         near(g, m, k, [&](int o) { if (!seen[o] && m.parcel[o].piece == p + 1) seen[o] = true, stack[top++] = o; });
       }
-      piece[to].fixed = held; piece[to].version = ++versions;
+      versions++;
+      piece[to].fixed = held;
     }
   }
 };

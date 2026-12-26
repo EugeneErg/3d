@@ -18,6 +18,8 @@ struct Parcel {
   Vec3 rest;        // its place in that piece
   Vec3 out;         // from it to the skin of the piece, in the frame of the piece
   int skin = 0;     // is it by the skin: 0 no, 1 of a face as it was made, and `out` is square to it, 2 bared since, 3 of an edge as it was made, 4 a bead by itself
+  int since = 0;    // when it joined that piece, by the count of such events
+  int heater = 0;   // the one inside it, 0 if none
   bool bolted = false;  // holds its piece where it is
 };
 

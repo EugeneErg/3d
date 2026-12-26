@@ -5,6 +5,7 @@
 #include "cohesion.hpp"
 #include "viscosity.hpp"
 #include "heat.hpp"
+#include "boil.hpp"
 #include "touch.hpp"
 
 namespace flow {
@@ -19,6 +20,8 @@ class Fluid {
   Cohesion cohesion;
   Viscosity viscosity;
   Heat heat;
+  Gas gas;
+  Boil boil;
   Rigid rigid;
   Cover cover;
   Touch touch;
@@ -28,10 +31,10 @@ class Fluid {
   // A stream out of a nozzle.
   struct Spout { bool on = false; int what = 0; real warmth = 293, radius = 0.01f, speed = 1, owes = 0; Vec3 at, way = {0, -1, 0}; } spout;
   // An electric heater inside a body, with a thermostat.
-  struct Heater { int from = 0, to = 0; real watts = 0, upTo = 0; } heater[8];
+  struct Heater { real watts = 0, upTo = 0; } heater[8];
   int heaters = 0;
 
-  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); heat = Heat{}; steps = 0; spout = Spout{}; heaters = 0; return grid.open(size, cell); }
+  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); gas.close(); boil.close(); heat = Heat{}; steps = 0; spout = Spout{}; heaters = 0; return grid.open(size, cell); }
   int know(const Substance& s) { matter.substance[matter.substances] = s; return matter.substances++; }
   // Eight parcels to a cell.
   void fill(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v = {}) { fill(lo, hi, what, warmth, v, [](Vec3) { return true; }); }
@@ -75,6 +78,8 @@ class Fluid {
       return real(in) / (fine * fine * fine);
     });
   }
+  // Puts a heater into all parcels from this one on.
+  void wire(int from, real watts, real upTo) { if (heaters >= 8) return; heater[heaters++] = {watts, upTo}; for (int i = from; i < matter.count; i++) matter.parcel[i].heater = heaters; }
   // `part(parcel, sides)`: what share of its little box is of the body.
   template <class Part>
   bool body(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v, bool fixed, Part&& part) {
@@ -114,7 +119,9 @@ class Fluid {
     for (int k = 0; k < matter.substances; k++) sharp = max(sharp, matter.substance[k].tension + tension.air), light = min(light, matter.substance[k].liquid);
     // no parcel passes more than a cell and a half; a ripple of tension as short as two cells passes no more than one of them
     const real ripple = sharp > 0 ? sqrt(light * grid.h * grid.h * grid.h / (real(6.2832) * sharp)) : real(1);
-    return min(real(1.0 / 60), min(real(1.5) * grid.h / sqrt(fast), ripple));
+    // the shortest wave that cells show, two of them long, swings by no more than about a radian: w^2 = g pi / h
+    const real swing = real(1.2) / sqrt(max(length(gravity), real(0.01)) * real(3.1416) / grid.h);
+    return min(min(swing, real(1.0 / 40)), min(real(1.5) * grid.h / sqrt(fast), ripple));
   }
 
   void step(real dt) {
@@ -135,8 +142,15 @@ class Fluid {
     touch.find(grid, matter, rigid);
     tension.pull(grid, fields, matter, dt);
     shut();
+    if (gas.on) {
+      if (!gas.started) gas.open(grid, matter);
+      pressure.look(grid, fields);
+      gas.ready(grid, fields, matter, pressure.wet, dt);
+      gas.flowOn(grid, dt);
+      gas.drive(grid, gravity, dt);
+    }
     // Weight alone, not yet borne by pressure and by what lies below, would have the walls hold up water at rest.
-    pressure.lean(grid, fields, cover, dt, tension.skin);
+    pressure.lean(grid, fields, cover, dt, tension.skin, &gas);
     pressure.project(grid, fields, cover, dt);
     touch.brace(rigid, dt);
     viscosity.drag(grid, fields, cover, dt);
@@ -145,7 +159,13 @@ class Fluid {
     fields.scatter(grid, matter);
     touch.go(rigid, dt, length(gravity));
     rigid.place(matter);
-    heat.flow(grid, fields, matter, dt * pace);
+    heat.flow(grid, fields, matter, dt * pace, &gas);
+    if (gas.on) {
+      boil.change(grid, fields, matter, gas, heat, heat.touch, dt * pace);
+      const real g_ = length(gravity);
+      gas.carry(grid, fields, cover, matter, pressure.wet, g_ > 0 ? gravity * (-1 / g_) : Vec3{}, bubble(g_), dt);
+      gas.cloud(grid, matter);
+    }
     rigid.knit(grid, matter);
     steps++;
   }
@@ -158,6 +178,12 @@ class Fluid {
 
  private:
   unsigned seed = 2463534242u;
+  // How fast a bubble of a few millimetres goes up through the liquid: 1.53 (g s / rho)^(1/4) (Harmathy 1960).
+  real bubble(real g_) const {
+    real best = 0;
+    for (int k = 0; k < matter.substances; k++) if (matter.substance[k].boils > 0) best = max(best, g_ * (matter.substance[k].tension + tension.air) / matter.substance[k].liquid);
+    return real(1.53) * sqrt(sqrt(best));
+  }
   void pour(real dt) {
     if (!spout.on) return;
     const Substance& m = matter.substance[spout.what];
@@ -177,9 +203,9 @@ class Fluid {
     for (int k = 0; k < heaters; k++) {
       const Heater& q = heater[k];
       real mass = 0, t = 0;
-      for (int i = q.from; i < q.to; i++) mass += matter.parcel[i].mass, t += matter.parcel[i].mass * matter.warmth(matter.parcel[i]);
+      for (int i = 0; i < matter.count; i++) if (matter.parcel[i].heater == k + 1) mass += matter.parcel[i].mass, t += matter.parcel[i].mass * matter.warmth(matter.parcel[i]);
       if (mass <= 0 || t / mass >= q.upTo) continue;
-      for (int i = q.from; i < q.to; i++) matter.parcel[i].heat += q.watts * dt / mass;
+      for (int i = 0; i < matter.count; i++) if (matter.parcel[i].heater == k + 1) matter.parcel[i].heat += q.watts * dt / mass;
       heat.given += q.watts * dt;
     }
   }
@@ -235,20 +261,30 @@ class Fluid {
   void beyond(real dt) {
     shut();
     for (int e = 0; e < grid.all; e++) wet[e] = false;
-    grid.cells([&](int e, const int* c) { bool is = pressure.inside[e]; for (int a = 0; a < 3 && !is; a++) is = (c[a] && pressure.inside[e - grid.step[a]]) || (c[a] + 1 < grid.n[a] && pressure.inside[e + grid.step[a]]); wet[e] = is; });
+    grid.cells([&](int e, const int* c) { bool is = pressure.wet[e]; for (int a = 0; a < 3 && !is; a++) is = (c[a] && pressure.wet[e - grid.step[a]]) || (c[a] + 1 < grid.n[a] && pressure.wet[e + grid.step[a]]); wet[e] = is; });
     for (int i = 0; i < matter.count; i++) {
       Parcel& p = matter.parcel[i];
       if (p.piece) { p.flies = false; continue; }
-      p.flies = !wet[grid.cellOf(p.x)];
+      // a quarter of a cell over the surface nothing holds it any more
+      real deep = 0;
+      grid.eight(grid.middle(p.x), [&](int e, real w) { deep += w * fields.level[e]; });
+      p.flies = deep < real(0.25) || !wet[grid.cellOf(p.x)];
       if (!p.flies) continue;
       // drops that share a cell strike each other and go on together, one alone keeps its own way
-      for (int a = 0; a < 3; a++) p.v[a] = fields.sample(grid, a, p.x, &p.lean[a]);
+      for (int a = 0; a < 3; a++) {
+        const Grid::Near q = grid.side(a, p.x);
+        const real own = p.v[a] + gravity[a] * dt;
+        real u = 0;
+        // where the liquid beside it is borne by pressure, it is not
+        grid.eight(q, [&](int e, real w) { const bool borne = pressure.wet[e] || (e >= grid.step[a] && pressure.wet[e - grid.step[a]]); u += w * (borne ? own : fields.speed[a][e]); });
+        p.v[a] = u; p.lean[a] = {};
+      }
     }
     skirt();
     for (int a = 0; a < 3; a++) {
       int count[3] = {grid.n[0], grid.n[1], grid.n[2]};
       count[a]++;
-      grid.sides(a, [&](int e, const int* c) { known[a][e] = c[a] == 0 || c[a] == grid.n[a] || ((pressure.inside[e] || pressure.inside[e - grid.step[a]]) && fields.mass[a][e] > 0); });
+      grid.sides(a, [&](int e, const int* c) { known[a][e] = c[a] == 0 || c[a] == grid.n[a] || ((pressure.wet[e] || pressure.wet[e - grid.step[a]]) && fields.mass[a][e] > 0); });
       for (int pass = 0; pass < 3; pass++) {
         static bool had[Grid::most];
         for (int e = 0; e < grid.all; e++) had[e] = known[a][e];
