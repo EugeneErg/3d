@@ -16,6 +16,9 @@ struct Parcel {
   bool flies = false;  // no liquid around: only weight acts on it
   int piece = 0;    // the rigid piece it belongs to, 0 if it flows
   Vec3 rest;        // its place in that piece
+  Vec3 out;         // from it to the skin of the piece, in the frame of the piece
+  int skin = 0;     // is it by the skin: 0 no, 1 of a face as it was made, and `out` is square to it, 2 bared since, 3 of an edge as it was made, 4 a bead by itself
+  bool bolted = false;  // holds its piece where it is
 };
 
 struct Matter {
@@ -32,15 +35,22 @@ struct Matter {
 struct Fields {
   real speed[3][Grid::most], mass[3][Grid::most], room[3][Grid::most];  // on sides: m/s, kg, m3 of matter
   real full[Grid::most];                    // share of a cell that matter takes
+  real firm[Grid::most];                    // and that pieces of solid take
+  // How full of liquid a cell is, the surface being where it is a half. What a solid takes of it says nothing of liquid: there it is as
+  // full as the room around.
+  real level[Grid::most];
+  real heavy[Grid::most];                   // kg of liquid for each m3 of it, there and around
   real share[Matter::kinds][Grid::most];    // of each substance
   real fluid[Grid::most];                   // mean of 1 / viscosity over the matter in a cell, times its share
 
+  real pure[Grid::most];
   real density(int a, int e) const { return room[a][e] > 0 ? mass[a][e] / room[a][e] : real(0); }
 
   void gather(const Grid& g, const Matter& m) {
     for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) speed[a][e] = mass[a][e] = room[a][e] = 0;
     for (int i = 0; i < m.count; i++) {
       const Parcel& p = m.parcel[i];
+      if (p.piece) continue;
       const real v = m.volume(p);
       for (int a = 0; a < 3; a++) {
         const Grid::Near q = g.side(a, p.x);
@@ -59,21 +69,48 @@ struct Fields {
     fill(g, m);
   }
   void fill(const Grid& g, const Matter& m) {
-    for (int e = 0; e < g.all; e++) full[e] = fluid[e] = 0;
+    for (int e = 0; e < g.all; e++) full[e] = firm[e] = fluid[e] = heavy[e] = 0;
     for (int k = 0; k < m.substances; k++) for (int e = 0; e < g.all; e++) share[k][e] = 0;
     const real one = 1 / (g.h * g.h * g.h);
     for (int i = 0; i < m.count; i++) {
       const Parcel& p = m.parcel[i];
-      const real v = m.volume(p) * one, thin = v / m.of(p).thickness(p.heat);
+      const real v = m.volume(p) * one, thin = p.piece ? real(0) : v / m.of(p).thickness(p.heat), hard = p.piece ? v : real(0), mass = p.piece ? real(0) : p.mass * one;
       real* own = share[p.what];
-      g.eight(g.middle(p.x), [&](int e, real w) { own[e] += w * v; full[e] += w * v; fluid[e] += w * thin; });
+      g.eight(g.middle(p.x), [&](int e, real w) { own[e] += w * v; full[e] += w * v; fluid[e] += w * thin; firm[e] += w * hard; heavy[e] += w * mass; });
     }
+    bool solid = false;
+    for (int e = 0; e < g.all; e++) solid |= firm[e] > 0, level[e] = full[e] - firm[e];
+    if (!solid) return;
+    for (int e = 0; e < g.all; e++) pure[e] = heavy[e];
+    g.cells([&](int e, const int* c) {
+      if (firm[e] <= 0) return;
+      real wet = 0, room = 0, mass = 0;
+      for (int k = -1; k < 2; k++) for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
+        if (c[0] + i < 0 || c[1] + j < 0 || c[2] + k < 0 || c[0] + i >= g.n[0] || c[1] + j >= g.n[1] || c[2] + k >= g.n[2]) continue;
+        const int o = e + i + j * g.step[1] + k * g.step[2];
+        const real w = real(1 << (3 - i * i - j * j - k * k));
+        wet += w * max(full[o] - firm[o], 0); room += w * max(1 - firm[o], 0); mass += w * pure[o];
+      }
+      heavy[e] = wet > 0 ? mass / wet : real(0);
+      level[e] += min(firm[e], 1) * (room > real(0.02) ? min(wet / room, 1) : real(0));
+    });
+  }
+  // Beside a solid there may be a gap that no parcel has got into. It is liquid all the same, a film that goes with the solid.
+  template <class Share, class Led>
+  void film(const Grid& g, Share&& share, Led&& led) {
+    for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
+      if (c[a] == 0 || c[a] == g.n[a] || mass[a][e] > 0) return;
+      const int o = e - g.step[a];
+      const real s = share(a, e), rho = max(heavy[e], heavy[o]);
+      if (s <= 0 || s >= 1 || rho <= 0 || firm[e] + firm[o] <= 0 || level[e] < real(0.5) || level[o] < real(0.5)) return;
+      room[a][e] = real(1e-3) * g.h * g.h * g.h; mass[a][e] = rho * room[a][e]; speed[a][e] = led(a, e) / s;
+    });
   }
   // The flow gives its speed back to the parcels.
   void scatter(const Grid& g, Matter& m) const {
     for (int i = 0; i < m.count; i++) {
       Parcel& p = m.parcel[i];
-      if (p.flies) continue;
+      if (p.flies || p.piece) continue;
       for (int a = 0; a < 3; a++) p.v[a] = sample(g, a, p.x, &p.lean[a]);
     }
   }

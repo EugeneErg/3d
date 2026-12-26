@@ -17,6 +17,7 @@ struct Substance {
   real leads = 0.6f;                      // conductivity, W/(m K)
   real sets = 273.15f, melts = 273.65f;   // wholly solid below the first, wholly liquid above the second, K
   real latent = 3.34e5f;                  // J/kg between the two
+  real friction = 0.4f, bounce = 0.2f;    // of the solid: Coulomb's number, and the share of speed left after a blow
 
   // Heat content is counted from matter that has just set.
   real latentAll() const { return latent + (melts - sets) * (heatLiquid + heatSolid) / 2; }
@@ -36,7 +37,7 @@ struct Substance {
   real plain(real heat) const { const real f = solidShare(heat); return f * heatSolid + (1 - f) * heatLiquid; }
   real solidShare(real heat) const { return clamp(1 - heat / latentAll(), 0, 1); }
   real density(real heat) const {
-    const real f = solidShare(heat), l = liquid * (1 - swells * max(warmth(heat) - melts, 0));
+    const real f = solidShare(heat), l = liquid / (1 + swells * max(warmth(heat) - melts, 0));
     return 1 / (f / solid + (1 - f) / l);
   }
   // Crystals in a melt hinder it more and more, and when they touch each other it is a liquid no longer (Krieger and Dougherty 1959).

@@ -358,7 +358,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
 }
 
 /** Distance along the ray to a triangle that starts at `i`, or infinity (Moeller and Trumbore). */
-function meets(from: Vector, ray: Vector, c: Float32Array, i: number, size = cornerSize): number {
+export function meets(from: Vector, ray: Vector, c: Float32Array, i: number, size = cornerSize): number {
   const at = (k: number, a: number) => c[i + k * size + a]!;
   const e = [0, 1, 2].map((a) => at(1, a) - at(0, a)), f = [0, 1, 2].map((a) => at(2, a) - at(0, a)), s = [0, 1, 2].map((a) => from[a]! - at(0, a));
   const px = ray[1] * f[2]! - ray[2] * f[1]!, py = ray[2] * f[0]! - ray[0] * f[2]!, pz = ray[0] * f[1]! - ray[1] * f[0]!, d = e[0]! * px + e[1]! * py + e[2]! * pz;

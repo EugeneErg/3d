@@ -5,7 +5,7 @@
 #include "cohesion.hpp"
 #include "viscosity.hpp"
 #include "heat.hpp"
-#include "rigid.hpp"
+#include "touch.hpp"
 
 namespace flow {
 
@@ -20,11 +20,18 @@ class Fluid {
   Viscosity viscosity;
   Heat heat;
   Rigid rigid;
+  Cover cover;
+  Touch touch;
   Vec3 gravity = {0, -9.81f, 0};
   real pace = 1;  // how many times faster than in life heat goes; motion always goes as in life
   int steps = 0;
+  // A stream out of a nozzle.
+  struct Spout { bool on = false; int what = 0; real warmth = 293, radius = 0.01f, speed = 1, owes = 0; Vec3 at, way = {0, -1, 0}; } spout;
+  // An electric heater inside a body, with a thermostat.
+  struct Heater { int from = 0, to = 0; real watts = 0, upTo = 0; } heater[8];
+  int heaters = 0;
 
-  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); heat = Heat{}; steps = 0; return grid.open(size, cell); }
+  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); heat = Heat{}; steps = 0; spout = Spout{}; heaters = 0; return grid.open(size, cell); }
   int know(const Substance& s) { matter.substance[matter.substances] = s; return matter.substances++; }
   // Eight parcels to a cell.
   void fill(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v = {}) { fill(lo, hi, what, warmth, v, [](Vec3) { return true; }); }
@@ -41,6 +48,57 @@ class Fluid {
       p.x = Vec3{x, y, z} + off; p.v = v; p.mass = mass; p.heat = own; p.what = what;
     }
   }
+  // Bodies of matter that is solid when so warm, one piece from the start. Their parcels know where the true skin is.
+  bool box(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v = {}, bool fixed = false) {
+    return body(lo, hi, what, warmth, v, fixed, [&](Parcel& p, Vec3 s) {
+      int sides = 0;
+      for (int a = 0; a < 3; a++) { const bool low = p.x[a] - lo[a] < s[a], high = hi[a] - p.x[a] < s[a]; if (low || high) p.out[a] = low && !high ? -s[a] / 2 : s[a] / 2, sides++; }
+      p.skin = sides == 0 ? 0 : sides == 1 ? 1 : 3;
+      return real(1);
+    });
+  }
+  bool ball(Vec3 centre, real radius, int what, real warmth, Vec3 v = {}, bool fixed = false) {
+    const Vec3 all = Vec3{radius, radius, radius};
+    return body(centre - all, centre + all, what, warmth, v, fixed, [&](Parcel& p, Vec3 s) {
+      constexpr int fine = 6;
+      Vec3 sum;
+      int in = 0;
+      for (int k = 0; k < fine * fine * fine; k++) {
+        const Vec3 x = p.x + Vec3{((k % fine + real(0.5)) / fine - real(0.5)) * s.x, ((k / fine % fine + real(0.5)) / fine - real(0.5)) * s.y, ((k / (fine * fine) + real(0.5)) / fine - real(0.5)) * s.z};
+        if (dot(x - centre, x - centre) < radius * radius) in++, sum += x;
+      }
+      if (in < 4) return real(0);
+      p.x = sum * (1 / real(in));
+      const Vec3 r = p.x - centre;
+      const real l = length(r);
+      if (radius - l < s.x * real(1.2) && l > 0) p.out = r * ((radius - l) / l), p.skin = 1;
+      return real(in) / (fine * fine * fine);
+    });
+  }
+  // `part(parcel, sides)`: what share of its little box is of the body.
+  template <class Part>
+  bool body(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v, bool fixed, Part&& part) {
+    const Substance& m = matter.substance[what];
+    const real own = m.heatAt(warmth);
+    int n[3], all = 1;
+    Vec3 s;
+    for (int a = 0; a < 3; a++) n[a] = max(int((hi[a] - lo[a]) / (grid.h / 2) + real(0.5)), 1), s[a] = (hi[a] - lo[a]) / n[a], all *= n[a];
+    if (!m.rigid(own) || matter.count + all > Matter::most) return false;
+    const int to = rigid.fresh();
+    if (to < 0) return false;
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
+      Parcel& p = matter.parcel[matter.count];
+      p = Parcel{};
+      p.x = lo + Vec3{(i + real(0.5)) * s.x, (j + real(0.5)) * s.y, (k + real(0.5)) * s.z};
+      const real share = part(p, s);
+      if (share <= 0) continue;
+      p.v = v; p.mass = m.density(own) * s.x * s.y * s.z * share; p.heat = own; p.what = what; p.bolted = fixed;
+      rigid.join(matter, matter.count++, to);
+    }
+    return true;
+  }
+  static int max(int a, int b) { return a > b ? a : b; }
+  static real max(real a, real b) { return a > b ? a : b; }
 
   // Goes on for so long; the steps are as long as the motion allows.
   void run(real time) {
@@ -52,7 +110,7 @@ class Fluid {
   }
   real longest() const {
     real fast = real(1e-6), sharp = 0, light = 1e30f;
-    for (int i = 0; i < matter.count; i++) fast = max(fast, dot(matter.parcel[i].v, matter.parcel[i].v));
+    for (int i = 0; i < matter.count; i++) if (!matter.parcel[i].flies) fast = max(fast, dot(matter.parcel[i].v, matter.parcel[i].v));  // one that flies takes small steps by itself
     for (int k = 0; k < matter.substances; k++) sharp = max(sharp, matter.substance[k].tension + tension.air), light = min(light, matter.substance[k].liquid);
     // no parcel passes more than a cell and a half; a ripple of tension as short as two cells passes no more than one of them
     const real ripple = sharp > 0 ? sqrt(light * grid.h * grid.h * grid.h / (real(6.2832) * sharp)) : real(1);
@@ -60,26 +118,35 @@ class Fluid {
   }
 
   void step(real dt) {
+    pour(dt);
+    warm(dt * pace);
+    rigid.measure(grid, matter);
     carry(dt);
     fields.fill(grid, matter);
-    pressure.space(grid, fields, matter);
+    cover.lay(grid, matter, rigid);
+    pressure.space(grid, fields, cover, matter);
     walls();
-    rigid.hold(grid, matter);
     fields.fill(grid, matter);
     cohesion.draw(grid, fields, matter, dt);
     fields.gather(grid, matter);
+    if (rigid.pieces) { skirt(); fields.film(grid, [&](int a, int e) { return cover.share[a * grid.all + e]; }, [&](int a, int e) { return led[a * grid.all + e]; }); }
     for (int a = 0; a < 3; a++) for (int e = 0; e < grid.all; e++) if (fields.mass[a][e] > 0) fields.speed[a][e] += gravity[a] * dt;
+    for (int p = 0; p < rigid.pieces; p++) if (!rigid.piece[p].fixed) rigid.piece[p].v += gravity * dt;
+    touch.find(grid, matter, rigid);
     tension.pull(grid, fields, matter, dt);
     shut();
-    // Weight alone, not yet borne by pressure, would have the walls hold up water at rest.
-    pressure.lean(grid, fields, dt, tension.skin);
-    viscosity.drag(grid, fields, dt);
-    pressure.project(grid, fields, dt);
+    // Weight alone, not yet borne by pressure and by what lies below, would have the walls hold up water at rest.
+    pressure.lean(grid, fields, cover, dt, tension.skin);
+    pressure.project(grid, fields, cover, dt);
+    touch.brace(rigid, dt);
+    viscosity.drag(grid, fields, cover, dt);
+    pressure.project(grid, fields, cover, dt, true);
     beyond(dt);
     fields.scatter(grid, matter);
+    touch.go(rigid, dt, length(gravity));
+    rigid.place(matter);
     heat.flow(grid, fields, matter, dt * pace);
     rigid.knit(grid, matter);
-    rigid.hold(grid, matter);
     steps++;
   }
 
@@ -91,42 +158,97 @@ class Fluid {
 
  private:
   unsigned seed = 2463534242u;
+  void pour(real dt) {
+    if (!spout.on) return;
+    const Substance& m = matter.substance[spout.what];
+    const real own = m.heatAt(spout.warmth), s = grid.h / 2, each = s * s * s;
+    spout.owes += real(3.14159) * spout.radius * spout.radius * spout.speed * dt / each;
+    const Vec3 side = abs(spout.way.y) > real(0.7) ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, u = cross(spout.way, side) * (1 / length(cross(spout.way, side))), v = cross(spout.way, u);
+    for (; spout.owes >= 1 && matter.count < Matter::most; spout.owes -= 1) {
+      real a, b;
+      do a = chance() * 2 - 1, b = chance() * 2 - 1; while (a * a + b * b > 1);
+      Parcel& p = matter.parcel[matter.count++];
+      p = Parcel{};
+      p.x = spout.at + (u * a + v * b) * spout.radius + spout.way * (spout.speed * dt * chance());
+      p.v = spout.way * spout.speed; p.mass = m.density(own) * each; p.heat = own; p.what = spout.what; p.flies = true;
+    }
+  }
+  void warm(real dt) {
+    for (int k = 0; k < heaters; k++) {
+      const Heater& q = heater[k];
+      real mass = 0, t = 0;
+      for (int i = q.from; i < q.to; i++) mass += matter.parcel[i].mass, t += matter.parcel[i].mass * matter.warmth(matter.parcel[i]);
+      if (mass <= 0 || t / mass >= q.upTo) continue;
+      for (int i = q.from; i < q.to; i++) matter.parcel[i].heat += q.watts * dt / mass;
+      heat.given += q.watts * dt;
+    }
+  }
   bool known[3][Grid::most], wet[Grid::most];
   real chance() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return real(seed & 0xffffff) / 16777216; }
 
   // Parcels go with the flow of the last step, through its middle (Runge and Kutta); pieces go as rigid bodies do.
   void carry(real dt) {
+    if (rigid.pieces) rigid.list(grid, matter);
     for (int i = 0; i < matter.count; i++) {
       Parcel& p = matter.parcel[i];
-      if (p.piece || p.flies || !steps) { p.x += p.v * dt; continue; }
+      if (p.piece) continue;
+      if (p.flies) {
+        const int parts = 1 + int(length(p.v) * dt / (grid.h * real(0.6)));
+        for (int k = 0; k < parts; k++) p.x += p.v * (dt / parts), keepOut(p);
+        continue;
+      }
+      if (!steps) { p.x += p.v * dt; continue; }
       p.x += fields.flow(grid, p.x + p.v * (dt / 2)) * dt;
     }
     walls();
   }
+  // Liquid does not get into solids and glass. A drop that flies strikes them and does not spring back; what it loses the piece gains.
   void walls() {
+    if (rigid.pieces) rigid.list(grid, matter);
+    for (int i = 0; i < matter.count; i++) if (!matter.parcel[i].piece) keepOut(matter.parcel[i]);
+  }
+  void keepOut(Parcel& p) {
     const Vec3 size = grid.size();
-    const real edge = grid.h * real(0.01);
-    for (int i = 0; i < matter.count; i++) for (int a = 0; a < 3; a++) matter.parcel[i].x[a] = clamp(matter.parcel[i].x[a], edge, size[a] - edge);
+    const real edge = grid.h * real(0.01), half = grid.h / 4;
+    {
+      const real off = p.flies ? half : edge;
+      for (int a = 0; a < 3; a++) {
+        if (p.x[a] < off) { p.x[a] = off; if (p.flies && p.v[a] < 0) p.v[a] = 0; }
+        else if (p.x[a] > size[a] - off) { p.x[a] = size[a] - off; if (p.flies && p.v[a] > 0) p.v[a] = 0; }
+      }
+      if (!rigid.pieces || fields.firm[grid.cellOf(p.x)] <= 0) return;
+      real deep;
+      Vec3 out;
+      int whose = 0;
+      if (!touch.feel(grid, matter, rigid, p.x, deep, out, whose) || deep < -off) return;
+      p.x += out * (deep + off);
+      if (!p.flies) return;
+      Piece& q = rigid.piece[whose];
+      const Vec3 r = p.x - q.now;
+      const real in = dot(p.v - q.at(r), out);
+      if (in < 0) { p.v += out * -in; if (!q.fixed) q.push(r, out * (in * p.mass)); }
+    }
   }
   void shut() { for (int a = 0; a < 3; a++) grid.sides(a, [&](int e, const int* c) { if (c[a] == 0 || c[a] == grid.n[a]) fields.speed[a][e] = 0; }); }
   // A parcel in a cell that bears pressure, or beside one, is of the liquid and goes with it: on sides that pressure has not touched the
-  // flow is as on the nearest that it has. Any other flies, and nothing but weight acts on it.
+  // flow is as on the nearest that it has. Any other flies: no pressure acts on it.
   void beyond(real dt) {
     shut();
     for (int e = 0; e < grid.all; e++) wet[e] = false;
     grid.cells([&](int e, const int* c) { bool is = pressure.inside[e]; for (int a = 0; a < 3 && !is; a++) is = (c[a] && pressure.inside[e - grid.step[a]]) || (c[a] + 1 < grid.n[a] && pressure.inside[e + grid.step[a]]); wet[e] = is; });
     for (int i = 0; i < matter.count; i++) {
       Parcel& p = matter.parcel[i];
-      const bool was = p.flies;
+      if (p.piece) { p.flies = false; continue; }
       p.flies = !wet[grid.cellOf(p.x)];
       if (!p.flies) continue;
-      if (!was) p.v = fields.flow(grid, p.x); else p.v += gravity * dt;
-      for (Vec3& l : p.lean) l = {};
+      // drops that share a cell strike each other and go on together, one alone keeps its own way
+      for (int a = 0; a < 3; a++) p.v[a] = fields.sample(grid, a, p.x, &p.lean[a]);
     }
+    skirt();
     for (int a = 0; a < 3; a++) {
       int count[3] = {grid.n[0], grid.n[1], grid.n[2]};
       count[a]++;
-      grid.sides(a, [&](int e, const int* c) { known[a][e] = c[a] == 0 || c[a] == grid.n[a] || pressure.inside[e] || pressure.inside[e - grid.step[a]]; });
+      grid.sides(a, [&](int e, const int* c) { known[a][e] = c[a] == 0 || c[a] == grid.n[a] || ((pressure.inside[e] || pressure.inside[e - grid.step[a]]) && fields.mass[a][e] > 0); });
       for (int pass = 0; pass < 3; pass++) {
         static bool had[Grid::most];
         for (int e = 0; e < grid.all; e++) had[e] = known[a][e];
@@ -139,7 +261,31 @@ class Fluid {
         });
       }
     }
+    hug();
   }
+  // Through the skin of a piece liquid goes no faster than the piece itself; along it, as it likes.
+  void skirt() {
+    for (int e = 0; e < 3 * grid.all; e++) led[e] = 0;
+    cover.spread([&](int q, Vec3& v, Vec3& w) { v = rigid.piece[q].v; w = rigid.piece[q].w; }, [&](int k, real part, real u) { led[k] += part * u; });
+  }
+  void hug() {
+    auto firm = [&](int i, int j, int k) { return fields.firm[grid.at(clampTo(i, grid.n[0]), clampTo(j, grid.n[1]), clampTo(k, grid.n[2]))]; };
+    for (int a = 0; a < 3; a++) grid.sides(a, [&](int e, const int* c) {
+      const real s = cover.share[a * grid.all + e];
+      if (s <= 0 || c[a] == 0 || c[a] == grid.n[a]) return;
+      Vec3 n;
+      for (int b = 0; b < 3; b++) {
+        int p[3] = {c[0], c[1], c[2]}, q[3] = {c[0], c[1], c[2]};
+        if (b == a) q[b]--; else p[b]++, q[b]--;
+        n[b] = firm(p[0], p[1], p[2]) - firm(q[0], q[1], q[2]);
+        if (b != a) { p[a]--; q[a]--; n[b] = (n[b] + firm(p[0], p[1], p[2]) - firm(q[0], q[1], q[2])) / 4; }
+      }
+      const real l = dot(n, n), across = l > real(1e-6) ? n[a] * n[a] / l : real(1), w = s * across;
+      fields.speed[a][e] = (1 - w) * fields.speed[a][e] + w * led[a * grid.all + e] / s;
+    });
+  }
+  static int clampTo(int i, int n) { return i < 0 ? 0 : i >= n ? n - 1 : i; }
+  real led[3 * Grid::most];
 };
 
 }  // namespace flow

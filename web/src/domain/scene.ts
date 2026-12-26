@@ -72,6 +72,7 @@ const torch: Tool = { title: "Горелка", torch: true };
 const breeze: Tool = { title: "Дуть 4 м/с (магия)", wind: { speed: 4, radius: 0.12 } };
 const slow: Tool = { title: "Дробь 150 м/с", ball: { stuff: rigidSteel, radius: 0.01, speed: 150, temperature: 293 } };
 const heavy: Tool = { title: "Ядро 9 кг, 12 м/с", ball: { stuff: rigidSteel, radius: 0.065, speed: 12, temperature: 293 } };
+const iceBall_: Tool = { title: "Бросать лёд −20°", ball: { stuff: ice, radius: 0.035, speed: 2, temperature: 253 } };
 const pillar: Vector = [0.09, 0.32, 0.12];
 
 export const scenes = {
@@ -130,17 +131,36 @@ export const scenes = {
     pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 341 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
     tools: [pool("Вода 20°", 293), breeze],
   },
+  smelt: {
+    kind: "flow", title: "Плавка (новое)", planets: [earth], heatPace: 10, vessel: [0.6, 0.35, 0.3], cell: 0.0125, ball: { radius: 0.03, speed: 3 },
+    hint: "Новое ядро. Плита греет до 700°: свинец на ней плавится при 327°, железо нет. Кипения здесь пока нет. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    bodies: [
+      { stuff: rigidSteel, shape: { kind: "box", half: [0.125, 0.025, 0.125] }, centre: [0.15, 0.025, 0.15], fixed: true, temperature: 873, heater: { watts: 6000, upTo: 973 } },
+      ...([[0.03125, 0.15, 0.00625, 0.125], [0.26875, 0.15, 0.00625, 0.125], [0.15, 0.03125, 0.1125, 0.00625], [0.15, 0.26875, 0.1125, 0.00625]] as const).map(([x, z, a, b]): StiffBody => ({ stuff: rigidSteel, shape: { kind: "box", half: [a, 0.025, b] }, centre: [x, 0.075, z], fixed: true, temperature: 600 })),
+      { stuff: lead, shape: { kind: "box", half: [0.03, 0.03, 0.03] }, centre: [0.11, 0.0805, 0.13] },
+      { stuff: iron, shape: { kind: "box", half: [0.02, 0.02, 0.02] }, centre: [0.2, 0.0705, 0.19] },
+      { stuff: ice, shape: { kind: "box", half: [0.08, 0.05, 0.08] }, centre: [0.45, 0.05, 0.15], temperature: 263 },
+    ],
+    tools: [{ title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.01, speed: 1 } }, rain],
+  },
+  rime: {
+    kind: "flow", title: "Наледь (новое)", planets: [earth], heatPace: 10, vessel: [0.4, 0.35, 0.3], cell: 0.0125, ball: { radius: 0.03, speed: 3 },
+    hint: "Новое ядро. Стальная плита −170°. Лейте на неё воду: она застывает там, где легла, и примерзает. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.0375, 0.1] }, centre: [0.2, 0.0375, 0.15], fixed: true, temperature: 103 }],
+    tools: [rain, { title: "Кипяток 99°", jet: { temperature: 372, radius: 0.012, speed: 1.2 } }, { title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.01, speed: 1 } }],
+  },
   wax: {
-    kind: "flow", title: "Воск (новое)", planets: [earth], heatPace: 30, vessel: [0.15, 0.5, 0.15], cell: 0.0125, bodies: [], wets: water,
+    kind: "flow", title: "Воск (новое)", planets: [earth], heatPace: 30, vessel: [0.15, 0.5, 0.15], cell: 0.0125, bodies: [],
     hint: "Новое ядро, с нуля: масса, давление, вязкость, натяжение, тепло. Застывая, воск густеет и твердеет сам. Попробуйте «Вода 20°», потом «Вода 80°». Тепло идёт в 30 раз быстрее, чем в жизни.",
     fills: [{ what: water, from: [0, 0.075, 0], to: [0.15, 0.4, 0.15], temperature: 328 }, { what: paraffin, from: [0, 0, 0], to: [0.15, 0.075, 0.15], temperature: 336 }],
     plate: { from: [0, 0], to: [0.15, 0.15], temperature: 372 },
     tools: [{ title: "Вода 20°", bath: 293 }, { title: "Вода 80°", bath: 353 }],
   },
   calm: {
-    kind: "flow", title: "Вода (новое)", planets: [earth], heatPace: 1, vessel: [0.4, 0.3, 0.2], cell: 0.0125, bodies: [], wets: water,
-    hint: "Новое ядро. Спокойная вода 20°: ничего не греет и не толкает, верх должен быть ровным.",
+    kind: "flow", title: "Вода (новое)", planets: [earth], heatPace: 1, vessel: [0.4, 0.3, 0.2], cell: 0.0125, bodies: [],
+    hint: "Новое ядро. Спокойная вода 20°: ничего не греет и не толкает, верх должен быть ровным. Коснитесь: упадёт стальной шар, а с кнопкой – ледяной.",
     fills: [{ what: water, from: [0, 0, 0], to: [0.4, 0.1, 0.2], temperature: 293 }],
+    ball: { radius: 0.035, speed: 2 }, tools: [iceBall_, rain],
   },
   still: {
     kind: "stiff", title: "Перегонка", planets: [earth], heatPace: 10, vessel: [0.5, 0.55, 0.36], waterCell: 0.02, mostWater: 30,

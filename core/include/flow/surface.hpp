@@ -1,87 +1,97 @@
-// The skin of a substance for drawing. No physics here: only where matter is, smoothed over a cell.
+// The skin of matter for drawing. No physics here: only where parcels are. A place is outside when it is farther from the mean of the parcels
+// around than a skin would be (Zhu and Bridson 2005); so a flat top is flat, and a lone parcel is a drop of its own size.
 #pragma once
-#include "parcels.hpp"
+#include "rigid.hpp"
 
 namespace flow {
 
 class Surface {
  public:
   static constexpr int most = 700000;
-  // Calls corner(place, outward normal), three for each triangle. `fine` points to a cell; `is(parcel)`: whose skin.
-  template <class Is, class Corner>
-  void draw(const Grid& g, const Matter& m, int fine, Is&& is, Corner&& corner) {
-    const real s = g.h / fine;
+  // A box of points with spacing s from `lo`; sides given in `glass` are walls, behind which matter goes on as in a mirror.
+  // `each(add)` calls add(place, volume) for every parcel. `corner(place, outward normal)`: three for each triangle.
+  template <class Each, class Settle, class Corner>
+  bool draw(Vec3 lo, Vec3 size, real s, real h, bool glass, Each&& each, Settle&& settle, Corner&& corner) {
     int n[3];
-    for (int a = 0; a < 3; a++) n[a] = g.n[a] * fine + 3;  // a point on each wall and one behind it
+    for (int a = 0; a < 3; a++) n[a] = int(size[a] / s + real(0.5)) + 3;  // a point on each wall and one behind it
     const int Y = n[0], Z = n[0] * n[1], all = Z * n[2];
-    if (all > most) return;
-    for (int e = 0; e < all; e++) f[e] = 0;
-    const real reach = real(fine) * real(1.6);  // parcels stand unevenly: over a cell and a half that is not seen
-    for (int i = 0; i < m.count; i++) {
-      const Parcel& p = m.parcel[i];
-      if (!is(p)) continue;
-      const real v = m.volume(p) / (g.h * g.h * g.h);
-      real w[3][16];
-      int lo[3], many[3];
-      for (int a = 0; a < 3; a++) {
-        const real x = p.x[a] / s;
-        lo[a] = max(int(x - reach) + 1, 0);
-        const int hi = min(int(x + reach), n[a] - 3);
-        many[a] = hi - lo[a] + 1;
-        for (int k = 0; k < many[a]; k++) { const real d = abs(lo[a] + k - x) / reach, near = min(lo[a] + k, n[a] - 3 - lo[a] - k) / reach; w[a][k] = part(d) / inside(near); }
+    if (all > most) return false;
+    for (int e = 0; e < all; e++) sum[e] = 0, to[e] = {};
+    const real reach = h * real(1.6), far = reach / s, one = 1 / (h * h * h);
+    auto splat = [&](Vec3 at, real v) {  // in steps of the box
+      int from[3], till[3];
+      for (int a = 0; a < 3; a++) { from[a] = max(int(at[a] - far) + (at[a] - far > 0), -1); till[a] = min(int(at[a] + far), n[a] - 2); if (at[a] + far < 0) return; }
+      for (int k = from[2]; k <= till[2]; k++) for (int j = from[1]; j <= till[1]; j++) {
+        const real y = j - at.y, z = k - at.z, yz = y * y + z * z;
+        if (yz >= far * far) continue;
+        const int row = (from[0] + 1) + Y * (j + 1) + Z * (k + 1);
+        for (int i = from[0]; i <= till[0]; i++) {
+          const real x = i - at.x, u = 1 - (x * x + yz) / (far * far);
+          if (u <= 0) continue;
+          const real w = v * u * u * u;
+          const int e = row + i - from[0];
+          sum[e] += w; to[e] += Vec3{x, y, z} * w;
+        }
       }
-      for (int k = 0; k < many[2]; k++) for (int j = 0; j < many[1]; j++) {
-        const real b = w[2][k] * w[1][j] * v;
-        real* to = f + (lo[0] + 1) + Y * (lo[1] + j + 1) + Z * (lo[2] + k + 1);
-        for (int q = 0; q < many[0]; q++) to[q] += b * w[0][q];
-      }
+    };
+    each([&](Vec3 x, real volume) {
+      const Vec3 at = (x - lo) * (1 / s);
+      const real v = volume * one;
+      splat(at, v);
+      if (!glass) return;
+      int walls = 0;
+      Vec3 other = at;
+      for (int a = 0; a < 3; a++) { const real end = real(n[a] - 3); if (at[a] < far) other[a] = -at[a], walls |= 1 << a; else if (end - at[a] < far) other[a] = 2 * end - at[a], walls |= 1 << a; }
+      for (int c = 1; c < 8; c++) if ((c & walls) == c) splat({c & 1 ? other.x : at.x, c & 2 ? other.y : at.y, c & 4 ? other.z : at.z}, v);
+    });
+    const real full = real(1.5667) / (real(1.6) * real(1.6) * real(1.6));  // of the weight over a ball where all is matter
+    for (int e = 0; e < all; e++) {
+      if (sum[e] <= 0) { f[e] = -1; continue; }
+      const real mean = sum[e] * full, t = min(mean * real(2.5), real(1));
+      f[e] = (real(0.31) + real(0.084) * t) * h / s - length(to[e]) / sum[e];
     }
     const int go[3] = {1, Y, Z};
-    const Vec3 size = g.size();
+    // behind the walls there is nothing to be seen
+    if (glass) for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) if (!i || !j || !k || i == n[0] - 1 || j == n[1] - 1 || k == n[2] - 1) f[i + Y * j + Z * k] = -1;
     for (int k = 0; k + 1 < n[2]; k++) for (int j = 0; j + 1 < n[1]; j++) for (int i = 0; i + 1 < n[0]; i++) {
       const int e = i + Y * j + Z * k;
       int in = 0;
-      for (int c = 0; c < 8; c++) in += f[e + (c & 1) + (c >> 1 & 1) * Y + (c >> 2) * Z] > real(0.5);
+      for (int c = 0; c < 8; c++) in += f[e + (c & 1) + (c >> 1 & 1) * Y + (c >> 2) * Z] > 0;
       if (!in || in == 8) continue;
-      Vec3 sum, slope;
+      Vec3 mean, slope;
       int cuts = 0;
       for (int a = 0; a < 3; a++) for (int c = 0; c < 4; c++) {
         const int p = (a + 1) % 3, q = (a + 2) % 3, base = e + go[p] * (c & 1) + go[q] * (c >> 1);
-        const real one = f[base], two = f[base + go[a]];
-        slope[a] += one - two;
-        if ((one > real(0.5)) == (two > real(0.5))) continue;
+        const real one_ = f[base], two = f[base + go[a]];
+        slope[a] += one_ - two;
+        if ((one_ > 0) == (two > 0)) continue;
         Vec3 x;
-        x[p] = real(c & 1); x[q] = real(c >> 1); x[a] = (real(0.5) - one) / (two - one);
-        sum += x; cuts++;
+        x[p] = real(c & 1); x[q] = real(c >> 1); x[a] = one_ / (one_ - two);
+        mean += x; cuts++;
       }
-      Vec3 at = (Vec3{real(i - 1), real(j - 1), real(k - 1)} + sum * (1 / real(cuts))) * s;
+      Vec3 at = lo + (Vec3{real(i - 1), real(j - 1), real(k - 1)} + mean * (1 / real(cuts))) * s;
       slope = slope * (1 / (length(slope) + real(1e-9)));
-      for (int a = 0; a < 3; a++) {  // against the glass matter is as flat as the glass
-        if (at[a] <= 0 || at[a] >= size[a]) { const real to = at[a] <= 0 ? real(-1) : real(1); if (slope[a] * to > real(0.5)) slope = Vec3{}, slope[a] = to; }
-        at[a] = clamp(at[a], 0, size[a]);
+      if (glass) for (int a = 0; a < 3; a++) {  // against the glass matter is as flat as the glass
+        if (at[a] <= lo[a] || at[a] >= lo[a] + size[a]) { const real way = at[a] <= lo[a] ? real(-1) : real(1); if (slope[a] * way > real(0.5)) slope = Vec3{}, slope[a] = way; }
+        at[a] = clamp(at[a], lo[a], lo[a] + size[a]);
       }
+      settle(at, slope);
       mid[e] = at; lean[e] = slope;
     }
-    for (int k = 1; k + 1 < n[2]; k++) for (int j = 1; j + 1 < n[1]; j++) for (int i = 1; i + 1 < n[0]; i++) {
-      const int e = i + Y * j + Z * k;
-      const bool first = f[e] > real(0.5);
+    for (int k = 0; k + 1 < n[2]; k++) for (int j = 0; j + 1 < n[1]; j++) for (int i = 0; i + 1 < n[0]; i++) {
+      const int e = i + Y * j + Z * k, at[3] = {i, j, k};
+      const bool first = f[e] > 0;
       for (int a = 0; a < 3; a++) {
-        if (first == (f[e + go[a]] > real(0.5))) continue;
+        if (first == (f[e + go[a]] > 0) || !at[(a + 1) % 3] || !at[(a + 2) % 3]) continue;
         side(e, go[(a + 1) % 3], go[(a + 2) % 3], first, corner);
       }
     }
-    // the layer of points behind the lower walls holds nothing: edges that leave it are looked at too
-    for (int a = 0; a < 3; a++) {
-      const int p = (a + 1) % 3, q = (a + 2) % 3;
-      for (int u = 1; u + 1 < n[p]; u++) for (int v = 1; v + 1 < n[q]; v++) { const int e = u * go[p] + v * go[q]; if (f[e + go[a]] > real(0.5)) side(e, go[p], go[q], false, corner); }
-    }
+    return true;
   }
 
  private:
-  real f[most];
-  Vec3 mid[most], lean[most];
-  static real part(real d) { return d >= 1 ? real(0) : (1 - d * d) * (1 - d * d) * real(0.9375); }  // its whole over -1..1 is one
-  static real inside(real d) { if (d >= 1) return 1; const real x = d > 0 ? d : real(0); return real(0.5) + real(0.9375) * (x - 2 * x * x * x / 3 + x * x * x * x * x / 5); }
+  real f[most], sum[most];
+  Vec3 to[most], mid[most], lean[most];
   template <class Corner>
   void side(int e, int p, int q, bool first, Corner&& corner) const {
     const int four[4] = {e - p - q, e - q, e, e - p};
@@ -90,7 +100,6 @@ class Surface {
   }
   static int max(int a, int b) { return a > b ? a : b; }
   static int min(int a, int b) { return a < b ? a : b; }
-  static real max(real a, real b) { return a > b ? a : b; }
   static real min(real a, real b) { return a < b ? a : b; }
 };
 

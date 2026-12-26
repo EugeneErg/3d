@@ -6,7 +6,9 @@ import { ropeStage } from "./application/ropeStage.ts";
 import { stage } from "./application/stage.ts";
 import type { Scene, SceneId } from "./domain/scene.ts";
 import { scenes } from "./domain/scene.ts";
+import type { StiffBody, Tool } from "./domain/stiff.ts";
 import { steel } from "./domain/stiff.ts";
+import type { Vector } from "./domain/vector.ts";
 import { ropeShapes, ropeStuffs } from "./infrastructure/ropeShapes.ts";
 import { FlowEngine } from "./infrastructure/flowEngine.ts";
 import { StiffEngine } from "./infrastructure/stiffEngine.ts";
@@ -25,17 +27,17 @@ async function start(): Promise<void> {
   const stiffRenderer = new StiffRenderer(gl, canvas);
   const camera = new OrbitCamera();
 
+  const makeBall = (centre: Vector, radius: number, velocity: Vector, tool: Tool | null): StiffBody => ({ stuff: tool?.ball?.stuff ?? steel, shape: { kind: "ball", radius }, centre, velocity, temperature: tool?.ball?.temperature ?? 293 });
   const make = (id: SceneId): Stage => {
     const scene: Scene = scenes[id];
     if (scene.kind === "rope") return ropeStage(scene, performance, (picture, view) => stiffRenderer.draw(scene, ropeShapes(picture), ropeStuffs, view));
     if (scene.kind === "flow") return stage(scene, {
-      tools: scene.tools ?? [], hands: flowEngine, engine: flowEngine, clock: performance, stepsPerSlice: 1, ball: { radius: 0.01, speed: 0 },
-      makeBall: () => { throw new Error("шаров здесь пока нет"); },
+      tools: scene.tools ?? [], hands: flowEngine, engine: flowEngine, clock: performance, stepsPerSlice: 1, ball: scene.ball ?? { radius: 0.03, speed: 3 }, makeBall,
       draw: (s, view) => stiffRenderer.draw(s, flowEngine.shapes(), flowEngine.stuffs(), view),
     });
     return stage(scene, {
           tools: scene.tools ?? [], hands: stiffEngine, engine: stiffEngine, clock: performance, stepsPerSlice: 1, ball: scene.ball ?? { radius: scene.waterCell ? 0.06 : 0.1, speed: scene.waterCell ? 6 : 11 },
-          makeBall: (centre, radius, velocity, tool) => ({ stuff: tool?.ball?.stuff ?? steel, shape: { kind: "ball" as const, radius }, centre, velocity, temperature: tool?.ball?.temperature ?? 293 }),
+          makeBall,
           draw: (s, view) => stiffRenderer.draw(s, stiffEngine.shapes(), stiffEngine.stuffs(), view),
         });
   };

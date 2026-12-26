@@ -14,17 +14,17 @@ class Heat {
 
   void flow(const Grid& g, const Fields& f, Matter& m, real dt) {
     const real cell = g.h * g.h * g.h;
-    for (int e = 0; e < g.all; e++) holds[e] = has[e] = bears[e] = gains[e] = hard[e] = 0;
+    for (int e = 0; e < g.all; e++) holds[e] = has[e] = bears[e] = gains[e] = hard[e] = full[e] = 0;
     for (int i = 0; i < m.count; i++) {
       const Parcel& p = m.parcel[i];
       const Substance& s = m.of(p);
       const real c = p.mass * s.holds(p.heat), b = p.mass * s.plain(p.heat), t = s.warmth(p.heat), r = m.volume(p) / (cell * s.leads);
-      g.eight(g.middle(p.x), [&](int e, real w) { holds[e] += w * c; bears[e] += w * b; has[e] += w * b * t; hard[e] += w * r; });
+      g.eight(g.middle(p.x), [&](int e, real w) { holds[e] += w * c; bears[e] += w * b; has[e] += w * b * t; hard[e] += w * r; full[e] += w * r * s.leads; });
     }
     real quick = 0;
     g.cells([&](int e, const int*) {
       warmth[e] = holds[e] > 0 ? has[e] / bears[e] : room;  // not weighed by the heat of melting: a front would spread a cell to its cold side
-      leads[e] = f.full[e] >= real(0.5) && hard[e] > 0 ? f.full[e] / hard[e] : real(0);
+      leads[e] = full[e] >= real(0.5) && hard[e] > 0 ? full[e] / hard[e] : real(0);
       if (holds[e] > 0) quick = max(quick, leads[e] * g.h / holds[e]);
     });
     const int parts = 1 + int(quick * dt * 7);
@@ -64,8 +64,10 @@ class Heat {
     }
   }
 
+ real at(int e) const { return warmth[e]; }
+
  private:
-  real holds[Grid::most], has[Grid::most], bears[Grid::most], hard[Grid::most], leads[Grid::most], warmth[Grid::most], before[Grid::most], gains[Grid::most], change[Grid::most], own[Matter::most];  // J/K of each parcel
+  real holds[Grid::most], has[Grid::most], bears[Grid::most], full[Grid::most], hard[Grid::most], leads[Grid::most], warmth[Grid::most], before[Grid::most], gains[Grid::most], change[Grid::most], own[Matter::most];  // J/K of each parcel
 
   void take(int e, real j) { gains[e] += j; given += j; }
   void outside(const Grid& g, const int* c, int a, int in, real at) {

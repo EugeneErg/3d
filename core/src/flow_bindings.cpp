@@ -1,36 +1,48 @@
 // The new core of liquids for the page.
 #define FLOW_PARCELS 80000
 #include "flow/fluid.hpp"
-#include "flow/surface.hpp"
+#include "flow/look.hpp"
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
 using namespace flow;
 
 static Fluid fluid;
 static Surface surface;
+static Look look;
 static float numbers[16];
 struct Corner { Vec3 at, normal, rest; float look, heat; };
 struct Skin { Vec3 at, normal; };
-static Corner corner[500000];
+static Corner corner[600000];
 static Skin skin[300000];
-static int corners_, skins, clear_ = -1;
+static int corners_, skins;
+static bool clear_[Matter::kinds];
 
 EXPORT float* substance() { return numbers; }  // fill in, then call `know`
 EXPORT int know(int clear) {
   const float* q = numbers;
   Substance s;
-  s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10];
+  s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10]; s.friction = q[11]; s.bounce = q[12];
   const int k = fluid.know(s);
-  if (clear) clear_ = k;
+  clear_[k] = clear != 0;
   return k;
 }
-EXPORT int open(float x, float y, float z, float cell, float pace) { clear_ = -1; const bool fits = fluid.open({x, y, z}, cell); fluid.pace = pace; return fits; }
+EXPORT int open(float x, float y, float z, float cell, float pace) { look.close(); const bool fits = fluid.open({x, y, z}, cell); fluid.pace = pace; return fits; }
 EXPORT void setAir(float tension, int wets, float room, float touch) { fluid.tension.air = tension; fluid.tension.wets = wets; fluid.heat.room = room; fluid.heat.touch = touch; }
 EXPORT void setPlate(float x0, float z0, float x1, float z1, float warmth, int on) { fluid.heat.plate = {{x0, -1, z0}, {x1, 1, z1}, warmth, on != 0}; }
 EXPORT void setGravity(float x, float y, float z) { fluid.gravity = {x, y, z}; }
 EXPORT void fill(float x0, float y0, float z0, float x1, float y1, float z1, int what, float warmth) { fluid.fill({x0, y0, z0}, {x1, y1, z1}, what, warmth); }
 // All of a substance is brought to a temperature at once: a wish, not a law.
 EXPORT void bathe(int what, float warmth) { for (int i = 0; i < fluid.matter.count; i++) if (fluid.matter.parcel[i].what == what) fluid.matter.parcel[i].heat = fluid.matter.substance[what].heatAt(warmth); }
+// kind: 0 a box with half sides a, b, c; 1 a ball of radius a. Returns nought when there is no room, or when it is a liquid at such warmth.
+EXPORT int body(int kind, float x, float y, float z, float a, float b, float c, int what, float warmth, float vx, float vy, float vz, int fixed, float watts, float upTo) {
+  const int from = fluid.matter.count;
+  const Vec3 at = {x, y, z}, v = {vx, vy, vz};
+  const bool fits = kind ? fluid.ball(at, a, what, warmth, v, fixed) : fluid.box(at - Vec3{a, b, c}, at + Vec3{a, b, c}, what, warmth, v, fixed);
+  if (fits && watts > 0 && fluid.heaters < 8) fluid.heater[fluid.heaters++] = {from, fluid.matter.count, watts, upTo};
+  return fits;
+}
+EXPORT void spout(int on, int what, float warmth, float radius, float speed) { fluid.spout.on = on != 0; fluid.spout.what = what; fluid.spout.warmth = warmth; fluid.spout.radius = radius; fluid.spout.speed = speed; }
+EXPORT void aim(float x, float y, float z) { fluid.spout.at = {x, y, z}; }
 // How much time has been followed.
 EXPORT float advance(float time, int most) {
   float done = 0;
@@ -40,10 +52,20 @@ EXPORT float advance(float time, int most) {
 EXPORT int count() { return fluid.matter.count; }
 EXPORT float solidShare(int what) { double a = 0, b = 0; for (int i = 0; i < fluid.matter.count; i++) { const Parcel& p = fluid.matter.parcel[i]; if (p.what == what) a += p.piece ? p.mass : 0, b += p.mass; } return b > 0 ? float(a / b) : 0.f; }
 EXPORT float warmth(int what) { double a = 0, b = 0; for (int i = 0; i < fluid.matter.count; i++) { const Parcel& p = fluid.matter.parcel[i]; if (p.what == what) a += double(fluid.matter.warmth(p)) * p.mass, b += p.mass; } return b > 0 ? float(a / b) : 0.f; }
+static real volume(const Parcel& p) { return fluid.matter.volume(p); }
 EXPORT int drawMatter() {
   corners_ = 0;
-  for (int k = 0; k < fluid.matter.substances; k++) if (k != clear_)
-    surface.draw(fluid.grid, fluid.matter, 3, [&](const Parcel& p) { return p.what == k; }, [&](Vec3 x, Vec3 n) { if (corners_ < 500000) corner[corners_++] = {x, n, x, float(k), 293}; });
+  const auto& m = fluid.matter;
+  auto put = [&](Vec3 x, Vec3 n, Vec3 rest, int what, real heat) { if (corners_ < 600000) corner[corners_++] = {x, n, rest, float(what), float(int(heat))}; };
+  look.draw(fluid.grid, m, fluid.rigid, surface, [&](Vec3 x, Vec3 n, Vec3 rest, int what, int parcel) { put(x, n, rest, what, m.warmth(m.parcel[parcel])); });
+  for (int k = 0; k < m.substances; k++) {
+    if (clear_[k]) continue;
+    bool any = false;
+    for (int i = 0; i < m.count && !any; i++) any = m.parcel[i].what == k && !m.parcel[i].piece;
+    if (any) surface.draw({}, fluid.grid.size(), fluid.grid.h / 3, fluid.grid.h, true,
+      [&](auto&& add) { for (int i = 0; i < m.count; i++) if (m.parcel[i].what == k && !m.parcel[i].piece) add(m.parcel[i].x, volume(m.parcel[i])); }, [](Vec3&, Vec3&) {},
+      [&](Vec3 x, Vec3 n) { put(x, n, x, k, fluid.heat.at(fluid.grid.cellOf(x - n * (fluid.grid.h / 2)))); });
+  }
   corners_ -= corners_ % 3;
   return corners_;
 }
@@ -51,7 +73,12 @@ EXPORT const Corner* corners() { return corner; }
 // The clear liquid with all that is in it.
 EXPORT int drawClear() {
   skins = 0;
-  if (clear_ >= 0) surface.draw(fluid.grid, fluid.matter, 2, [](const Parcel&) { return true; }, [&](Vec3 x, Vec3 n) { if (skins < 300000) skin[skins++] = {x, n}; });
+  const auto& m = fluid.matter;
+  bool any = false;
+  for (int i = 0; i < m.count && !any; i++) any = clear_[m.parcel[i].what] && !m.parcel[i].piece;
+  if (any) surface.draw({}, fluid.grid.size(), fluid.grid.h / 2, fluid.grid.h, true,
+    [&](auto&& add) { for (int i = 0; i < m.count; i++) { const Parcel& p = m.parcel[i]; if ((clear_[p.what] && !p.piece) || fluid.fields.level[fluid.grid.cellOf(p.x)] > real(0.6)) add(p.x, volume(p)); } }, [](Vec3&, Vec3&) {},
+    [&](Vec3 x, Vec3 n) { if (skins < 300000) skin[skins++] = {x, n}; });
   skins -= skins % 3;
   return skins;
 }

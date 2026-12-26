@@ -68,14 +68,15 @@ TEST(flow_shear, "flow: layers that slide over each other slow down as viscosity
   f.grid.sides(0, [&](int e, const int* c) { f.fields.speed[0][e] = c[0] == 0 || c[0] == f.grid.n[0] ? 0.f : std::sin(3.14159 * (c[2] + 0.5) / f.grid.n[2]) * std::sin(3.14159 * (c[1] + 0.5) / f.grid.n[1]); });
   const int mid = f.grid.at(8, 8, 8);
   const double before = f.fields.speed[0][mid];
-  for (int q = 0; q < 50; q++) f.viscosity.drag(f.grid, f.fields, 0.01f);
+  f.cover.lay(f.grid, f.matter, f.rigid);
+  for (int q = 0; q < 50; q++) f.viscosity.drag(f.grid, f.fields, f.cover, 0.01f);
   test::near("speed left in the middle after half a second", f.fields.speed[0][mid] / before, std::exp(-nu * 2 * std::pow(3.14159 / 0.2, 2) * 0.5), 0.05);
   f.fields.gather(f.grid, f.matter);
   auto spin = [&](int a, float x, float z) { return a == 0 ? z - 0.1f : a == 2 ? 0.1f - x : 0.f; };
   for (int a = 0; a < 3; a++) f.grid.sides(a, [&](int e, const int* c) { f.fields.speed[a][e] = c[a] == 0 || c[a] == f.grid.n[a] ? 0.f : spin(a, (c[0] + (a == 0 ? 0 : 0.5f)) * f.grid.h, (c[2] + (a == 2 ? 0 : 0.5f)) * f.grid.h); });
   const int off = f.grid.at(8, 8, 10);
   const double turning = f.fields.speed[0][off];
-  f.viscosity.drag(f.grid, f.fields, 0.05f);
+  f.viscosity.drag(f.grid, f.fields, f.cover, 0.05f);
   test::near("a rigid turn inside is not braked, m/s", f.fields.speed[0][off], turning, 0.01);
 }
 
@@ -130,11 +131,11 @@ TEST(flow_heat, "flow: heat spreads as Fourier says, a melt sets as Neumann foun
   s.sets = 320; s.melts = 320.5f; s.latent = 1.9e5f; s.heatLiquid = s.heatSolid = 2500; s.leads = 0.25f;
   t.f->fill({0, 0, 0}, {0.05f, 0.2f, 0.05f}, t.f->know(s), 321);
   t.f->heat.plate = {{-1, -1, -1}, {1, 1, 1}, 290, true};
-  t.f->pace = 200;
+  t.f->pace = 600;
   auto all = [&] { double e = 0; for (int i = 0; i < t.f->matter.count; i++) e += double(t.f->matter.parcel[i].mass) * t.f->matter.parcel[i].heat; return e; };
   const double was = all();
   const double time = 7200;
-  t.f->run(float(time / 200));
+  t.f->run(float(time / 600));
   double solid = 0;
   for (int i = 0; i < t.f->matter.count; i++) solid += t.f->matter.of(t.f->matter.parcel[i]).solidShare(t.f->matter.parcel[i].heat);
   // x exp(x^2) erf(x) = St / sqrt(pi), front 2 x sqrt(a t)
@@ -168,4 +169,77 @@ TEST(flow_solid, "flow: what has set keeps its shape, falls as a body and sinks"
   for (int i = 0; i < all; i++) y += m.parcel[i].x.y / all;
   test::holds("distances in it have changed by, mm", worst < 0.05, worst * 1000);
   test::holds("lies on the bottom, its middle at, m", y < 0.04, y);
+}
+
+namespace {
+Substance hard(double density) { Substance s = still(density, 1, 0); s.solid = float(density); s.sets = 2000; s.melts = 2001; return s; }
+}  // namespace
+
+TEST(flow_touch, "flow: a block slides as Coulomb says, a ball gives back its share of a blow, a pile stands") {
+  {
+    Tank t({0.6f, 0.2f, 0.2f}, 0.0125f);
+    Substance s = hard(2000); s.friction = 0.3f;
+    t.f->gravity = {9.81f * 0.5f, -9.81f * 0.866f, 0};
+    t.f->box({0.05f, 0, 0.05f}, {0.15f, 0.05f, 0.15f}, t.f->know(s), 293);
+    t.f->run(0.4f);
+    test::near("down a slope of 30 degrees, m/s", t.f->rigid.piece[0].v.x, 9.81 * (0.5 - 0.3 * 0.866) * 0.4, 0.05);
+    test::holds("it does not turn, 1/s", length(t.f->rigid.piece[0].w) < 0.1, length(t.f->rigid.piece[0].w));
+  }
+  {
+    Tank t({0.3f, 0.6f, 0.3f}, 0.0125f);
+    Substance s = hard(2000); s.bounce = 0.7f;
+    const Vec3 c = {0.15f, 0.4f, 0.15f};
+    t.f->ball(c, 0.04f, t.f->know(s), 293);
+    double down = 0, up = 0;
+    for (int q = 0; q < 200 && !(up > 0 && t.f->rigid.piece[0].v.y < 0); q++) { t.f->run(1 / 200.f); const double v = t.f->rigid.piece[0].v.y; down = std::min(down, v); if (v > 0) up = std::max(up, v); }
+    test::near("speed at the floor, m/s", -down, std::sqrt(2 * 9.81 * 0.36), 0.04);
+    test::near("speed back over it", -up / down, 0.7, 0.05);
+  }
+  {
+    Tank t({0.3f, 0.4f, 0.3f}, 0.0125f);
+    const int k = t.f->know(hard(2000));
+    for (int i = 0; i < 5; i++) t.f->box({0.1f, 0.05f * i, 0.1f}, {0.2f, 0.05f * (i + 1), 0.2f}, k, 293);
+    t.f->run(5);
+    double off = 0, v = 0;
+    for (int i = 0; i < 5; i++) { const Piece& p = t.f->rigid.piece[i]; off = std::max(off, double(length(p.now - Vec3{0.15f, 0.05f * i + 0.025f, 0.15f}))); v = std::max(v, double(length(p.v))); }
+    test::holds("five blocks after five seconds, off by, mm", off < 0.005, off * 1000);
+    test::holds("and move with, m/s", v < 0.01, v);
+  }
+}
+
+TEST(flow_float, "flow: what is lighter than water floats as deep as Archimedes says") {
+  for (const double density : {400.0, 917.0}) {
+    Tank t({0.2f, 0.25f, 0.2f}, 0.0125f);
+    const int k = t.f->know(hard(density)), w = t.f->know(water());
+    const Vec3 c = {0.1f, 0.12f, 0.1f};
+    t.f->ball(c, 0.05f, k, 293);
+    t.f->fill({0, 0, 0}, {0.2f, 0.125f, 0.2f}, w, 293, {}, [&](Vec3 x) { return dot(x - c, x - c) > 0.0025f; });
+    double wet = 0;
+    for (int i = 0; i < t.f->matter.count; i++) if (t.f->matter.parcel[i].what == w) wet += t.f->matter.parcel[i].mass / 1000;
+    t.f->run(3);
+    double mid = 0;
+    for (int q = 0; q < 100; q++) { t.f->run(0.02f); mid += t.f->rigid.piece[0].now.y / 100; }
+    // a cap of depth d has pi d^2 (R - d / 3); water stands where its own volume and that of the wet cap put it
+    double d = 0, top = 0.1;
+    const double all = 4.0 / 3 * 3.14159 * std::pow(0.05, 3), need = all * density / 1000;
+    for (int q = 0; q < 40; q++) { const double m = (d + top) / 2; (3.14159 * m * m * (0.05 - m / 3) < need ? d : top) = m; }
+    test::near("depth of its lowest place, of a cell", (( wet + need) / 0.04 - (mid - 0.05)) / 0.0125, d / 0.0125, 0.08);
+  }
+}
+
+TEST(flow_stokes, "flow: a heavy ball sinks in a thick liquid as Stokes and Haberman found") {
+  Tank t({0.16f, 0.24f, 0.16f}, 0.008f);
+  const double mu = 2, R = 0.02;
+  const int k = t.f->know(hard(1300)), w = t.f->know(still(1000, mu, 0));
+  const Vec3 c = {0.08f, 0.16f, 0.08f};
+  auto in = [&](Vec3 x) { return dot(x - c, x - c) < R * R; };
+  t.f->ball(c, float(R), k, 293);
+  double mass = 0;
+  for (int i = 0; i < t.f->matter.count; i++) mass += t.f->matter.parcel[i].mass;
+  t.f->fill({0, 0, 0}, {0.16f, 0.2f, 0.16f}, w, 293, {}, [&](Vec3 x) { return !in(x); });
+  t.f->run(0.5f);
+  const double from = t.f->rigid.piece[0].now.y;
+  t.f->run(0.6f);
+  const double free = mass / 1300 * 300 * 9.81 / (6 * 3.14159 * mu * R);
+  test::near("speed, m/s", (from - t.f->rigid.piece[0].now.y) / 0.6, free * 0.505, 0.2);
 }

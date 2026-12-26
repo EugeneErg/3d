@@ -25,8 +25,8 @@ class Tension {
     for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
       skin[a][e] = 0;
       if (c[a] == 0 || c[a] == g.n[a]) return;
-      const int o = e - g.step[a], in = f.full[e] >= real(0.5) ? e : o;
-      if ((f.full[e] >= real(0.5)) == (f.full[o] >= real(0.5))) return;
+      const int o = e - g.step[a], in = f.level[e] >= real(0.5) ? e : o;
+      if ((f.level[e] >= real(0.5)) == (f.level[o] >= real(0.5))) return;
       real part = air;
       for (int k = 0; k < m.substances; k++) part += m.substance[k].tension * f.share[k][in] / f.full[in];
       skin[a][e] = part * between(e, o);
@@ -36,7 +36,9 @@ class Tension {
       const real part = m.substance[k].tension, behind = k == wets ? 1 : 0;
       if (part == 0) continue;
       // The share of a substance in what matter there is, so that the surface with air is no border here.
+      // Solids are as the glass: wetted by one liquid. What has set of a substance is wetted by its own melt.
       for (int e = 0; e < g.all; e++) color[e] = f.share[k][e] / max(f.full[e], 1);
+      if (behind > 0) for (int j = 0; j < m.substances; j++) if (m.substance[j].tension == 0) for (int e = 0; e < g.all; e++) color[e] += f.share[j][e] / max(f.full[e], 1);
       even(g, color, behind);
       for (int e = 0; e < g.all; e++) far[e] = color[e];
       even(g, far, behind);

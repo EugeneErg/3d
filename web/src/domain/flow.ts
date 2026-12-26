@@ -1,5 +1,5 @@
 import type { AnyScene } from "./scene.ts";
-import type { Stuff } from "./stiff.ts";
+import type { Pool, StiffBody, Stuff, Tool } from "./stiff.ts";
 import { ice, wax } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
 
@@ -25,27 +25,39 @@ export interface Substance {
   readonly sets: number;
   readonly melts: number;
   readonly latent: number;
+  /** Of the solid: Coulomb's number and the share of speed left after a blow. */
+  readonly friction: number;
+  readonly bounce: number;
 }
 
-/** 0.072 N/m between water and air, 0.030 between wax and air, 0.045 between wax and water: three sums give three parts. */
-export const airTension = 0.0285;
-export const water: Substance = { look: ice, clear: true, liquid: 1000, solid: 917, swells: 3.5e-4, viscosity: 6e-4, tension: 0.0435, heatLiquid: 4186, heatSolid: 2100, leads: 0.63, sets: 273.15, melts: 273.65, latent: 3.34e5 };
+/** The part of air in the tension of a surface; what is left of the measured tension belongs to the liquid. */
+export const airTension = 0.02;
+export const water: Substance = { look: ice, clear: true, liquid: 1000, solid: 917, swells: 3.5e-4, viscosity: 6e-4, tension: 0.072 - airTension, heatLiquid: 4186, heatSolid: 2100, leads: 0.63, sets: 273.15, melts: 273.65, latent: 3.34e5, friction: ice.friction, bounce: ice.bounce };
 /** Wax of a lava lamp: made so heavy that warm it is a little lighter than water and cool a little heavier. It is a mixture and sets over several degrees. */
-export const paraffin: Substance = { look: wax, liquid: 996, solid: 1060, swells: 1.1e-3, viscosity: 1e-2, tension: 0.0015, heatLiquid: 2500, heatSolid: 2200, leads: 0.25, sets: 316, melts: 322, latent: 1.9e5 };
+export const paraffin: Substance = { look: wax, liquid: 996, solid: 1060, swells: 1.1e-3, viscosity: 1e-2, tension: 0.030 - airTension, heatLiquid: 2500, heatSolid: 2200, leads: 0.25, sets: 316, melts: 322, latent: 1.9e5, friction: wax.friction, bounce: wax.bounce };
+
+const made = new Map<Stuff, Substance>([[ice, water]]);
+/** The same matter in the numbers of the new core. What has no numbers for a melt never melts. */
+export function substanceOf(s: Stuff): Substance {
+  const had = made.get(s);
+  if (had) return had;
+  const l = s.liquid, melts = l && s.melting ? s.melting : 6000;
+  const is: Substance = {
+    look: s, clear: l?.clear ?? false, liquid: l?.density ?? s.density, solid: s.density, swells: l?.swells ?? 0, viscosity: l ? l.runs * l.density : 1, tension: l ? l.pulls - airTension : 0,
+    heatLiquid: l?.heat ?? s.heatCapacity, heatSolid: s.heatCapacity, leads: s.conductivity, sets: melts - 1, melts, latent: s.meltingHeat ?? 1e5, friction: s.friction, bounce: s.bounce,
+  };
+  made.set(s, is);
+  return is;
+}
 
 export interface FlowScene extends AnyScene {
   readonly kind: "flow";
-  readonly bodies: readonly never[];
+  readonly bodies: readonly StiffBody[];
+  readonly pools?: readonly Pool[];
   readonly cell: number;
-  readonly fills: readonly { readonly what: Substance; readonly from: Vector; readonly to: Vector; readonly temperature: number }[];
+  readonly fills?: readonly { readonly what: Substance; readonly from: Vector; readonly to: Vector; readonly temperature: number }[];
   /** A warm plate in the floor. */
   readonly plate?: { readonly from: readonly [x: number, z: number]; readonly to: readonly [x: number, z: number]; readonly temperature: number };
-  /** Glass is wetted by this one. */
-  readonly wets: Substance;
-  readonly tools?: readonly FlowTool[];
-}
-export interface FlowTool {
-  readonly title: string;
-  /** All clear liquid is of this temperature at once: a wish, not a law. */
-  readonly bath?: number;
+  readonly tools?: readonly Tool[];
+  readonly ball?: { readonly radius: number; readonly speed: number };
 }
