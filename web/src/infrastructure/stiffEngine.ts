@@ -102,7 +102,7 @@ export interface Shapes {
   /** Loose matter at rest. */
   readonly dune?: Skin & { readonly blocks: readonly Block[] };
 }
-/** Droplets on the walls x = 0, x = W, z = 0, z = D side by side: a byte for each patch, the root of the share of what glass can hold. */
+/** Droplets on the walls x = 0, x = W, z = 0, z = D side by side: two bytes for each patch: the root of the share of what glass can hold, and the substance and one, 0 for what is clear. */
 export interface Film {
   readonly patches: Uint8Array;
   readonly wide: readonly [number, number, number, number];
@@ -140,7 +140,7 @@ const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
   s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never, s.stretch ?? 0.5,
   s.burns?.heat ?? 0, s.burns?.from ?? 600, s.burns?.coal ?? 0.22, s.soaks ?? 0,
-  s.liquid?.density ?? 0, s.liquid?.heat ?? 1000, s.liquid?.boils ?? 1e9, s.liquid?.steams ?? 1e9, s.liquid?.swells ?? 0, s.liquid?.runs ?? 1e-6, s.liquid?.pulls ?? 0,
+  s.liquid?.density ?? 0, s.liquid?.heat ?? 1000, s.liquid?.boils ?? 1e9, s.liquid?.steams ?? 1e9, s.liquid?.swells ?? 0, s.liquid?.runs ?? 1e-6, s.liquid?.pulls ?? 0, s.liquid?.molar ?? 0, Number(s.liquid?.clear ?? false),
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -294,7 +294,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     const { core } = this, number = core.drawFilm();
     if (!number) return null;
     const wide = [core.filmSize(0), core.filmSize(1), core.filmSize(2), core.filmSize(3)] as const, high = core.filmSize(4);
-    return { patches: new Uint8Array(core.memory.buffer, core.filmPicture(), (wide[0] + wide[1] + wide[2] + wide[3]) * high), wide, high, side: core.filmSide(), number };
+    return { patches: new Uint8Array(core.memory.buffer, core.filmPicture(), (wide[0] + wide[1] + wide[2] + wide[3]) * high * 2), wide, high, side: core.filmSide(), number };
   }
   private surface(): Shapes["water"] {
     const { core } = this, corners = core.drawWater();

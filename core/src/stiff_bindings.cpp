@@ -49,7 +49,7 @@ EXPORT int addMass(float x, float y, float z, float gm) { return world.gravity.a
 EXPORT void setAttraction(float g) { world.attraction = g; }
 // Heaps around bodies: corners in the frame of the core, places and normals; ten numbers for each heap as for lumps of ice.
 // Warmth of a body for drawing in whole kelvins; the fraction tells how much water is on it.
-static real shown(const Body& b, real t) { return real(int(t)) + (b.dew > 0 && b.skinArea > 0 ? min(sqrt(b.dew / b.skinArea / (t < 272 ? Dew::frosts : Dew::bears)), 1) * real(0.95) : real(0)); }
+static real shown(const Body& b, real t) { return real(int(t)) + (b.dew + b.coat[0] + b.coat[1] + b.coat[2] + b.coat[3] > 0 && b.skinArea > 0 ? min(sqrt((b.dew + b.coat[0] + b.coat[1] + b.coat[2] + b.coat[3]) / b.skinArea / (t < 272 ? Dew::frosts : Dew::bears)), 1) * real(0.95) : real(0)); }
 static Dune::Corner mantleCorner[World::maxMantles * 6 * Mantle::N * Mantle::N * 6];
 static float mantleBlock[World::maxMantles * 10];
 static int mantlePicture_ = 1000000, mantleKey = -1;
@@ -159,7 +159,7 @@ EXPORT int drawAir(float x, float y, float z, int point) { if (!air.seen()) retu
 EXPORT const unsigned char* airPicture() { return air.picture; }
 EXPORT int airCells(int axis) { return air.n[axis]; }
 // Droplets on the glass, a byte for each patch; zero when glass is dry.
-EXPORT int drawFilm() { if (!film.any) return 0; film.draw(); return film.number; }
+EXPORT int drawFilm() { if (!film.any) return 0; film.draw(water); return film.number; }
 EXPORT const unsigned char* filmPicture() { return film.picture; }
 EXPORT int filmSize(int k) { return k < 4 ? film.wide[k] : film.high; }
 EXPORT float filmSide() { return film.side; }
@@ -282,7 +282,7 @@ EXPORT int drawBalls() {
   rounds = 0;
   for (int i = 0; i < world.bodies; i++) {
     const Body& b = world.body[i];
-    if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff), shown(b, b.temperature)};
+    if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff) + (world.stuff[b.stuff].burns > 0 && b.radius < real(0.01) ? real(0.85) : real(0)), shown(b, b.temperature)};
   }
   for (int k = 0; k < water.beads && rounds < World::maxBodies; k++) { const Water::Bead& q = water.bead[k]; round_[rounds++] = {q.at, q.radius, Quat{}, q.stuff, real(int(q.warmth))}; }
   return rounds;

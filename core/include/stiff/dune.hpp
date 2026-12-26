@@ -124,7 +124,8 @@ class Dune {
     return density * g * drowned * (nq * max(deep, 0) + ny * wide / 2) + sticks * films(full) * (nq - 1) / slope;
   }
 
-  struct Corner { Vec3 at, normal; } corner[maxColumns * 6];
+  static constexpr int maxCorners = maxColumns * 7;
+  struct Corner { Vec3 at, normal; } corner[maxCorners];
   int corners = 0, drawnNumber = -1;
   void draw() {
     if (drawnNumber == number) return;
@@ -142,7 +143,19 @@ class Dune {
       const Corner c[4] = {point(i, j), point(i + 1, j), point(i, j + 1), point(i + 1, j + 1)};
       if (c[0].at.y <= 0 && c[1].at.y <= 0 && c[2].at.y <= 0 && c[3].at.y <= 0) continue;
       static constexpr int order[6] = {0, 2, 1, 1, 2, 3};
-      for (int k : order) corner[corners++] = c[k];
+      for (int t = 0; t < 6 && corners + 6 <= maxCorners; t += 3) {
+        const Corner q[3] = {c[order[t]], c[order[t + 1]], c[order[t + 2]]};
+        if (q[0].at.y >= 0 && q[1].at.y >= 0 && q[2].at.y >= 0) { for (const Corner& o : q) corner[corners++] = o; continue; }
+        // where the layer runs out it is cut along the floor, or its edge would go in steps
+        Corner cut[4];
+        int left = 0;
+        for (int m = 0; m < 3; m++) {
+          const Corner &a = q[m], &b = q[(m + 1) % 3];
+          if (a.at.y >= 0) cut[left++] = a;
+          if ((a.at.y >= 0) != (b.at.y >= 0)) { const real f = a.at.y / (a.at.y - b.at.y); cut[left++] = {a.at + (b.at - a.at) * f, a.normal + (b.normal - a.normal) * f}; }
+        }
+        for (int m = 1; m + 1 < left; m++) corner[corners++] = cut[0], corner[corners++] = cut[m], corner[corners++] = cut[m + 1];
+      }
     }
   }
 

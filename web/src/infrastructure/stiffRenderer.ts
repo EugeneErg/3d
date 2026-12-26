@@ -501,7 +501,7 @@ export class StiffRenderer {
     if (film.number !== this.filmNumber) {
       this.filmNumber = film.number;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, across, film.high, 0, gl.RED, gl.UNSIGNED_BYTE, film.patches);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, across, film.high, 0, gl.RG, gl.UNSIGNED_BYTE, film.patches);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
@@ -720,7 +720,7 @@ function split(balls: Float32Array, stuffs: readonly Stuff[]): { data: Float32Ar
   const n = balls.length / ballSize, kind = new Uint8Array(n), count = [0, 0, 0];
   for (let i = 0; i < n; i++) {
     if (isClearCrumb(balls, i, stuffs)) { kind[i] = 3; continue; }  // drawn with the other clear matter
-    kind[i] = balls[i * ballSize + 3]! >= big || stuffs[balls[i * ballSize + 8]!]?.look === "metal" ? 0 : stuffs[balls[i * ballSize + 8]!]?.look === "sand" ? 2 : 1;
+    kind[i] = balls[i * ballSize + 3]! >= big || stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "metal" ? 0 : stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "sand" ? 2 : 1;
     count[kind[i]!]!++;
   }
   const first = [0, count[0]!, count[0]! + count[1]!], next = [...first], data = new Float32Array(balls.length);
@@ -743,7 +743,7 @@ const round = (() => {
 /** A broken bit of ice or glass is as clear as the whole; only bits under 3 mm look white, as crushed ice does. */
 function isClearCrumb(balls: Float32Array, i: number, stuffs: readonly Stuff[]): boolean {
   const r = balls[i * ballSize + 3]!;
-  return r > 0.003 && stuffs[balls[i * ballSize + 8]!]?.look === "clear";
+  return r > 0.003 && stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "clear";
 }
 function clearCrumbs(balls: Float32Array, stuffs: readonly Stuff[]): Float32Array {
   const list = Array.from({ length: balls.length / ballSize }, (_, i) => i).filter((i) => isClearCrumb(balls, i, stuffs)), out = new Float32Array(list.length * pebble.length / 6 * cornerSize);

@@ -179,6 +179,7 @@ class World {
     const bool still = body[i].fixed;
     const Vec3 at = body[i].x + body[i].q.matrix() * piece[p].centre;
     const real left = piece[p].volume * real(0.03);
+    rouse(at, piece[p].radius * 2 + real(0.02));  // what lay on it has nothing to lie on any more
     for (int k = bonds - 1; k >= 0; k--) if (bond[k].a == p || bond[k].b == p) loosen(k);
     unlink(p);
     if (body[i].piece < 0) body[i].alive = false;
@@ -487,6 +488,7 @@ class World {
     return v;
   }
   void wake(int i) { body[i].calm = 0; }
+  void rouse(Vec3 at, real reach) { for (int i = 0; i < bodies; i++) if (body[i].alive && !body[i].fixed && length(body[i].x - at) < reach + body[i].radius) wake(i); }
   void remove(int i) {
     for (int p = body[i].piece; p >= 0;) { int n = piece[p].next; freePiece(p); p = n; }
     if (body[i].lump >= 0) frozen.release(body[i].lump), body[i].lump = -1;

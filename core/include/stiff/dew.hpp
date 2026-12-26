@@ -9,10 +9,15 @@ namespace stiff {
 class Dew {
  public:
   static constexpr real bears = real(0.1), frosts = real(0.6);  // kg/m2 that hold on a body before they drip; as hoarfrost
+  static constexpr int kinds = Water::maxLiquids;
   real owed = 0;     // kg waiting to become a drop
+  real wants[kinds] = {};  // the same of the other liquids
   real strayed = 0;  // kg that dripped where the scene has no place for drops
 
-  void close() { wait = owed = strayed = 0; turn = 0; chill = 290; last = {}; }
+  void close() { wait = owed = strayed = 0; turn = 0; chill = 290; last = {}; for (int k = 0; k < kinds; k++) wants[k] = 0, from[k] = {}; }
+  // How much of a liquid is on a body; water has a place of its own.
+  static real& on(Body& b, int what) { return what ? b.coat[what - 1] : b.dew; }
+  real kgOf(const World& w, int what) const { real m = wants[what]; for (int i = 0; i < w.bodies; i++) if (w.body[i].alive) m += w.body[i].coat[what - 1]; return m; }
   real kg(const World& w) const { real m = owed; for (int i = 0; i < w.bodies; i++) if (w.body[i].alive) m += w.body[i].dew; return m; }
 
   void step(World& w, Water& water, Air& air, real dt, real pace) {
@@ -25,10 +30,17 @@ class Dew {
     for (int i = 0; i < w.bodies; i++) {
       Body& b = w.body[i];
       if (!b.alive || b.radius < real(0.012) || b.mantle >= 0) continue;
-      if (b.dew <= 0 && !air.awake && b.temperature >= cold && b.lump < 0) continue;
+      bool coated = false;
+      for (real c : b.coat) coated |= c > 0;
+      if (b.dew <= 0 && !coated && !air.awake && b.temperature >= cold && b.lump < 0) continue;
       breathe(w, water, air, i, h, pace);
+      for (int k = 1; k < water.liquids && k < kinds; k++) if (b.coat[k - 1] > 0 || (air.awake && air.strange && air.liquid[k].molar > 0)) coat(w, water, air, i, k, h, pace);
     }
     const real one = water.volumeOfDrop() * Water::density;
+    for (int k = 1; k < water.liquids && k < kinds; k++) {
+      const real own = one * water.liquid[k].weight;
+      if (wants[k] > own * real(0.1) && water.add(from[k], {}, max(chill, water.liquid[k].freezing + 1), min(wants[k] / own, 1), k)) wants[k] -= min(wants[k], own);
+    }
     if (!water.n[0]) strayed += owed, owed = 0;
     else if (owed > one * real(0.1) && water.add(last, {}, chill, min(owed / one, 1))) owed -= min(owed, one);
   }
@@ -44,28 +56,78 @@ class Dew {
 
  private:
   real wait = 0, chill = 290;
-  Vec3 last;
+  Vec3 last, from[kinds];
   real covered[World::maxBodies];  // m2 that drops lie against
 
   // A body that drops touch keeps a part of them on its skin.
   void wet(World& w, Water& water) {
     for (int i = 0; i < w.bodies; i++) covered[i] = 0;
     if (!water.n[0]) return;
-    const real spot = water.cell * water.cell / 4, one = water.volumeOfDrop() * Water::density;
+    const real spot = water.cell * water.cell / 4;
     for (int k = 0; k < water.count; k++) {
       Water::Drop& d = water.drop[k];
-      if (d.what) continue;
       int b;
       water.beside(d.x, b);
       if (b < 0 || b >= w.bodies) continue;
       Body& o = w.body[b];
-      if (!o.alive || o.lump >= 0 || o.radius < real(0.012) || o.temperature > 373) continue;
+      if (!o.alive || o.lump >= 0 || o.radius < real(0.012) || o.temperature > water.liquid[d.what].boiling) continue;
+      const real one = water.volumeOfDrop() * Water::density * water.liquid[d.what].weight, bears_ = water.liquid[d.what].clings();
       covered[b] += spot;
       if (o.skinArea <= 0) o.skinArea = area(w, b);
-      const real takes = min(spot * bears * real(0.6), max(d.share - real(0.1), 0) * one);
-      if (o.dew < o.skinArea * bears * real(0.6)) { o.dew += takes; d.share -= takes / one; }
+      const real takes = min(spot * bears_ * real(0.6), max(d.share - real(0.1), 0) * one);
+      real& film = on(o, d.what);
+      if (film < o.skinArea * bears_ * real(0.6)) { film += takes; d.share -= takes / one; }
     }
   }
+
+  // Other liquids by the same laws as water below; they are not drawn into pores.
+  void coat(World& w, Water& water, Air& air, int i, int what, real h, real pace) {
+    Body& b = w.body[i];
+    const Water::Liquid& own = water.liquid[what];
+    real& film = b.coat[what - 1];
+    if (own.molar <= 0) return;
+    const real mass = 1 / max(b.inverseMass, real(1e-6)), c = w.stuff[b.stuff].heatCapacity, dry = max(b.skinArea - covered[i], 0);
+    const real skin = b.lump >= 0 ? w.stuff[b.stuff].melting + w.frozen.chill(b.lump) : b.temperature;
+    if (skin > own.boiling && film > 0) {
+      const real gone = b.fixed ? film : min(film, (skin - own.boiling) * mass * c / own.steam);
+      film -= gone;
+      if (!b.fixed) b.temperature -= gone * own.steam / (mass * c);
+      water.puffed(b.x, gone, what);
+      return;
+    }
+    real gains = 0;
+    const real part = dry / 6, volume = air.cell * air.cell * air.cell;
+    for (int k = 0; k < 6; k++) {
+      real gas = air.around, vapour = 0, mist = 0;
+      int e = -1;
+      if (air.awake) {
+        Vec3 x = b.x;
+        x[k / 2] += (k & 1 ? 1 : -1) * (b.radius + air.cell);
+        if (x[k / 2] < 0 || x[k / 2] > w.size[k / 2]) continue;
+        e = air.cellOf(x);
+        if (air.blocked(e)) continue;
+        gas = air.q[e][Air::Heat]; vapour = air.vapour(e, what); mist = air.mist(e, what);
+      }
+      const real passes = real(1.4) * exp(log(abs(skin - gas) + 1) / 3) / (Air::dense / gas * Air::heatCapacity);
+      real got = (vapour - own.bears(skin)) * passes * part * h;
+      if (e >= 0) got = min(got, vapour * volume * real(0.3));
+      got = max(got, -film / (6 * pace));
+      const real falls = min(mist * passes * part * h, mist * volume * real(0.3));  // mist that drifts by settles too, and has no heat left to give
+      if (e >= 0) air.vapour(e, what) -= got / volume, air.mist(e, what) -= falls / volume;
+      gains += got * pace; settled_ += falls * pace;
+    }
+    film = max(film + gains + settled_, 0);
+    settled_ = 0;
+    if (b.lump >= 0) {
+      if (w.strucks < World::maxStrucks && gains > 0) {
+        const Lump& l = w.frozen.lump[b.lump];
+        if (l.knobs) w.struck[w.strucks++] = {w.frozen.knob[l.knob + turn++ % l.knobs].at, gains * own.steam, i};
+      }
+    } else if (!b.fixed) b.temperature += gains * own.steam / (mass * c);
+    const real most = own.clings() * (skin < own.freezing ? 6 : 1) * b.skinArea;
+    if (film > most) { wants[what] += film - most; film = most; from[what] = b.x - Vec3{0, (b.ball || b.lump >= 0 ? b.radius : real(0.02)) + water.cell * real(0.3), 0}; chill = max(skin, 200); }
+  }
+  real settled_ = 0;
 
   void breathe(World& w, Water& water, Air& air, int i, real h, real pace) {
     Body& b = w.body[i];

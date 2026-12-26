@@ -1,5 +1,5 @@
 import type { Pool, StiffBody, Tool } from "./stiff.ts";
-import { glass, granite, ice, iron, lead, mirror, oil, rubber, sand, steel as rigidSteel, wax, wood } from "./stiff.ts";
+import { glass, granite, ice, iron, lead, mirror, oil, rubber, sand, spirit, steel as rigidSteel, wax, wood } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
 
 /** Gravity has no direction of its own: it comes from planets. */
@@ -125,8 +125,18 @@ export const scenes = {
     kind: "stiff", title: "Лавовая лампа", planets: [earth], heatPace: 2, vessel: [0.15, 0.5, 0.15], waterCell: 0.0125, mostWater: 30,
     hint: "На дне горячая плитка 100°. Воск от тепла расширяется сильнее воды, становится легче и всплывает, наверху остывает и тонет. Лампа уже прогрета: с холода она, как и настоящая, грелась бы около часа.",
     bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.00625, 0.05] }, centre: [0.075, 0.00625, 0.075], fixed: true, temperature: 372, heater: { watts: 400, upTo: 372 } }],
-    pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 337 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
+    pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 341 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
     tools: [pool("Вода 20°", 293), breeze],
+  },
+  still: {
+    kind: "stiff", title: "Перегонка", planets: [earth], heatPace: 10, vessel: [0.5, 0.55, 0.36], waterCell: 0.02, mostWater: 30,
+    hint: "На горячей плите масло, на нём спирт. Спирт кипит при 78° и уходит паром, масло остаётся. Пар садится на холодный шар и на стекло и стекает обратно. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    bodies: [
+      { stuff: rigidSteel, shape: { kind: "box", half: [0.25, 0.01, 0.18] }, centre: [0.25, 0.01, 0.18], fixed: true, temperature: 385, heater: { watts: 1500, upTo: 400 } },
+      { stuff: rigidSteel, shape: { kind: "ball", radius: 0.07 }, centre: [0.25, 0.32, 0.18], fixed: true, temperature: 235 },
+    ],
+    pools: [{ stuff: oil, centre: [0.25, 0.04, 0.18], half: [0.25, 0.02, 0.18], temperature: 350 }, { stuff: spirit, centre: [0.25, 0.08, 0.18], half: [0.25, 0.02, 0.18], temperature: 345 }],
+    tools: [{ title: "Лить спирт", jet: { stuff: spirit, temperature: 293, radius: 0.012, speed: 1.2 } }, { title: "Лить масло 280°", jet: { stuff: oil, temperature: 553, radius: 0.012, speed: 1 } }, rain, breeze],
   },
   frost: {
     kind: "stiff", title: "Наледь", planets: [earth], heatPace: 10, vessel: [0.6, 0.5, 0.45], waterCell: 0.025, mostWater: 30, ball: { radius: 0.03, speed: 3 },
@@ -243,7 +253,7 @@ export const scenes = {
     hint: "Выберите воду и шар, потом коснитесь бассейна. Раскалённый шар сначала окутан паром и остывает медленно, потом вода касается его и вскипает. Тепло идёт в 30 раз быстрее, чем в жизни.",
     bodies: [],
     pools: [{ centre: [0.45, 0.144, 0.36], half: [0.45, 0.144, 0.36], temperature: 293 }],
-    tools: [pool("Вода 20°", 293), pool("Ледяная 0°", 273.2), pool("Кипяток 99°", 372), iceBall, hotBall, freeze, frost],
+    tools: [pool("Вода 20°", 293), pool("Ледяная 0°", 273.2), pool("Кипяток 99°", 372), rain, iceBall, hotBall, freeze, frost],
   },
   dew: {
     kind: "stiff", title: "Роса", planets: [earth], heatPace: 30, vessel: [0.9, 0.6, 0.5], waterCell: 0.036, mostWater: 40,

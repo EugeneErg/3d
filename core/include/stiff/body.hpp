@@ -28,6 +28,8 @@ struct Stuff {
   real swells = 0;         // of the liquid: share of volume for each kelvin
   real runs = 1e-6f;       // of the liquid: kinematic viscosity, m2/s
   real pulls = 0;          // of the liquid: tension at its border, N/m
+  real molar = 0;          // kg/mol of its vapour; 0: what boils off is lost from sight
+  real clear = 0;          // 1: light goes through the liquid as through water
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {
@@ -78,6 +80,7 @@ struct Body {
   real watts = 0, upTo = 0;  // an electric heater inside, with a thermostat, K
   real soaked = 0;     // share of its weight that water has added since it was last weighed
   real dew = 0, skinArea = 0;  // kg of water on its skin, and the skin, m2
+  real coat[4] = {};           // kg of the other liquids on its skin, by their numbers less one
   static constexpr int sleepAfter = 40;
   bool asleep() const { return calm >= sleepAfter; }
   Vec3 at(Vec3 r) const { return v + cross(w, r); }

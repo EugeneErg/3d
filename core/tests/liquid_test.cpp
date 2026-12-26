@@ -141,3 +141,33 @@ TEST(cold_steel, "water poured on steel of -170 degrees sets where it fell, and 
   holds("has set, kg", ice + set > 0.1 * was, ice + set);
   test::near("heat given by water, J", given, steel * (v.world->body[b].temperature - 103), 0.05);
 }
+
+TEST(distilled, "spirit boils off a hot plate, settles on glass and on a cold ball, and none is lost") {
+  Vessel v({0.5f, 0.6f, 0.3f}, 0.025f);
+  auto& w = *v.water;
+  w.airTouch = 10;
+  auto air = std::make_unique<stiff::Air>();
+  auto film = std::make_unique<stiff::Film>();
+  auto dew = std::make_unique<stiff::Dew>();
+  air->open(v.world->size); film->reach = v.world->size; film->open(*air);
+  Stuff s = liquidOf(789, 2440, 0.17f, 159, 1.08e5f, 900, 2000);
+  s.boils = 351.4f; s.steams = 8.4e5f; s.pulls = 0.022f; s.molar = 0.046f; s.clear = 1;
+  const int k = w.liquidOf(*v.world, v.world->addStuff(s));
+  Stuff m; m.density = 7800; m.young = 2e11f; m.heatCapacity = 460; m.conductivity = 50;
+  const int steel = v.world->addStuff(m), plate = v.world->addBox(steel, {0.25f, 0.0125f, 0.15f}, {0.25f, 0.0125f, 0.15f}, {}, true), ball = v.world->addBall(steel, {0.25f, 0.35f, 0.15f}, 0.06f, {});
+  v.world->hold(ball);
+  v.world->body[ball].temperature = 250;
+  w.fill({0, 0.025f, 0}, {0.5f, 0.05f, 0.3f}, 340, k);
+  const double was = v.liquid(k);
+  double hottest = 0;
+  for (int q = 0; q < 30 * 60; q++) {
+    v.world->body[plate].temperature = 370;
+    w.step(*v.world, 1 / 60.f, 10); air->step(*v.world, w, 1 / 60.f, 10); film->step(*air, w, 1 / 60.f, 10); dew->step(*v.world, w, *air, 1 / 60.f, 10); v.world->step(1 / 60.f);
+    if (q % 60 == 0) for (int e = 0; e < air->cells(); e++) hottest = std::max(hottest, double(air->q[e][stiff::Air::Heat]));
+  }
+  holds("boiled off, kg", v.liquid(k) < 0.3 * was, was - v.liquid(k));
+  holds("on the glass, kg", film->kg(k) > 0.05, film->kg(k));
+  holds("on the ball, g", dew->kgOf(*v.world, k) > 1e-3, dew->kgOf(*v.world, k) * 1000);
+  test::near("in all, kg", v.liquid(k) + air->wetness(k) * 10 + film->kg(k) + dew->kgOf(*v.world, k), was, 0.03);
+  holds("vapour is no hotter than the plate, K", hottest < 375, hottest);
+}

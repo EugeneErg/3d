@@ -163,7 +163,7 @@ in vec3 P;flat in vec4 B,T;flat in float L,K;out vec4 color;
 vec3 unspin(vec3 v){vec3 q=-T.yzw;return v+2.*cross(q,cross(q,v)+T.x*v);}
 void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;
 if(hidden(o+d*(-b-sqrt(h))))discard;vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;if(plain>.5){color=vec4(1);return;}
-int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(dewy(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),n,d,r*B.w,p,K)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(dewy(surface(looks[s],fract(L+.1)>.5?mix(vec3(.05),vec3(.55,.53,.5),smoothstep(.2,.8,fract(sin(dot(floor(r*3.),vec3(12.9,78.2,37.7)))*4375.))):colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),n,d,r*B.w,p,K)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Sand: every computed grain is shown as a handful of finer ones, which move and turn with it. */
 export const sandVertex = `${camera}
@@ -233,19 +233,22 @@ color=vec4(sum,1.-free);}`;
  * white; when they have grown together each can be seen, and glass between them is clear again.
  */
 export const filmFragment = `${camera}${light}
-in vec2 at;uniform sampler2D film,depthMap;uniform vec3 vessel;uniform vec4 wide;uniform vec2 patch_;uniform float near_;out vec4 color;
+in vec2 at;uniform sampler2D film,depthMap;uniform vec3 colors[16],vessel;uniform vec4 wide;uniform vec2 patch_;uniform float near_;out vec4 color;
 vec2 rough(vec2 p){return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);}
 void main(){vec3 ray=right*at.x*spread.x+up*at.y*spread.y+forward,a=-eye/ray,b=(vessel-eye)/ray,lo=min(a,b),hi=max(a,b);
 float in_=max(max(lo.x,lo.y),lo.z),out_=min(min(hi.x,hi.y),hi.z);if(in_>=out_)discard;bool front=near_>.5;float t=front?in_:out_;if(t<=0.)discard;vec3 m=front?lo:hi;if(t==m.y)discard;
 if(distanceOf(texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).x)<t*.995)discard;
 vec3 p=eye+ray*t;bool side=t==m.x;float u=side?p.z:p.x,all=wide.x+wide.y+wide.z+wide.w;int wall=(side?0:2)+((side?p.x>vessel.x*.5:p.z>vessel.z*.5)?1:0);
 float from=wall==0?0.:wall==1?wide.x:wall==2?wide.x+wide.y:wide.x+wide.y+wide.z;
-float q=texture(film,vec2(from+clamp(u/patch_.x,.5,wide[wall]-.5),p.y/patch_.x)/vec2(all,patch_.y)).r;if(q<.004)discard;
+vec2 spot=vec2(from+clamp(u/patch_.x,.5,wide[wall]-.5),p.y/patch_.x);float q=texture(film,spot/vec2(all,patch_.y)).r;if(q<.004)discard;
+int of=int(texelFetch(film,ivec2(spot),0).g*255.+.5);
 float kg=q*q*.1,white=1.-exp(-kg/.0012),grown=smoothstep(.012,.05,kg);
 // a drop of about 2 mm in every patch of 3 mm, drawn only where a pixel is finer than it
 vec2 c=vec2(u,p.y)/.003,cell=floor(c),r=rough(cell);float size=.18+.27*q*r.x;vec2 d=(fract(c)-.5-(r-.5)*.4);float px=length(fwidth(p))/.003,bead=(1.-smoothstep(size-px,size+px,length(d)))*grown*clamp(1.4-px*2.6,0.,1.);
 float lit=lamp>.5?min(power_(p)*.5,.8)+.05:.80;vec3 tint=lamp>.5?vec3(1.,.87,.68):vec3(.93,.97,1.);
 float haze=white*mix(.42,.17,grown);float shine=bead*(.35+.9*smoothstep(.05,.3,d.y*-1.+.05));
+// a film of what is not clear hides the glass by its own thickness
+if(of>0){float hides=1.-exp(-kg/.025);color=vec4((colors[of-1]*lit+vec3(shine*.3*step(.0,d.y)))*hides,hides);return;}
 float alpha=clamp(haze+bead*.28,0.,.8);color=vec4(tint*lit*(haze+shine*.45*step(.0,d.y)+bead*.05),alpha);}`;
 export const toneFragment = `uniform vec3 tone;out vec4 color;void main(){color=vec4(tone,1);}`;
 
