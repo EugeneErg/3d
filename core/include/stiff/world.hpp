@@ -8,6 +8,7 @@
 #include "sheet.hpp"
 #include "mantle.hpp"
 #include "stress.hpp"
+#include "inner.hpp"
 
 namespace stiff {
 
@@ -38,6 +39,7 @@ class World {
   real attraction = 0;    // the constant of gravity between all bodies; on the ground it is too small to matter
   int loose = -1, looked = 0;
   Frozen frozen;
+  Inner inner;
   Contact contact[maxContacts];
   int contacts = 0;
   int substeps = 12;
@@ -47,10 +49,10 @@ class World {
   void open(Vec3 interior) {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = sheets = 0;
-    dune.close();
+    dune.close(); inner.close();
     attraction = 0; loose = -1; looked = 0;
     for (Mantle& m : mantle) m.body = -1;
-    skips = heats = strucks = 0;
+    skips = heats = strucks = scraps = 0;
     crumbled = 0;
     wind.on = stream.on = false;
     frozen.clear();
@@ -286,6 +288,19 @@ class World {
   Meeting meeting;
   real frame = 0;  // length of the step now
   int dusts = 0;   // grains of it in flight
+  // What is too small for a lattice of cells. A splinter of ice is a grain; a scrap of what sets from melt is a thin flake or a bead that
+  // sticks where it lies, and goes on as set drops of its liquid (Water::scraps_), not as a ball.
+  struct Scrap { Vec3 x, v; real volume, temperature; int stuff; } scrap[256];
+  int scraps = 0;
+  // Returns whether it has found its place.
+  bool splinter(int s, Vec3 x, real volume, Vec3 v, Vec3 spin, real temperature, const Quat* q = nullptr) {
+    if (stuff[s].liquid > 0 && scraps < 256) { scrap[scraps++] = {x, v, volume, temperature, s}; return true; }
+    const int g = addBall(s, x, real(0.62035) * exp(log(volume) / 3), v);
+    if (g < 0) return false;
+    body[g].temperature = temperature; body[g].w = spin; body[g].angular = true;
+    if (q) body[g].q = *q;
+    return true;
+  }
   real crumbled = 0;  // kg of crumbs too fine to be bodies: they go on as drops
 
   // A magic fan: it makes air in front of it move, out of nowhere, and that is the one law it breaks. Beyond the fan the stream
@@ -391,7 +406,10 @@ class World {
       Body& b = body[heat_[i].body];
       if (!b.alive) continue;
       if (b.lump >= 0) { if (strucks < maxStrucks) struck[strucks++] = {back(b.q.matrix(), heat_[i].at - b.x), heat_[i].joules, heat_[i].body}; }  // warmed where it was struck
-      else b.temperature += heat_[i].joules / (stuff[b.stuff].density * volumeOf(heat_[i].body) * stuff[b.stuff].heatCapacity);
+      else {
+        b.temperature += heat_[i].joules / (stuff[b.stuff].density * volumeOf(heat_[i].body) * stuff[b.stuff].heatCapacity);
+        inner.heat(*this, heat_[i].body, heat_[i].at, heat_[i].joules);
+      }
     }
     pit();
     // A flake thinner than a cell has hardly any skin to stand on: it goes on as a crumb of the same mass.
@@ -1722,10 +1740,7 @@ const Vec3 u = a.v - b.v;
     const Body b = body[i];
     const real v = frozen.volume(b.lump), cold_ = frozen.chill(b.lump);
     remove(i);
-    const int g = v > real(5e-8) ? addBall(b.stuff, b.x, real(0.62035) * exp(log(v) / 3), b.v) : -1;
-    if (g < 0) return v;
-    body[g].w = b.w; body[g].q = b.q; body[g].temperature = stuff[b.stuff].melting + cold_; body[g].angular = true;
-    return 0;
+    return v > real(5e-8) && splinter(b.stuff, b.x, v, b.v, b.w, stuff[b.stuff].melting + cold_, &b.q) ? real(0) : v;
   }
 
  private:
@@ -1869,8 +1884,7 @@ const Vec3 u = a.v - b.v;
       if (m < 0 && small > 0) {
         // A splinter too small for cells of its own is a grain; only melt goes on as water.
         const Vec3 at = whole.x + turned * (where * (1 / small));
-        const int g = broken_ || small > real(5e-8) ? addBall(whole.stuff, at, real(0.62035) * exp(log(small) / 3), whole.at(at - whole.x)) : -1;
-        if (g < 0) crumbs += small; else body[g].temperature = stuff[whole.stuff].melting + chill / small, body[g].w = whole.w, body[g].angular = true;
+        if (!(broken_ || small > real(5e-8)) || !splinter(whole.stuff, at, small, whole.at(at - whole.x), whole.w, stuff[whole.stuff].melting + chill / small)) crumbs += small;
       }
       if (m < 0) continue;
       Body& c = body[b];
@@ -1887,8 +1901,7 @@ const Vec3 u = a.v - b.v;
     if (size_[largest] < least) {
       const real rest_ = frozen.volume(own), cold_ = frozen.chill(own);
       remove(i);
-      const int g = rest_ > (broken_ ? real(0) : real(5e-8)) ? addBall(whole.stuff, whole.x, real(0.62035) * exp(log(rest_) / 3), whole.v) : -1;
-      if (g < 0) crumbs += rest_; else body[g].temperature = stuff[whole.stuff].melting + cold_, body[g].w = whole.w, body[g].angular = true;
+      if (!(rest_ > (broken_ ? real(0) : real(5e-8))) || !splinter(whole.stuff, whole.x, rest_, whole.v, whole.w, stuff[whole.stuff].melting + cold_)) crumbs += rest_;
     } else weigh(i);
     return crumbs;
   }

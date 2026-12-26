@@ -60,6 +60,8 @@ export class StiffRenderer {
   private readonly stoneBuffer: WebGLBuffer;
   /** Bodies as planes, for the rays of mirrors. */
   private readonly solids: WebGLTexture;
+  private readonly warmths: WebGLTexture;
+  private readonly warmBoxes: WebGLTexture;
   private readonly shadow: DepthMap;
   /** Heights of the scene seen from above and from below: between them there is matter that hides the sky. */
   private readonly floorSky: Target;
@@ -110,6 +112,8 @@ export class StiffRenderer {
     this.iceNames = gl.createBuffer()!;
     this.poses = gl.createTexture()!;
     this.solids = gl.createTexture()!;
+    this.warmths = gl.createTexture()!;
+    this.warmBoxes = gl.createTexture()!;
     this.gas = gl.createTexture()!;
     this.film = gl.createTexture()!;
     this.shadow = this.depthMap(shadowSize);
@@ -139,6 +143,7 @@ export class StiffRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ballBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, groups.data, gl.STREAM_DRAW);
 
+    if (shapes.warmth) this.unevenWarmth(shapes.warmth);
     const bodies = largest(shapes.solids), solidRows = (bodies?.length ?? 0) / solidSize;
     if (solidRows) {
       gl.activeTexture(gl.TEXTURE7);
@@ -196,6 +201,8 @@ export class StiffRenderer {
       gl.uniform4f(p.at("turn"), 1, 0, 0, 0);
       gl.uniform1i(p.at("poses"), 9);
       if (from) return;
+      gl.uniform1i(p.at("warmths"), 11);
+      gl.uniform1i(p.at("warmBoxes"), 12);
       gl.uniform1i(p.at("solidCount"), solidRows);
       this.bind(p, "solids", 7, this.solids);
       this.bind(p, "shadow", 0, this.shadow.texture);
@@ -636,6 +643,24 @@ export class StiffRenderer {
       offset += size;
     }
   }
+  /** Blocks of cells lie one behind another in one texture; the shader keeps half a cell away from the next block. */
+  private unevenWarmth(warmth: NonNullable<Shapes["warmth"]>): void {
+    const { gl } = this, blocks = warmth.boxes.length / 8;
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_3D, this.warmths);
+    if (!this.warmReady) {
+      this.warmReady = true;
+      gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RG16F, 8, 8, 8 * 48);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
+    }
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, 8, 8, 8 * blocks, gl.RG, gl.FLOAT, warmth.cells);
+    gl.activeTexture(gl.TEXTURE12);
+    gl.bindTexture(gl.TEXTURE_2D, this.warmBoxes);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, blocks, 0, gl.RGBA, gl.FLOAT, warmth.boxes);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  }
+  private warmReady = false;
   private release(count: number): void {
     for (let i = 0; i < count; i++) { this.gl.disableVertexAttribArray(i); this.gl.vertexAttribDivisor(i, 0); }
   }
@@ -720,7 +745,8 @@ function split(balls: Float32Array, stuffs: readonly Stuff[]): { data: Float32Ar
   const n = balls.length / ballSize, kind = new Uint8Array(n), count = [0, 0, 0];
   for (let i = 0; i < n; i++) {
     if (isClearCrumb(balls, i, stuffs)) { kind[i] = 3; continue; }  // drawn with the other clear matter
-    kind[i] = balls[i * ballSize + 3]! >= big || stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "metal" ? 0 : stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "sand" ? 2 : 1;
+    const ashes = balls[i * ballSize + 8]! % 1 > 0.5;  // what is left of burnt matter is powder
+    kind[i] = ashes ? 2 : balls[i * ballSize + 3]! >= big || stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "metal" ? 0 : stuffs[Math.floor(balls[i * ballSize + 8]!)]?.look === "sand" ? 2 : 1;
     count[kind[i]!]!++;
   }
   const first = [0, count[0]!, count[0]! + count[1]!], next = [...first], data = new Float32Array(balls.length);

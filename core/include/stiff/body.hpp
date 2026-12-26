@@ -78,6 +78,7 @@ struct Body {
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;
   real warmed = 0;     // J taken since the last look
+  int inner = -1;      // cells of its own warmth, if it is not even (inner.hpp)
   real watts = 0, upTo = 0;  // an electric heater inside, with a thermostat, K
   real soaked = 0;     // share of its weight that water has added since it was last weighed
   real dew = 0, skinArea = 0;  // kg of water on its skin, and the skin, m2

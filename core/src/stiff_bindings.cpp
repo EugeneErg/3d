@@ -49,7 +49,8 @@ EXPORT int addMass(float x, float y, float z, float gm) { return world.gravity.a
 EXPORT void setAttraction(float g) { world.attraction = g; }
 // Heaps around bodies: corners in the frame of the core, places and normals; ten numbers for each heap as for lumps of ice.
 // Warmth of a body for drawing in whole kelvins; the fraction tells how much water is on it.
-static real shown(const Body& b, real t) { return real(int(t)) + (b.dew + b.coat[0] + b.coat[1] + b.coat[2] + b.coat[3] > 0 && b.skinArea > 0 ? min(sqrt((b.dew + b.coat[0] + b.coat[1] + b.coat[2] + b.coat[3]) / b.skinArea / (t < 272 ? Dew::frosts : Dew::bears)), 1) * real(0.95) : real(0)); }
+// A body whose warmth is uneven gives the number of its block of cells instead, less than nothing.
+static real shown(const Body& b, real t) { return b.inner >= 0 && (!b.ball || b.radius >= real(0.05) || world.stuff[b.stuff].conductivity > 10) ? -real(b.inner + 1) : real(int(t)) + (b.dew + b.coat[0] + b.coat[1] + b.coat[2] + b.coat[3] > 0 && b.skinArea > 0 ? min(sqrt((b.dew + b.coat[0] + b.coat[1] + b.coat[2] + b.coat[3]) / b.skinArea / (t < 272 ? Dew::frosts : Dew::bears)), 1) * real(0.95) : real(0)); }
 static Dune::Corner mantleCorner[World::maxMantles * 6 * Mantle::N * Mantle::N * 6];
 static float mantleBlock[World::maxMantles * 10];
 static int mantlePicture_ = 1000000, mantleKey = -1;
@@ -276,6 +277,24 @@ EXPORT int drawSolids() {
     }
   }
   return n;
+}
+// Uneven warmth: for each body that has it a block of cells, temperature and water in each, and where the block is in the frame of its picture.
+static real warmCell[Inner::most * Inner::cells * 2], warmBox[Inner::most * 8];
+EXPORT const real* warmCells() { return warmCell; }
+EXPORT const real* warmBoxes() { return warmBox; }
+EXPORT int drawWarmth() {
+  int slots = 0;
+  for (int s = 0; s < Inner::most; s++) {
+    const Inner::Field& f = world.inner.field[s];
+    if (f.body < 0 || !world.body[f.body].alive || world.body[f.body].inner != s) continue;
+    slots = s + 1;
+    world.inner.draw(world, s, warmCell + s * Inner::cells * 2, Dew::bears, Dew::frosts);
+    const Body& b = world.body[f.body];
+    const Vec3 lo = f.low + (b.piece >= 0 ? world.piece[b.piece].shift : Vec3{}), size = f.step * real(Inner::side);
+    real* o = warmBox + s * 8;
+    for (int a = 0; a < 3; a++) o[a] = lo[a], o[4 + a] = size[a];
+  }
+  return slots;
 }
 EXPORT const Round* balls() { return round_; }
 EXPORT int drawBalls() {

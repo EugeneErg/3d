@@ -1652,9 +1652,11 @@ class Water {
           }
           if (icyBody(w, owner[dry])) continue;
           // the faster water runs along a wall, the more heat it passes: from hundreds in still water to ten thousand under a jet
-          real q = min(through(w, dry, touchOf(wet, w.body[owner[dry]].temperature)) * area * slant(dry, a, 1) * dt, amount[wet] * piece / 6) * (warmth[wet] - w.body[owner[dry]].temperature);
+          const Vec3 x = side_(i, j, k, a);
+          const real skin = w.inner.at(w, owner[dry], x);
+          real q = min(through(w, dry, touchOf(wet, skin)) * area * slant(dry, a, 1) * dt, amount[wet] * piece / 6) * (warmth[wet] - skin);
           gain[wet] -= q;
-          warm(w, owner[dry], q);
+          warm(w, owner[dry], q, x);
           continue;
         }
         if ((owner[e] == none) != (owner[o] == none)) {
@@ -1664,9 +1666,10 @@ class Water {
         // Two bodies meet through a gap thinner than a cell: the body nearest to either centre is known.
         int p = nearBody[e], q = nearBody[o];
         if (distance[e] > cell || distance[o] > cell || p == q || icyBody(w, p) || icyBody(w, q)) continue;
-        const real flow = 1 / (1 / through(w, e, 4000) + 1 / through(w, o, 4000)) * area * dt * (w.body[q].temperature - w.body[p].temperature);
-        warm(w, p, flow);
-        warm(w, q, -flow);
+        const Vec3 x = side_(i, j, k, a);
+        const real flow = 1 / (1 / through(w, e, 4000) + 1 / through(w, o, 4000)) * area * dt * (w.inner.at(w, q, x) - w.inner.at(w, p, x));
+        warm(w, p, flow, x);
+        warm(w, q, -flow, x);
       }
     // Through the glass of the vessel, 8 mm thick, liquid warms the room or is warmed by it.
     const real pane = glass && airTouch > 0 ? 1 / (1 / airTouch + real(0.008)) : real(0);
@@ -1678,9 +1681,11 @@ class Water {
     // Drops and a thin piece of a body in the same cell.
     for (int e = 0; e < total; e++) {
       if (amount[e] <= 0 || owner[e] == none || icyBody(w, owner[e])) continue;
-      real q = min(through(w, e, touchOf(e, w.body[owner[e]].temperature)) * area * dt, amount[e] * piece / 6) * (warmth[e] - w.body[owner[e]].temperature);
+      const Vec3 x = side_(c_(e, 0), c_(e, 1), c_(e, 2), -1);
+      const real skin = w.inner.at(w, owner[e], x);
+      real q = min(through(w, e, touchOf(e, skin)) * area * dt, amount[e] * piece / 6) * (warmth[e] - skin);
       gain[e] -= q;
-      warm(w, owner[e], q);
+      warm(w, owner[e], q, x);
     }
     // What has set and now lies beside ice gives its cold to it.
     for (int i = 0; i < count; i++) { Drop& d = drop[i]; if (!d.what && d.temperature < freezing && icy[cellOf(d.x)] != none) d.hidden += (d.temperature - freezing) * liquid[0].cold, d.temperature = freezing; }
@@ -1748,6 +1753,7 @@ class Water {
       }
     }
     liquefy(w);
+    scraps_(w);
     for (int k = ice >= 0 ? 0 : 1; k < liquids; k++) setUp(w, k);
     if (++meltTurn % 3 == 0) reshape(w);
   }
@@ -1781,9 +1787,12 @@ class Water {
   real glow_(real t) const { if (!radiates) return 0; const real a = real(293); return t > a ? real(4.5e-8) * ((t * t + a * a) * (t + a) - 4 * a * a * a) : real(0); }
   // Heat reaches the inside of a body through its own thickness: half of it over the conductivity when heat only passes
   // through, a third of that when the body itself soaks it up (both are exact for a plate).
+  // The middle of the side between a cell and the one before it along `a`, or of the cell itself.
+  Vec3 side_(int i, int j, int k, int a) const { return Vec3{i + (a == 0 ? real(0) : real(0.5)), j + (a == 1 ? real(0) : real(0.5)), k + (a == 2 ? real(0) : real(0.5))} * cell; }
   real through(const World& w, int e, real touch) const {
     if (touch <= 0) return 0;
     const int p = ownPiece[e], b = nearBody[e];
+    if (b >= 0 && w.body[b].alive && w.body[b].inner >= 0) return 1 / (1 / touch + w.inner.depth(w, b));
     if (b >= 0 && w.body[b].alive && w.body[b].ball) return 1 / (1 / touch + w.body[b].radius / (5 * w.stuff[w.body[b].stuff].conductivity));  // from the heart of a ball to its skin
     if (p < 0 || b < 0 || !w.body[b].alive) return touch;
     return 1 / (1 / touch + inside[p] * (real(1) / 3 + passing[b] * real(2) / 3));
@@ -1802,6 +1811,7 @@ class Water {
   }
   real full(int e) const { return min(crowd[e] / perCell, 1) + 1 - clamp(real(0.5) + distance[e] / cell, 0, 1); }
   int c_(int e, int a) const { return e < 0 ? -1 : a == 0 ? e % stride(1) : a == 1 ? e / stride(1) % (n[1] + 1) : e / stride(2); }
+  void warm(World& w, int b, real joules, Vec3 x) { warm(w, b, joules); w.inner.heat(w, b, x, joules); }
   void warm(World& w, int b, real joules) {
     w.body[b].warmed += joules;
     if (joules > 0) taken[b] += joules; else given[b] -= joules;
@@ -2023,10 +2033,10 @@ class Water {
         // Another body comes first: whatever water is between them is squeezed to a film thinner than any drop.
         const int q = cellOf(x), against = nearBody[q] == b || icyBody(w, nearBody[q]) ? plain[q] : nearBody[q];
         if (against >= 0 && gapTo(w, against, x) < l.h) {
-          const real t = w.body[against].temperature - freezing, touch = 1 / (1 / real(2000) + bodyDepth(w, against));
+          const real t = w.inner.at(w, against, x) - freezing, touch = 1 / (1 / real(2000) + bodyDepth(w, against));
           const real q_ = t > 0 ? t * touch * part * dt : min(part * dt / (1 / touch + half), most) * (t - cold[e]);
           give(w, b, e, q_, x);
-          warm(w, against, -q_);
+          warm(w, against, -q_, x);
           continue;
         }
         const int i_ = film_[o - l.first];
@@ -2079,7 +2089,7 @@ class Water {
       }
     }
   }
-  real bodyDepth(const World& w, int b) const { const int p = w.body[b].piece; return p < 0 ? real(0) : inside[p] * (real(1) / 3 + passing[b] * real(2) / 3); }
+  real bodyDepth(const World& w, int b) const { if (w.body[b].inner >= 0) return w.inner.depth(w, b); if (w.body[b].ball) return w.body[b].radius / (5 * w.stuff[w.body[b].stuff].conductivity); const int p = w.body[b].piece; return p < 0 ? real(0) : inside[p] * (real(1) / 3 + passing[b] * real(2) / 3); }
   real gapTo(const World& w, int b, Vec3 x) const {
     const Body& body = w.body[b];
     if (body.ball) return length(x - body.x) - body.radius;
@@ -2247,6 +2257,24 @@ class Water {
       d.share = 0;
     }
     for (int i = 0; i < count;) if (drop[i].share <= 0) drop[i] = drop[--count]; else i++;
+  }
+  // Scraps of what has set are set drops where they lie.
+  void scraps_(World& w) {
+    for (int k = 0; k < w.scraps; k++) {
+      const World::Scrap& s = w.scrap[k];
+      const int what = liquidOf(w, s.stuff);
+      if (what <= 0) { const int g = w.addBall(s.stuff, s.x, real(0.62035) * exp(log(s.volume) / 3), s.v); if (g >= 0) w.body[g].temperature = s.temperature, w.body[g].angular = true; continue; }
+      const Liquid& o = liquid[what];
+      const real all = s.volume * w.stuff[s.stuff].density / (volumeOfDrop() * o.density);
+      const int parts = int(all + real(0.999));
+      const real wide = exp(log(max(s.volume, real(1e-12))) / 3) * real(0.6);
+      for (int m = 0; m < parts; m++) {
+        const Vec3 any = {chance() - real(0.5), (chance() - real(0.5)) * real(0.4), chance() - real(0.5)};
+        if (!add(s.x + any * (2 * wide), s.v, min(s.temperature, o.freezing), all / parts, what)) break;
+        drop[count - 1].hidden = -o.melt; drop[count - 1].lies = 1;
+      }
+    }
+    w.scraps = 0;
   }
   // Heat a drop has given since it reached the point of setting, J/kg.
   real paid(const Drop& d) const { const Liquid& o = liquid[d.what]; return max(-d.hidden, 0) + max(o.freezing - d.temperature, 0) * o.cold; }

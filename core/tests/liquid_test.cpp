@@ -20,7 +20,7 @@ struct Vessel {
     water->ice = world->addStuff(ice);
     water->airTouch = 0; water->radiates = false;
   }
-  void run(double seconds, float pace) { for (int i = 0; i < seconds * 60; i++) water->step(*world, 1 / 60.f, pace), world->step(1 / 60.f); }
+  void run(double seconds, float pace) { for (int i = 0; i < seconds * 60; i++) water->step(*world, 1 / 60.f, pace), world->inner.step(*world, pace / 60.f), world->step(1 / 60.f); }
   double liquid(int k) const { return water->wholes(k) * water->volumeOfDrop() * water->liquid[k].density; }
   double solid(int stuff) const { double m = 0; for (int i = 0; i < world->bodies; i++) if (world->body[i].alive && world->body[i].stuff == stuff) m += world->volumeOf(i) * world->stuff[stuff].density; return m; }
   template <class F> double mean(int k, F&& of) const { double s = 0, n = 0; for (int i = 0; i < water->count; i++) if (water->drop[i].what == k) s += of(water->drop[i]) * water->drop[i].share, n += water->drop[i].share; return n > 0 ? s / n : 0; }
@@ -167,7 +167,7 @@ struct Still : Vessel {
     was = liquid(spirit);
   }
   void step() {
-    water->step(*world, 1 / 60.f, pace);
+    water->step(*world, 1 / 60.f, pace); world->inner.step(*world, pace / 60.f);
     air->step(*world, *water, 1 / 60.f, pace, fire->alive(*world), [&](float h) { fire->step(*world, *water, *air, h, pace); });
     film->step(*air, *water, 1 / 60.f, pace); dew->step(*world, *water, *air, 1 / 60.f, pace); world->step(1 / 60.f);
   }

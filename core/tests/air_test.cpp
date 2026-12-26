@@ -64,7 +64,7 @@ struct Hearth : Room {
     for (int k = 0; k < time * 60; k++) {
       also();
       world->step(1 / 60.f);
-      water->step(*world, 1 / 60.f, 6);
+      water->step(*world, 1 / 60.f, 6); world->inner.step(*world, 0.1f);
       air->step(*world, *water, 1 / 60.f, 6, fire->alive(*world), [&](real h) { fire->step(*world, *water, *air, h, 6); });
     }
   }
@@ -351,4 +351,57 @@ TEST(cooling, "without water in the scene hot things cool too, share warmth by t
     go(*w, 600);
     test::holds("and in the dark cools without end, K", w->body[b].temperature < 200, w->body[b].temperature);
   }
+}
+
+TEST(uneven, "a body is warmed from the place it is touched at, evens out as Fourier says, and frost follows the cold") {
+  Room r;
+  Stuff rock; rock.density = 2650; rock.heatCapacity = 790; rock.conductivity = 2.8f;
+  const int i = r.world->addBox(r.world->addStuff(rock), {0.4f, 0.5f, 0.4f}, {0.05f, 0.05f, 0.05f}, {}, false);
+  auto& b = r.world->body[i];
+  b.temperature = 293;
+  const Vec3 low = b.x - Vec3{0, 0.05f, 0}, high = b.x + Vec3{0, 0.05f, 0};
+  auto& inner = r.world->inner;
+  // cooled over its lower side with 20 kW/m2 for a minute: a half-space would lose 2 q sqrt(t / (pi k rho c)) = 72 K on its skin
+  const double c = Inner::holds(*r.world, i);
+  for (int q = 0; q < 600; q++) {
+    for (int m = 0; m < 25; m++) inner.heat(*r.world, i, low + Vec3{(m % 5 - 2) * 0.02f, 0, (m / 5 - 2) * 0.02f}, -20000 * 0.01f * 0.1f / 25);
+    b.temperature -= 20000 * 0.01 * 0.1 / c;
+    inner.step(*r.world, 0.1f);
+  }
+  // the outermost cells tell their middle; from there to the skin is half a cell more
+  test::near("skin that was cooled, K below the start", 293 - inner.at(*r.world, i, low) + 20000 * inner.depth(*r.world, i), 2 * 20000 * std::sqrt(60 / (3.14159 * 2.8 * 2650 * 790)), 0.06);
+  test::holds("the far side, K below the start", 293 - inner.at(*r.world, i, high) > -0.1 && 293 - inner.at(*r.world, i, high) < 5, 293 - inner.at(*r.world, i, high));
+  double all = 0, whole = 0;
+  const auto& f = inner.field[b.inner];
+  for (int e = 0; e < Inner::cells; e++) all += (f.off[e] - f.mean) * f.part[e], whole += f.part[e];
+  test::holds("mean of all differences, K", std::abs(all / whole) < 0.01, all / whole);
+  // the slowest wave of a plate dies as exp(-pi^2 a t / L^2): 760 s for 10 cm of granite
+  const double before = inner.at(*r.world, i, high) - inner.at(*r.world, i, low);
+  for (int q = 0; q < 7600; q++) inner.step(*r.world, 0.1f);
+  const double early = inner.at(*r.world, i, high) - inner.at(*r.world, i, low);
+  test::holds("evens out, K", early < before * 0.5, early);
+}
+
+TEST(rime, "a stone ball laid on cold iron gets hoarfrost from below upwards") {
+  Room r;
+  auto dew = std::make_unique<Dew>();
+  auto warmth = std::make_unique<Warmth>();
+  Stuff rock; rock.density = 2650; rock.heatCapacity = 790; rock.conductivity = 2.8f; rock.young = 5e10f;
+  Stuff iron; iron.density = 7800; iron.heatCapacity = 460; iron.conductivity = 75; iron.young = 2e11f;
+  const int plate = r.world->addBox(r.world->addStuff(iron), {0.4f, 0.04f, 0.4f}, {0.2f, 0.04f, 0.2f}, {}, true), i = r.world->addBall(r.world->addStuff(rock), {0.4f, 0.141f, 0.4f}, 0.06f, {});
+  r.world->body[plate].temperature = 150;
+  auto& b = r.world->body[i];
+  double low = 0, high = 0;
+  for (int q = 0; q < 60 * 40; q++) {
+    r.world->body[plate].temperature = 150;
+    r.water->step(*r.world, 1 / 60.f, 30); r.air->step(*r.world, *r.water, 1 / 60.f, 30); dew->step(*r.world, *r.water, *r.air, 1 / 60.f, 30); warmth->step(*r.world, *r.water, 1 / 60.f, 30); r.world->step(1 / 60.f);
+    if (q % 300 == 299) {
+      const auto& k = r.world->inner;
+      low = k.at(*r.world, i, b.x - Vec3{0, 0.06f, 0}); high = k.at(*r.world, i, b.x + Vec3{0, 0.06f, 0});
+      double under = 0, over = 0;
+      if (b.inner >= 0) for (int e = 0; e < Inner::cells; e++) (b.q.matrix() * k.field[b.inner].skin[e]).y < 0 ? under += k.field[b.inner].film[e] : over += k.field[b.inner].film[e];
+      std::printf("      %2d s: below %.0f K, above %.0f K, mean %.0f K; water below %.2f g, above %.2f g\n", (q + 1) / 60, low, high, b.temperature, under * 1000, over * 1000);
+    }
+  }
+  test::holds("colder below, K", low < high - 5, high - low);
 }

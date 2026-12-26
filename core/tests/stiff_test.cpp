@@ -18,7 +18,7 @@ struct Bench {
     if (cell > 0) water->open(size, cell);
   }
   void run(double seconds, float pace = 0) {
-    for (int i = 0; i < int(seconds * 60 + 0.5); i++) water->step(*world, 1 / 60.f, pace), world->step(1 / 60.f);
+    for (int i = 0; i < int(seconds * 60 + 0.5); i++) water->step(*world, 1 / 60.f, pace), world->inner.step(*world, pace / 60.f), world->step(1 / 60.f);
   }
   float fastest() const {
     float v = 0;

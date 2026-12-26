@@ -45,6 +45,25 @@ class Dew {
     else if (owed > one * real(0.1) && water.add(last, {}, chill, min(owed / one, 1))) owed -= min(owed, one);
   }
 
+  // Share of the skin of a lump that air can reach: ice frozen to the glass, or to another body, has none there.
+  static real bare(const World& w, const Air& air, int i) {
+    if (w.body[i].lump < 0) return 1;
+    const Body& b = w.body[i];
+    const Lump& l = w.frozen.lump[b.lump];
+    if (!l.knobs) return 1;
+    const Mat3 r = b.q.matrix();
+    const int step = l.knobs / 60 + 1;
+    int all = 0, open = 0;
+    for (int k = 0; k < l.knobs; k += step) {
+      const Frozen::Knob& o = w.frozen.knob[l.knob + k];
+      const Vec3 x = b.x + r * (o.at + o.normal * (l.h * real(1.5)));
+      all++;
+      bool in = true;
+      for (int a = 0; a < 3; a++) in &= x[a] > 0 && (x[a] < w.size[a] || a == 1);
+      open += in && !(air.awake && air.within(x) && air.whose(air.cellOf(x)) >= 0 && air.whose(air.cellOf(x)) != i);
+    }
+    return max(real(open) / real(all), real(0.02));
+  }
   static real area(const World& w, int i) {
     const Body& b = w.body[i];
     if (b.ball) return 4 * real(3.14159) * b.radius * b.radius;
@@ -70,13 +89,13 @@ class Dew {
       water.beside(d.x, b);
       if (b < 0 || b >= w.bodies) continue;
       Body& o = w.body[b];
-      if (!o.alive || o.lump >= 0 || o.radius < real(0.012) || o.temperature > water.liquid[d.what].boiling) continue;
+      if (!o.alive || o.lump >= 0 || o.radius < real(0.012) || w.inner.at(w, b, d.x) > water.liquid[d.what].boiling) continue;
       const real one = water.volumeOfDrop() * Water::density * water.liquid[d.what].weight, bears_ = water.liquid[d.what].clings();
       covered[b] += spot;
       if (o.skinArea <= 0) o.skinArea = area(w, b);
       const real takes = min(spot * bears_ * real(0.6), max(d.share - real(0.1), 0) * one);
       real& film = on(o, d.what);
-      if (film < o.skinArea * bears_ * real(0.6)) { film += takes; d.share -= takes / one; }
+      if (film < o.skinArea * bears_ * real(0.6)) { film += takes; d.share -= takes / one; if (!d.what) w.inner.wet(w, b, d.x, takes); }
     }
   }
 
@@ -131,28 +150,40 @@ class Dew {
 
   void breathe(World& w, Water& water, Air& air, int i, real h, real pace) {
     Body& b = w.body[i];
-    b.skinArea = area(w, i);
+    b.skinArea = area(w, i) * bare(w, air, i);
     const real mass = 1 / max(b.inverseMass, real(1e-6)), c = w.stuff[b.stuff].heatCapacity;
     const real dry = max(b.skinArea - covered[i], 0);
-    const real skin = b.lump >= 0 ? w.stuff[b.stuff].melting + w.frozen.chill(b.lump) : b.temperature;
-    // hot matter boils its film off
-    if (skin > 373 && b.dew > 0) {
-      const real gone = b.fixed ? b.dew : min(b.dew, (skin - 373) * mass * c / Air::latent);
-      b.dew -= gone;
-      if (!b.fixed) b.temperature -= gone * Air::latent / (mass * c);
-      if (water.n[0]) water.puffed(b.x, gone); else strayed += gone;
-      return;
+    // The same law as on glass and on water, felt by six places around the body, or by every place of its skin if warmth within it is
+    // uneven. Hot matter boils its film off.
+    Inner::Field* own_ = b.inner >= 0 ? &w.inner.field[b.inner] : nullptr;
+    const int places = own_ ? Inner::cells : 6;
+    const Mat3 turned = b.q.matrix();
+    if (own_) {  // whatever has touched the body as a whole is spread as its film lies
+      real lies = 0;
+      for (real f : own_->film) lies += f;
+      for (int k = 0; k < places; k++) own_->film[k] = lies > real(1e-9) ? own_->film[k] * (b.dew / lies) : b.dew * own_->area[k] / b.skinArea;
     }
-    // the same law as on glass and on water, felt by six places around the body
-    real gains = 0;
-    const real part = dry / 6, volume = air.cell * air.cell * air.cell;
-    for (int k = 0; k < 6; k++) {
+    const real even = b.lump >= 0 ? w.stuff[b.stuff].melting + w.frozen.chill(b.lump) : b.temperature, volume = air.cell * air.cell * air.cell, share = dry / b.skinArea;
+    real gains = 0, boils = 0, drips = 0;
+    for (int k = 0; k < places; k++) {
+      Vec3 n, x;
+      if (own_) { if (own_->area[k] <= 0) continue; n = turned * own_->out[k]; x = b.x + turned * own_->skin[k]; }
+      else { n[k / 2] = k & 1 ? real(1) : real(-1); x = b.x + n * b.radius; }
+      const real part = own_ ? own_->area[k] * share : dry / 6, skin = own_ ? w.inner.at(w, i, x) : even;
+      real film = own_ ? own_->film[k] : b.dew / 6;
+      if (skin > 373) {
+        const real gone = b.fixed ? film : min(film, (skin - 373) * mass * c * (own_ ? own_->area[k] / b.skinArea : real(1) / 6) / Air::latent);
+        boils += gone;
+        if (own_) { own_->film[k] -= gone; if (!b.fixed) w.inner.heat(w, i, x, -gone * Air::latent); }
+        continue;
+      }
       real gas = air.around, vapour = air.damp;
       int e = -1;
       if (air.awake) {
-        Vec3 x = b.x;
-        x[k / 2] += (k & 1 ? 1 : -1) * (b.radius + air.cell);
-        if (x[k / 2] < 0 || x[k / 2] > w.size[k / 2]) continue;
+        x += n * air.cell;
+        bool in = true;
+        for (int a = 0; a < 3; a++) in &= x[a] >= 0 && x[a] <= w.size[a];
+        if (!in) continue;
         e = air.cellOf(x);
         if (air.blocked(e)) continue;
         gas = air.q[e][Air::Heat]; vapour = air.q[e][Air::Vapour];
@@ -160,10 +191,24 @@ class Dew {
       const real passes = real(1.4) * exp(log(abs(skin - gas) + 1) / 3) / (Air::dense / gas * Air::heatCapacity);
       real got = (vapour - Air::holds(clamp(skin, 200, 373))) * passes * part * h;  // kg in the time of air
       if (e >= 0) got = min(got, vapour * volume * real(0.3));
-      got = max(got, -b.dew / (6 * pace));
+      got = max(got, -film / pace);
       if (e >= 0) air.q[e][Air::Vapour] -= got / volume;
       gains += got * pace;
+      if (own_) {
+        film = max(film + got * pace, 0);
+        const real over = film - (skin < 272 ? frosts : bears) * own_->area[k];
+        if (over > 0) drips += over, film -= over;
+        own_->film[k] = film;
+        if (!b.fixed) w.inner.heat(w, i, x - n * air.cell * real(air.awake), got * pace * Air::latent);
+      }
     }
+    if (boils > 0) {
+      b.dew = max(b.dew - boils, 0);
+      if (!b.fixed) b.temperature -= boils * Air::latent / (mass * c);
+      if (water.n[0]) water.puffed(b.x, boils); else strayed += boils;
+    }
+    if (drips > 0) { owed += drips; b.dew -= drips; last = b.x - Vec3{0, b.ball ? b.radius : real(0.02), 0}; chill = max(even, 274); }
+    const real skin = even;
     if (gains == 0 && b.dew <= 0) return;
     b.dew = max(b.dew + gains, 0);
     // Pores draw the film in, the slower the fuller they are: about 0.4 kg/m2 in the first hour across the grain.

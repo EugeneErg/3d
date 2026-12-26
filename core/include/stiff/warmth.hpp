@@ -17,6 +17,7 @@ class Warmth {
       Body& b = w.body[i];
       if (b.alive && b.watts > 0 && b.lump < 0 && b.temperature < b.upTo) b.temperature = min(b.temperature + b.watts * dt * pace / (w.volumeOf(i) * w.stuff[b.stuff].density * w.stuff[b.stuff].heatCapacity), b.upTo);
     }
+    w.inner.step(w, dt * pace);
     wait += dt;
     if (wait < real(0.2) || pace <= 0) return;
     const real h = wait * pace;

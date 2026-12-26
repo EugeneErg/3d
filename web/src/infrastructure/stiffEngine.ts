@@ -30,6 +30,9 @@ interface Core {
   addSoft(stuff: number, ...rest: number[]): number;
   isStill(): number;
   drawDune(): number;
+  warmCells(): number;
+  warmBoxes(): number;
+  drawWarmth(): number;
   solids(): number;
   drawSolids(): number;
   duneCorners(): number;
@@ -93,6 +96,8 @@ export interface Shapes {
   readonly ice?: Skin & { readonly blocks: readonly Block[] };
   /** Pieces and balls as planes for rays, `solidSize` numbers each. */
   readonly solids?: Float32Array;
+  /** Bodies of uneven warmth: a block of 8 x 8 x 8 cells for each (temperature, water on the skin), and where the block is. */
+  readonly warmth?: { readonly cells: Float32Array; readonly boxes: Float32Array };
   /** What air carries, lit by the sun (a direction) or by a lamp (a place); null when there is nothing to see. */
   readonly air?: (light: Vector, point: boolean) => Gas | null;
   /** Droplets on the glass walls. */
@@ -271,10 +276,11 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   }
 
   shapes(): Shapes {
-    const { core } = this, view = (at: number, length: number) => new Float32Array(core.memory.buffer, at, length), dropSize = core.dropFields();
+    const { core } = this, view = (at: number, length: number) => new Float32Array(core.memory.buffer, at, length), dropSize = core.dropFields(), uneven = core.drawWarmth();
     return {
       corners: view(core.corners(), core.drawCorners() * cornerSize),
       balls: view(core.balls(), core.drawBalls() * ballSize),
+      ...(uneven ? { warmth: { cells: view(core.warmCells(), uneven * 1024), boxes: view(core.warmBoxes(), uneven * 8) } } : {}),
       drops: view(core.drops(), core.dropCount() * dropSize),
       dropSize,
       ...(this.watery ? { water: this.surface() } : {}),

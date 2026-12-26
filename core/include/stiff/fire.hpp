@@ -216,7 +216,7 @@ class Fire {
     if (b.ball) {
       if (b.radius < real(0.01) || lamps == 0) return false;
       real sum = 0;
-      for (int k = 0; k < 6; k++) { Vec3 n; n[k / 2] = k & 1 ? real(1) : real(-1); sum += falls(air, b.x + n * b.radius, n, b.temperature, open); }
+      for (int k = 0; k < 6; k++) { Vec3 n; n[k / 2] = k & 1 ? real(1) : real(-1); const Vec3 x = b.x + n * b.radius; const real got = max(falls(air, x, n, w.inner.at(w, i, x), open), 0); sum += got; w.inner.heat(w, i, x, got * real(2.0944) * b.radius * b.radius * solid); }
       b.temperature += max(sum, 0) / 6 * 3 / b.radius * solid / (s.density * s.heatCapacity);
       return false;
     }
@@ -241,7 +241,10 @@ class Fire {
         if (a.neighbour >= 0) continue;
         real area;
         const Vec3 c = w.piece[p].shape.middle(a, area);
-        joules += max(falls(air, b.x + r * c, r * a.normal, b.temperature, open), 0) * area * solid;
+        const Vec3 x = b.x + r * c;
+        const real got = max(falls(air, x, r * a.normal, w.inner.at(w, i, x), open), 0) * area * solid;
+        joules += got;
+        w.inner.heat(w, i, x, got);
       }
       b.temperature += joules / (s.density * w.volumeOf(i) * s.heatCapacity);
       return false;
