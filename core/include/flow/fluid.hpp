@@ -6,6 +6,7 @@
 #include "viscosity.hpp"
 #include "heat.hpp"
 #include "boil.hpp"
+#include "glow.hpp"
 #include "touch.hpp"
 
 namespace flow {
@@ -22,6 +23,7 @@ class Fluid {
   Heat heat;
   Gas gas;
   Boil boil;
+  Glow glow;
   Rigid rigid;
   Cover cover;
   Touch touch;
@@ -167,13 +169,14 @@ class Fluid {
     fields.scatter(grid, matter);
     touch.go(rigid, dt, length(gravity));
     rigid.place(matter);
+    if (steps && heat.touch > 0) glow.pass(grid, fields, matter, heat, &gas, dt * pace, dt);
     heat.flow(grid, fields, matter, dt * pace, &gas, length(gravity), tension.air);
     if (gas.on) {
       gas.shut(grid, cover);
-      boil.change(grid, fields, matter, gas, heat, heat.touch, dt * pace);
+      boil.change(grid, fields, matter, gas, heat, max(length(gravity), real(0.01)), dt * pace);
       const real g_ = length(gravity);
       gas.carry(grid, fields, cover, matter, pressure.wet, g_ > 0 ? gravity * (-1 / g_) : Vec3{}, bubble(g_), dt);
-      gas.fire(grid, matter, dt);
+      gas.fire(grid, matter, length(gravity), dt);
       if (torch.on) gas.warm(grid, torch.at, real(0.03), torch.watts * dt);
       gas.cloud(grid, matter);
     }

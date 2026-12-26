@@ -45,6 +45,8 @@ export interface Stuff {
   readonly heatCapacity: number;
   /** W/(m K). */
   readonly conductivity: number;
+  /** What share of the heat rays of a black body it sends out, and takes in: 0.9 of most matter if not said, less of metals. */
+  readonly gives?: number;
   /** Poisson's ratio: how much it thins when stretched. Only for matter that bends visibly. */
   readonly poisson?: number;
   /** Fracture toughness, Pa m^(1/2): what a crack has to overcome to go on. */
@@ -94,17 +96,17 @@ export const glass: Stuff = {
 export const mirror: Stuff = { ...glass, name: "Зеркало", look: "mirror" };
 export const steel: Stuff = {
   name: "Сталь", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11,
-  friction: 0.4, rolling: 0.012, bounce: 0.35, heatCapacity: 460, conductivity: 50,
+  friction: 0.4, rolling: 0.012, bounce: 0.35, heatCapacity: 460, conductivity: 50, gives: 0.8,
 };
 /** Soft iron after Zerilli and Armstrong (1987), without any lowering of strength. */
 export const iron: Stuff = {
   name: "Железо", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11, tensile: 6.5e8,
   yield: { cold: 65e6, thermal: 1033e6, cooling: 0.00698, hurry: 0.0595 },
-  friction: 0.4, bounce: 0.2, heatCapacity: 460, conductivity: 75, melting: 1811, meltingHeat: 2.47e5, liquid: { density: 7000, heat: 820, boils: 3134, steams: 6.1e6, swells: 1.3e-4, runs: 8e-7, pulls: 1.8, molar: 0.0558 },
+  friction: 0.4, bounce: 0.2, heatCapacity: 460, conductivity: 75, gives: 0.7, melting: 1811, meltingHeat: 2.47e5, liquid: { density: 7000, heat: 820, boils: 3134, steams: 6.1e6, swells: 1.3e-4, runs: 8e-7, pulls: 1.8, molar: 0.0558 },
 };
 export const lead: Stuff = {
   name: "Свинец", look: "metal", color: [0.36, 0.38, 0.42], density: 11340, young: 1.6e10, tensile: 1.5e7,
-  friction: 0.5, rolling: 0.02, bounce: 0.05, heatCapacity: 128, conductivity: 35, melting: 600.6, meltingHeat: 2.3e4,
+  friction: 0.5, rolling: 0.02, bounce: 0.05, heatCapacity: 128, conductivity: 35, gives: 0.6, melting: 600.6, meltingHeat: 2.3e4,
   liquid: { density: 10660, heat: 147, boils: 2022, steams: 8.6e5, swells: 1.2e-4, runs: 2.5e-7, pulls: 0.45, molar: 0.207 },
 };
 /** Wax of a lava lamp: made as heavy as water, it swells with heat three times as much as water does. */

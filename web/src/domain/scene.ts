@@ -151,13 +151,13 @@ export const scenes = {
     tools: [{ title: "Железо 1100°", ball: { stuff: iron, radius: 0.025, speed: 2, temperature: 1373 } }, iceBall_, rain],
   },
   distil: {
-    kind: "flow", title: "Перегонка (новое)", planets: [earth], heatPace: 10, vessel: [0.3, 0.35, 0.2], cell: 0.0125, ball: { radius: 0.025, speed: 2 },
-    hint: "Новое ядро. На плите 110° масло, на нём спирт. Спирт кипит при 78° и уходит паром, масло остаётся. Поднесите горелку: пар загорится. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    kind: "flow", title: "Перегонка (новое)", planets: [earth], heatPace: 1, vessel: [0.3, 0.35, 0.2], cell: 0.0125, ball: { radius: 0.025, speed: 2 },
+    hint: "Новое ядро. На плите 110° горячее масло, на нём спирт. Спирт кипит при 78° и уходит паром, масло остаётся. Поднесите горелку: пар загорится. Время и тепло как в жизни.",
     bodies: [
       { stuff: rigidSteel, shape: { kind: "box", half: [0.15, 0.0125, 0.1] }, centre: [0.15, 0.0125, 0.1], fixed: true, temperature: 385, heater: { watts: 1500, upTo: 385 } },
       { stuff: rigidSteel, shape: { kind: "ball", radius: 0.035 }, centre: [0.15, 0.22, 0.1], fixed: true, temperature: 235 },
     ],
-    pools: [{ stuff: oil, centre: [0.15, 0.04, 0.1], half: [0.15, 0.015, 0.1], temperature: 350 }, { stuff: spirit, centre: [0.15, 0.07, 0.1], half: [0.15, 0.015, 0.1], temperature: 345 }],
+    pools: [{ stuff: oil, centre: [0.15, 0.04, 0.1], half: [0.15, 0.015, 0.1], temperature: 366 }, { stuff: spirit, centre: [0.15, 0.07, 0.1], half: [0.15, 0.015, 0.1], temperature: 350 }],
     tools: [torch, { title: "Лить спирт", jet: { stuff: spirit, temperature: 293, radius: 0.012, speed: 1.2 } }, rain],
   },
   rime: {

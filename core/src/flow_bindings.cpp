@@ -25,7 +25,7 @@ EXPORT float* substance() { return numbers; }  // fill in, then call `know`
 EXPORT int know(int clear) {
   const float* q = numbers;
   Substance s;
-  s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10]; s.friction = q[11]; s.bounce = q[12]; s.boils = q[13]; s.steams = q[14]; s.molar = q[15]; s.burns = q[16]; s.fires = q[17]; s.soots = q[18];
+  s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10]; s.friction = q[11]; s.bounce = q[12]; s.boils = q[13]; s.steams = q[14]; s.molar = q[15]; s.burns = q[16]; s.fires = q[17]; s.soots = q[18]; s.gives = q[19];
   const int k = fluid.know(s);
   clear_[k] = clear != 0;
   return k;
@@ -40,7 +40,7 @@ EXPORT void torch(int on, float x, float y, float z) { fluid.torch.on = on != 0;
 EXPORT int drawGas(float x, float y, float z, int lamp) { if (!fluid.gas.on || !fluid.gas.started) return 0; sight.draw(fluid.grid, fluid.gas, fluid.matter.substances, {x, y, z}, lamp != 0); return sight.any ? sight.number : 0; }
 EXPORT const unsigned char* gasPicture() { return sight.picture; }
 EXPORT int gasCells(int a) { return fluid.grid.n[a]; }
-EXPORT const float* fireLight() { light_[0] = fluid.gas.heart.x; light_[1] = fluid.gas.heart.y; light_[2] = fluid.gas.heart.z; light_[3] = fluid.gas.on ? fluid.gas.shines : 0; return light_; }
+EXPORT const float* fireLight() { light_[0] = fluid.glow.heart.x; light_[1] = fluid.glow.heart.y; light_[2] = fluid.glow.heart.z; light_[3] = fluid.gas.on ? fluid.glow.shines : 0; return light_; }
 EXPORT float vapour() { double s = 0; if (fluid.gas.on) for (int k = 0; k < fluid.matter.substances; k++) for (int e = 0; e < fluid.grid.all; e++) s += fluid.gas.kg[k][e] + fluid.gas.mist[k][e]; return float(s); }
 EXPORT void setGravity(float x, float y, float z) { fluid.gravity = {x, y, z}; }
 EXPORT void fill(float x0, float y0, float z0, float x1, float y1, float z1, int what, float warmth) { fluid.fill({x0, y0, z0}, {x1, y1, z1}, what, warmth); }

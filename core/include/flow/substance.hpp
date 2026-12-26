@@ -43,6 +43,10 @@ struct Substance {
     return 1 / (f / solid + (1 - f) / l);
   }
   // Crystals in a melt hinder it more and more, and when they touch each other it is a liquid no longer (Krieger and Dougherty 1959).
+  // Its vapour as a gas of molecules as great as those of the liquid (Chapman and Enskog; Bird, Stewart and Lightfoot): Pa s, W/(m K).
+  real vapourThick(real t) const { const real cm3 = molar / liquid * 1e6f, d = real(1.166) * exp(log(cm3) / 3); return real(2.67e-6) * sqrt(molar * 1000 * t) / (d * d * real(1.5)); }
+  real vapourLeads(real t) const { return vapourThick(t) * (1900 + real(1.25) * real(8.314) / molar); }
+  real gives = 0.9f;                      // of the solid and of the liquid: how much it glows against a black body
   static constexpr real packed = 0.6f;
   bool rigid(real heat) const { return solidShare(heat) >= packed; }
   real thickness(real heat) const {

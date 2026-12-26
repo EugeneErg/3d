@@ -153,7 +153,7 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
   private idOf(s: Substance): number {
     const had = this.known.indexOf(s);
     if (had >= 0) return had;
-    new Float32Array(this.core.memory.buffer, this.core.substance(), 19).set([s.liquid, s.solid, s.swells, s.viscosity, s.tension, s.heatLiquid, s.heatSolid, s.leads, s.sets, s.melts, s.latent, s.friction, s.bounce, s.boils, s.steams, s.molar, s.burns, s.fires, s.soots]);
+    new Float32Array(this.core.memory.buffer, this.core.substance(), 20).set([s.liquid, s.solid, s.swells, s.viscosity, s.tension, s.heatLiquid, s.heatSolid, s.leads, s.sets, s.melts, s.latent, s.friction, s.bounce, s.boils, s.steams, s.molar, s.burns, s.fires, s.soots, s.gives]);
     this.known.push(s);
     return this.core.know(Number(s.clear ?? false));
   }

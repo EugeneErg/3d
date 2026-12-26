@@ -243,3 +243,69 @@ TEST(flow_stokes, "flow: a heavy ball sinks in a thick liquid as Stokes and Habe
   const double free = mass / 1300 * 300 * 9.81 / (6 * 3.14159 * mu * R);
   test::near("speed, m/s", (from - t.f->rigid.piece[0].now.y) / 0.6, free * 0.505, 0.2);
 }
+
+TEST(flow_glow, "flow: a hot block cools by its glow as Stefan and Boltzmann say") {
+  Tank t({0.3f, 0.8f, 0.3f}, 0.0125f);  // high over the floor, which gives back what it gets
+  t.f->gravity = {};
+  t.f->heat.touch = 1e-4f;
+  Substance s = hard(7800); s.heatSolid = 460; s.leads = 5000; s.gives = 0.8f;
+  t.f->box({0.1f, 0.6f, 0.1f}, {0.2f, 0.7f, 0.2f}, t.f->know(s), 1200);
+  auto warm = [&] { double a = 0; for (int i = 0; i < t.f->matter.count; i++) a += t.f->matter.warmth(t.f->matter.parcel[i]); return a / t.f->matter.count; };
+  t.f->pace = 10;
+  t.f->run(20);
+  // m c dT/dt = - e s A (T^4 - T0^4); the room gives and takes nine tenths
+  double T = 1200;
+  for (int k = 0; k < 20000; k++) T -= 0.01 * 0.8 * 0.9 * 5.67e-8 * 0.06 * (std::pow(T, 4) - std::pow(293, 4)) / (7.8 * 460);
+  test::near("K after 200 s", warm(), T, 0.02);
+}
+
+TEST(flow_boil, "flow: water on a hot plate boils off as much as the heat that comes, and no kilogram and no joule is lost") {
+  Tank t({0.2f, 0.25f, 0.2f}, 0.0125f);
+  t.f->heat.touch = 10; t.f->heat.glass = 1e6f;  // glass that lets no heat out
+  t.f->tension.air = 0.02f;
+  Substance p = hard(7800); p.heatLiquid = p.heatSolid = 460; p.leads = 50; p.gives = 0;
+  Substance s = water(); s.boils = 373.15f; s.tension = 0.04f; s.viscosity = 2.8e-4f; s.gives = 0;
+  const int w = t.f->know(s), k = t.f->know(p);
+  t.f->tension.wets = w; t.f->gas.on = true; t.f->gas.humid = w;
+  t.f->box({0, 0, 0}, {0.2f, 0.025f, 0.2f}, k, 383, {}, true);
+  t.f->wire(0, 2000, 500);
+  t.f->fill({0, 0.025f, 0}, {0.2f, 0.1f, 0.2f}, w, 373);
+  auto look = [&](double& water, double& heat) {
+    water = heat = 0;
+    for (int i = 0; i < t.f->matter.count; i++) { const Parcel& q = t.f->matter.parcel[i]; heat += double(q.mass) * q.heat; if (q.what == w) water += q.mass; }
+  };
+  t.f->run(2);
+  double m0, e0, m1, e1;
+  look(m0, e0);
+  double air = t.f->gas.gone[w];
+  auto over = [&] { double v = 0; for (int e = 0; e < t.f->grid.all; e++) v += t.f->gas.kg[w][e] + t.f->gas.mist[w][e] + t.f->boil.dew[w][e]; return v; };
+  const double v0 = over(), given = t.f->heat.given;
+  t.f->run(6);
+  look(m1, e1);
+  const double off = m0 - m1, each = s.heatAt(373.15f);
+  test::near("water gone against vapour come, kg", over() - v0 + t.f->gas.gone[w] - air, off, 0.02);
+  test::near("heater, J, against latent and what stayed", off * (s.steams + each) + e1 - e0, t.f->heat.given - given, 0.06);
+}
+
+TEST(flow_air, "flow: warm air goes up as fast as a plume does, and heat is neither made nor lost on its way") {
+  Tank t({0.4f, 0.5f, 0.4f}, 0.0125f);
+  t.f->gas.on = true; t.f->heat.touch = 0;
+  t.f->know(water());
+  t.f->step(0.01f);
+  auto& g = t.f->gas;
+  auto all = [&] { double j = 0; for (int e = 0; e < t.f->grid.all; e++) j += g.joule[e]; return j; };
+  const double before = all() + g.lost;
+  t.f->torch.on = true; t.f->torch.at = {0.2f, 0.05f, 0.2f}; t.f->torch.watts = 100;
+  t.f->run(3);
+  test::near("heat in the air and over the brim, J", all() + g.lost - before, 300, 0.02);
+  // on the axis w = 4.7 B^(1/3) z^(-1/3), B = g Q / (rho cp T) (Rouse, Yih and Humphreys 1952)
+  const double B = 9.81 * 100 / (1.2 * 1005 * 293), theory = 4.7 * std::cbrt(B / 0.25);
+  // the plume sways, so its axis is where it is on the mean
+  static double sum[32][32]; for (auto& r : sum) for (double& x : r) x = 0;
+  int n = 0;
+  for (; n < 150; n++) { t.f->run(0.03f); for (int i = 0; i < 32; i++) for (int k = 0; k < 32; k++) sum[i][k] += g.speed[1][t.f->grid.at(i, 24, k)]; }
+  double up = 0;
+  for (auto& r : sum) for (double x : r) up = std::max(up, x / n);
+  // known to be a third too fast: whirls smaller than a cell do not mix air in (docs/physics-gaps.md)
+  test::near("speed on the axis 25 cm over the fire, m/s", up, theory, 0.4);
+}

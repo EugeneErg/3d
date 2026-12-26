@@ -223,18 +223,19 @@ in vec3 P,N,R;flat in float L,K;void main(){if(hidden(P))discard;}`;
 /** Mist, smoke and flame: the ray goes through the block of air and gathers what is on its way. */
 export const gasFragment = `precision highp sampler3D;${camera}${light}
 in vec2 at;uniform sampler3D gas;uniform sampler2D depthMap;uniform vec3 block;out vec4 color;
-vec3 hot(float t){if(t<700.)return vec3(0);vec3 c=vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t))*(lamp>.5?200.:2.);return pow(c*1.3/(1.+c.r),vec3(.4545));}
+vec3 hot(float t){if(t<700.)return vec3(0);return vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t))*(lamp>.5?200.:2.);}
 void main(){vec3 ray=right*at.x*spread.x+up*at.y*spread.y+forward;float long_=length(ray);ray/=long_;
 vec3 a=(vec3(0)-eye)/ray,b=(block-eye)/ray,lo=min(a,b),hi=max(a,b);float from=max(max(lo.x,max(lo.y,lo.z)),0.),to=min(hi.x,min(hi.y,hi.z));
 to=min(to,distanceOf(texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).x)*long_);if(to<=from)discard;
-const int N=40;float d=(to-from)/float(N),t=from+d*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 sum=vec3(0);float free=1.;
+const int N=40;float d=(to-from)/float(N),t=from+d*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 sum=vec3(0),fire=vec3(0);float free=1.;
 vec3 sunny=lamp>.5?vec3(1.,.86,.66):vec3(1.,.97,.90),airy=lamp>.5?vec3(.085,.075,.062)*1.6:vec3(.50,.56,.64);
 float ahead=lamp>.5?.0:pow(max(dot(ray,sun),0.),6.);  // droplets throw light mostly forward
 for(int i=0;i<N;i++){vec3 p=eye+ray*t;t+=d;vec4 g=texture(gas,p/block);if(g.x+g.y<.004)continue;
 float mist=-log(1.-min(g.x,.996))/.05,soot=-log(1.-min(g.y,.996))/.05,stop=1.-exp(-(mist+soot)*d),white=mist/(mist+soot+1e-5);
-float light_=g.w*(lamp>.5?power_(p)*.6:.62+.5*ahead);if(lamp>.5)light_/=1.+light_;vec3 c=mix(vec3(.10),vec3(1.),white)*(sunny*light_+airy*(.55+.45*g.w))+hot(300.+g.z*2200.)*(1.-white)*1.3;
-sum+=free*stop*c;free*=1.-stop;if(free<.01)break;}
-color=vec4(sum,1.-free);}`;
+float light_=g.w*(lamp>.5?power_(p)*.6:.62+.5*ahead);if(lamp>.5)light_/=1.+light_;vec3 c=mix(vec3(.10),vec3(1.),white)*(sunny*light_+airy*(.55+.45*g.w));
+sum+=free*stop*c;fire+=free*stop*(1.-white)*hot(300.+g.z*2200.);free*=1.-stop;if(free<.01)break;}
+// light adds up along the ray; only then is it brought to what the eye bears
+fire=pow(fire*1.3/(1.+fire.r),vec3(.4545));float most=clamp(max(fire.r,1.-free),0.,1.);color=vec4(sum+fire,most);}`;
 /**
  * Droplets settled on the glass. While they are finer than a tenth of a millimetre they only turn light aside, and glass looks
  * white; when they have grown together each can be seen, and glass between them is clear again.

@@ -1,6 +1,6 @@
 // Two solids cannot be in one place, and rub where they touch. The skin of a piece is where the mean of matter over a cell falls to a
 // half; how far a place is from it follows from that mean. A contact stops what would go in, gives back its share of a blow, and holds
-// along the skin up to friction times the pressure (Coulomb). Solved for all contacts together, one after another, in short parts of a step
+// along the skin up to friction times the pressure (Coulomb); until it slips it holds the place, not only the speed (Cundall and Strack 1979). Solved for all contacts together, one after another, in short parts of a step
 // (Macklin et al. 2019).
 #pragma once
 #include "rigid.hpp"
@@ -10,7 +10,7 @@ namespace flow {
 class Touch {
  public:
   static constexpr int most = 40000, few = 8, parts = 4;
-  struct Contact { int a, b; Vec3 x, ra, rb, n; real gap, friction, bounce, was = 0, press = 0; Vec3 rub; real ease[3]; Vec3 t[2]; int next; bool hit = false; real bore = 0; Vec3 held; } contact[most];
+  struct Contact { int a, b; Vec3 x, ra, rb, n; real gap, friction, bounce, was = 0, press = 0; Vec3 rub; real ease[3]; Vec3 t[2]; int next; bool hit = false; real bore = 0; Vec3 held, slid, pulls; } contact[most];
   int contacts = 0;
 
   // Finds where pieces touch or may touch within a step.
@@ -105,18 +105,19 @@ class Touch {
   void brace(Rigid& r, real dt) {
     for (int c = 0; c < contacts; c++) contact[c].was = speed(r, contact[c]), contact[c].hit = false;
     recall(r, dt);
-    for (int k = 0; k < 24; k++) for (int c = 0; c < contacts; c++) solve(r, contact[c], max(contact[c].gap, 0) / dt); 
+    for (int c = 0; c < contacts; c++) contact[c].pulls = contact[c].slid * (real(0.2) / dt);
+    settle([&](Contact& c) { return solve(r, c, max(c.gap, 0) / dt); });
     for (int c = 0; c < contacts; c++) contact[c].hit = contact[c].press > 0, contact[c].bore = contact[c].press, contact[c].held = contact[c].rub;
   }
   // Pieces go on through the step.
   void go(Rigid& r, real dt, real weight) {
-    for (int c = 0; c < contacts; c++) contact[c].press = 0, contact[c].rub = {};
+    for (int c = 0; c < contacts; c++) contact[c].press = 0, contact[c].rub = {}, contact[c].pulls = {};
     const real h_ = dt / parts;
     for (int k = 0; k < parts; k++) {
-      for (int again = 0; again < 6; again++) for (int c = 0; c < contacts; c++) { Contact& q = contact[c]; solve(r, q, q.gap > 0 ? q.gap / h_ : max(q.gap * real(0.2) / h_, -real(0.4))); }
+      settle([&](Contact& q) { return solve(r, q, q.gap > 0 ? q.gap / h_ : max(q.gap * real(0.2) / h_, -real(0.4))); });
       for (int p = 0; p < r.pieces; p++) { Piece& q = r.piece[p]; if (q.used && !q.fixed) q.now += q.v * h_, q.turn.turn(q.w * h_); }
-      for (int c = 0; c < contacts; c++) contact[c].gap += speed(r, contact[c]) * h_;
-      for (int c = 0; c < contacts; c++) solve(r, contact[c], max(contact[c].gap, 0) / h_);
+      for (int c = 0; c < contacts; c++) { Contact& q = contact[c]; const Vec3 s = slip(r, q); const real n = dot(s, q.n); q.gap += n * h_; q.slid += (s - q.n * n) * h_; }
+      settle([&](Contact& c) { return solve(r, c, max(c.gap, 0) / h_); });
     }
     // the share of a blow that comes back; matter at rest under its own weight strikes nothing
     for (int c = 0; c < contacts; c++) if ((contact[c].hit || contact[c].press > 0) && contact[c].was < -2 * weight * dt) solve(r, contact[c], contact[c].bounce * contact[c].was);
@@ -128,7 +129,8 @@ class Touch {
       if (q.bore <= 0) continue;
       const unsigned key = keyOf(q.a, q.b);
       const Vec3 rub = q.t[0] * q.held.x + q.t[1] * q.held.y;
-      old[olds] = {q.a, q.b, q.x, rub, q.bore, dt, old_[key]}; old_[key] = olds++;
+      const bool slips = length(q.held) > real(0.98) * q.friction * q.bore;
+      old[olds] = {q.a, q.b, q.x, rub, slips ? Vec3{} : q.slid, q.bore, dt, old_[key]}; old_[key] = olds++;
     }
   }
 
@@ -222,7 +224,7 @@ class Touch {
   }
   int list[pairs * few];
   Contact keep[pairs * few];
-  struct Old { int a, b; Vec3 x, rub; real press, dt; int next; } old[most];
+  struct Old { int a, b; Vec3 x, rub, slid; real press, dt; int next; } old[most];
   int olds = 0, old_[pairs];
   static unsigned keyOf(int a, int b) { const int lo = b < 0 ? a : a < b ? a : b, hi = b < 0 ? b : a < b ? b : a; return (unsigned(lo) * 73856093u ^ unsigned(hi + 7) * 19349663u) % pairs; }
   // Contacts of the last step hand on their load to the nearest of the new ones.
@@ -238,6 +240,7 @@ class Touch {
         const real k = dt / w.dt;
         q.press = w.press * k; q.rub = {dot(w.rub, q.t[0]) * k, dot(w.rub, q.t[1]) * k, 0};
         act(r, q, q.n * q.press + q.t[0] * q.rub.x + q.t[1] * q.rub.y);
+        q.slid = w.slid - q.n * dot(w.slid, q.n);
         w.press = 0;
         break;
       }
@@ -248,19 +251,32 @@ class Touch {
   static Vec3 slip(const Rigid& r, const Contact& c) { return r.piece[c.a].at(c.ra) - (c.b < 0 ? Vec3{} : r.piece[c.b].at(c.rb)); }
   static real speed(const Rigid& r, const Contact& c) { return dot(slip(r, c), c.n); }
   static void act(Rigid& r, const Contact& c, Vec3 j) { r.piece[c.a].push(c.ra, j); if (c.b >= 0) r.piece[c.b].push(c.rb, j * real(-1)); }
-  // `room`: how fast they may still come together.
-  static void solve(Rigid& r, Contact& c, real room) {
+  // One contact after another, there and back, until none is changed by more than a tenth of a millimetre a second.
+  template <class One>
+  void settle(One&& one) {
+    for (int k = 0; k < 200; k++) {
+      real worst = 0;
+      if (k & 1) for (int c = contacts - 1; c >= 0; c--) worst = max(worst, one(contact[c]));
+      else for (int c = 0; c < contacts; c++) worst = max(worst, one(contact[c]));
+      if (worst < real(1e-4)) return;
+    }
+  }
+  // `room`: how fast they may still come together. Says by how much the speeds there have changed.
+  static real solve(Rigid& r, Contact& c, real room) {
     const real had = c.press;
     c.press = max(had - (speed(r, c) + room) * c.ease[0], 0);
     act(r, c, c.n * (c.press - had));
-    if (c.press <= 0 && c.rub.x == 0 && c.rub.y == 0) return;
-    const Vec3 s = slip(r, c);
+    real moved = abs(c.press - had) / c.ease[0];
+    if (c.press <= 0 && c.rub.x == 0 && c.rub.y == 0) return moved;
+    const Vec3 s = slip(r, c) + c.pulls;
     Vec3 to = c.rub;
     for (int k = 0; k < 2; k++) to[k] -= dot(s, c.t[k]) * c.ease[k + 1];
     const real l = sqrt(to.x * to.x + to.y * to.y), can = c.friction * c.press;
     if (l > can) to = to * (can / max(l, real(1e-20)));
     act(r, c, c.t[0] * (to.x - c.rub.x) + c.t[1] * (to.y - c.rub.y));
+    moved = max(moved, max(abs(to.x - c.rub.x) / c.ease[1], abs(to.y - c.rub.y) / c.ease[2]));
     c.rub = to;
+    return moved;
   }
 };
 
