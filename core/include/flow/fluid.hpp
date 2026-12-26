@@ -33,8 +33,9 @@ class Fluid {
   // An electric heater inside a body, with a thermostat.
   struct Heater { real watts = 0, upTo = 0; } heater[8];
   int heaters = 0;
+  struct Torch { bool on = false; Vec3 at; real watts = 1500; } torch;  // a gas burner held at a place
 
-  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); gas.close(); boil.close(); heat = Heat{}; steps = 0; spout = Spout{}; heaters = 0; return grid.open(size, cell); }
+  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); gas.close(); boil.close(); heat = Heat{}; steps = 0; spout = Spout{}; torch = Torch{}; heaters = 0; return grid.open(size, cell); }
   int know(const Substance& s) { matter.substance[matter.substances] = s; return matter.substances++; }
   // Eight parcels to a cell.
   void fill(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v = {}) { fill(lo, hi, what, warmth, v, [](Vec3) { return true; }); }
@@ -114,14 +115,19 @@ class Fluid {
     }
   }
   real longest() const {
-    real fast = real(1e-6), sharp = 0, light = 1e30f;
+    real fast = real(1e-6), slow = 1e30f;
     for (int i = 0; i < matter.count; i++) if (!matter.parcel[i].flies) fast = max(fast, dot(matter.parcel[i].v, matter.parcel[i].v));  // one that flies takes small steps by itself
-    for (int k = 0; k < matter.substances; k++) sharp = max(sharp, matter.substance[k].tension + tension.air), light = min(light, matter.substance[k].liquid);
-    // no parcel passes more than a cell and a half; a ripple of tension as short as two cells passes no more than one of them
-    const real ripple = sharp > 0 ? sqrt(light * grid.h * grid.h * grid.h / (real(6.2832) * sharp)) : real(1);
+    // no parcel passes more than three cells; a ripple of tension as short as two cells passes no more than one of them: both sides of the
+    // border swing, w^2 = s k^3 / (rho1 + rho2)
+    for (int k = 0; k < matter.substances; k++) for (int j = -1; j < k; j++) {
+      const Substance& p = matter.substance[k];
+      const real s = p.tension + (j < 0 ? tension.air : matter.substance[j].tension);
+      if (p.tension > 0 && s > 0 && p.melts < 5000 && (j < 0 || matter.substance[j].tension > 0)) slow = min(slow, (p.liquid + (j < 0 ? real(0) : matter.substance[j].liquid)) / s);
+    }
+    const real ripple = sqrt(min(slow, real(1e8)) * grid.h * grid.h * grid.h / real(6.2832));
     // the shortest wave that cells show, two of them long, swings by no more than about a radian: w^2 = g pi / h
     const real swing = real(1.2) / sqrt(max(length(gravity), real(0.01)) * real(3.1416) / grid.h);
-    return min(min(swing, real(1.0 / 40)), min(real(1.5) * grid.h / sqrt(fast), ripple));
+    return min(min(swing, real(1.0 / 40)), min(3 * grid.h / sqrt(fast), ripple));
   }
 
   void step(real dt) {
@@ -143,11 +149,12 @@ class Fluid {
     tension.pull(grid, fields, matter, dt);
     shut();
     if (gas.on) {
-      if (!gas.started) gas.open(grid, matter);
+      if (!gas.started) gas.open(grid, fields, matter);
       pressure.look(grid, fields);
       gas.ready(grid, fields, matter, pressure.wet, dt);
       gas.flowOn(grid, dt);
       gas.drive(grid, gravity, dt);
+      gas.shut(grid, cover);
     }
     // Weight alone, not yet borne by pressure and by what lies below, would have the walls hold up water at rest.
     pressure.lean(grid, fields, cover, dt, tension.skin, &gas);
@@ -161,9 +168,12 @@ class Fluid {
     rigid.place(matter);
     heat.flow(grid, fields, matter, dt * pace, &gas);
     if (gas.on) {
+      gas.shut(grid, cover);
       boil.change(grid, fields, matter, gas, heat, heat.touch, dt * pace);
       const real g_ = length(gravity);
       gas.carry(grid, fields, cover, matter, pressure.wet, g_ > 0 ? gravity * (-1 / g_) : Vec3{}, bubble(g_), dt);
+      gas.fire(grid, matter, dt);
+      if (torch.on) gas.warm(grid, torch.at, real(0.03), torch.watts * dt);
       gas.cloud(grid, matter);
     }
     rigid.knit(grid, matter);
@@ -220,11 +230,13 @@ class Fluid {
       if (p.piece) continue;
       if (p.flies) {
         const int parts = 1 + int(length(p.v) * dt / (grid.h * real(0.6)));
-        for (int k = 0; k < parts; k++) p.x += p.v * (dt / parts), keepOut(p);
+        for (int k = 0; k < parts; k++) p.x = cover.way(grid, p.x, p.v * (dt / parts)), keepOut(p);
         continue;
       }
       if (!steps) { p.x += p.v * dt; continue; }
-      p.x += fields.flow(grid, p.x + p.v * (dt / 2)) * dt;
+      const int parts = 1 + int(length(p.v) * dt / grid.h);
+      const real h = dt / parts;
+      for (int k = 0; k < parts; k++) { p.x = cover.way(grid, p.x, fields.flow(grid, p.x + fields.flow(grid, p.x) * (h / 2)) * h); if (parts > 1) keepOut(p); }
     }
     walls();
   }
@@ -247,7 +259,7 @@ class Fluid {
       Vec3 out;
       int whose = 0;
       if (!touch.feel(grid, matter, rigid, p.x, deep, out, whose) || deep < -off) return;
-      p.x += out * (deep + off);
+      p.x = cover.way(grid, p.x, out * (deep + off));
       if (!p.flies) return;
       Piece& q = rigid.piece[whose];
       const Vec3 r = p.x - q.now;

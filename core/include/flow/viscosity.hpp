@@ -43,6 +43,7 @@ class Viscosity {
         edge[c][e] = cells && all ? dt * g.h * thick(fluid / cells, full / cells, firm / cells) * (wall ? 2 : 1) : real(0);  // a wall is half a cell away
       }
     }
+    list(g);
     for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) { x[a * N + e] = f.speed[a][e]; b_[a * N + e] = 0; ease[a * N + e] = 0; mass[a * N + e] = hold[a * N + e] = 0; }
     for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* q) {
       if (q[a] == 0 || q[a] == g.n[a] || f.mass[a][e] <= 0) { x[a * N + e] = 0; return; }
@@ -85,6 +86,21 @@ class Viscosity {
   const Cover* by = nullptr;
   Solver<Size> solver;
 
+  // Most of the vessel holds no liquid: only cells and rims of cells that drag are gone through.
+  struct Rim { int at; unsigned char axis, has; real weight; } rim[3 * Grid::most];
+  int middle[Grid::most], middles = 0, rims = 0;
+  void list(const Grid& g) {
+    middles = rims = 0;
+    g.cells([&](int e, const int*) { if (along[e] > 0) middle[middles++] = e; });
+    for (int a = 0; a < 3; a++) {
+      const int b = (a + 1) % 3, c = (a + 2) % 3;
+      int q[3];
+      for (q[2] = 0; q[2] < g.n[2] + (c != 2); q[2]++) for (q[1] = 0; q[1] < g.n[1] + (c != 1); q[1]++) for (q[0] = 0; q[0] < g.n[0] + (c != 0); q[0]++) {
+        const int e = g.at(q[0], q[1], q[2]);
+        if (edge[c][e] > 0) rim[rims++] = {e, (unsigned char)a, (unsigned char)((q[b] > 0) | (q[b] < g.n[b]) << 1 | (q[a] > 0) << 2 | (q[a] < g.n[a]) << 3), edge[c][e]};
+      }
+    }
+  }
   void apply(const Grid& g, const real* given, real* out) const {
     const int N = g.all, bodies = by->rigid->pieces;
     // the speed on every side: of the liquid, or of what has taken its place
@@ -99,26 +115,24 @@ class Viscosity {
     const real* v = field;
     real* y = drags2;
     for (int e = 0; e < 3 * N; e++) y[e] = 0;
-    g.cells([&](int e, const int*) {
+    for (int q = 0; q < middles; q++) {
+      const int e = middle[q];
       for (int a = 0; a < 3; a++) {
         const real *u = v + a * N, t = along[e] * (u[e + g.step[a]] - u[e]);
         y[a * N + e + g.step[a]] += t; y[a * N + e] -= t;
       }
-    });
-    for (int a = 0; a < 3; a++) {
-      const int b = (a + 1) % 3, c = (a + 2) % 3, A = g.step[a], B = g.step[b];
+    }
+    for (int q = 0; q < rims; q++) {
+      const Rim& r = rim[q];
+      const int a = r.axis, b = (a + 1) % 3, e = r.at, A = g.step[a], B = g.step[b];
       const real *u = v + a * N, *w = v + b * N;
       real *yu = y + a * N, *yw = y + b * N;
-      int q[3];
-      for (q[c] = 0; q[c] < g.n[c]; q[c]++) for (q[b] = 0; q[b] <= g.n[b]; q[b]++) for (q[a] = 0; q[a] <= g.n[a]; q[a]++) {
-        const int e = g.at(q[0], q[1], q[2]);
-        const bool u0 = q[b] > 0, u1 = q[b] < g.n[b], w0 = q[a] > 0, w1 = q[a] < g.n[a];  // beyond a wall there is no speed
-        const real t = edge[c][e] * ((u1 ? u[e] : 0) - (u0 ? u[e - B] : 0) + (w1 ? w[e] : 0) - (w0 ? w[e - A] : 0));
-        if (u1) yu[e] += t;
-        if (u0) yu[e - B] -= t;
-        if (w1) yw[e] += t;
-        if (w0) yw[e - A] -= t;
-      }
+      const bool u0 = r.has & 1, u1 = r.has & 2, w0 = r.has & 4, w1 = r.has & 8;  // beyond a wall there is no speed
+      const real t = r.weight * ((u1 ? u[e] : 0) - (u0 ? u[e - B] : 0) + (w1 ? w[e] : 0) - (w0 ? w[e - A] : 0));
+      if (u1) yu[e] += t;
+      if (u0) yu[e - B] -= t;
+      if (w1) yw[e] += t;
+      if (w0) yw[e - A] -= t;
     }
     for (int e = 0; e < 3 * N; e++) { if (led[e]) drags[e] += y[e], out[e] = 0; else out[e] = mass[e] > 0 ? out[e] + y[e] : real(0); if (by->share[e] > 0) drags[e] /= by->share[e]; }
     for (int q = 0; q < 6 * bodies; q++) out[3 * N + q] = 0;

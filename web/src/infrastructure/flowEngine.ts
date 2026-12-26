@@ -14,6 +14,13 @@ interface Core {
   open(x: number, y: number, z: number, cell: number, pace: number): number;
   setAir(tension: number, wets: number, room: number, touch: number): void;
   setPlate(x0: number, z0: number, x1: number, z1: number, warmth: number, on: number): void;
+  setGas(on: number, humid: number, damp: number): void;
+  torch(on: number, x: number, y: number, z: number): void;
+  drawGas(x: number, y: number, z: number, lamp: number): number;
+  gasPicture(): number;
+  gasCells(axis: number): number;
+  fireLight(): number;
+  vapour(): number;
   setGravity(x: number, y: number, z: number): void;
   fill(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, what: number, warmth: number): void;
   body(kind: number, x: number, y: number, z: number, a: number, b: number, c: number, what: number, warmth: number, vx: number, vy: number, vz: number, fixed: number, watts: number, upTo: number): number;
@@ -37,6 +44,8 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
   private readonly core: Core;
   private known: Substance[] = [];
   private drawn = 0;
+  private cell = 0.01;
+  private burner = false;
   private vessel: Vector = [1, 1, 1];
   private jet: Tool["jet"] | null = null;
   private picture: Shapes | null = null;
@@ -50,7 +59,7 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
 
   open(scene: FlowScene): void {
     const { core } = this;
-    this.known = []; this.jet = null; this.picture = null; this.vessel = scene.vessel;
+    this.known = []; this.jet = null; this.burner = false; this.picture = null; this.vessel = scene.vessel;
     if (!core.open(...scene.vessel, scene.cell, scene.heatPace)) throw new Error(`Сцена «${scene.title}» не помещается в сетку`);
     const [width, height, depth] = scene.vessel, middle: Vector = [width / 2, height / 2, depth / 2], pull = [0, 0, 0];
     for (const { centre, pull: strength } of scene.planets) {
@@ -61,6 +70,8 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
     for (const f of scene.fills ?? []) core.fill(...f.from, ...f.to, this.idOf(f.what), f.temperature);
     for (const { stuff, centre: c, half: h, temperature } of scene.pools ?? []) core.fill(c[0] - h[0], c[1] - h[1], c[2] - h[2], c[0] + h[0], c[1] + h[1], c[2] + h[2], this.idOf(substanceOf(stuff ?? ice)), temperature);
     core.setAir(airTension, this.idOf(water), 293, 10);  // clean glass is wetted by water
+    core.setGas(1, this.idOf(water), 0.5);
+    this.cell = scene.cell;
     const p = scene.plate;
     if (p) core.setPlate(...p.from, ...p.to, p.temperature, 1);
   }
@@ -74,10 +85,13 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
     if (tool?.bath !== undefined) { this.known.forEach((s, k) => { if (s.clear) this.core.bathe(k, tool.bath!); }); return; }
     if (tool?.freeze !== undefined) { this.known.forEach((s, k) => { if (s.clear) this.core.bathe(k, 273.15 + tool.freeze!); }); return; }
     this.jet = tool?.jet ?? null;
+    this.burner = tool?.torch ?? false;
+    this.core.torch(0, 0, 0, 0);
     this.core.spout(0, 0, 293, 0.01, 1);
   }
   /** The nozzle hangs a quarter of a metre over the touched place, or as high as the vessel lets it. */
   aim(at: Vector): void {
+    if (this.burner) this.core.torch(1, ...at);
     const j = this.jet;
     if (!j) return;
     const within = (v: number, a: number) => Math.min(this.vessel[a]! - j.radius, Math.max(j.radius, v));
@@ -92,6 +106,8 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
       const t = core.warmth(k), solid = core.solidShare(k), name = s === water ? (solid > 0.5 ? "лёд" : "вода") : s.look.name.toLowerCase();
       return t > 0 ? `${name} ${Math.round(t - 273.15)}°${solid > 0.004 && solid < 0.996 ? `, твёрдого ${Math.round(solid * 100)} %` : ""}` : "";
     });
+    const steam = core.vapour() * 1000;
+    if (steam > 1) parts.push(`пар ${steam.toFixed(1).replace(".", ",")} г`);
     return "новое ядро · " + parts.filter(Boolean).join(" · ");
   }
   pick(from: Vector, ray: Vector): Vector | null {
@@ -112,14 +128,24 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
       corners: new Float32Array(core.memory.buffer, core.corners(), corners * cornerSize),
       balls: new Float32Array(), drops: new Float32Array(), dropSize: ballSize,
       water: { corners: new Float32Array(core.memory.buffer, core.clears(), clear * 6), number: ++this.drawn, loose: new Float32Array() },
+      air: (light, lamp) => {
+        const number = core.drawGas(...light, Number(lamp)), size = [core.gasCells(0), core.gasCells(1), core.gasCells(2)] as const;
+        return number ? { cells: new Uint8Array(core.memory.buffer, core.gasPicture(), size[0] * size[1] * size[2] * 4), size, cell: this.cell, number } : null;
+      },
+      fire: this.light(),
     };
+  }
+  /** Where the fire is and how brightly it is seen: the eye gets used to a strong light. */
+  private light(): [number, number, number, number] {
+    const [x, y, z, watts] = new Float32Array(this.core.memory.buffer, this.core.fireLight(), 4) as unknown as [number, number, number, number];
+    return [x, y, z, watts / (1 + watts / 3000)];
   }
   stuffs(): readonly Stuff[] { return this.known.length ? this.known.map((s) => s.look) : nothing; }
 
   private idOf(s: Substance): number {
     const had = this.known.indexOf(s);
     if (had >= 0) return had;
-    new Float32Array(this.core.memory.buffer, this.core.substance(), 13).set([s.liquid, s.solid, s.swells, s.viscosity, s.tension, s.heatLiquid, s.heatSolid, s.leads, s.sets, s.melts, s.latent, s.friction, s.bounce]);
+    new Float32Array(this.core.memory.buffer, this.core.substance(), 19).set([s.liquid, s.solid, s.swells, s.viscosity, s.tension, s.heatLiquid, s.heatSolid, s.leads, s.sets, s.melts, s.latent, s.friction, s.bounce, s.boils, s.steams, s.molar, s.burns, s.fires, s.soots]);
     this.known.push(s);
     return this.core.know(Number(s.clear ?? false));
   }

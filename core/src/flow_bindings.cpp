@@ -2,6 +2,7 @@
 #define FLOW_PARCELS 80000
 #include "flow/fluid.hpp"
 #include "flow/look.hpp"
+#include "flow/sight.hpp"
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
 using namespace flow;
@@ -9,6 +10,8 @@ using namespace flow;
 static Fluid fluid;
 static Surface surface;
 static Look look;
+static Sight sight;
+static float light_[4];
 static float numbers[32];
 struct Corner { Vec3 at, normal, rest; float look, heat; };
 struct Skin { Vec3 at, normal; };
@@ -21,7 +24,7 @@ EXPORT float* substance() { return numbers; }  // fill in, then call `know`
 EXPORT int know(int clear) {
   const float* q = numbers;
   Substance s;
-  s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10]; s.friction = q[11]; s.bounce = q[12]; s.boils = q[13]; s.steams = q[14]; s.molar = q[15];
+  s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10]; s.friction = q[11]; s.bounce = q[12]; s.boils = q[13]; s.steams = q[14]; s.molar = q[15]; s.burns = q[16]; s.fires = q[17]; s.soots = q[18];
   const int k = fluid.know(s);
   clear_[k] = clear != 0;
   return k;
@@ -29,6 +32,14 @@ EXPORT int know(int clear) {
 EXPORT int open(float x, float y, float z, float cell, float pace) { look.close(); const bool fits = fluid.open({x, y, z}, cell); fluid.pace = pace; return fits; }
 EXPORT void setAir(float tension, int wets, float room, float touch) { fluid.tension.air = tension; fluid.tension.wets = wets; fluid.heat.room = room; fluid.heat.touch = touch; }
 EXPORT void setPlate(float x0, float z0, float x1, float z1, float warmth, int on) { fluid.heat.plate = {{x0, -1, z0}, {x1, 1, z1}, warmth, on != 0}; }
+// Air and vapours; `humid`: the substance the room is damp with, or -1.
+EXPORT void setGas(int on, int humid, float damp) { fluid.gas.on = on != 0; fluid.gas.humid = humid; fluid.gas.damp = damp; fluid.gas.room = fluid.heat.room; }
+EXPORT void torch(int on, float x, float y, float z) { fluid.torch.on = on != 0; fluid.torch.at = {x, y, z}; }
+EXPORT int drawGas(float x, float y, float z, int lamp) { if (!fluid.gas.on || !fluid.gas.started) return 0; sight.draw(fluid.grid, fluid.gas, fluid.matter.substances, {x, y, z}, lamp != 0); return sight.any ? sight.number : 0; }
+EXPORT const unsigned char* gasPicture() { return sight.picture; }
+EXPORT int gasCells(int a) { return fluid.grid.n[a]; }
+EXPORT const float* fireLight() { light_[0] = fluid.gas.heart.x; light_[1] = fluid.gas.heart.y; light_[2] = fluid.gas.heart.z; light_[3] = fluid.gas.on ? fluid.gas.shines : 0; return light_; }
+EXPORT float vapour() { double s = 0; if (fluid.gas.on) for (int k = 0; k < fluid.matter.substances; k++) for (int e = 0; e < fluid.grid.all; e++) s += fluid.gas.kg[k][e] + fluid.gas.mist[k][e]; return float(s); }
 EXPORT void setGravity(float x, float y, float z) { fluid.gravity = {x, y, z}; }
 EXPORT void fill(float x0, float y0, float z0, float x1, float y1, float z1, int what, float warmth) { fluid.fill({x0, y0, z0}, {x1, y1, z1}, what, warmth); }
 // All of a substance is brought to a temperature at once: a wish, not a law.

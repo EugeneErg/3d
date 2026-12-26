@@ -24,12 +24,21 @@ class Touch {
     for (int p = 0; p < r.pieces; p++) frame[p] = r.piece[p].turn.matrix();
     for (int k = 0; k < pairs; k++) hash[k] = -1;
     met = 0;
+    // a fixed piece matters only where something that can move is by
+    for (int e = 0; e < g.all; e++) moves[e] = false;
+    for (int i = 0; i < m.count; i++) if (const int p = m.parcel[i].piece) if (!r.piece[p - 1].fixed) {
+      const int e = g.cellOf(m.parcel[i].x);
+      if (moves[e]) continue;
+      int c[3] = {e % g.step[1], e % g.step[2] / g.step[1], e / g.step[2]};
+      for (int k = -2; k <= 2; k++) for (int j = -2; j <= 2; j++) for (int l = -2; l <= 2; l++) if (c[0] + l >= 0 && c[1] + j >= 0 && c[2] + k >= 0 && c[0] + l < g.n[0] && c[1] + j < g.n[1] && c[2] + k < g.n[2]) moves[g.at(c[0] + l, c[1] + j, c[2] + k)] = true;
+    }
     const Vec3 size = g.size();
     for (int i = 0; i < m.count; i++) {
       const Parcel& p = m.parcel[i];
       if (!p.piece || !p.skin) continue;
       const int a = p.piece - 1;
       const Piece& q = r.piece[a];
+      if (q.fixed && !moves[g.cellOf(p.x)]) continue;
       const Vec3 x = p.x + frame[a] * p.out;
       const real bead = p.skin == 4 ? h * real(0.31) : real(0);
       const Substance& s = m.of(p);
@@ -126,6 +135,7 @@ class Touch {
  private:
   static constexpr int pairs = 4096;
   struct Pair { int a, b, first, next; } pair[pairs];
+  bool moves[Grid::most];
   int hash[pairs], met = 0;
   real h = 1, table[65] = {};
   Mat3 frame[Rigid::most];

@@ -37,7 +37,8 @@ class Solver {
   }
 
  private:
-  real rest[Size], guess[Size], way[Size], image[Size];
+  static constexpr int pad = 8000;  // whoever applies the matrix may look a layer beyond both ends: there is nought
+  real r0[pad] = {}, rest[Size], guess0[pad] = {}, guess[Size + pad] = {}, way0[pad] = {}, way[Size + pad] = {}, image[Size];
 };
 
 }  // namespace flow

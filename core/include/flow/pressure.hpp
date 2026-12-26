@@ -25,10 +25,11 @@ class Pressure {
     gas = air && air->on ? air : nullptr;
     if (gas) {
       g.cells([&](int e, const int*) { if (!wet[e] && f.firm[e] < real(0.98)) inside[e] = true; });
-      for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] && c[a] < g.n[a] && (wet[e] || wet[e - g.step[a]]) && f.mass[a][e] <= 0) f.speed[a][e] = gas->speed[a][e]; });
+      for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] && c[a] < g.n[a] && (wet[e] || wet[e - g.step[a]]) && f.mass[a][e] <= 0) f.speed[a][e] = gas->speed[a][e]; if (c[a] && c[a] < g.n[a] && inside[e] != inside[e - g.step[a]]) gas->speed[a][e] = 0; });
     }
     weigh(g, s, [&](int a, int e) {
       const int o = e - g.step[a];
+      if (gas && inside[e] != inside[o]) return real(0);  // what bears no pressure there is solid
       if (!gas) { const real r = f.density(a, e); return r > 0 ? dt / (r * g.h * g.h) : real(0); }
       const real light = (gas->rho[e] + gas->rho[o]) / 2;
       if (!wet[e] && !wet[o]) return dt / (max(light, real(0.05)) * g.h * g.h);
@@ -70,7 +71,7 @@ class Pressure {
     });
     run(g, apart, real(0.01), nullptr, 0);
     for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { shift.speed[a][e] = c[a] == 0 || c[a] == g.n[a] ? real(0) : -side[a][e] * (apart[e] - apart[e - g.step[a]]) * g.h; });
-    for (int i = 0; i < m.count; i++) if (!m.parcel[i].piece) m.parcel[i].x += shift.flow(g, m.parcel[i].x);
+    for (int i = 0; i < m.count; i++) if (!m.parcel[i].piece) m.parcel[i].x = s.way(g, m.parcel[i].x, shift.flow(g, m.parcel[i].x));
   }
 
  private:
@@ -89,16 +90,21 @@ class Pressure {
   real lid(const Grid& g, int e, real dt) const { return 2 * dt / (max(gas->rho[e], real(0.05)) * g.h * g.h); }
   // Pressure on the lower cell of a side less that on the upper one: what pushes a solid that takes this side.
   real lift(const Grid& g, int k, const real* by) const {
-    const int a = k / g.all, e = k % g.all, o = e - g.step[a], c = a == 0 ? e % g.step[1] : a == 1 ? e % g.step[2] / g.step[1] : e / g.step[2];
-    return (c > 0 && inside[o] ? by[o] : real(0)) - (c < g.n[a] && inside[e] ? by[e] : real(0));
+    const int a = k < g.all ? 0 : k < 2 * g.all ? 1 : 2, e = k - a * g.all, o = e - g.step[a];
+    return (rim_[k] != 1 && inside[o] ? by[o] : real(0)) - (rim_[k] != 2 && inside[e] ? by[e] : real(0));
   }
-  real side[3][Grid::most] = {}, bare[3][Grid::most] = {}, flux[3 * Grid::most], heavy[Grid::most], sum[Grid::most], wants[Grid::most], apart[Grid::most] = {}, more[Grid::most], pivot[Grid::most], half[Grid::most];
+  static constexpr int pad = 8000;  // a layer of cells beyond the first and the last, always nought
+  real side[3][Grid::most] = {}, bare[3][Grid::most] = {}, flux[3 * Grid::most], heavy[Grid::most], sum[Grid::most], wants[Grid::most], apart[Grid::most] = {}, more[Grid::most], pivot[Grid::most], rim0[pad] = {}, half[Grid::most + pad] = {}, low[3][Grid::most], has[Grid::most];
   Vec3 push[Rigid::most], twist[Rigid::most];
   Solver<Grid::most> solver;
   struct Shift : Fields {} shift;
 
   Gas* gas = nullptr;
-  void borders(const Grid& g, const Fields& f) { gas = nullptr; for (int e = 0; e < g.all; e++) inside[e] = wet[e] = false; g.cells([&](int e, const int*) { inside[e] = wet[e] = f.level[e] >= real(0.5) && f.full[e] - f.firm[e] > real(0.001); }); own = &f; }
+  unsigned char rim_[3 * Grid::most];  // is a side on a wall: 1 the lower, 2 the upper
+  int laid[3] = {0, 0, 0};
+  void borders(const Grid& g, const Fields& f) {
+    if (laid[0] != g.n[0] || laid[1] != g.n[1] || laid[2] != g.n[2]) { for (int a = 0; a < 3; a++) laid[a] = g.n[a], g.sides(a, [&](int e, const int* c) { rim_[a * g.all + e] = c[a] == 0 ? 1 : c[a] == g.n[a] ? 2 : 0; }); }
+    gas = nullptr; for (int e = 0; e < g.all; e++) inside[e] = wet[e] = false; g.cells([&](int e, const int*) { inside[e] = wet[e] = f.level[e] >= real(0.5) && f.full[e] - f.firm[e] > real(0.001); }); own = &f; }
   const Fields* own = nullptr;
   void shutPore(const Grid& g, int e) {
     inside[e] = false;
@@ -106,6 +112,11 @@ class Pressure {
       const int f = up ? e + g.step[a] : e, o = up ? f : e - g.step[a];
       if (o >= 0 && side[a][f] != 0) sum[o] = max(sum[o] - side[a][f], 0), sum[e] -= side[a][f], side[a][f] = bare[a][f] = 0;
     }
+  }
+  template <class Row>
+  static void rows(const Grid& g, Row&& row, bool back = false) {
+    if (!back) { for (int k = 0; k < g.n[2]; k++) for (int j = 0; j < g.n[1]; j++) row(g.at(0, j, k), g.at(g.n[0], j, k)); return; }
+    for (int k = g.n[2] - 1; k >= 0; k--) for (int j = g.n[1] - 1; j >= 0; j--) row(g.at(0, j, k), g.at(g.n[0], j, k));
   }
   template <class W>
   void weigh(const Grid& g, const Cover& by, W&& w, real dt) {
@@ -148,40 +159,33 @@ class Pressure {
     });
   }
   void run(const Grid& g, real* x, real least, const Cover* by, real dt) {
-    for (int e = 0; e < g.all; e++) if (!inside[e]) x[e] = wants[e] = 0;
+    const int Y = g.step[1], Z = g.step[2];
+    for (int e = 0; e < g.all; e++) { has[e] = inside[e]; if (!inside[e]) x[e] = wants[e] = 0; }
+    for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) low[a][e] = e >= g.step[a] ? side[a][e] * pivot[e - g.step[a]] : real(0);
     solver.solve(g.all, x, wants,
       [&](const real* v, real* y) {
-        for (int e = 0; e < g.all; e++) y[e] = 0;
-        g.cells([&](int e, const int*) {
-          if (!inside[e]) return;
-          real s = sum[e] * v[e];
-          for (int a = 0; a < 3; a++) { s -= side[a][e + g.step[a]] * v[e + g.step[a]]; if (e >= g.step[a]) s -= side[a][e] * v[e - g.step[a]]; }
-          y[e] = s;
+        rows(g, [&](int from, int to) {
+          const real *s0 = side[0], *s1 = side[1], *s2 = side[2];
+          for (int e = from; e < to; e++) y[e] = has[e] * (sum[e] * v[e] - s0[e + 1] * v[e + 1] - s0[e] * v[e - 1] - s1[e + Y] * v[e + Y] - s1[e] * v[e - Y] - s2[e + Z] * v[e + Z] - s2[e] * v[e - Z]);
         });
         if (!by) return;
         by->collect([&](int k) { return lift(g, k, v) * g.h * g.h * dt; }, [&](int q, Vec3 j, Vec3 l) { const Piece& r = by->rigid->piece[q]; push[q] = j * (1 / r.mass); twist[q] = r.turned(l); });
         by->spread([&](int q, Vec3& a, Vec3& b) { a = push[q]; b = twist[q]; }, [&](int k, real part, real u) {
-          const int a = k / g.all, e = k % g.all, o = e - g.step[a], c = a == 0 ? e % g.step[1] : a == 1 ? e % g.step[2] / g.step[1] : e / g.step[2];
-          if (c == 0 || c == g.n[a]) return;
+          if (rim_[k]) return;
+          const int a = k < g.all ? 0 : k < 2 * g.all ? 1 : 2, e = k - a * g.all, o = e - g.step[a];
           if (inside[e]) y[e] -= part * u / g.h;
           if (inside[o]) y[o] += part * u / g.h;
         });
       },
       [&](const real* r, real* z) {
-        for (int e = 0; e < g.all; e++) half[e] = z[e] = 0;
-        g.cells([&](int e, const int*) {
-          if (!inside[e]) return;
-          real t = r[e];
-          for (int a = 0; a < 3; a++) { const int o = e - g.step[a]; if (o >= 0) t += side[a][e] * pivot[o] * half[o]; }
-          half[e] = t * pivot[e];
+        rows(g, [&](int from, int to) {
+          real last = 0;
+          for (int e = from; e < to; e++) half[e] = last = (r[e] + low[0][e] * last + low[1][e] * half[e - Y] + low[2][e] * half[e - Z]) * pivot[e];
         });
-        for (int k = g.n[2] - 1; k >= 0; k--) for (int j = g.n[1] - 1; j >= 0; j--) for (int i = g.n[0] - 1; i >= 0; i--) {
-          const int e = g.at(i, j, k);
-          if (!inside[e]) continue;
-          real t = half[e];
-          for (int a = 0; a < 3; a++) t += side[a][e + g.step[a]] * pivot[e] * z[e + g.step[a]];
-          z[e] = t * pivot[e];
-        }
+        rows(g, [&](int from, int to) {
+          real last = 0;
+          for (int e = to - 1; e >= from; e--) z[e] = last = (half[e] + (side[0][e + 1] * last + side[1][e + Y] * z[e + Y] + side[2][e + Z] * z[e + Z]) * pivot[e]) * pivot[e];
+        }, true);
       },
       [&](const real* r) { real m = 0; for (int e = 0; e < g.all; e++) m = max(m, abs(r[e])); return m / least; }, 400);
     rounds = solver.rounds;

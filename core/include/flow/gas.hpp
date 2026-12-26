@@ -17,6 +17,9 @@ class Gas {
   int humid = -1;                        // which substance the room is damp with
   real speed[3][N] = {};                 // on sides, m/s
   real kg[kinds + 1][N] = {}, mist[kinds][N] = {}, joule[N] = {};
+  real burnt[N] = {}, soot[N] = {};      // kg: air whose oxygen is spent, and soot
+  real flame[N] = {};                    // W/m3 of fire
+  real lit[N] = {};                      // kg of soot that glows in it before it burns away
   real rho[N] = {}, swell[N] = {}, warmth[N] = {}, free[N] = {};  // kg/m3; what it still lacks of room, 1/s; K; share of a cell it fills
   real around = 1.2f;                    // density of the air of the room
   real most = 0;                         // fastest, m/s
@@ -24,12 +27,12 @@ class Gas {
   static real holds(const Substance& s, real t) { return s.boils > 0 ? press * exp(s.steams * s.molar / R * (1 / s.boils - 1 / t)) : real(0); }  // pressure of full vapour, Pa (Clausius and Clapeyron)
   static real thick(const Substance& s, real t) { return holds(s, t) * s.molar / (R * t); }  // the same as density
 
-  void open(const Grid& g, const Matter& m) {
+  void open(const Grid& g, const Fields& f, const Matter& m) {
     for (auto& a : speed) for (int e = 0; e < g.all; e++) a[e] = 0;
     for (int k = 0; k < kinds; k++) for (int e = 0; e < g.all; e++) kg[k][e] = mist[k][e] = 0;
-    for (int e = 0; e < g.all; e++) kg[Air][e] = joule[e] = 0;
+    for (int e = 0; e < g.all; e++) kg[Air][e] = joule[e] = burnt[e] = soot[e] = flame[e] = 0;
     fresh(m);
-    g.cells([&](int e, const int*) { put(e, g.h * g.h * g.h); });
+    g.cells([&](int e, const int*) { put(e, max(1 - f.full[e], 0) * g.h * g.h * g.h); });
     started = true;
   }
   bool started = false;
@@ -41,16 +44,18 @@ class Gas {
     fresh(m);
     const real cell = g.h * g.h * g.h;
     g.cells([&](int e, const int*) {
-      real mass = kg[Air][e], moles = mass / airMolar, heat = mass * airHeat, fog = 0;
+      real mass = kg[Air][e] + burnt[e], moles = mass / airMolar, heat = mass * airHeat, fog = soot[e];
       for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) mass += kg[k][e], moles += kg[k][e] / m.substance[k].molar, heat += kg[k][e] * vapourHeat, fog += mist[k][e];
       warmth[e] = heat > real(1e-12) ? clamp(joule[e] / heat, 100, 4000) : room;
       const real wants = moles * R * warmth[e] / press / cell, has = max(1 - f.full[e], 0);
       free[e] = wants;
       rho[e] = wants > real(1e-6) ? (mass + fog) / (wants * cell) : around;
       const real lacks = wet[e] ? max(wants - has, 0) : wants - has;
-      swell[e] = clamp(lacks / (3 * dt), -real(0.2) / dt, real(0.2) / dt);
+      swell[e] = clamp(lacks / (3 * dt), -real(0.3) / dt, real(0.5) / dt);
     });
   }
+  // A side that solid takes lets no gas through.
+  void shut(const Grid& g, const Cover& s) { for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] == 0 || (c[a] == g.n[a] ? a != 1 : s.open(a, e) < real(0.03))) speed[a][e] = 0; }); }
   void drive(const Grid& g, Vec3 gravity, real dt) {
     for (int a = 0; a < 3; a++) if (gravity[a] != 0) g.sides(a, [&](int e, const int* c) {
       if (c[a] == 0) return;
@@ -58,17 +63,37 @@ class Gas {
       speed[a][e] += gravity[a] * (1 - around / max(r, real(0.02))) * dt;
     });
   }
-  // Its speed goes with it (Stam 1999).
-  void flowOn(const Grid& g, real dt) {
+  // Its speed goes with it (Stam 1999), not farther than two cells at a time: whirls smaller than the way of a step would feed themselves.
+  void flowOn(const Grid& g, real time) {
+    real fast = 0;
+    for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) fast = max(fast, abs(speed[a][e]));
+    const int parts = min_(1 + int(fast * time / (2 * g.h)), 12);
+    for (int k = 0; k < parts; k++) flowPart(g, time / parts);
+  }
+  static int min_(int a, int b) { return a < b ? a : b; }
+  void flowPart(const Grid& g, real dt) {
     most = 0;
     for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) had.speed[a][e] = speed[a][e], most = max(most, abs(speed[a][e]));
     if (most < real(1e-4)) return;
     for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
       if (c[a] == 0) return;
-      Vec3 x = Vec3{real(c[0]) + real(0.5), real(c[1]) + real(0.5), real(c[2]) + real(0.5)} * g.h;
-      x[a] -= g.h / 2;
-      const Vec3 half = x - had.flow(g, x) * (dt / 2);
-      speed[a][e] = had.sample(g, a, x - had.flow(g, half) * dt);
+      // the flow through the middle of this side
+      Vec3 v;
+      for (int b = 0; b < 3; b++) {
+        if (b == a) { v[b] = had.speed[a][e]; continue; }
+        const int o = c[a] == g.n[a] ? 0 : e, p = e - g.step[a], q = p + g.step[b];
+        v[b] = o ? (had.speed[b][o] + had.speed[b][o + g.step[b]] + had.speed[b][p] + had.speed[b][q]) / 4 : (had.speed[b][p] + had.speed[b][q]) / 2;
+      }
+      if (max(max(abs(v.x), abs(v.y)), abs(v.z)) * dt < g.h * real(0.01)) return;
+      // back along it, in cells from this side
+      real at[3];
+      int to[3], count[3] = {g.n[0], g.n[1], g.n[2]};
+      count[a]++;
+      for (int b = 0; b < 3; b++) { at[b] = clamp(c[b] - v[b] * dt / g.h, 0, real(count[b] - 1) - real(1e-4)); to[b] = int(at[b]); at[b] -= to[b]; }
+      const real* f = had.speed[a] + g.at(to[0], to[1], to[2]);
+      const int Y = g.step[1], Z = g.step[2];
+      const real p = (f[0] * (1 - at[0]) + f[1] * at[0]) * (1 - at[1]) + (f[Y] * (1 - at[0]) + f[Y + 1] * at[0]) * at[1], q = (f[Z] * (1 - at[0]) + f[Z + 1] * at[0]) * (1 - at[1]) + (f[Z + Y] * (1 - at[0]) + f[Z + Y + 1] * at[0]) * at[1];
+      speed[a][e] = p * (1 - at[2]) + q * at[2];
     });
   }
   // Mass and heat go through the sides of cells with the flow; `rises`: how fast bubbles too small for a cell go up through liquid.
@@ -80,11 +105,11 @@ class Gas {
     const real way = dt / parts / g.h;
     for (int part = 0; part < parts; part++) {
       int n = 0;
-      double left[2 * kinds + 2] = {};
-      real* all[2 * kinds + 2];
-      real out[2 * kinds + 2];
+      double left[scalars] = {};
+      real* all[scalars];
+      real out[scalars];
       for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) { out[n] = fill_[k]; all[n++] = kg[k]; out[n] = 0; all[n++] = mist[k]; }
-      out[n] = fill_[Air]; all[n++] = kg[Air]; out[n] = fillHeat; all[n++] = joule;
+      out[n] = fill_[Air]; all[n++] = kg[Air]; out[n] = 0; all[n++] = burnt; out[n] = 0; all[n++] = soot; out[n] = fillHeat; all[n++] = joule;
       for (int q = 0; q < n; q++) for (int e = 0; e < g.all; e++) change[q][e] = 0;
       for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
         if (c[a] == 0 || (c[a] == g.n[a] && a != 1)) return;
@@ -111,7 +136,7 @@ class Gas {
       if (s.boils <= 0) continue;
       g.cells([&](int e, const int*) {
         if (kg[k][e] <= 0 && mist[k][e] <= 0) return;
-        real heat = kg[Air][e] * airHeat;
+        real heat = (kg[Air][e] + burnt[e]) * airHeat;
         for (int j = 0; j < m.substances; j++) heat += kg[j][e] * vapourHeat;
         if (heat <= real(1e-12)) return;
         const real t = clamp(joule[e] / heat, 150, 4000), can = thick(s, t) * max(free[e], real(1e-4)) * cell;
@@ -122,15 +147,61 @@ class Gas {
       });
     }
   }
+  // Vapour burns where it is hot enough and there is oxygen: 3 MJ for each kg of air that is spent, whatever burns (Thornton 1917). It goes as
+  // fast as whirls smaller than a cell stir one into the other, about `mixes` seconds.
+  void fire(const Grid& g, const Matter& m, real dt) {
+    constexpr real air = 3e6f, mixes = 0.04f;
+    power = shines = 0; heart = {};
+    for (int e = 0; e < g.all; e++) flame[e] = lit[e] = 0;
+    for (int k = 0; k < m.substances; k++) {
+      const Substance& s = m.substance[k];
+      if (s.burns <= 0) continue;
+      g.cells([&](int e, const int*) {
+        if (kg[k][e] <= real(1e-12) || kg[Air][e] <= real(1e-12) || warmth[e] < s.fires) return;
+        const real fuel = min(kg[k][e], kg[Air][e] * air / s.burns) * (1 - exp(-dt / mixes)), used = fuel * s.burns / air, heat = fuel * (s.burns * (1 - s.soots) - vapourHeat * warmth[e]) + (fuel * (1 - s.soots)) * airHeat * warmth[e];
+        kg[k][e] -= fuel; kg[Air][e] -= used; burnt[e] += used + fuel * (1 - s.soots); soot[e] += fuel * s.soots;
+        joule[e] += heat;
+        const real watts = fuel * s.burns / dt;
+        lit[e] += fuel / dt * s.soots * real(0.05);  // it lives about a twentieth of a second
+        flame[e] += watts / (g.h * g.h * g.h);
+        power += watts;
+      });
+    }
+    // soot burns away in what is still hot and has air
+    g.cells([&](int e, const int*) { if (soot[e] > 0 && warmth[e] > 1100 && kg[Air][e] > 0) { const real d = min(soot[e] * min(dt / real(0.05), 1), kg[Air][e] / 11); soot[e] -= d; kg[Air][e] -= 11 * d; burnt[e] += 12 * d; joule[e] += d * real(3.3e7); } });
+    // What is hot glows: carbon dioxide and steam at about 1.5 / m, soot by how much light it stops. That heat leaves for the room.
+    const real cell = g.h * g.h * g.h;
+    g.cells([&](int e, const int* c) {
+      const real t = warmth[e];
+      if (t < 700 || (burnt[e] <= 0 && soot[e] <= 0)) return;
+      const real gas_ = burnt[e] / (burnt[e] + kg[Air][e] + real(1e-12)), stops = real(1.5) * gas_ + (soot[e] + lit[e]) / cell * 1200, loses = 4 * stops * real(5.67e-8) * t * t * t * t * cell * dt;
+      const real j = min(loses, joule[e] * real(0.3));
+      joule[e] -= j; shines += j / dt; heart += Vec3{real(c[0]) + real(0.5), real(c[1]) + real(0.5), real(c[2]) + real(0.5)} * (g.h * j / dt);
+    });
+    if (shines > 0) heart = heart * (1 / shines);
+  }
+  real power = 0, shines = 0;  // W of all fire, and what of it leaves as light and warmth
+  Vec3 heart;      // the middle of it
+  // Heat from outside put into the gas around a place.
+  void warm(const Grid& g, Vec3 x, real reach, real j) {
+    real all = 0;
+    for (int turn = 0; turn < 2; turn++) g.cells([&](int e, const int* c) {
+      const Vec3 d = Vec3{real(c[0]) + real(0.5), real(c[1]) + real(0.5), real(c[2]) + real(0.5)} * g.h - x;
+      const real w = (1 - dot(d, d) / (reach * reach)) * free[e];
+      if (w <= 0) return;
+      if (turn) joule[e] += j * w / all; else all += w;
+    });
+  }
   // Takes in `mass` of vapour of substance k at a temperature, or gives it up if less than nothing.
   void add(int e, int k, real mass, real t) { if (mass < 0) { mass = max(mass, -kg[k][e]); } kg[k][e] += mass; joule[e] += mass * vapourHeat * t; }
-  real capacity(int e, int n) const { real c = kg[Air][e] * airHeat; for (int k = 0; k < n; k++) c += kg[k][e] * vapourHeat; return c; }
+  real capacity(int e, int n) const { real c = (kg[Air][e] + burnt[e]) * airHeat; for (int k = 0; k < n; k++) c += kg[k][e] * vapourHeat; return c; }
   real vapour(int k, int e, real cell) const { return free[e] > real(1e-4) ? kg[k][e] / (free[e] * cell) : real(0); }
 
  private:
+  static constexpr int scalars = 2 * kinds + 4;
   Fields had;
   real fill_[kinds + 1] = {}, fillHeat = 0;  // a cubic metre of the air of the room
-  real change[2 * kinds + 2][N];
+  real change[scalars][N];
   void fresh(const Matter& m) {
     real moles = press / (R * room);
     fillHeat = 0;
