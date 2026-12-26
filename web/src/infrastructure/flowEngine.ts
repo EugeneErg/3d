@@ -1,6 +1,6 @@
 import type { Hands, MatterEngine } from "../application/ports.ts";
 import type { FlowScene, Substance } from "../domain/flow.ts";
-import { airTension, substanceOf, water } from "../domain/flow.ts";
+import { airTension, bubble, substanceOf, water } from "../domain/flow.ts";
 import type { StiffBody, Stuff, Tool } from "../domain/stiff.ts";
 import { ice } from "../domain/stiff.ts";
 import type { Vector } from "../domain/vector.ts";
@@ -16,6 +16,8 @@ interface Core {
   setPlate(x0: number, z0: number, x1: number, z1: number, warmth: number, on: number): void;
   setGas(on: number, humid: number, damp: number): void;
   torch(on: number, x: number, y: number, z: number): void;
+  drawBubbles(): number;
+  bubbles(): number;
   drawGas(x: number, y: number, z: number, lamp: number): number;
   gasPicture(): number;
   gasCells(axis: number): number;
@@ -126,7 +128,7 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
     const { core } = this, corners = core.drawMatter(), clear = core.drawClear();
     return this.picture = {
       corners: new Float32Array(core.memory.buffer, core.corners(), corners * cornerSize),
-      balls: new Float32Array(), drops: new Float32Array(), dropSize: ballSize,
+      balls: this.bubbles(), drops: new Float32Array(), dropSize: ballSize,
       water: { corners: new Float32Array(core.memory.buffer, core.clears(), clear * 6), number: ++this.drawn, loose: new Float32Array() },
       air: (light, lamp) => {
         const number = core.drawGas(...light, Number(lamp)), size = [core.gasCells(0), core.gasCells(1), core.gasCells(2)] as const;
@@ -140,7 +142,13 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
     const [x, y, z, watts] = new Float32Array(this.core.memory.buffer, this.core.fireLight(), 4) as unknown as [number, number, number, number];
     return [x, y, z, watts / (1 + watts / 3000)];
   }
-  stuffs(): readonly Stuff[] { return this.known.length ? this.known.map((s) => s.look) : nothing; }
+  stuffs(): readonly Stuff[] { return this.known.length ? [...this.known.map((s) => s.look), bubble] : nothing; }
+  /** The greatest of the bubbles that are finer than a cell, as balls: place, radius, turn, stuff, warmth. */
+  private bubbles(): Float32Array {
+    const { core } = this, n = core.drawBubbles(), from = new Float32Array(core.memory.buffer, core.bubbles(), n * 4), step = Math.max(1, Math.ceil(n / 700)), out: number[] = [];
+    for (let i = 0; i < n; i += step) if (from[i * 4 + 3]! > 0.0031) out.push(from[i * 4]!, from[i * 4 + 1]!, from[i * 4 + 2]!, from[i * 4 + 3]!, 1, 0, 0, 0, this.known.length, 293);
+    return Float32Array.from(out);
+  }
 
   private idOf(s: Substance): number {
     const had = this.known.indexOf(s);

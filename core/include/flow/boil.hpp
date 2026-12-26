@@ -11,11 +11,18 @@ class Boil {
  public:
   void close() { for (auto& d : dew) for (real& x : d) x = 0; }
 
-  void change(const Grid& g, const Fields& f, Matter& m, Gas& gas, const Heat& heat, real touch, real dt) {
+  void change(const Grid& g, const Fields& f, Matter& m, Gas& gas, Heat& heat, real touch, real dt) {
     const real cell = g.h * g.h * g.h, whole = cell / 8;
     bool any = false;
     for (int k = 0; k < m.substances; k++) any |= m.substance[k].boils > 0;
     if (!any) return;
+    for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) {
+      real* made = heat.seethes[k];
+      for (int e = 0; e < g.all; e++) has[e] = 0;
+      for (int i = 0; i < m.count; i++) if (m.parcel[i].what == k && !m.parcel[i].piece) has[g.cellOf(m.parcel[i].x)] += m.parcel[i].mass;
+      for (int e = 0; e < g.all; e++) if (made[e] > 0) { const real d = min(made[e], has[e] * real(0.5)); gas.add(e, k, d, m.substance[k].boils); share_[e] = has[e] > 0 ? d / has[e] : real(0); made[e] -= d; } else share_[e] = 0;
+      for (int i = 0; i < m.count; i++) if (m.parcel[i].what == k && !m.parcel[i].piece) m.parcel[i].mass *= 1 - share_[g.cellOf(m.parcel[i].x)];
+    }
     for (int i = 0; i < m.count; i++) {
       Parcel& p = m.parcel[i];
       const Substance& s = m.of(p);

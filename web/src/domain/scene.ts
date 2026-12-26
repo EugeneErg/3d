@@ -144,10 +144,10 @@ export const scenes = {
     tools: [{ title: "Лить железо 1700°", jet: { stuff: iron, temperature: 1973, radius: 0.01, speed: 1 } }, { title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.01, speed: 1 } }, rain],
   },
   kettle: {
-    kind: "flow", title: "Кипение (новое)", planets: [earth], heatPace: 5, vessel: [0.2, 0.3, 0.2], cell: 0.0125, ball: { radius: 0.025, speed: 2 },
-    hint: "Новое ядро. Вода 90° на плите 230°. Закипает у дна, пузыри выталкивают воду, наверху пар остывает в туман. Бросьте железо 1100°. Тепло идёт в 5 раз быстрее, чем в жизни.",
-    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.0125, 0.1] }, centre: [0.1, 0.0125, 0.1], fixed: true, temperature: 503, heater: { watts: 3000, upTo: 503 } }],
-    pools: [{ centre: [0.1, 0.0625, 0.1], half: [0.1, 0.0375, 0.1], temperature: 363 }],
+    kind: "flow", title: "Кипение (новое)", planets: [earth], heatPace: 1, vessel: [0.2, 0.3, 0.2], cell: 0.0125, ball: { radius: 0.025, speed: 2 },
+    hint: "Новое ядро. Вода 99° на плите в 1500 Вт, время и тепло как в жизни. Пузыри растут на дне, где вода горячее 100°, и всплывают; над водой пар остывает в туман. Бросьте железо 1100°.",
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.1, 0.0125, 0.1] }, centre: [0.1, 0.0125, 0.1], fixed: true, temperature: 383, heater: { watts: 1500, upTo: 420 } }],
+    pools: [{ centre: [0.1, 0.075, 0.1], half: [0.1, 0.05, 0.1], temperature: 372.6 }],
     tools: [{ title: "Железо 1100°", ball: { stuff: iron, radius: 0.025, speed: 2, temperature: 1373 } }, iceBall_, rain],
   },
   distil: {
@@ -169,7 +169,7 @@ export const scenes = {
   wax: {
     kind: "flow", title: "Воск (новое)", planets: [earth], heatPace: 30, vessel: [0.15, 0.495, 0.15], cell: 0.015,
     hint: "Новое ядро. Снизу стальной нагреватель на 150 Вт, держит 100°. Воск греется, расширяется сильнее воды и всплывает, наверху остывает и тонет. Попробуйте «Вода 20°» и «Вода 80°». Тепло идёт в 30 раз быстрее, чем в жизни.",
-    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.0525, 0.0075, 0.0525] }, centre: [0.075, 0.0075, 0.075], fixed: true, temperature: 373, heater: { watts: 150, upTo: 373 } }],
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.075, 0.0075, 0.075] }, centre: [0.075, 0.0075, 0.075], fixed: true, temperature: 373, heater: { watts: 150, upTo: 373 } }],
     fills: [{ what: paraffin, from: [0, 0.015, 0], to: [0.15, 0.09, 0.15], temperature: 336 }, { what: water, from: [0, 0.09, 0], to: [0.15, 0.405, 0.15], temperature: 328 }],
     tools: [{ title: "Вода 20°", bath: 293 }, { title: "Вода 80°", bath: 353 }],
   },

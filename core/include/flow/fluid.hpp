@@ -28,6 +28,7 @@ class Fluid {
   Vec3 gravity = {0, -9.81f, 0};
   real pace = 1;  // how many times faster than in life heat goes; motion always goes as in life
   int steps = 0;
+  real age = 0;  // s since the scene was opened
   // A stream out of a nozzle.
   struct Spout { bool on = false; int what = 0; real warmth = 293, radius = 0.01f, speed = 1, owes = 0; Vec3 at, way = {0, -1, 0}; } spout;
   // An electric heater inside a body, with a thermostat.
@@ -149,8 +150,8 @@ class Fluid {
     tension.pull(grid, fields, matter, dt);
     shut();
     if (gas.on) {
-      if (!gas.started) gas.open(grid, fields, matter);
       pressure.look(grid, fields);
+      if (!gas.started) gas.open(grid, fields, matter, pressure.wet);
       gas.ready(grid, fields, matter, pressure.wet, dt);
       gas.flowOn(grid, dt);
       gas.drive(grid, gravity, dt);
@@ -166,7 +167,7 @@ class Fluid {
     fields.scatter(grid, matter);
     touch.go(rigid, dt, length(gravity));
     rigid.place(matter);
-    heat.flow(grid, fields, matter, dt * pace, &gas);
+    heat.flow(grid, fields, matter, dt * pace, &gas, length(gravity), tension.air);
     if (gas.on) {
       gas.shut(grid, cover);
       boil.change(grid, fields, matter, gas, heat, heat.touch, dt * pace);
@@ -178,8 +179,15 @@ class Fluid {
     }
     rigid.knit(grid, matter);
     steps++;
+    age += dt;
   }
 
+  // How fast a bubble of a few millimetres goes up through the liquid: 1.53 (g s / rho)^(1/4) (Harmathy 1960).
+  real bubble(real g_) const {
+    real best = 0;
+    for (int k = 0; k < matter.substances; k++) if (matter.substance[k].boils > 0) best = max(best, g_ * (matter.substance[k].tension + tension.air) / matter.substance[k].liquid);
+    return real(1.53) * sqrt(sqrt(best));
+  }
   double energy() const {
     double e = 0;
     for (int i = 0; i < matter.count; i++) { const Parcel& p = matter.parcel[i]; e += p.mass * (dot(p.v, p.v) / 2 - dot(gravity, p.x)); }
@@ -188,12 +196,6 @@ class Fluid {
 
  private:
   unsigned seed = 2463534242u;
-  // How fast a bubble of a few millimetres goes up through the liquid: 1.53 (g s / rho)^(1/4) (Harmathy 1960).
-  real bubble(real g_) const {
-    real best = 0;
-    for (int k = 0; k < matter.substances; k++) if (matter.substance[k].boils > 0) best = max(best, g_ * (matter.substance[k].tension + tension.air) / matter.substance[k].liquid);
-    return real(1.53) * sqrt(sqrt(best));
-  }
   void pour(real dt) {
     if (!spout.on) return;
     const Substance& m = matter.substance[spout.what];

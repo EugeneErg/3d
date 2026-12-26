@@ -60,6 +60,9 @@ export function substanceOf(s: Stuff): Substance {
   return is;
 }
 
+/** A bubble of steam seen from within water: light goes through it, bent the other way. */
+export const bubble: Stuff = { ...ice, name: "Пузырь", optics: { index: 1.18, absorption: [0, 0, 0], haze: 0 } };
+
 export interface FlowScene extends AnyScene {
   readonly kind: "flow";
   readonly bodies: readonly StiffBody[];

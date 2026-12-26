@@ -7,6 +7,7 @@
 #define EXPORT extern "C" __attribute__((visibility("default")))
 using namespace flow;
 
+inline void* operator new(unsigned long, void* at) noexcept { return at; }
 static Fluid fluid;
 static Surface surface;
 static Look look;
@@ -29,7 +30,8 @@ EXPORT int know(int clear) {
   clear_[k] = clear != 0;
   return k;
 }
-EXPORT int open(float x, float y, float z, float cell, float pace) { look.close(); const bool fits = fluid.open({x, y, z}, cell); fluid.pace = pace; return fits; }
+// Nothing of the last scene is left: the whole of memory is made anew.
+EXPORT int open(float x, float y, float z, float cell, float pace) { __builtin_memset(static_cast<void*>(&fluid), 0, sizeof fluid); new (&fluid) Fluid; look.close(); const bool fits = fluid.open({x, y, z}, cell); fluid.pace = pace; return fits; }
 EXPORT void setAir(float tension, int wets, float room, float touch) { fluid.tension.air = tension; fluid.tension.wets = wets; fluid.heat.room = room; fluid.heat.touch = touch; }
 EXPORT void setPlate(float x0, float z0, float x1, float z1, float warmth, int on) { fluid.heat.plate = {{x0, -1, z0}, {x1, 1, z1}, warmth, on != 0}; }
 // Air and vapours; `humid`: the substance the room is damp with, or -1.
@@ -65,6 +67,7 @@ EXPORT float solidShare(int what) { double a = 0, b = 0; for (int i = 0; i < flu
 EXPORT float warmth(int what) { double a = 0, b = 0; for (int i = 0; i < fluid.matter.count; i++) { const Parcel& p = fluid.matter.parcel[i]; if (p.what == what) a += double(fluid.matter.warmth(p)) * p.mass, b += p.mass; } return b > 0 ? float(a / b) : 0.f; }
 // As fine as there is room for.
 static real fine(int parts) { const Vec3 v = fluid.grid.size(); real s = fluid.grid.h / parts; while ((v.x / s + 4) * (v.y / s + 4) * (v.z / s + 4) > Surface::most) s *= real(1.1); return s; }
+static real cube(real x) { return x > 0 ? exp(log(x) / 3) : real(0); }
 static real volume(const Parcel& p) { return fluid.matter.volume(p); }
 EXPORT int drawMatter() {
   corners_ = 0;
@@ -84,6 +87,29 @@ EXPORT int drawMatter() {
   return corners_;
 }
 EXPORT const Corner* corners() { return corner; }
+// Bubbles finer than a cell: a place and a radius for each. How much gas is in a cell of liquid is known, where in it is not.
+static float bubble_[4 * 20000];
+EXPORT int drawBubbles() {
+  if (!fluid.gas.on || !fluid.gas.started) return 0;
+  int n = 0;
+  const Grid& g = fluid.grid;
+  const float rise = fluid.bubble(length(fluid.gravity)) * fluid.age / g.h;
+  g.cells([&](int e, const int* c) {
+    const float share = fluid.gas.free[e];
+    if (!fluid.pressure.wet[e] || share < 0.002f || n >= 20000) return;
+    unsigned h = unsigned(e) * 2654435761u;
+    auto next = [&] { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return float(h & 0xffff) / 65536; };
+    const int many = share > 0.2f ? 2 : 1;
+    for (int k = 0; k < many && n < 20000; k++) {
+      float up = next() + rise; up -= float(int(up));
+      const float r = g.h * min(0.62f * cube(share / many), 0.35f);
+      float* b = bubble_ + 4 * n++;
+      b[0] = (c[0] + 0.15f + 0.7f * next()) * g.h; b[1] = (c[1] + up) * g.h; b[2] = (c[2] + 0.15f + 0.7f * next()) * g.h; b[3] = r;
+    }
+  });
+  return n;
+}
+EXPORT const float* bubbles() { return bubble_; }
 // The clear liquid with all that is in it.
 EXPORT int drawClear() {
   skins = 0;

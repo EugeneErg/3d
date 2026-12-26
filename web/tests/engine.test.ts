@@ -35,6 +35,7 @@ for (const [id, scene] of all)
 test("the new core: wax keeps its mass and cools in cold water", async () => {
   const engine = await FlowEngine.create(await readFile("build/flow.wasm")), scene = scenes.wax;
   engine.open(scene);
+  for (const body of scene.bodies) engine.add(body);
   const before = engine.count();
   engine.use({ bath: 293 } as never);
   for (let i = 0; i < 1500; i++) engine.advance(1 / 60, 1);
@@ -43,6 +44,19 @@ test("the new core: wax keeps its mass and cools in cold water", async () => {
   const { corners } = engine.shapes();
   assert.ok(corners.length > 0, "there is something to see");
   for (let i = 0; i < corners.length; i += cornerSize) inside(corners.subarray(i), scene.vessel, "corner");
+});
+
+test("the new core: a scene opened after another runs exactly as if it were the first", async () => {
+  const binary = await readFile("build/flow.wasm");
+  const run = (engine: FlowEngine, id: "kettle" | "distil" | "rime") => {
+    const scene = scenes[id];
+    engine.open(scene);
+    for (const body of scene.bodies) assert.ok(engine.add(body), "every body fits");
+    for (let i = 0; i < 25; i++) engine.advance(1 / 60, 8);
+    return engine.shapes().corners.slice();
+  };
+  const worn = await FlowEngine.create(binary);
+  for (const id of ["kettle", "distil", "rime", "kettle"] as const) assert.ok(same(run(worn, id), run(await FlowEngine.create(binary), id)), id);
 });
 
 test("a scene opened after any other runs exactly as if it were the first", async () => {

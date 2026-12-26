@@ -12,7 +12,7 @@ class Heat {
   real room = 293, touch = 10, glass = 0.008f;  // K; W/(m2 K) of still air; thickness of the walls over their conductivity, m2 K/W
   double given = 0;  // J taken from outside in all, for checks
 
-  void flow(const Grid& g, const Fields& f, Matter& m, real dt, Gas* gas = nullptr) {
+  void flow(const Grid& g, const Fields& f, Matter& m, real dt, Gas* gas = nullptr, real weight = 0, real airTension = 0) {
     const real cell = g.h * g.h * g.h;
     for (int e = 0; e < g.all; e++) holds[e] = has[e] = bears[e] = gains[e] = hard[e] = full[e] = 0;
     for (int i = 0; i < m.count; i++) {
@@ -43,6 +43,7 @@ class Heat {
           gains[in] += q; gas->joule[out] -= q; if (c_ > 0) gas->warmth[out] -= q / c_;
           return;
         }
+        if (gas && gas->on && weight > 0) seethe(g, f, m, *gas, e, o, h * area, weight, airTension);
         const real q = h * g.h * 2 * leads[e] * leads[o] / (leads[e] + leads[o]) * (warmth[o] - warmth[e]);
         gains[e] += q; gains[o] -= q;
       });
@@ -75,9 +76,34 @@ class Heat {
 
   real leads[Grid::most];  // W/(m K), nought where there is no matter
 
+ real seethes[Matter::kinds][Grid::most] = {};  // kg of steam that walls have made, to be taken from the liquid there
+
  private:
   real holds[Grid::most], has[Grid::most], bears[Grid::most], full[Grid::most], hard[Grid::most], warmth[Grid::most], before[Grid::most], gains[Grid::most], change[Grid::most], own[Matter::most];  // J/K of each parcel
 
+  // Where a liquid lies on what is hotter than its boiling point, bubbles spring from the wall and carry far more heat than would be
+  // conducted: by the cube of the excess (Rohsenow 1952), up to what the rising steam still lets the liquid through (Zuber 1959). On a wall
+  // hotter than that steam lies as a film, and heat goes through it (Leidenfrost), about as Bromley found (1950).
+  void seethe(const Grid& g, const Fields& f, const Matter& m, Gas& gas, int e, int o, real at, real weight, real airTension) {
+    const int wall = f.firm[e] > real(0.6) ? e : f.firm[o] > real(0.6) ? o : -1, wet = wall == e ? o : e;
+    if (wall < 0 || f.firm[wet] > real(0.4)) return;
+    for (int k = 0; k < m.substances; k++) {
+      const Substance& s = m.substance[k];
+      if (s.boils <= 0 || f.share[k][wet] < real(0.3)) continue;
+      const real over = warmth[wall] - s.boils;
+      if (over <= 0) return;
+      const real pull = s.tension + airTension, steam = Gas::press * s.molar / (Gas::R * s.boils), thin = sqrt(weight * s.liquid / pull), prandtl = s.viscosity * s.heatLiquid / s.leads;
+      const real x = s.heatLiquid * over / (real(0.013) * s.steams * prandtl), springs = s.viscosity * s.steams * thin * x * x * x, most = real(0.131) * s.steams * sqrt(steam) * sqrt(sqrt(pull * weight * s.liquid));
+      const real film = real(0.62) * sqrt(sqrt(real(0.03) * real(0.03) * real(0.03) * steam * s.liquid * weight * s.steams / (real(1.5e-5) * over * real(0.02)))) * over;
+      const real q = springs < most ? springs : max(film, most * exp(-(springs / most - 1) / 30));
+      const real j = min(q * at, holds[wall] * over / 8);
+      // what is colder than its boiling point is warmed first
+      const real cold = clamp((s.boils - warmth[wet]) / 8, 0, 1), steam_ = j * (1 - cold);
+      gains[wall] -= j; gains[wet] += j * cold;
+      seethes[k][wet] += steam_ / s.steams;
+      return;
+    }
+  }
   void take(int e, real j) { gains[e] += j; given += j; }
   void outside(const Grid& g, const int* c, int a, int in, real at) {
     const real half = g.h / 2 / leads[in];

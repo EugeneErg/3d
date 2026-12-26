@@ -27,12 +27,12 @@ class Gas {
   static real holds(const Substance& s, real t) { return s.boils > 0 ? press * exp(s.steams * s.molar / R * (1 / s.boils - 1 / t)) : real(0); }  // pressure of full vapour, Pa (Clausius and Clapeyron)
   static real thick(const Substance& s, real t) { return holds(s, t) * s.molar / (R * t); }  // the same as density
 
-  void open(const Grid& g, const Fields& f, const Matter& m) {
+  void open(const Grid& g, const Fields& f, const Matter& m, const bool* wet) {
     for (auto& a : speed) for (int e = 0; e < g.all; e++) a[e] = 0;
     for (int k = 0; k < kinds; k++) for (int e = 0; e < g.all; e++) kg[k][e] = mist[k][e] = 0;
     for (int e = 0; e < g.all; e++) kg[Air][e] = joule[e] = burnt[e] = soot[e] = flame[e] = 0;
     fresh(m);
-    g.cells([&](int e, const int*) { put(e, max(1 - f.full[e], 0) * g.h * g.h * g.h); });
+    g.cells([&](int e, const int*) { if (!wet[e]) put(e, max(1 - f.full[e], 0) * g.h * g.h * g.h); });  // no air in water to begin with
     started = true;
   }
   bool started = false;
@@ -101,6 +101,14 @@ class Gas {
     fresh(m);
     most = 0;
     for (int a = 0; a < 3; a++) for (int e = 0; e < g.all; e++) most = max(most, abs(speed[a][e]));
+    // In a cell of the surface gas lies over the liquid, and does not go down with it: only what does not fit there is in bubbles.
+    for (int e = 0; e < g.all; e++) sinks[e] = 1;
+    g.cells([&](int e, const int* c) {
+      if (!wet[e]) return;
+      bool top = false;
+      for (int a = 0; a < 3; a++) top |= (c[a] && !wet[e - g.step[a]] && f.firm[e - g.step[a]] < real(0.5)) || (c[a] + 1 < g.n[a] && !wet[e + g.step[a]] && f.firm[e + g.step[a]] < real(0.5));
+      if (top) sinks[e] = free[e] > real(1e-6) ? clamp(1 - max(1 - f.full[e], 0) / free[e], 0, 1) : real(0);
+    });
     const int parts = 1 + int(3 * (most + rises) * dt / g.h);
     const real way = dt / parts / g.h;
     for (int part = 0; part < parts; part++) {
@@ -120,7 +128,8 @@ class Gas {
         if (u == 0) return;
         const int from = u > 0 ? o : e;
         if (lid && from == e) { const real w = -u * way * g.h * g.h * g.h; for (int q = 0; q < n; q++) change[q][o] += w * out[q], left[q] -= w * out[q]; return; }
-        const real w = abs(u) * way / max(1 - f.firm[from], real(0.1));
+        const int into = u > 0 ? e : o;
+        const real w = abs(u) * way / max(1 - f.firm[from], real(0.1)) * (!lid && wet[from] && wet[into] ? sinks[from] : real(1));
         for (int q = 0; q < n; q++) { const real t = all[q][from] * w; change[q][from] -= t; if (!lid) change[q][u > 0 ? e : o] += t; else left[q] += t; }
       });
       for (int q = 0; q < n; q++) for (int e = 0; e < g.all; e++) all[q][e] = max(all[q][e] + change[q][e], 0);
@@ -200,6 +209,7 @@ class Gas {
  private:
   static constexpr int scalars = 2 * kinds + 4;
   Fields had;
+  real sinks[N];
   real fill_[kinds + 1] = {}, fillHeat = 0;  // a cubic metre of the air of the room
   real change[scalars][N];
   void fresh(const Matter& m) {
