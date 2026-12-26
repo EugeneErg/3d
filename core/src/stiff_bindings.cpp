@@ -1,6 +1,7 @@
 // The stiff world as seen from WebAssembly.
 #include "stiff/elastic.hpp"
 #include "stiff/water.hpp"
+#include "stiff/film.hpp"
 #include "stiff/fire.hpp"
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
@@ -11,6 +12,7 @@ World world;
 Water water;
 Air air;
 Fire fire;
+Film film;
 Elastic elastic;
 Stuff draft;
 real heatPace = 1;
@@ -30,6 +32,7 @@ EXPORT int open(float x, float y, float z, float waterCell, float pace) {
   heatPace = pace;
   air.close();
   fire.close();
+  film.close();
   water.count = 0;
   water.n[0] = 0;
   water.ice = -1;
@@ -139,11 +142,17 @@ EXPORT int addSoft(int s, float x, float y, float z, float hx, float hy, float h
   return hy > 0 ? elastic.addBox(world, s, {x, y, z}, {hx, hy, hz}, {vx, vy, vz}, spacing) : elastic.addBall(world, s, {x, y, z}, hx, {vx, vy, vz}, spacing);
 }
 EXPORT void setDrain(int on) { water.drain = on != 0; }
-EXPORT void setWalls(int on) { world.walls = on != 0; if (on) air.open(world.size); }
+EXPORT void setWalls(int on) { world.walls = on != 0; if (on) { air.open(world.size); film.reach = world.size; film.open(air); } }
 // Air as a block of cells, four bytes each: mist, soot, warmth, light that gets there. Zero when there is nothing to see.
 EXPORT int drawAir(float x, float y, float z, int point) { if (!air.seen()) return 0; air.draw({x, y, z}, point != 0); return air.number; }
 EXPORT const unsigned char* airPicture() { return air.picture; }
 EXPORT int airCells(int axis) { return air.n[axis]; }
+// Droplets on the glass, a byte for each patch; zero when glass is dry.
+EXPORT int drawFilm() { if (!film.any) return 0; film.draw(); return film.number; }
+EXPORT const unsigned char* filmPicture() { return film.picture; }
+EXPORT int filmSize(int k) { return k < 4 ? film.wide[k] : film.high; }
+EXPORT float filmSide() { return film.side; }
+EXPORT float filmWater() { return film.kg(); }
 EXPORT float airCell() { return air.cell; }
 EXPORT void setTorch(int on, float x, float y, float z, float dx, float dy, float dz) { fire.torch.on = on != 0; fire.torch.along = {dx, dy, dz}; fire.torch.at = Vec3{x, y, z} - fire.torch.along * real(0.05); }
 // Light of the fire: where its middle is and how many watts it glows with.
@@ -166,6 +175,7 @@ EXPORT float advance(float time, int maxSteps) {
   for (int i = 0; i < n && i < maxSteps; i++) {
     water.step(world, dt, heatPace);
     air.step(world, water, dt, heatPace, fire.alive(world), [&](real h) { fire.step(world, water, air, h, heatPace); });
+    film.step(air, water, dt, heatPace);
     // What lies between something soft and something heavy is told by both how to move, and must not wait long for the other's
     // word: at full steps a cube sank through the board that carried it.
     const int parts = elastic.solids ? 2 : 1;

@@ -259,9 +259,11 @@ class Air {
         const real passes = real(1.4) * exp(log(abs(apart) + 1) / 3), capacity = dense / q[e][Heat] * heatCapacity * area * cell;
         warm(e, apart * min(passes * area * h, capacity * real(0.3)));
         if (solid[o] == 2) {
-          const real more = max(holds(min(skin[o], 373)) - q[e][Vapour], 0) * passes / (dense / q[e][Heat] * heatCapacity) * area * h;
+          // where vapour is thicker than water of this temperature bears, it settles on the water
+          real more = (holds(min(skin[o], 373)) - q[e][Vapour]) * passes / (dense / q[e][Heat] * heatCapacity) * area * h;
+          more = max(more, -q[e][Vapour] * area * cell * real(0.3));
           q[e][Vapour] += more / (area * cell); taken += more;
-          swell[e] += more / (holds(373) * area * cell);
+          swell[e] += max(more, 0) / (holds(373) * area * cell);
           water.lose(middle(i, j, k) + Vec3{a == 0 ? d * cell : 0, a == 1 ? d * cell : 0, a == 2 ? d * cell : 0}, more * pace);
         }
       }

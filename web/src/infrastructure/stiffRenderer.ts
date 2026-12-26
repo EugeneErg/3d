@@ -6,7 +6,7 @@ import type { Program, Target } from "./gl.ts";
 import { program, target } from "./gl.ts";
 import { regions, type Region, silvered, uncut } from "./mirrors.ts";
 import * as shader from "./stiffShaders.ts";
-import { ballSize, cornerSize, solidSize, type Block, type Shapes, type Skin } from "./stiffEngine.ts";
+import { ballSize, cornerSize, solidSize, type Block, type Film, type Shapes, type Skin } from "./stiffEngine.ts";
 
 const sun = unit([0.42, 1, 0.55]);
 const sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
@@ -51,7 +51,7 @@ interface Picture {
 export class StiffRenderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly canvas: HTMLCanvasElement;
-  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "gas" | "floorSky" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
+  private readonly programs: Record<"solid" | "clearShadow" | "clearFront" | "clearBack" | "clear" | "crumb" | "sphere" | "sand" | "ground" | "pane" | "dropDepth" | "smooth" | "drops" | "mark" | "tone" | "gas" | "film" | "floorSky" | "windowGround" | "windowPane" | "floor" | "solidDepth" | "crumbDepth", Program>;
   private readonly cornerBuffer: WebGLBuffer;
   private readonly silverBuffer: WebGLBuffer;
   private readonly roundBuffer: WebGLBuffer;
@@ -65,6 +65,8 @@ export class StiffRenderer {
   private readonly floorSky: Target;
   private readonly gas: WebGLTexture;
   private gasNumber = 0;
+  private readonly film: WebGLTexture;
+  private filmNumber = 0;
   private readonly above: DepthMap;
   private readonly below: DepthMap;
   private picture: Picture | null = null;
@@ -92,7 +94,7 @@ export class StiffRenderer {
       solid: make(shader.solidVertex, shader.solidFragment), clearShadow: make(shader.solidVertex, shader.clearShadowFragment),
       clearFront: make(shader.solidVertex, shader.clearFrontFragment), clearBack: make(shader.solidVertex, shader.clearBackFragment), clear: make(shader.solidVertex, shader.clearFragment), crumb: make(shader.crumbVertex, shader.solidFragment),
       sphere: make(shader.sphereVertex, shader.sphereFragment), sand: make(shader.sandVertex, shader.sandFragment),
-      gas: make(shader.screenVertex, shader.gasFragment), floorSky: make(shader.screenVertex, shader.floorSkyFragment), ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
+      gas: make(shader.screenVertex, shader.gasFragment), film: make(shader.screenVertex, shader.filmFragment), floorSky: make(shader.screenVertex, shader.floorSkyFragment), ground: make(shader.screenVertex, shader.farGroundFragment), pane: make(shader.screenVertex, shader.farPaneFragment), dropDepth: make(shader.dropVertex, shader.dropDepthFragment),  smooth: make(shader.screenVertex, shader.smoothFragment),
       drops: make(shader.screenVertex, shader.dropsFragment), mark: make(shader.solidVertex, shader.markFragment), tone: make(shader.screenVertex, shader.toneFragment),
       windowGround: make(shader.windowVertex, shader.windowGroundFragment), windowPane: make(shader.windowVertex, shader.windowPaneFragment), floor: make(shader.floorVertex, shader.floorFragment),
       solidDepth: make(shader.solidVertex, shader.depthFragment), crumbDepth: make(shader.crumbVertex, shader.depthFragment),
@@ -109,6 +111,7 @@ export class StiffRenderer {
     this.poses = gl.createTexture()!;
     this.solids = gl.createTexture()!;
     this.gas = gl.createTexture()!;
+    this.film = gl.createTexture()!;
     this.shadow = this.depthMap(shadowSize);
     this.above = this.depthMap(reliefSize);
     this.below = this.depthMap(reliefSize);
@@ -456,6 +459,8 @@ export class StiffRenderer {
     }
     transparent();
     this.drops(shapes, setup);
+    const film = shapes.film?.() ?? null;
+    if (film) this.glassFilm(film, scene.vessel, picture.depth, setup, forget, false);
     const gas = shapes.air?.(lamp ? sunEye : sun, lamp);
     if (gas) {
       forget();
@@ -483,6 +488,38 @@ export class StiffRenderer {
       gl.bindTexture(gl.TEXTURE_3D, null);
       forget();
     }
+    if (film) this.glassFilm(film, scene.vessel, picture.depth, setup, forget, true);
+  }
+
+  /** Droplets on the far walls are drawn before the air in the vessel, those on the near walls after it. */
+  private glassFilm(film: Film, vessel: Vector, depth: WebGLTexture, setup: (p: Program, from: Lookout | null) => void, forget: () => void, near: boolean): void {
+    const { gl } = this, p = this.programs.film, across = film.wide.reduce((a, b) => a + b);
+    forget();
+    setup(p, null);
+    this.bind(p, "depthMap", 2, depth);
+    this.bind(p, "film", 9, this.film);
+    if (film.number !== this.filmNumber) {
+      this.filmNumber = film.number;
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, across, film.high, 0, gl.RED, gl.UNSIGNED_BYTE, film.patches);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    }
+    gl.uniform3f(p.at("vessel"), ...vessel);
+    gl.uniform4f(p.at("wide"), ...film.wide);
+    gl.uniform2f(p.at("patch_"), film.side, film.high);
+    gl.uniform1f(p.at("near_"), Number(near));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.enable(gl.DEPTH_TEST);
+    forget();
   }
 
   private send(skin: { readonly buffer: WebGLBuffer; number: number }, shape: Skin | undefined): void {

@@ -1,4 +1,5 @@
 #include "harness.hpp"
+#include "stiff/film.hpp"
 #include "stiff/fire.hpp"
 #include <memory>
 using namespace stiff;
@@ -118,4 +119,29 @@ TEST(quenching, "water puts out fire and turns to steam") {
   test::holds("glows now with, W", r.fire->power < 50, r.fire->power);
   const double steam = r.water->vapoured * r.water->volumeOfDrop() * Water::density;
   test::holds("water gone as steam, kg", steam > 0.002, steam);
+}
+
+TEST(misted, "steam settles on cold glass, runs down it, and dry air takes the rest back") {
+  Room r;
+  auto film = std::make_unique<Film>();
+  film->reach = r.world->size;
+  film->open(*r.air);
+  auto go = [&](double time, float kg) { for (int k = 0; k < time * 60; k++) {
+    if (kg > 0 && k % 2 == 0) r.water->puffed({0.2f + 0.4f * (k % 7) / 7, 0.1f, 0.2f + 0.4f * (k % 11) / 11}, kg);
+    r.water->step(*r.world, 1 / 60.f, 1); r.air->step(*r.world, *r.water, 1 / 60.f, 1); film->step(*r.air, *r.water, 1 / 60.f, 1);
+  } };
+  go(2, 0);
+  test::holds("glass in room air stays dry, g", film->kg() < 1e-7, film->kg() * 1000);
+  go(20, 3e-4f);
+  const double wet = film->kg() * 1000, given = 600 * 3e-4 * 1000;
+  double warm = 0;
+  for (int k = 0; k < r.air->n[0]; k++) warm = std::max(warm, double(film->warmth[2][k + 64 * (r.air->n[1] / 2)]));
+  test::holds("on the glass from 180 g of steam, g", wet > 0.5 && wet < given, wet);
+  test::holds("it has warmed the glass to, K", warm > 293.05 && warm < 373, warm);
+  go(60, 0);
+  const double most = film->kg() * 1000;
+  test::holds("damp air goes on settling, g", most > wet, most);
+  r.air->awake = false;  // fresh air of the room
+  for (int k = 0; k < 60 * 60; k++) film->step(*r.air, *r.water, 1 / 60.f, 60);
+  test::holds("an hour later in the dry air of the room, g", film->kg() * 1000 < most * 0.5, film->kg() * 1000);
 }

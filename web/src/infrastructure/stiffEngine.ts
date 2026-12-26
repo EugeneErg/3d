@@ -69,6 +69,11 @@ interface Core {
   airPicture(): number;
   airCells(axis: number): number;
   airCell(): number;
+  drawFilm(): number;
+  filmPicture(): number;
+  filmSize(k: number): number;
+  filmSide(): number;
+  filmWater(): number;
   setTorch(on: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): void;
   fireLight(): number;
 }
@@ -87,10 +92,20 @@ export interface Shapes {
   readonly solids?: Float32Array;
   /** What air carries, lit by the sun (a direction) or by a lamp (a place); null when there is nothing to see. */
   readonly air?: (light: Vector, point: boolean) => Gas | null;
+  /** Droplets on the glass walls. */
+  readonly film?: () => Film | null;
   /** The middle of all flames and the power of their glow, W. */
   readonly fire?: readonly [number, number, number, number];
   /** Loose matter at rest. */
   readonly dune?: Skin & { readonly blocks: readonly Block[] };
+}
+/** Droplets on the walls x = 0, x = W, z = 0, z = D side by side: a byte for each patch, the root of the share of what glass can hold. */
+export interface Film {
+  readonly patches: Uint8Array;
+  readonly wide: readonly [number, number, number, number];
+  readonly high: number;
+  readonly side: number;
+  readonly number: number;
 }
 /** A block of cells from the corner of the vessel, four bytes each: mist, soot, warmth, light that gets there. */
 export interface Gas {
@@ -258,7 +273,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       ice: this.blocks(),
       dune: this.heap(),
       fire: Array.from(view(core.fireLight(), 4)) as unknown as [number, number, number, number],
-      ...(this.airless ? {} : { air: (light: Vector, point: boolean) => this.air(light, point) }),
+      ...(this.airless ? {} : { air: (light: Vector, point: boolean) => this.air(light, point), film: () => this.film() }),
       ...(this.reflects() ? { solids: view(core.solids(), core.drawSolids() * solidSize) } : {}),
     };
   }
@@ -267,6 +282,12 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     if (!number) return null;
     const size = [core.airCells(0), core.airCells(1), core.airCells(2)] as const;
     return { cells: new Uint8Array(core.memory.buffer, core.airPicture(), size[0] * size[1] * size[2] * 4), size, cell: core.airCell(), number };
+  }
+  private film(): Film | null {
+    const { core } = this, number = core.drawFilm();
+    if (!number) return null;
+    const wide = [core.filmSize(0), core.filmSize(1), core.filmSize(2), core.filmSize(3)] as const, high = core.filmSize(4);
+    return { patches: new Uint8Array(core.memory.buffer, core.filmPicture(), (wide[0] + wide[1] + wide[2] + wide[3]) * high), wide, high, side: core.filmSide(), number };
   }
   private surface(): Shapes["water"] {
     const { core } = this, corners = core.drawWater();

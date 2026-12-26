@@ -218,6 +218,25 @@ float mist=-log(1.-min(g.x,.996))/.05,soot=-log(1.-min(g.y,.996))/.05,stop=1.-ex
 float light_=g.w*(lamp>.5?power_(p)*.6:.62+.5*ahead);if(lamp>.5)light_/=1.+light_;vec3 c=mix(vec3(.10),vec3(1.),white)*(sunny*light_+airy*(.55+.45*g.w))+hot(300.+g.z*2200.)*(1.-white)*1.3;
 sum+=free*stop*c;free*=1.-stop;if(free<.01)break;}
 color=vec4(sum,1.-free);}`;
+/**
+ * Droplets settled on the glass. While they are finer than a tenth of a millimetre they only turn light aside, and glass looks
+ * white; when they have grown together each can be seen, and glass between them is clear again.
+ */
+export const filmFragment = `${camera}${light}
+in vec2 at;uniform sampler2D film,depthMap;uniform vec3 vessel;uniform vec4 wide;uniform vec2 patch_;uniform float near_;out vec4 color;
+vec2 rough(vec2 p){return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);}
+void main(){vec3 ray=right*at.x*spread.x+up*at.y*spread.y+forward,a=-eye/ray,b=(vessel-eye)/ray,lo=min(a,b),hi=max(a,b);
+float in_=max(max(lo.x,lo.y),lo.z),out_=min(min(hi.x,hi.y),hi.z);if(in_>=out_)discard;bool front=near_>.5;float t=front?in_:out_;if(t<=0.)discard;vec3 m=front?lo:hi;if(t==m.y)discard;
+if(distanceOf(texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).x)<t*.995)discard;
+vec3 p=eye+ray*t;bool side=t==m.x;float u=side?p.z:p.x,all=wide.x+wide.y+wide.z+wide.w;int wall=(side?0:2)+((side?p.x>vessel.x*.5:p.z>vessel.z*.5)?1:0);
+float from=wall==0?0.:wall==1?wide.x:wall==2?wide.x+wide.y:wide.x+wide.y+wide.z;
+float q=texture(film,vec2(from+clamp(u/patch_.x,.5,wide[wall]-.5),p.y/patch_.x)/vec2(all,patch_.y)).r;if(q<.004)discard;
+float kg=q*q*.1,white=1.-exp(-kg/.0012),grown=smoothstep(.012,.05,kg);
+// a drop of about 2 mm in every patch of 3 mm, drawn only where a pixel is finer than it
+vec2 c=vec2(u,p.y)/.003,cell=floor(c),r=rough(cell);float size=.18+.27*q*r.x;vec2 d=(fract(c)-.5-(r-.5)*.4);float px=length(fwidth(p))/.003,bead=(1.-smoothstep(size-px,size+px,length(d)))*grown*clamp(1.4-px*2.6,0.,1.);
+float lit=lamp>.5?min(power_(p)*.5,.8)+.05:.80;vec3 tint=lamp>.5?vec3(1.,.87,.68):vec3(.93,.97,1.);
+float haze=white*mix(.42,.17,grown);float shine=bead*(.35+.9*smoothstep(.05,.3,d.y*-1.+.05));
+float alpha=clamp(haze+bead*.28,0.,.8);color=vec4(tint*lit*(haze+shine*.45*step(.0,d.y)+bead*.05),alpha);}`;
 export const toneFragment = `uniform vec3 tone;out vec4 color;void main(){color=vec4(tone,1);}`;
 
 /**

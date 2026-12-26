@@ -114,13 +114,17 @@ class Water {
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       const int e = cellOf(d.x);
-      if (dry_[e] <= 0 || amount[e] <= 0) continue;
-      const real gone = min(dry_[e] * d.share / amount[e], max(d.share - real(0.004), 0) * one * real(0.2));
+      if (dry_[e] == 0 || amount[e] <= 0) continue;
+      // what settles makes drops larger, up to a quarter; the rest waits to become a drop of its own
+      const real asked = dry_[e] * d.share / amount[e], most_ = min(d.share - real(1.25), 0) * one;
+      if (asked < most_) spill += most_ - asked;
+      const real gone = asked < 0 ? max(asked, most_) : min(asked, max(d.share - real(0.004), 0) * one * real(0.2));
       d.temperature -= gone * steamHeat / (d.share * one * heatCapacity);
       d.share -= gone / one; vapoured += gone / one;
     }
     for (int e = 0; e < maxCells; e++) dry_[e] = 0;
   }
+  real spill = 0;     // kg
   real vapoured = 0;  // in whole drops: gone without boiling
   void step(World& w, real dt, real heatPace) {
     if (!n[0]) return;
