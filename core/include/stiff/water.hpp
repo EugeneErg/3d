@@ -334,7 +334,10 @@ class Water {
       if (drop[i].what != what) continue;
       const int e = locate(drop[i].x, t);
       if (inPuddle(drop[i]) && puddle[int(clamp(drop[i].x.x * perHalf, 0, real(fine[0]) - real(0.5))) + fine[0] * int(clamp(drop[i].x.z * perHalf, 0, real(fine[2]) - real(0.5)))] > rim) continue;
-      if (max(thick[e], thick[e + X + Y + Z]) < (what ? real(0.15) : real(0.3))) loose[looses++] = {drop[i].x, radiusOf(drop[i].share)};
+      real near_ = max(thick[e], thick[e + X + Y + Z]);
+      const int steps[3] = {X, Y, Z};
+      if (what) for (int step : steps) for (int far = -3; far <= 3; far++) if (e + step * far >= 0 && e + step * far < total) near_ = max(near_, thick[e + step * far]);
+      if (near_ < (what ? real(0.5) : real(0.3))) loose[looses++] = {drop[i].x, radiusOf(drop[i].share)};
     }
   }
 
