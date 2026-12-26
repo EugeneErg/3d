@@ -99,6 +99,14 @@ class Water {
     t = warmth[e];
     return true;
   }
+  // The body, and maybe the piece, that a drop at this place touches; -1 if none is near.
+  int beside(Vec3 x, int& b) const {
+    b = none;
+    if (!n[0]) return none;
+    const int e = cellOf(x);
+    if (distance[e] < cell * real(1.2)) b = nearBody[e];
+    return b == none ? none : ownPiece[e];
+  }
   // Vapour taken from the surface: it leaves as mass and takes its heat along.
   void lose(Vec3 x, real kg) { dry_[cellOf(x)] += kg; }
   void dry() {
@@ -848,7 +856,7 @@ class Water {
             gape[a][e] = f > real(0.95) ? 0 : 1 - f;
             if (gape[a][e] <= 0 || weight[a][e] <= 0) speed[a][e] = u;
             moved_[a][e] = u * (1 - gape[a][e]);
-            gives[a][e] = (1 - gape[a][e]) * min(density / w.stuff[body.stuff].density, 8);
+            gives[a][e] = (1 - gape[a][e]) * min(density / (w.stuff[body.stuff].density * body.left), 8);
           }
     // A cell whose centre is above the surface holds no pressure: its drops fly freely. Films on something solid are kept.
     for (int i = 0; i < total; i++) thin_[i] = sheetOf[i] > 0, sheetOf[i] = 0;
@@ -957,8 +965,8 @@ class Water {
         const real wet_ = min(length(body.push) / (length(g) * dt + real(1e-9)), 1), turn_ = length(body.w);
         // What floats also sends out waves as it bobs, far lower than a cell: its bobbing and rocking lose about half of their
         // speed in every swing (a damping ratio of about 0.2, a usual one for ships and boards).
-        const real waves = w.stuff[body.stuff].density < density ? wet_ : real(0);
-        body.w = body.w * (1 / (1 + (real(0.5) * density / w.stuff[body.stuff].density * turn_ * wet_ + 4 * waves) * dt));
+        const real waves = (w.stuff[body.stuff].density * body.left) < density ? wet_ : real(0);
+        body.w = body.w * (1 / (1 + (real(0.5) * density / (w.stuff[body.stuff].density * body.left) * turn_ * wet_ + 4 * waves) * dt));
         const Vec3 upward = g * (1 / (length(g) + real(1e-9)));
         body.v = body.v - upward * (dot(body.v, upward) * (4 * waves * dt) / (1 + 4 * waves * dt));
       }
@@ -1511,12 +1519,12 @@ class Water {
       w.frozen.lump[body.lump].changed = true;
       const int had = w.bodies;
       const real crumbs = w.parted(b, [](int, int) { return true; });
-      owing += crumbs * w.stuff[body.stuff].density / density;
+      owing += crumbs * (w.stuff[body.stuff].density * body.left) / density;
       for (int o = had; o < w.bodies; o++) if (w.body[o].alive && w.body[o].lump >= 0 && !w.frozen.lump[w.body[o].lump].knobs) thawed[o] = 1;
       if (!body.alive) continue;
-      if (w.frozen.volume(body.lump) < volumeOfDrop() * 2) { owing += w.pellet(b) * w.stuff[body.stuff].density / density; continue; }
+      if (w.frozen.volume(body.lump) < volumeOfDrop() * 2) { owing += w.pellet(b) * (w.stuff[body.stuff].density * body.left) / density; continue; }
       if (w.frozen.lump[body.lump].changed) w.weigh(b);
-      if (!w.frozen.lump[body.lump].knobs) { owing += w.pellet(b) * w.stuff[body.stuff].density / density; continue; }  // slush without a surface
+      if (!w.frozen.lump[body.lump].knobs) { owing += w.pellet(b) * (w.stuff[body.stuff].density * body.left) / density; continue; }  // slush without a surface
       if (!body.fixed) body.calm = min(body.calm, Body::sleepAfter - 8);
     }
     for (int k = 0; k < w.contacts; k++) {

@@ -12,7 +12,7 @@ class Air {
   static constexpr int maxCells = 60000, maxFaces = 75000;
   static constexpr real heatCapacity = 1005, dense = real(353);  // density times temperature of air, kg K / m3
   static constexpr real latent = 2.26e6f, vapourGas = real(461.5);
-  enum Kind { Heat, Vapour, Mist, Soot, Fuel, Spent, Kinds };    // K; the rest kg/m3; Spent: oxygen that is gone
+  enum Kind { Heat, Vapour, Mist, Soot, Fuel, Spent, Tar, Kinds };  // K; the rest kg/m3; Spent: oxygen that is gone
   int n[3] = {0, 0, 0};
   real cell = real(0.03);
   // Eight numbers side by side: what is carried together is reckoned together.
@@ -52,18 +52,25 @@ class Air {
   }
   void calm() {
     const int all = cells(), faces = (n[0] + 1) * (n[1] + 1) * (n[2] + 1);
-    for (int e = 0; e < all; e++) { q[e][Heat] = around; q[e][Vapour] = damp; q[e][Mist] = q[e][Soot] = q[e][Fuel] = q[e][Spent] = swell[e] = 0; }
+    for (int e = 0; e < all; e++) { q[e][Heat] = around; q[e][Vapour] = damp; q[e][Mist] = q[e][Soot] = q[e][Fuel] = q[e][Spent] = q[e][Tar] = swell[e] = flame[e] = 0; }
     for (int a = 0; a < 3; a++) for (int f = 0; f < faces; f++) u[a][f] = 0;
     for (int e = 0; e < Poisson::maxCells; e++) pressure.answer[e] = 0;
   }
 
+  // Gas that takes more room holds less in each cubic metre.
+  void thin(int e, real k) { const real t = q[e][Heat]; q[e].all *= k; q[e][Heat] = t; }
+  void turnTo(int e, real t) { thin(e, q[e][Heat] / t); q[e][Heat] = t; }
+  // New gas comes in, its room a share of the cell's.
+  void enter(int e, real share) { swell[e] += share; thin(e, 1 / (1 + share)); }
   // Joules given to the air of a cell: it grows warmer and takes more room.
   void warm(int e, real joules) {
     if (solid[e]) return;
     const real t = q[e][Heat], dt_ = joules * t / (dense * heatCapacity * cell * cell * cell), next = clamp(t + dt_, 200, 2600);
     swell[e] += (next - t) / t;
-    q[e][Heat] = next;
+    turnTo(e, next);
   }
+  // Hot gas takes the place of what was in a cell.
+  void become(int e, real t) { if (t > q[e][Heat]) swell[e] += (t - q[e][Heat]) / t; turnTo(e, t); }
   // Steam of a hundred degrees comes in.
   void steam(Vec3 x, real kg) {
     if (!awake) awake = true, calm();
@@ -71,14 +78,15 @@ class Air {
     for (int up = 0; up < 4 && solid[e] && e + n[0] < cells(); up++) e += n[0];
     if (solid[e]) return;
     const real v = cell * cell * cell, share = min(kg / (holds(373) * v), 1);  // it pushes away as much air as it needs room
-    q[e][Heat] += (373 - q[e][Heat]) * share;
+    turnTo(e, q[e][Heat] + (373 - q[e][Heat]) * share);
     q[e][Vapour] += kg / v;
     swell[e] += kg / (holds(373) * v);
     taken += kg;
   }
 
-  template <class W>
-  void step(World& w, W& water, real dt, real pace) {
+  // `fire(h)` is called between placing bodies and moving the air; while it is `busy`, air does not sleep.
+  template <class W, class F>
+  void step(World& w, W& water, real dt, real pace, bool busy, F&& fire) {
     if (!n[0]) return;
     around = water.airTemperature;
     damp = min(real(0.0086), holds(around) * real(0.5));
@@ -88,28 +96,40 @@ class Air {
     if (wait < real(0.03)) return;
     const real h = min(wait, real(0.05));
     wait = 0;
-    if (!awake) { if (++look % 8 || !stirs(w, water)) return; awake = true; calm(); }
+    if (!awake) { if (!busy && (++look % 8 || !stirs(w, water))) return; awake = true; calm(); }
     stand(w, water);
     touch(w, water, h, pace);
+    fire(h);
     condense(h);
     lift(w, h);
     press(h);
     carry(h);
     number++;
-    if (++look % 15 == 0 && still() && !stirs(w, water)) awake = false, number++;
+    if (++look % 15 == 0 && !busy && still() && !stirs(w, water)) awake = false, number++;
   }
+  template <class W>
+  void step(World& w, W& water, real dt, real pace) { step(w, water, dt, pace, false, [](real) {}); }
   bool seen() const { return awake; }
+
+  real flame[maxCells];  // share of a cell taken by flame
+  // The temperature by which a cell shines: flame is much hotter than the mean, and light grows as the fourth power.
+  real glows(int e) const {
+    const real t = q[e][Heat];
+    if (flame[e] < real(0.01) || t > 1600) return t;
+    const real s = t * t * t * t;
+    return sqrt(sqrt(s + (real(6.55e12) - s) * flame[e]));
+  }
 
   // For drawing: how much mist and soot stop light per metre, warmth, and how much of the light comes through to each cell.
   unsigned char picture[maxCells * 4];
-  static constexpr real mistStops = 150, sootStops = 8700;  // m2/kg: droplets of 10 micrometres; soot (Mulholland and Croarkin 2000)
+  static constexpr real mistStops = 150, sootStops = 8700, tarStops = 3500;  // m2/kg: droplets of 10 micrometres; soot (Mulholland and Croarkin 2000); droplets of tar of 0.4 micrometres
   void draw(Vec3 light, bool point) {
     static real kept[maxCells];
     for (int j = n[1] - 1; j >= 0; j--) for (int k = 0; k < n[2]; k++) for (int i = 0; i < n[0]; i++) {  // from the top down, along the ray to the light
       const int e = at(i, j, k);
       // A droplet turns light aside only a little (mean cosine 0.85) and takes none of it, so mist is dark no sooner than one with
       // 0.15 of its thickness; soot takes light away.
-      const real stops = q[e][Mist] * mistStops * real(0.15) + q[e][Soot] * sootStops;
+      const real stops = (q[e][Mist] * mistStops + q[e][Tar] * tarStops) * real(0.15) + q[e][Soot] * sootStops;
       Vec3 d = point ? light - middle(i, j, k) : light;
       real before = 1, way = cell;
       if (d.y > real(0.05) && j + 1 < n[1]) {
@@ -121,15 +141,40 @@ class Air {
       }
       kept[e] = before * exp(-min(stops * way, 20));
       auto byte = [](real v) { return (unsigned char)(clamp(v, 0, 1) * 255 + real(0.5)); };
-      picture[e * 4] = byte(1 - exp(-min(q[e][Mist] * mistStops * real(0.05), 20)));
+      picture[e * 4] = byte(1 - exp(-min((q[e][Mist] * mistStops + q[e][Tar] * tarStops) * real(0.05), 20)));
       picture[e * 4 + 1] = byte(1 - exp(-min(q[e][Soot] * sootStops * real(0.05), 20)));
-      picture[e * 4 + 2] = byte((q[e][Heat] - 300) / 2200);
+      picture[e * 4 + 2] = byte((glows(e) - 300) / 2200);
       picture[e * 4 + 3] = byte((before + kept[e]) / 2);
     }
   }
   real wetness() const { real m = 0; for (int e = 0; e < cells(); e++) if (!solid[e]) m += q[e][Vapour] + q[e][Mist]; return m * cell * cell * cell; }
   real whirl() const { real m = 0; for (int e = 0; e < cells(); e++) if (!solid[e]) { int i = e % n[0], j = e / n[0] % n[1], k = e / n[0] / n[1]; m = max(m, abs(outflow(i, j, k) - wanted[e])); } return m; }  // worst imbalance, for tests
   bool blocked(int e) const { return solid[e] != 0; }
+  void push(int a, int i, int j, int k, real v) { const int f = face(i, j, k); u[a][f] = v; u[a][f + (a == 0 ? 1 : a == 1 ? n[0] + 1 : (n[0] + 1) * (n[1] + 1))] = v; }
+  // What a small surface sees around it, as the fourth power of a temperature: five rays through the cells to the nearest skin.
+  real sees(Vec3 x, Vec3 normal) const {
+    const Vec3 s = abs(normal.y) < real(0.8) ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, a = cross(normal, s) * (1 / length(cross(normal, s))), b = cross(normal, a);
+    const real room = around * around * around * around;
+    real sum = 0;
+    for (int k = 0; k < 5; k++) {
+      const Vec3 d = k ? (normal + (k < 3 ? a : b) * (k & 1 ? real(1) : real(-1))) * real(0.7071) : normal;
+      real got = room;
+      for (int m = 1; m <= 8; m++) {
+        const Vec3 y = x + d * (cell * m);
+        if (y.x < 0 || y.y < 0 || y.z < 0 || y.x > n[0] * cell || y.y > n[1] * cell || y.z > n[2] * cell) break;
+        const int e = cellOf(y);
+        if (solid[e]) { const real t = skin[e]; got = t * t * t * t; break; }
+      }
+      sum += got;
+    }
+    return sum / 5;
+  }
+  // How fast air moves in a cell.
+  real fast(int e) const {
+    const int f = face(e % n[0], e / n[0] % n[1], e / n[0] / n[1]);
+    const Vec3 v = {u[0][f] + u[0][f + 1], u[1][f] + u[1][f + n[0] + 1], u[2][f] + u[2][f + (n[0] + 1) * (n[1] + 1)]};
+    return length(v) / 2;
+  }
 
  private:
   Poisson pressure;
@@ -149,7 +194,7 @@ class Air {
     return false;
   }
   bool still() const {
-    for (int e = 0; e < cells(); e++) if (!solid[e] && (abs(q[e][Heat] - around) > 6 || q[e][Mist] * mistStops > real(0.05) || q[e][Soot] * sootStops > real(0.05) || q[e][Fuel] > real(1e-3))) return false;
+    for (int e = 0; e < cells(); e++) if (!solid[e] && (abs(q[e][Heat] - around) > 6 || q[e][Mist] * mistStops > real(0.05) || q[e][Soot] * sootStops > real(0.05) || q[e][Tar] * tarStops > real(0.05) || q[e][Fuel] > real(1e-3))) return false;
     return true;
   }
 
@@ -173,8 +218,16 @@ class Air {
         const Piece& s = w.piece[p];
         box(o.x + r * s.centre, s.radius, [&](int e, Vec3 x) {
           const Vec3 y = back(r, x - o.x);
-          for (int f = 0; f < s.shape.faces; f++) if (dot(s.shape.face[f].normal, y) > s.shape.face[f].distance) return;
-          solid[e] = 1; skin[e] = o.temperature;
+          real deep = 1e30f;
+          float warmth = o.temperature;
+          const bool burns = w.stuff[o.stuff].burns > 0;
+          for (int f = 0; f < s.shape.faces; f++) {
+            const Face& a = s.shape.face[f];
+            const real d = a.distance - dot(a.normal, y);
+            if (d < 0) return;
+            if (burns && a.neighbour < 0 && d < deep) deep = d, warmth = a.skin;
+          }
+          solid[e] = 1; skin[e] = warmth;
         });
       }
     }
@@ -186,7 +239,7 @@ class Air {
       real t;
       if (water.fills(x, t)) solid[e] = 2, skin[e] = t;
     }
-    for (int e = 0; e < all; e++) if (solid[e]) { q[e][Heat] = around; q[e][Vapour] = damp; q[e][Mist] = q[e][Soot] = q[e][Fuel] = q[e][Spent] = swell[e] = 0; }
+    for (int e = 0; e < all; e++) if (solid[e]) { q[e][Heat] = around; q[e][Vapour] = damp; q[e][Mist] = q[e][Soot] = q[e][Fuel] = q[e][Spent] = q[e][Tar] = swell[e] = flame[e] = 0; }
   }
   // Air by the skin of a body or of water takes its warmth; from water it also takes vapour, by the same law (Lewis): what carries
   // heat h carries vapour h / (density heatCapacity).
@@ -224,10 +277,10 @@ class Air {
       const real warms = latent * t / (dense * heatCapacity), slope = can * real(17.27) * real(237.3) / ((t - real(35.85)) * (t - real(35.85)));
       const real moved = max(over / (1 + warms * slope), -q[e][Mist]);
       q[e][Vapour] -= moved; q[e][Mist] += moved;
-      q[e][Heat] += moved * warms; swell[e] += moved * warms / t;
+      turnTo(e, t + moved * warms); swell[e] += moved * warms / t;
     }
   }
-  real heavy(int e) const { return dense / q[e][Heat] - real(0.61) * (q[e][Vapour] - damp) + q[e][Mist] + q[e][Soot]; }
+  real heavy(int e) const { return dense / q[e][Heat] - real(0.61) * (q[e][Vapour] - damp) + q[e][Mist] + q[e][Soot] + q[e][Tar]; }
   void lift(const World& w, real h) {
     const Vec3 g = w.gravity.at(w.size * real(0.5));
     const real room = dense / around;
@@ -320,11 +373,40 @@ class Air {
     return true;
   }
   Load room_;
+  // Sums over all cells; for heat it is what is above the room, as 1 - around / T.
+  Eight held() const {
+    Load sum;
+    sum.all = Eight{};
+    real warm_ = 0;
+    for (int e = 0; e < cells(); e++) if (!solid[e]) sum.all += q[e].all, warm_ += max(1 - around / q[e][Heat], 0);
+    sum[Heat] = warm_;
+    return sum.all;
+  }
+  // What goes out over the brim in a step of h = d cells per m/s.
+  Eight leaves(real d) const {
+    Load sum;
+    sum.all = Eight{};
+    real warm_ = 0;
+    for (int k = 0; k < n[2]; k++) for (int i = 0; i < n[0]; i++) {
+      real far = u[1][face(i, n[1], k)] * d;
+      for (int j = n[1] - 1; j >= 0 && far > 0; j--, far -= 1) {
+        const int e = at(i, j, k);
+        if (solid[e]) break;
+        const real part = min(far, 1);
+        sum.all += q[e].all * part; warm_ += max(1 - around / q[e][Heat], 0) * part;
+      }
+    }
+    sum[Heat] = warm_;
+    return sum.all;
+  }
   void carry(real h) {
     const real d = h / cell;
     const int y1 = n[0] + 1, z1 = y1 * (n[1] + 1), go[3] = {1, y1, z1};
     room_.all = Eight{};
-    room_[Heat] = around; room_[Vapour] = damp;
+    const Eight before = held() - leaves(d);
+    room_[Heat] = around; room_[Vapour] = damp * around;
+    // Shares of mass travel, not kilograms in a cubic metre: hot and cold gas mix without making matter out of nothing.
+    for (int e = 0; e < cells(); e++) { const real t = q[e][Heat]; q[e].all *= t; q[e][Heat] = t; }
     // speeds: along the face its own, across it the mean of the four nearest
     for (int a = 0; a < 3; a++) for (int k = 0; k < n[2] + (a == 2); k++) for (int j = 0; j < n[1] + (a == 1); j++) for (int i = 0; i < n[0] + (a == 0); i++) {
       const int p[3] = {i, j, k}, f = face(i, j, k);
@@ -349,7 +431,22 @@ class Air {
       if (sample<false>(next_, x + p, y + q_, z + r, v, lo, hi) && sample<true>(q, x - p, y - q_, z - r, first, lo, hi)) back_[e].all = least(most(next_[e].all + (q[e].all - v) * real(0.5), lo), hi);
       else back_[e].all = next_[e].all;
     }
-    for (int e = 0; e < cells(); e++) q[e].all = back_[e].all;
+    for (int e = 0; e < cells(); e++) { const real t = back_[e][Heat]; q[e].all = back_[e].all * (1 / t); q[e][Heat] = t; }
+    // Carrying by looking back does not count kilograms: near a wall one cell may be taken by several. What has appeared or been
+    // lost this way is taken off everywhere in the same share.
+    Load was, is;
+    was.all = before; is.all = held();
+    real k_[Kinds];
+    for (int a = 0; a < Kinds; a++) k_[a] = a == Vapour || is[a] <= real(1e-6) ? real(1) : clamp(was[a] / is[a], real(0.7), real(1.1));
+    Load all_;
+    all_.all = Eight{};
+    for (int a = 0; a < Kinds; a++) all_[a] = k_[a];
+    for (int e = 0; e < cells(); e++) if (!solid[e]) {
+      const real t = q[e][Heat], over = 1 - around / t;
+      q[e].all *= all_.all;
+      q[e][Heat] = t;
+      if (over > real(0.01)) { const real next = around / (1 - min(over * k_[Heat], real(0.88))); turnTo(e, next); }
+    }
     for (int a = 0; a < 3; a++) for (int f = 0; f < (n[0] + 1) * (n[1] + 1) * (n[2] + 1); f++) u[a][f] = fresh[a][f];
   }
 };

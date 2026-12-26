@@ -69,6 +69,8 @@ interface Core {
   airPicture(): number;
   airCells(axis: number): number;
   airCell(): number;
+  setTorch(on: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): void;
+  fireLight(): number;
 }
 
 /** What there is to draw. Numbers per item: corner 11, ball 9, drop `dropSize`. */
@@ -85,6 +87,8 @@ export interface Shapes {
   readonly solids?: Float32Array;
   /** What air carries, lit by the sun (a direction) or by a lamp (a place); null when there is nothing to see. */
   readonly air?: (light: Vector, point: boolean) => Gas | null;
+  /** The middle of all flames and the power of their glow, W. */
+  readonly fire?: readonly [number, number, number, number];
   /** Loose matter at rest. */
   readonly dune?: Skin & { readonly blocks: readonly Block[] };
 }
@@ -117,6 +121,7 @@ const never = 1e30;
 const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
   s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never, s.stretch ?? 0.5,
+  s.burns?.heat ?? 0, s.burns?.from ?? 600, s.burns?.coal ?? 0.22,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -194,6 +199,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   private point(): void {
     const jet = this.tool?.jet, [x, , z] = this.target;
     this.core.setJet(Number(!!jet), x, this.vessel[1] - 0.06, z, 0, -(jet?.speed ?? 1), 0, jet?.radius ?? 0.02, jet?.temperature ?? 290);
+    this.core.setTorch(Number(!!this.tool?.torch && this.aimed), ...this.target, ...this.along);
     const wind = this.tool?.wind, from = add(this.target, scale(this.along, -0.4));
     this.core.setWind(Number(!!wind && this.aimed), ...from, ...this.along, wind?.speed ?? 0, wind?.radius ?? 0.1);
   }
@@ -251,6 +257,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
       ...(this.watery ? { water: this.surface() } : {}),
       ice: this.blocks(),
       dune: this.heap(),
+      fire: Array.from(view(core.fireLight(), 4)) as unknown as [number, number, number, number],
       ...(this.airless ? {} : { air: (light: Vector, point: boolean) => this.air(light, point) }),
       ...(this.reflects() ? { solids: view(core.solids(), core.drawSolids() * solidSize) } : {}),
     };

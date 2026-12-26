@@ -208,3 +208,22 @@ test("a board on rubber carries a heavy cube, and all of it stays put", async ()
   assert.ok(cube! - board! > 0.045, `the cube stands on the board, 5 cm thick: ${cube! - board!}`);
   assert.ok(Math.max(...side) < 0.13, `nothing slid aside: ${side}`);
 });
+
+test("a campfire takes fire from a burner, burns alone, and water puts it out without throwing the coals about", async () => {
+  const engine = await openStiff(scenes.fire), [burner, water] = scenes.fire.tools!;
+  const run = (seconds: number) => { let watts = 0; for (let i = 0; i < seconds * 60; i++) { engine.advance(1 / 60, 1); watts = engine.shapes().fire![3]; } return watts; };
+  engine.use(burner!);
+  engine.aim([0.31, 0.045, 0.41], [0, 0, -1]);
+  run(8);
+  engine.use(null);
+  const alone = run(20);
+  assert.ok(alone > 1000 && alone < 60000, `burns by itself: ${alone} W`);
+  engine.use(water!);
+  engine.aim([0.31, 0.15, 0.31], [0, -1, 0]);
+  run(40);
+  let top = 0;
+  const { corners, fire } = engine.shapes();
+  for (let i = 1; i < corners.length; i += cornerSize) top = Math.max(top, corners[i]!);
+  assert.ok(fire![3] < alone / 3, `water beats the fire down: ${fire![3]} W of ${alone}`);
+  assert.ok(top < 0.6, `nothing flies up: ${top}`);
+});

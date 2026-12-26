@@ -117,6 +117,43 @@ class World {
     weigh(i);
     return i;
   }
+  // Cuts a piece into small blocks that hold together as before: fire spreads from one to the next.
+  bool dice(int p) {
+    static Vec3 seed[64];
+    Vec3 lo = {1e30f, 1e30f, 1e30f}, hi = lo * -1;
+    const Polyhedron& s = piece[p].shape;
+    for (int v = 0; v < s.vertices; v++) for (int a = 0; a < 3; a++) lo[a] = min(lo[a], s.vertex[v][a]), hi[a] = max(hi[a], s.vertex[v][a]);
+    int n[3], all = 1;
+    real step = real(0.05);
+    do { all = 1; for (int a = 0; a < 3; a++) n[a] = int((hi[a] - lo[a]) / step + real(0.5)), n[a] = n[a] < 1 ? 1 : n[a], all *= n[a]; step *= real(1.15); } while (all > 60);
+    if (all < 2 || !spare(all)) return false;
+    int put = 0;
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
+      const Vec3 x = {lo.x + (hi.x - lo.x) * (i + real(0.5)) / n[0], lo.y + (hi.y - lo.y) * (j + real(0.5)) / n[1], lo.z + (hi.z - lo.z) * (k + real(0.5)) / n[2]};
+      bool in = true;
+      for (int f = 0; f < s.faces && in; f++) in = dot(s.face[f].normal, x) < s.face[f].distance;
+      if (in) seed[put++] = x;
+    }
+    if (put < 2) return false;
+    split(p, seed, put, false);
+    return true;
+  }
+  // A piece has burnt out. What hung on it hangs no more.
+  void ashes(int p) {
+    const int i = piece[p].body;
+    const bool still = body[i].fixed;
+    const Vec3 at = body[i].x + body[i].q.matrix() * piece[p].centre;
+    const real left = piece[p].volume * real(0.03);
+    for (int k = bonds - 1; k >= 0; k--) if (bond[k].a == p || bond[k].b == p) loosen(k);
+    unlink(p);
+    if (body[i].piece < 0) body[i].alive = false;
+    else { separate(i); if (still) keepFixed(i); else weigh(i); body[i].calm = 0; }
+    for (int k = 0; k < 3; k++) {
+      const int g = addBall(body[i].stuff, at + Vec3{uniform() - real(0.5), uniform() - real(0.5), uniform() - real(0.5)} * real(0.03), real(0.62035) * exp(log(left / 3) / 3), {});
+      if (g >= 0) body[g].temperature = 700, body[g].angular = true;
+    }
+  }
+
   // Thin metal, see sheet.hpp and shot.hpp.
   int addSheet(int material, Vec3 at, Vec3 half, bool fixed);
 
@@ -327,11 +364,12 @@ class World {
   }
 
   // Mass, centre and inertia of a lump from its pieces. The origin of the frame moves to the centre of mass.
+  static constexpr real coal = real(0.25);  // charcoal is no lighter than this share of wood; it burns away from the outside
   void weigh(int i) {
     Body& b = body[i];
     Moments all;
     if (b.lump >= 0) all = frozen.moments(b.lump);
-    for (int p = b.piece; p >= 0; p = piece[p].next) all.add(piece[p].shape);
+    for (int p = b.piece; p >= 0; p = piece[p].next) all.add(piece[p].shape, max(1 - piece[p].burnt, coal));
     if (all.volume <= 0) return;
     Vec3 c = all.centre();
     Mat3 r = b.q.matrix();
@@ -365,6 +403,7 @@ class World {
       }
     }
     for (int k = 0; k < bonds; k++) if (piece[bond[k].a].body == i) bond[k].centre = bond[k].centre - c, bond[k].distance -= dot(bond[k].normal, c);
+    if (b.piece >= 0) { real whole = 0; for (int p = b.piece; p >= 0; p = piece[p].next) whole += piece[p].volume; b.left = all.volume / whole; }
     real density = stuff[b.stuff].density;
     b.inverseMass = b.fixed ? 0 : 1 / (density * all.volume);
     b.localInverse = b.fixed ? Sym3{} : inverse(all.inertia() * density);
@@ -447,6 +486,7 @@ class World {
       piece[i].next = -1;
       piece[i].shift = {};
       piece[i].melted = 0;
+      piece[i].skin = 293; piece[i].burnt = 0;
       piece[i].carved = false;
       piece[i].whole = 0;
       return i;
@@ -1898,7 +1938,7 @@ const Vec3 u = a.v - b.v;
       }
       Piece& c = piece[child[k]];
       c.shape = cell;
-      c.shift = piece[p].shift;
+      c.shift = piece[p].shift; c.skin = piece[p].skin; c.burnt = piece[p].burnt;
       if (k) { c.body = body_; c.next = body[body_].piece; body[body_].piece = child[k]; }
       Moments m;
       m.add(cell);

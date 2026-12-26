@@ -18,6 +18,9 @@ struct Stuff {
   real toughness = 1e30f;  // what holds the tip of a crack, Pa m^(1/2)
   real hardness = 1e30f;   // Pa: pressed harder than this at one spot, it is crushed there
   real stretch = 0.5f;     // of a metal sheet before it tears, a share of its length
+  real burns = 0;          // J/kg of the gas it gives off when hot; 0: it does not burn
+  real breaks = 600;       // K at which it begins to break up into gas and coal
+  real ash = 0.22f;        // share left as coal when all gas is gone
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {
@@ -50,6 +53,7 @@ struct Body {
   Vec3 support;        // change of speed that contacts gave over the last step
   Quat q;
   real inverseMass = 0;
+  real left = 1;  // share of its density that fire has left
   Sym3 localInverse, inverseInertia;
   real radius = 0;     // of a ball; for a lump, of the sphere around it
   bool ball = false, alive = false, fixed = false, angular = false;
@@ -78,6 +82,8 @@ struct Piece {
   real melted = 0;      // m3 waiting to become water
   real whole = 0;       // volume before it began to melt
   bool carved = false;  // melting has opened its sides: they must be drawn and washed too
+  real skin = 293;      // K, of the hottest side of matter that burns; its heart is as warm as the body
+  real burnt = 0;       // share of its mass that has gone as gas and smoke
 };
 
 // A long bar: cross-sections one after another, a piece between each two. It bends by turning its sections.

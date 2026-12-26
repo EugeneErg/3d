@@ -1,7 +1,7 @@
 // The stiff world as seen from WebAssembly.
 #include "stiff/elastic.hpp"
 #include "stiff/water.hpp"
-#include "stiff/air.hpp"
+#include "stiff/fire.hpp"
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
 
@@ -10,6 +10,7 @@ using namespace stiff;
 World world;
 Water water;
 Air air;
+Fire fire;
 Elastic elastic;
 Stuff draft;
 real heatPace = 1;
@@ -28,6 +29,7 @@ EXPORT int open(float x, float y, float z, float waterCell, float pace) {
   world.open({x, y, z});
   heatPace = pace;
   air.close();
+  fire.close();
   water.count = 0;
   water.n[0] = 0;
   water.ice = -1;
@@ -143,6 +145,11 @@ EXPORT int drawAir(float x, float y, float z, int point) { if (!air.seen()) retu
 EXPORT const unsigned char* airPicture() { return air.picture; }
 EXPORT int airCells(int axis) { return air.n[axis]; }
 EXPORT float airCell() { return air.cell; }
+EXPORT void setTorch(int on, float x, float y, float z, float dx, float dy, float dz) { fire.torch.on = on != 0; fire.torch.along = {dx, dy, dz}; fire.torch.at = Vec3{x, y, z} - fire.torch.along * real(0.05); }
+// Light of the fire: where its middle is and how many watts it glows with.
+static float fireLight_[4];
+EXPORT float fireBurnt() { return fire.burnt; }
+EXPORT const float* fireLight() { fireLight_[0] = fire.heart.x; fireLight_[1] = fire.heart.y; fireLight_[2] = fire.heart.z; fireLight_[3] = air.awake ? fire.power : 0; return fireLight_; }
 EXPORT int addBall(int s, float x, float y, float z, float r, float vx, float vy, float vz, float t, int fixed) {
   int i = world.addBall(s, {x, y, z}, r, {vx, vy, vz});
   if (i >= 0 && fixed) world.hold(i);
@@ -158,7 +165,7 @@ EXPORT float advance(float time, int maxSteps) {
   real dt = time / real(n), done = 0;
   for (int i = 0; i < n && i < maxSteps; i++) {
     water.step(world, dt, heatPace);
-    air.step(world, water, dt, heatPace);
+    air.step(world, water, dt, heatPace, fire.alive(world), [&](real h) { fire.step(world, water, air, h, heatPace); });
     // What lies between something soft and something heavy is told by both how to move, and must not wait long for the other's
     // word: at full steps a cube sank through the board that carried it.
     const int parts = elastic.solids ? 2 : 1;
@@ -205,7 +212,7 @@ EXPORT int drawCorners() {
           const int fan[3] = {0, k, k + 1};
           for (int v : fan) {
             Vec3 q = s.shape.vertex[s.shape.loop[a.first + v]];
-            corner[c++] = {b.x + r * q, n, q + s.shift, real(b.stuff) + (a.fresh ? real(0.5) : s.carved || abs(s.volume - s.whole) > real(0.01) * s.whole ? real(0.25) : real(0)), b.temperature};
+            corner[c++] = {b.x + r * q, n, q + s.shift, real(b.stuff) + (world.stuff[b.stuff].burns > 0 ? min(a.coal * real(2.5), 1) * real(0.85) : a.fresh ? real(0.5) : s.carved || abs(s.volume - s.whole) > real(0.01) * s.whole ? real(0.25) : real(0)), world.stuff[b.stuff].burns > 0 ? a.skin : b.temperature};
           }
         }
       }

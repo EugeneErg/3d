@@ -66,6 +66,8 @@ const wind: Tool = { title: "Ветер 40 м/с (магия)", wind: { speed: 4
 const pool = (title: string, bath: number): Tool => ({ title, bath });
 const iceBall: Tool = { title: "Бросать лёд −20°", ball: { stuff: ice, radius: 0.09, speed: 4, temperature: 253 } };
 const hotBall: Tool = { title: "Бросать железо 1100°", ball: { stuff: iron, radius: 0.07, speed: 3, temperature: 1373 } };
+const torch: Tool = { title: "Горелка", torch: true };
+const breeze: Tool = { title: "Дуть 4 м/с (магия)", wind: { speed: 4, radius: 0.12 } };
 const slow: Tool = { title: "Дробь 150 м/с", ball: { stuff: rigidSteel, radius: 0.01, speed: 150, temperature: 293 } };
 const heavy: Tool = { title: "Ядро 9 кг, 12 м/с", ball: { stuff: rigidSteel, radius: 0.065, speed: 12, temperature: 293 } };
 const pillar: Vector = [0.09, 0.32, 0.12];
@@ -77,6 +79,21 @@ export const scenes = {
     bodies: [granite, ice, glass, rigidSteel, granite].map((stuff, i): StiffBody => ({ stuff, shape: { kind: "box", half: pillar }, centre: [0.24 + i * 0.38, 0.32, 0.5], temperature: stuff === ice ? 268 : 293 })),
     pools: [],
     tools: [wind],
+  },
+  fire: {
+    kind: "stiff", title: "Костёр", planets: [earth], heatPace: 6, vessel: [0.62, 0.92, 0.62], waterCell: 0.03, ball: { radius: 0.04, speed: 4 },
+    hint: "Возьмите горелку и коснитесь дерева. Сухая сосна греется, выделяет газ, газ горит. Дерево греется и выгорает в 6 раз быстрее, чем в жизни. Залейте водой. При свете лампы огонь виден лучше.",
+    bodies: [
+      ...Array.from({ length: 5 }, (_, layer) => [-1, 0, 1].map((k): StiffBody => {
+        const y = 0.0155 + layer * 0.031, off = k * 0.085;
+        return layer % 2
+          ? { stuff: wood, shape: { kind: "box", half: [0.13, 0.015, 0.015] }, centre: [0.31, y, 0.31 + off] }
+          : { stuff: wood, shape: { kind: "box", half: [0.015, 0.015, 0.13] }, centre: [0.31 + off, y, 0.31] };
+      })).flat(),
+      { stuff: granite, shape: { kind: "box", half: [0.06, 0.03, 0.06] }, centre: [0.31, 0.187, 0.31] },
+    ],
+    pools: [],
+    tools: [torch, rain, breeze],
   },
   range: {
     kind: "stiff", title: "Тир", ...ground, vessel: [1.7, 0.9, 1.1], waterCell: 0.034, ball: { radius: 0.01, speed: 400 },

@@ -53,6 +53,8 @@ export interface Stuff {
   readonly hardness?: number;
   /** How far thin metal stretches before it tears, a share of its length. */
   readonly stretch?: number;
+  /** Matter that burns: J per kg of the gas it gives off, the heat (K) at which it breaks up, the share left as coal. */
+  readonly burns?: { readonly heat: number; readonly from: number; readonly coal: number };
   readonly melting?: number;
   readonly meltingHeat?: number;
   /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
@@ -96,7 +98,7 @@ export const iron: Stuff = {
 };
 export const wood: Stuff = {
   name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10, hardness: 3e7,
-  friction: 0.5, bounce: 0.3, heatCapacity: 1700, conductivity: 0.12,
+  friction: 0.5, bounce: 0.3, heatCapacity: 1700, conductivity: 0.12, burns: { heat: 1.35e7, from: 600, coal: 0.22 },
 };
 /** Soft rubber, about 20 on the Shore A scale. */
 export const rubber: Stuff = {
@@ -135,6 +137,8 @@ export interface StiffBody {
 
 /** What the hand can do in a scene while its button is on. */
 export interface Tool {
+  /** A gas burner held at the touched place. */
+  readonly torch?: true;
   readonly title: string;
   /** Water falling on the touched place. */
   readonly jet?: { readonly temperature: number; readonly radius: number; readonly speed: number };

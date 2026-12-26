@@ -32,7 +32,9 @@ float top=plan.w-texture(above,m).x*12.,low=texture(below,vec2(m.x,1.-m.y)).x*12
 // The floor fills most of the picture, so what it sees of the sky is found once for a whole frame.
 uniform sampler2D floorSky;float floorSees(vec3 p){vec2 m=(p.xz-plan.xy)/plan.z*.5+.5;return space>.5?0.:any(lessThan(m,vec2(0)))||any(greaterThan(m,vec2(1)))?1.:texture(floorSky,m).x;}
 // Two sources of light and nothing else: the sun, and the sky as far as it is seen. The third term is their light thrown back by the ground.
-vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=p.y<.006&&n.y>.999?floorSees(p):open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
+// Flames light things around them; in sunlight that is hardly seen, as in life.
+uniform vec4 flame;vec3 byFire(vec3 p,vec3 n){vec3 d=flame.xyz-p;float r2=dot(d,d)+.012;return vec3(1.,.52,.20)*max(dot(n,d)/sqrt(r2)*.75+.25,0.)*flame.w/r2;}
+vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return byFire(p,n)+vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=p.y<.006&&n.y>.999?floorSees(p):open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return byFire(p,n)+fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
 vec3 shine(vec3 base,vec3 n,vec3 ray,vec3 p,float gloss,float power){float s=lit(p+n*.004);vec3 h=normalize(toward(p)-ray);return base*daylight(p,n,s)+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),power)*gloss*s*power_(p);}`;
 
 /** look: 0 rock, 2 metal, 3 sand, 4 wood; clear matter has a pass of its own */
@@ -83,7 +85,7 @@ void main(){vec4 seat=vec4(place,look),q=turn;if(which>-.5){seat=texelFetch(pose
 if(which<-1.5){gl_Position=vec4(2,2,2,1);return;}P=seat.xyz+spin(q,at);K=heat;N=spin(q,normal);R=rest;L=seat.w;gl_Position=(looks[int(L+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
 export const solidFragment = `${camera}${light}${matter}${mirrors}
 in vec3 P,N,R;flat in float L,K;out vec4 color;uniform int traced;
-void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}color=vec4(surface(looks[s],colors[s],R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}float coal=looks[s]==4?clamp((fract(L+.1)-.1)/.85,0.,1.):0.;color=vec4(surface(looks[s],mix(colors[s],vec3(.035,.032,.030),coal),R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;
@@ -204,7 +206,7 @@ in vec3 P,N,R;flat in float L,K;void main(){if(hidden(P))discard;}`;
 /** Mist, smoke and flame: the ray goes through the block of air and gathers what is on its way. */
 export const gasFragment = `precision highp sampler3D;${camera}${light}
 in vec2 at;uniform sampler3D gas;uniform sampler2D depthMap;uniform vec3 block;out vec4 color;
-vec3 hot(float t){return t<700.?vec3(0):pow(vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t)),vec3(.4545));}
+vec3 hot(float t){if(t<700.)return vec3(0);vec3 c=vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t))*(lamp>.5?200.:2.);return pow(c*1.3/(1.+c.r),vec3(.4545));}
 void main(){vec3 ray=right*at.x*spread.x+up*at.y*spread.y+forward;float long_=length(ray);ray/=long_;
 vec3 a=(vec3(0)-eye)/ray,b=(block-eye)/ray,lo=min(a,b),hi=max(a,b);float from=max(max(lo.x,max(lo.y,lo.z)),0.),to=min(hi.x,min(hi.y,hi.z));
 to=min(to,distanceOf(texelFetch(depthMap,ivec2(gl_FragCoord.xy),0).x)*long_);if(to<=from)discard;
@@ -213,7 +215,7 @@ vec3 sunny=lamp>.5?vec3(1.,.86,.66):vec3(1.,.97,.90),airy=lamp>.5?vec3(.085,.075
 float ahead=lamp>.5?.0:pow(max(dot(ray,sun),0.),6.);  // droplets throw light mostly forward
 for(int i=0;i<N;i++){vec3 p=eye+ray*t;t+=d;vec4 g=texture(gas,p/block);if(g.x+g.y<.004)continue;
 float mist=-log(1.-min(g.x,.996))/.05,soot=-log(1.-min(g.y,.996))/.05,stop=1.-exp(-(mist+soot)*d),white=mist/(mist+soot+1e-5);
-float light_=g.w*(lamp>.5?power_(p)*.6:.62+.5*ahead);vec3 c=mix(vec3(.10),vec3(1.),white)*(sunny*light_+airy*(.55+.45*g.w))+hot(300.+g.z*2200.)*(1.-white)*1.3;
+float light_=g.w*(lamp>.5?power_(p)*.6:.62+.5*ahead);if(lamp>.5)light_/=1.+light_;vec3 c=mix(vec3(.10),vec3(1.),white)*(sunny*light_+airy*(.55+.45*g.w))+hot(300.+g.z*2200.)*(1.-white)*1.3;
 sum+=free*stop*c;free*=1.-stop;if(free<.01)break;}
 color=vec4(sum,1.-free);}`;
 export const toneFragment = `uniform vec3 tone;out vec4 color;void main(){color=vec4(tone,1);}`;

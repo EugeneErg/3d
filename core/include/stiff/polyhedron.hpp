@@ -10,6 +10,7 @@ struct Face {
   int neighbour = -1;  // piece on the other side while they hold together, -1 for a free surface
   bool fresh = false;  // appeared by fracture
   short first = 0, count = 0;
+  float skin = 293, coal = 0;  // of matter that burns: K; kg/m2 of gas that has left through it
 };
 
 struct Polyhedron {
@@ -151,13 +152,13 @@ struct Moments {
   Vec3 first;
   Sym3 second;
 
-  void add(const Polyhedron& p) {
+  void add(const Polyhedron& p, real share = 1) {  // share: how much of its matter is still there
     Vec3 o = p.vertex[0];
     for (int f = 0; f < p.faces; f++) {
       const Face& a = p.face[f];
       for (int k = 1; k + 1 < a.count; k++) {
         Vec3 v[4] = {o, p.vertex[p.loop[a.first]], p.vertex[p.loop[a.first + k]], p.vertex[p.loop[a.first + k + 1]]};
-        real six = abs(dot(v[1] - o, cross(v[2] - o, v[3] - o))), vol = six / 6;
+        real six = abs(dot(v[1] - o, cross(v[2] - o, v[3] - o))), vol = six / 6 * share;
         Vec3 s = v[0] + v[1] + v[2] + v[3];
         volume += vol;
         first += s * (vol / 4);

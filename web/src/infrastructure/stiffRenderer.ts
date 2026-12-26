@@ -175,6 +175,8 @@ export class StiffRenderer {
       gl.uniform1f(p.at("parallel"), Number(!!from && !from.point));
       gl.uniform1f(p.at("plain"), Number(!!from));
       gl.uniform1f(p.at("lamp"), Number(lamp));
+      const [fx, fy, fz, watts] = shapes.fire ?? [0, 0, 0, 0];
+      gl.uniform4f(p.at("flame"), fx, fy, fz, watts * (lamp ? 1.2e-5 : 6e-7));
       gl.uniform1f(p.at("panes"), Number(!scene.space));
       gl.uniform1f(p.at("space"), Number(!!scene.space));
       gl.uniform1f(p.at("dark"), Number(!!scene.space));
