@@ -1,3 +1,5 @@
+import type { FlowScene } from "./flow.ts";
+import { paraffin, water } from "./flow.ts";
 import type { Pool, StiffBody, Tool } from "./stiff.ts";
 import { glass, granite, ice, iron, lead, mirror, oil, rubber, sand, spirit, steel as rigidSteel, wax, wood } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
@@ -50,7 +52,7 @@ export interface RopeScene extends AnyScene {
   readonly small: Planet & { readonly radius: number };
 }
 
-export type Scene = StiffScene | RopeScene;
+export type Scene = StiffScene | RopeScene | FlowScene;
 
 const earth: Planet = { centre: [0, -6.371e6, 0], pull: 9.81 * 6.371e6 ** 2 };
 const vessel: Vector = [2, 1.4, 1];
@@ -127,6 +129,13 @@ export const scenes = {
     bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.00625, 0.05] }, centre: [0.075, 0.00625, 0.075], fixed: true, temperature: 372, heater: { watts: 400, upTo: 372 } }],
     pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 341 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
     tools: [pool("Вода 20°", 293), breeze],
+  },
+  wax: {
+    kind: "flow", title: "Воск (новое)", planets: [earth], heatPace: 30, vessel: [0.15, 0.5, 0.15], cell: 0.0125, bodies: [], wets: water,
+    hint: "Новое ядро, с нуля: масса, давление, вязкость, натяжение, тепло. Застывая, воск густеет и твердеет сам. Попробуйте «Вода 20°», потом «Вода 80°». Тепло идёт в 30 раз быстрее, чем в жизни.",
+    fills: [{ what: water, from: [0, 0.075, 0], to: [0.15, 0.4, 0.15], temperature: 328 }, { what: paraffin, from: [0, 0, 0], to: [0.15, 0.075, 0.15], temperature: 336 }],
+    plate: { from: [0, 0], to: [0.15, 0.15], temperature: 372 },
+    tools: [{ title: "Вода 20°", bath: 293 }, { title: "Вода 80°", bath: 353 }],
   },
   still: {
     kind: "stiff", title: "Перегонка", planets: [earth], heatPace: 10, vessel: [0.5, 0.55, 0.36], waterCell: 0.02, mostWater: 30,

@@ -1,0 +1,157 @@
+// The new core of liquids: each law against a case whose answer is known.
+#define FLOW_PARCELS 240000
+#include "harness.hpp"
+#include "flow/fluid.hpp"
+
+using namespace flow;
+
+namespace {
+Substance water() { Substance s; s.tension = 0; return s; }
+Substance still(double density, double viscosity, double tension) { Substance s; s.liquid = s.solid = float(density); s.viscosity = float(viscosity); s.tension = float(tension); return s; }
+struct Tank {
+  std::unique_ptr<Fluid> f = std::make_unique<Fluid>();
+  Tank(Vec3 size, float cell) { f->open(size, cell); f->tension.air = 0; f->heat.touch = 0; f->tension.wets = -1; }
+  double fastest() const { double v = 0; for (int i = 0; i < f->matter.count; i++) v = std::max(v, double(length(f->matter.parcel[i].v))); return v; }
+  double crowd() const { double c = 0; f->grid.cells([&](int e, const int*) { c = std::max(c, double(f->fields.full[e])); }); return c; }
+};
+}  // namespace
+
+TEST(flow_still, "flow: water in a vessel stands still, and its pressure is that of the depth") {
+  Tank t({0.3f, 0.4f, 0.3f}, 0.025f);
+  t.f->fill({0, 0, 0}, {0.3f, 0.3f, 0.3f}, t.f->know(water()), 293);
+  const double was = t.f->energy();
+  t.f->run(5);
+  test::holds("fastest parcel after five seconds, m/s", t.fastest() < 0.02, t.fastest());
+  test::near("pressure at the bottom, Pa", t.f->pressure.p[t.f->grid.at(6, 0, 6)], 1000 * 9.81 * (0.3 - 0.0125), 0.03);
+  test::near("height of the middle, by energy, J", t.f->energy(), was, 0.02);
+  test::holds("fullest cell", t.crowd() < 1.1, t.crowd());
+}
+
+TEST(flow_wave, "flow: a standing wave swings with the period of the theory of small waves") {
+  const float L = 0.8f, H = 0.2f;
+  Tank t({L, 0.4f, 0.05f}, 0.0125f);
+  const int k = t.f->know(water());
+  t.f->fill({0, 0, 0}, {L, 0.4f, 0.05f}, k, 293, {}, [&](Vec3 x) { return x.y < H + 0.02 * std::cos(3.14159 * x.x / L); });
+  auto lean = [&] { double s = 0; for (int i = 0; i < t.f->matter.count; i++) s += t.f->matter.parcel[i].x.x - L / 2; return s; };
+  double last = lean(), crossed[3];
+  const double high = std::abs(last);
+  int n = 0;
+  double top = 0;
+  for (int q = 1; q < 600 && n < 3; q++) { t.f->run(1 / 120.f); const double now = lean(); if (now * last < 0) crossed[n++] = (q - 1 + last / (last - now)) / 120; if (n == 2) top = std::max(top, std::abs(now)); last = now; }
+  const double w = std::sqrt(9.81 * 3.14159 / L * std::tanh(3.14159 * H / L));
+  test::near("period, s", n == 3 ? crossed[2] - crossed[0] : 0, 2 * 3.14159 / w, 0.05);
+  test::holds("what is left of the swing after one period", top / high > 0.75, top / high);
+}
+
+TEST(flow_shear, "flow: layers that slide over each other slow down as viscosity says, and nothing else does") {
+  // u_x = sin(pi z / D) between walls that hold the liquid dies as exp(- nu (pi / D)^2 t); no weight, full vessel
+  Tank t({0.2f, 0.2f, 0.2f}, 0.0125f);
+  t.f->gravity = {};
+  const double nu = 1e-3;
+  t.f->fill({0, 0, 0}, {0.2f, 0.2f, 0.2f}, t.f->know(still(1000, 1000 * nu, 0)), 293);
+  // a rigid turn has no shear and must not slow down away from the walls; checked by the drag alone
+  auto& f = *t.f;
+  f.fields.gather(f.grid, f.matter);
+  f.grid.sides(0, [&](int e, const int* c) { f.fields.speed[0][e] = c[0] == 0 || c[0] == f.grid.n[0] ? 0.f : std::sin(3.14159 * (c[2] + 0.5) / f.grid.n[2]) * std::sin(3.14159 * (c[1] + 0.5) / f.grid.n[1]); });
+  const int mid = f.grid.at(8, 8, 8);
+  const double before = f.fields.speed[0][mid];
+  for (int q = 0; q < 50; q++) f.viscosity.drag(f.grid, f.fields, 0.01f);
+  test::near("speed left in the middle after half a second", f.fields.speed[0][mid] / before, std::exp(-nu * 2 * std::pow(3.14159 / 0.2, 2) * 0.5), 0.05);
+  f.fields.gather(f.grid, f.matter);
+  auto spin = [&](int a, float x, float z) { return a == 0 ? z - 0.1f : a == 2 ? 0.1f - x : 0.f; };
+  for (int a = 0; a < 3; a++) f.grid.sides(a, [&](int e, const int* c) { f.fields.speed[a][e] = c[a] == 0 || c[a] == f.grid.n[a] ? 0.f : spin(a, (c[0] + (a == 0 ? 0 : 0.5f)) * f.grid.h, (c[2] + (a == 2 ? 0 : 0.5f)) * f.grid.h); });
+  const int off = f.grid.at(8, 8, 10);
+  const double turning = f.fields.speed[0][off];
+  f.viscosity.drag(f.grid, f.fields, 0.05f);
+  test::near("a rigid turn inside is not braked, m/s", f.fields.speed[0][off], turning, 0.01);
+}
+
+TEST(flow_drop, "flow: a drop of oil in water is round, presses by 2 s / R and swings as Lamb found") {
+  const double s = 0.045, R = 0.03, omega = std::sqrt(24 * s / ((3 * 1000 + 2 * 1000) * R * R * R));
+  double off[2];
+  for (int fine = 0; fine < 2; fine++) {
+  const float h = fine ? 0.004f : 0.006f;
+  Tank t({0.12f, 0.12f, 0.12f}, h);
+  t.f->gravity = {};
+  const int o = t.f->know(still(1000, 1e-3, s)), w = t.f->know(still(1000, 1e-3, 0));
+  t.f->tension.wets = w;
+  auto in = [&](Vec3 x, double a) { x = x - Vec3{0.06f, 0.06f, 0.06f}; return x.x * x.x / (a * a) + (x.y * x.y + x.z * x.z) * a < R * R; };
+  t.f->fill({0, 0, 0}, {0.12f, 0.12f, 0.12f}, o, 293, {}, [&](Vec3 x) { return in(x, 1.12); });
+  t.f->fill({0, 0, 0}, {0.12f, 0.12f, 0.12f}, w, 293, {}, [&](Vec3 x) { return !in(x, 1.12); });
+  auto stretch = [&] { double a = 0, b = 0; for (int i = 0; i < t.f->matter.count; i++) { const auto& p = t.f->matter.parcel[i]; if (p.what != o) continue; const Vec3 d = p.x - Vec3{0.06f, 0.06f, 0.06f}; a += d.x * d.x; b += (d.y * d.y + d.z * d.z) / 2; } return a / b - 1; };
+  double last = stretch(), crossed[2];
+  int n = 0;
+  for (int q = 1; q < 400 && n < 2; q++) { t.f->run(1 / 60.f); const double now = stretch(); if (now * last < 0) crossed[n++] = (q - 1 + last / (last - now)) / 60; last = now; }
+  off[fine] = (n == 2 ? crossed[1] - crossed[0] : 0) / (3.14159 / omega) - 1;
+  if (fine) break;
+  t.f->run(6);
+  const int m = t.f->grid.at(10, 10, 10), out = t.f->grid.at(1, 1, 1);
+  test::near("pressure inside over outside, Pa", t.f->pressure.p[m] - t.f->pressure.p[out], 2 * s / R, 0.1);
+  test::holds("fastest parcel, m/s", t.fastest() < 0.02, t.fastest());
+  }
+  test::holds("period, share above theory, five cells to a radius", std::abs(off[0]) < 0.35, off[0]);
+  test::holds("the same, seven and a half cells", std::abs(off[1]) < 0.7 * std::abs(off[0]), off[1]);
+}
+
+TEST(flow_rise, "flow: a thick light drop rises in a thick liquid as Hadamard and Rybczynski found") {
+  const double mu = 2, R = 0.02;
+  Tank t({0.16f, 0.24f, 0.16f}, 0.008f);
+  const int o = t.f->know(still(900, mu, 0)), w = t.f->know(still(1000, mu, 0));
+  auto in = [&](Vec3 x) { x = x - Vec3{0.08f, 0.06f, 0.08f}; return dot(x, x) < R * R; };
+  t.f->fill({0, 0, 0}, {0.16f, 0.2f, 0.16f}, o, 293, {}, in);
+  t.f->fill({0, 0, 0}, {0.16f, 0.2f, 0.16f}, w, 293, {}, [&](Vec3 x) { return !in(x); });
+  auto high = [&] { double a = 0, b = 0; for (int i = 0; i < t.f->matter.count; i++) if (t.f->matter.parcel[i].what == o) a += t.f->matter.parcel[i].x.y, b++; return a / b; };
+  t.f->run(1);
+  const double from = high();
+  t.f->run(3);
+  // in endless liquid 2/3 (d rho) g R^2 / mu (mu + mu') / (2 mu + 3 mu'); a vessel eight radii wide slows it by about a quarter (Haberman and Sayre 1958)
+  const double free = 2.0 / 3 * 100 * 9.81 * R * R / mu * 2 / 5;
+  test::near("speed, m/s", (high() - from) / 3, free * 0.76, 0.15);
+}
+
+TEST(flow_heat, "flow: heat spreads as Fourier says, a melt sets as Neumann found, and none is lost") {
+  Tank t({0.05f, 0.2f, 0.05f}, 0.005f);
+  t.f->gravity = {};
+  Substance s = still(1000, 1, 0);
+  s.sets = 320; s.melts = 320.5f; s.latent = 1.9e5f; s.heatLiquid = s.heatSolid = 2500; s.leads = 0.25f;
+  t.f->fill({0, 0, 0}, {0.05f, 0.2f, 0.05f}, t.f->know(s), 321);
+  t.f->heat.plate = {{-1, -1, -1}, {1, 1, 1}, 290, true};
+  t.f->pace = 200;
+  auto all = [&] { double e = 0; for (int i = 0; i < t.f->matter.count; i++) e += double(t.f->matter.parcel[i].mass) * t.f->matter.parcel[i].heat; return e; };
+  const double was = all();
+  const double time = 7200;
+  t.f->run(float(time / 200));
+  double solid = 0;
+  for (int i = 0; i < t.f->matter.count; i++) solid += t.f->matter.of(t.f->matter.parcel[i]).solidShare(t.f->matter.parcel[i].heat);
+  // x exp(x^2) erf(x) = St / sqrt(pi), front 2 x sqrt(a t)
+  const double st = 2500 * 30 / (1.9e5 + 1250), a = 0.25 / (1000 * 2500.0);
+  double x = 0, top = 2;
+  for (int k = 0; k < 40; k++) { const double mid = (x + top) / 2; (mid * std::exp(mid * mid) * std::erf(mid) < st / std::sqrt(3.14159) ? x : top) = mid; }
+  test::near("thickness of what has set, m", solid * 0.2 / t.f->matter.count, 2 * x * std::sqrt(a * time), 0.1);
+  test::near("heat given to the plate, J", all() - was, t.f->heat.given, 0.02);
+}
+
+TEST(flow_solid, "flow: what has set keeps its shape, falls as a body and sinks") {
+  Tank t({0.2f, 0.4f, 0.2f}, 0.0125f);
+  Substance s = still(1000, 1e-2, 0);
+  s.solid = 1060; s.sets = 320; s.melts = 325; s.latent = 1.9e5f;
+  const int k = t.f->know(s), w = t.f->know(water());
+  t.f->fill({0.06f, 0.25f, 0.07f}, {0.15f, 0.3f, 0.12f}, k, 300);
+  t.f->run(0.01f);
+  const auto& m = t.f->matter;
+  const int all = m.count;
+  std::vector<Vec3> first;
+  for (int i = 0; i < all; i++) first.push_back(m.parcel[i].x);
+  t.f->run(0.1f);
+  double v = 0;
+  for (int i = 0; i < all; i++) v += m.parcel[i].v.y / all;
+  test::near("falls with, m/s", v, -9.81 * 0.11, 0.02);
+  test::holds("pieces", t.f->rigid.pieces == 1, t.f->rigid.pieces);
+  t.f->fill({0, 0, 0}, {0.2f, 0.12f, 0.2f}, w, 300);
+  t.f->run(3);
+  double worst = 0, y = 0;
+  for (int a = 0; a < all; a += 5) for (int b = a + 3; b < all; b += 7) worst = std::max(worst, std::abs(double(length(m.parcel[a].x - m.parcel[b].x) - length(first[a] - first[b]))));
+  for (int i = 0; i < all; i++) y += m.parcel[i].x.y / all;
+  test::holds("distances in it have changed by, mm", worst < 0.05, worst * 1000);
+  test::holds("lies on the bottom, its middle at, m", y < 0.04, y);
+}

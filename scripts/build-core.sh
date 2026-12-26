@@ -10,3 +10,4 @@ build() {
     -Icore/include "core/src/$1.cpp" -o "build/$2.wasm"
 }
 build stiff_bindings stiff
+build flow_bindings flow

@@ -9,7 +9,7 @@ add_library(matter INTERFACE)
 target_include_directories(matter INTERFACE include)
 
 enable_testing()
-add_executable(matter_tests tests/main.cpp tests/stiff_test.cpp tests/elastic_test.cpp tests/poisson_test.cpp tests/air_test.cpp tests/liquid_test.cpp)
+add_executable(matter_tests tests/main.cpp tests/stiff_test.cpp tests/elastic_test.cpp tests/poisson_test.cpp tests/air_test.cpp tests/liquid_test.cpp tests/flow_test.cpp)
 target_link_libraries(matter_tests matter)
 target_compile_options(matter_tests PRIVATE -O3 -march=native -ffast-math -Wall -Wextra -Wno-missing-field-initializers)
 add_test(NAME physics COMMAND matter_tests)

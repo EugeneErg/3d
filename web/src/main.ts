@@ -1,4 +1,5 @@
 // Composition root: the only place that knows which implementations are used.
+import flow from "../../build/flow.wasm";
 import stiff from "../../build/stiff.wasm";
 import type { Stage } from "./application/ports.ts";
 import { ropeStage } from "./application/ropeStage.ts";
@@ -7,6 +8,7 @@ import type { Scene, SceneId } from "./domain/scene.ts";
 import { scenes } from "./domain/scene.ts";
 import { steel } from "./domain/stiff.ts";
 import { ropeShapes, ropeStuffs } from "./infrastructure/ropeShapes.ts";
+import { FlowEngine } from "./infrastructure/flowEngine.ts";
 import { StiffEngine } from "./infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "./infrastructure/stiffRenderer.ts";
 import { Controls } from "./ui/controls.ts";
@@ -19,12 +21,18 @@ async function start(): Promise<void> {
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl || !gl.getExtension("EXT_color_buffer_float")) throw new Error("Нужен браузер с WebGL 2");
   const stiffEngine = await StiffEngine.create(stiff);
+  const flowEngine = await FlowEngine.create(flow);
   const stiffRenderer = new StiffRenderer(gl, canvas);
   const camera = new OrbitCamera();
 
   const make = (id: SceneId): Stage => {
     const scene: Scene = scenes[id];
     if (scene.kind === "rope") return ropeStage(scene, performance, (picture, view) => stiffRenderer.draw(scene, ropeShapes(picture), ropeStuffs, view));
+    if (scene.kind === "flow") return stage(scene, {
+      tools: scene.tools ?? [], hands: flowEngine, engine: flowEngine, clock: performance, stepsPerSlice: 1, ball: { radius: 0.01, speed: 0 },
+      makeBall: () => { throw new Error("шаров здесь пока нет"); },
+      draw: (s, view) => stiffRenderer.draw(s, flowEngine.shapes(), flowEngine.stuffs(), view),
+    });
     return stage(scene, {
           tools: scene.tools ?? [], hands: stiffEngine, engine: stiffEngine, clock: performance, stepsPerSlice: 1, ball: scene.ball ?? { radius: scene.waterCell ? 0.06 : 0.1, speed: scene.waterCell ? 6 : 11 },
           makeBall: (centre, radius, velocity, tool) => ({ stuff: tool?.ball?.stuff ?? steel, shape: { kind: "ball" as const, radius }, centre, velocity, temperature: tool?.ball?.temperature ?? 293 }),
