@@ -233,3 +233,78 @@ TEST(branded, "a red-hot iron ball laid on a plank chars it and may set it on fi
   test::holds("coal under the ball of 1100 degrees, kg/m2", coal[1] > 0.3, coal[1]);
   test::holds("the ball has cooled to, K", ball[1] < 1372, ball[1]);
 }
+
+namespace {
+struct Tunnel {
+  std::unique_ptr<World> world = std::make_unique<World>();
+  std::unique_ptr<Water> water = std::make_unique<Water>();
+  std::unique_ptr<Air> air = std::make_unique<Air>();
+  int stuff = 0;
+  explicit Tunnel(float density) {
+    world->open({2, 1, 1});
+    const float r = 6.371e6f;
+    world->gravity.add({0, -r, 0}, 9.81f * r * r);
+    air->open(world->size);
+    Stuff s;
+    s.density = density; s.friction = 0.5f; s.bounce = 0;
+    stuff = world->addStuff(s);
+  }
+  void fan(float speed, float radius) { auto& w = world->wind; w.on = true; w.at = {-0.2f, 0.5f, 0.5f}; w.along = {1, 0, 0}; w.speed = speed; w.radius = radius; }
+  template <class F> void go(double time, F&& also) { for (int k = 0; k < time * 60; k++) { also(); world->step(1 / 60.f); air->step(*world, *water, 1 / 60.f, 1); } }
+  void go(double time) { go(time, [] {}); }
+};
+}  // namespace
+
+TEST(jet, "a stream of air keeps its speed for about six of its widths, and stops behind a wall") {
+  Tunnel t(2000);
+  t.fan(20, 0.15f);
+  t.go(2);
+  double sum = 0; int n = 0;
+  t.go(3, [&] { sum += t.air->blows({1.2f, 0.5f, 0.5f}).x; n++; });
+  test::near("mean speed on the axis, 1.2 m away", sum / n, 20, 0.15);
+  test::holds("beside the stream, m/s", std::abs(t.air->blows({1.2f, 0.9f, 0.5f}).x) < 8, t.air->blows({1.2f, 0.9f, 0.5f}).x);
+  t.world->addBox(t.stuff, {0.8f, 0.4f, 0.5f}, {0.06f, 0.4f, 0.4f}, {}, true);
+  t.go(2);
+  test::holds("half a metre behind a wall, m/s", std::abs(t.air->blows({1.4f, 0.5f, 0.5f}).x) < 8, t.air->blows({1.4f, 0.5f, 0.5f}).x);
+}
+
+TEST(pressed, "pressure of a stream on a cube is near the measured one, and grows as the square of speed") {
+  double force[2];
+  for (int m = 0; m < 2; m++) {
+    Tunnel t(1e5f);
+    const int b = t.world->addBox(t.stuff, {1, 0.5f, 0.5f}, {0.1f, 0.1f, 0.1f}, {});
+    t.fan(m ? 10 : 5, 0.45f);
+    double sum = 0; int n = 0;
+    t.go(4, [&] { Body& o = t.world->body[b]; o.x = {1, 0.5f, 0.5f}; o.v = o.w = {}; o.q = Quat{}; if (n++ > 120) sum += t.world->stream.force[b].x; });
+    force[m] = sum / (n - 121);
+  }
+  // Hoerner: about 1.05 of rho v^2 / 2 times the side for a cube square to the stream; coarse cells lose the pull behind it
+  test::near("drag coefficient of a cube", force[1] / (0.5 * 1.2 * 100 * 0.04), 1.05, 0.4);
+  test::near("twice the speed, times the force", force[1] / force[0], 4, 0.15);
+}
+
+TEST(driving, "a ball that flies drives air before it and draws air after it; a light board falls slower than a stone") {
+  Tunnel t(300);
+  const int b = t.world->addBall(t.stuff, {0.3f, 0.5f, 0.5f}, 0.1f, {6, 0, 0});
+  t.air->awake = true; t.air->calm();
+  t.go(0.15);
+  const Vec3 x = t.world->body[b].x;
+  test::holds("air before it, m/s", t.air->blows(x + Vec3{0.13f, 0, 0}).x > 1, t.air->blows(x + Vec3{0.13f, 0, 0}).x);
+  test::holds("air behind it, m/s", t.air->blows(x - Vec3{0.15f, 0, 0}).x > 1, t.air->blows(x - Vec3{0.15f, 0, 0}).x);
+  test::holds("it has slowed down, m/s", t.world->body[b].v.x < 6, t.world->body[b].v.x);
+
+  auto w = std::make_unique<World>();
+  w->open({4, 30, 4});
+  const float r = 6.371e6f;
+  w->gravity.add({0, -r, 0}, 9.81f * r * r);
+  Stuff s;
+  s.density = 60;
+  const int foam = w->addStuff(s);
+  s.density = 2600;
+  const int stone = w->addStuff(s);
+  const int board = w->addBox(foam, {1, 28, 2}, {0.3f, 0.01f, 0.3f}, {}), rock = w->addBox(stone, {3, 28, 2}, {0.05f, 0.05f, 0.05f}, {});
+  for (int k = 0; k < 120; k++) w->step(1 / 60.f);
+  // flat: m g = 1.3 rho v^2 S / 2, v = sqrt(2 * 1.2 * 9.81 / (1.3 * 1.2)) = 3.9 m/s
+  test::near("the board falls at, m/s", length(w->body[board].v), 3.9, 0.35);
+  test::near("the stone falls at, m/s", length(w->body[rock].v), 19.6, 0.08);
+}

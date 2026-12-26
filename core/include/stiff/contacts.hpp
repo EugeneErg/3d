@@ -99,7 +99,7 @@ class ContactSolver {
       dv = relative(c);
       Vec3 slide = dv - c.normal * dot(dv, c.normal), was = c.tangentPush, now = was - slide * c.tangentMass;
       real limit = c.friction * c.normalPush, size = length(now);
-      if (size > limit) now = now * (limit / size);
+      if (size > limit) now = now * (limit / (size + real(1e-20)));
       c.tangentPush = now;
       push(c, now - was);
 
@@ -109,7 +109,7 @@ class ContactSolver {
         now = was - dw * c.spinMass;
         limit = c.rolling * c.normalPush;
         size = length(now);
-        if (size > limit) now = now * (limit / size);
+        if (size > limit) now = now * (limit / (size + real(1e-20)));
         c.spinPush = now;
         twist(c, now - was);
       }
@@ -165,12 +165,12 @@ class ContactSolver {
     if (b) slide = slide - cross(b->w, c.rb);
     Vec3 was = c.tangentPush, now = was - slide * c.tangentMass;
     real limit = c.friction * c.normalPush, size2 = dot(now, now);
-    if (size2 > limit * limit) now = now * (limit / sqrt(size2));
+    if (size2 > limit * limit) now = now * (limit / sqrt(size2 + real(1e-30)));  // a push as small as nothing divided by itself made numbers that are not numbers
     c.tangentPush = now;
     Vec3 wasSpin = c.spinPush, spin = wasSpin - dw * c.spinMass;
     limit = c.rolling * c.normalPush;
     size2 = dot(spin, spin);
-    if (size2 > limit * limit) spin = spin * (limit / sqrt(size2));
+    if (size2 > limit * limit) spin = spin * (limit / sqrt(size2 + real(1e-30)));
     c.spinPush = spin;
     pushRound(c, press, now - was, spin - wasSpin);
   }

@@ -52,7 +52,7 @@ class World {
     for (Mantle& m : mantle) m.body = -1;
     skips = heats = strucks = 0;
     crumbled = 0;
-    wind.on = false;
+    wind.on = stream.on = false;
     frozen.clear();
     walls = true;
     gravity.clear();
@@ -253,8 +253,9 @@ class World {
   int dusts = 0;   // grains of it in flight
   real crumbled = 0;  // kg of crumbs too fine to be bodies: they go on as drops
 
-  // A magic source of wind: a stream of air out of nowhere, that is the one law it breaks. What the stream does to things is
-  // ordinary drag. It is not weakened by what stands in its way: air itself is not computed yet.
+  // A magic fan: it makes air in front of it move, out of nowhere, and that is the one law it breaks. Beyond the fan the stream
+  // goes by the laws of air (air.hpp): it is held up by what stands in its way and flows round it. Where a scene has no air of its
+  // own in cells, the formula of a free jet stands for it.
   struct Wind {
     static constexpr real air = real(1.2);  // kg/m3
     bool on = false;
@@ -269,30 +270,32 @@ class World {
       return along * (speed * radius / wide * exp(-dot(off, off) / (wide * wide)));
     }
   } wind;
-  // Still air holds back what is small and fast; for the rest it is not felt.
-  void drag(real dt) {
-    if (!walls) return;
-    for (int i = 0; i < bodies; i++) {
-      Body& b = body[i];
-      if (!b.alive || !b.ball || b.fixed || b.radius > real(0.03)) continue;
-      const real v = length(b.v);
-      if (v > 2) b.v = b.v * (1 / (1 + real(0.5) * Wind::air * real(0.47) * real(3.1416) * b.radius * b.radius * v * b.inverseMass * dt));
-    }
-  }
+  // The stream of air as it is computed in cells, when it is; and what its pressure does to bodies that are large in those cells.
+  struct Stream {
+    bool on = false;
+    const void* self = nullptr;
+    Vec3 (*at)(const void*, Vec3) = nullptr;
+    real cell = 0;
+    unsigned char seen[maxBodies];  // 0: finer than cells, 1: stands in them but is thin, 2: large
+    Vec3 force[maxBodies], torque[maxBodies];
+  } stream;
+  Vec3 breath(Vec3 x) const { return stream.on ? stream.at(stream.self, x) : wind.on ? wind(x) : Vec3{}; }
+  // Air presses on everything that moves through it or stands in its way.
   void blow(real dt) {
-    if (!wind.on) { drag(dt); return; }
+    if (!walls) return;
+    const bool windy = stream.on || wind.on;
     for (int i = 0; i < bodies; i++) {
       Body& b = body[i];
       if (!b.alive || b.fixed || b.inverseMass <= 0) continue;
+      if (!windy && dot(b.v, b.v) + dot(b.w, b.w) * b.radius * b.radius < 4) continue;  // slower than 2 m/s it is not felt
       Vec3 force, torque;
-      auto press = [&](Vec3 r, Vec3 n, real area) {  // pressure on the windward side, a weaker pull on the lee one
-        const real u = dot(wind(b.x + r) - b.at(r), n);
-        const Vec3 f = n * (real(0.5) * Wind::air * area * u * abs(u) * (u < 0 ? real(1) : real(0.3)));
-        force += f; torque += cross(r, f);
-      };
-      if (b.ball || b.lump >= 0) {
-        const Vec3 u = wind(b.x) - b.v;
-        const real wide = b.ball ? b.radius : real(0.62) * exp(log(volumeOf(i)) / 3);
+      const int seen = stream.on ? stream.seen[i] : 0;
+      const real ahead = seen ? stream.cell * real(1.5) : real(0);  // close to a body that stands in cells air has already given way
+      if (seen == 2) force = stream.force[i], torque = stream.torque[i];
+      else if (b.ball || b.lump >= 0) {
+        Vec3 u = breath(b.x) - b.v;
+        if (seen) { Vec3 way = b.v; if (dot(way, way) < real(1e-4)) way = {0, 1, 0}; u = breath(b.x + way * ((b.radius + ahead) / length(way))) - b.v; }
+        const real wide = b.ball ? b.radius : real(0.62) * exp(log(max(volumeOf(i), real(1e-9))) / 3);
         force = u * (real(0.5) * Wind::air * (b.ball ? real(0.47) : real(1)) * real(3.1416) * wide * wide * length(u));
       } else {
         const Mat3 r = b.q.matrix();
@@ -300,13 +303,19 @@ class World {
           const Face& a = piece[p].shape.face[f];
           if (a.neighbour >= 0) continue;
           real area;
-          const Vec3 c = piece[p].shape.middle(a, area);
-          press(r * c, r * a.normal, area);
+          const Vec3 c = r * piece[p].shape.middle(a, area), n = r * a.normal;
+          const real u = dot(breath(b.x + c + n * ahead) - b.at(c), n);  // pressure on the windward side, a weaker pull on the lee one
+          const Vec3 push = n * (real(0.5) * Wind::air * area * u * abs(u) * (u < 0 ? real(1) : real(0.3)));
+          force += push; torque += cross(c, push);
         }
       }
       if (b.asleep() && length(force) * b.inverseMass < 1) continue;
       if (length(force) * b.inverseMass > 1) b.calm = 0;
-      b.push += force * (b.inverseMass * dt);
+      Vec3 gains = force * (b.inverseMass * dt);
+      const real most = length(b.v) + 40 * dt * 60, much = length(gains);  // air never throws a crumb faster than it flows itself
+      if (seen < 2) { const real fast = length(breath(b.x) - b.v); if (much > fast && much > 0) gains = gains * (fast / much); }
+      else if (much > most) gains = gains * (most / much);
+      b.push += gains;
       b.twist += b.inverseInertia * torque * dt;
     }
   }
@@ -314,7 +323,7 @@ class World {
     bool still = true;
     for (int i = 0; i < bodies && still; i++) still = !body[i].alive || body[i].fixed || body[i].asleep();
     if (dune.here()) loosen_(dt);
-    if (still && !wind.on) return;  // nothing moves: there is nothing to compute
+    if (still && !wind.on && !stream.on) return;  // nothing moves: there is nothing to compute
     blow(dt);
     attract(dt);
     shots(dt);
@@ -735,7 +744,7 @@ class World {
       dune.restless = true;
       dune.number++;
     }
-    if (wind.on) erode(dt);
+    if (wind.on || stream.on) erode(dt);
     dune.seep(dt);
     dune.slide(dt);
   }
@@ -745,7 +754,7 @@ class World {
     for (int k = 0; k < 160 && dusts < 5000; k++) {
       const real x = uniform() * size.x, z = uniform() * size.z, h = dune.at(x, z);
       if (h < real(0.004)) continue;
-      const Vec3 u = wind(Vec3{x, h + real(0.01), z});
+      const Vec3 u = breath(Vec3{x, h + (stream.on ? stream.cell * real(0.8) : real(0.01)), z});
       const real fast = length(u);
       if (fast < 6 || uniform() > fast * fast * fast / 64000 * dt * 60) continue;
       const Vec3 n = dune.normal(x, z), along = u - n * dot(u, n);

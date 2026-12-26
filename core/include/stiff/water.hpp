@@ -93,6 +93,8 @@ class Water {
   int puffs = 0;
   void puffed(Vec3 x, real kg) { if (puffs < 256) puff[puffs++] = {x, kg}; else puff[puffs - 1].kg += kg; }
   // Is this place under water, and how warm is it there?
+  // How full the cell around a place is, 1 for water at rest.
+  real crowdAt(Vec3 x) const { return crowd[cellOf(x)] / perCell; }
   bool fills(Vec3 x, real& t) const {
     if (!n[0] || !count) return false;
     const int e = cellOf(x);
@@ -689,6 +691,7 @@ class Water {
 
   // --- drops -----------------------------------------------------------------------------------------------------
   void move(World& w, real dt) {
+    const bool windy = w.wind.on || w.stream.on;
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       const Vec3 from = d.x;
@@ -706,10 +709,13 @@ class Water {
       Vec3 pull = w.gravity.at(d.x) * dt;
       if (lone && d.lies > 0) pull = pull - ground_ * min(dot(pull, ground_), 0);  // what a bead lies on holds it up
       d.v += pull;
-      if (w.wind.on) {  // the pressure of wind acts on water that has air on the windward side
-        const Vec3 u = w.wind(d.x) - d.v, back_ = d.x - w.wind.along * cell;
+      if (windy && crowd[cellOf(d.x)] < real(0.9) * perCell) {  // the pressure of wind acts on water that has air on the windward side
+        const Vec3 air_ = w.breath(d.x);
+        const real blows = length(air_);
+        if (blows <= 1) continue;
+        const Vec3 u = air_ - d.v, back_ = d.x - air_ * (cell / blows);
         const real fast = length(u);
-        if (fast > 1 && crowd[cellOf(back_)] < real(0.3) * perCell && length(w.wind(d.x)) > 1) d.v += u * (real(0.5) * World::Wind::air * fast / (density * cell) * dt);
+        if (fast > 1 && crowd[cellOf(back_)] < real(0.3) * perCell) d.v += u * (real(0.5) * World::Wind::air * fast / (density * cell) * dt);
       }
     }
   }

@@ -27,6 +27,12 @@ class Air {
 
   void close() { n[0] = n[1] = n[2] = 0; awake = false; wait = 0; }
   void open(Vec3 size) {
+    // As with water: nothing of the scene before may live on, so all of it is made anew.
+    const int pictures = number;
+    char* byte = reinterpret_cast<char*>(this);
+    for (decltype(sizeof(0)) i = 0; i < sizeof(Air); i++) byte[i] = 0;
+    new (static_cast<void*>(this), Anew{}) Air;
+    number = pictures;
     const real v = size.x * size.y * size.z;
     cell = max(real(0.024), exp(log(v / 26000) / 3));
     for (int a = 0; a < 3; a++) n[a] = int(size[a] / cell + real(0.5));
@@ -102,16 +108,23 @@ class Air {
     fire(h);
     condense(h);
     lift(w, h);
-    press(h);
+    share(w, water, h);
+    press(w, h);
+    thrust(w, h);
     carry(h);
+    w.stream.on = true; w.stream.self = this; w.stream.cell = cell;
+    w.stream.at = [](const void* a, Vec3 x) { return static_cast<const Air*>(a)->blows(x); };
     number++;
-    if (++look % 15 == 0 && !busy && still() && !stirs(w, water)) awake = false, number++;
+    if (++look % 15 == 0 && !busy && still() && !stirs(w, water)) awake = w.stream.on = false, number++;
   }
   template <class W>
   void step(World& w, W& water, real dt, real pace) { step(w, water, dt, pace, false, [](real) {}); }
   bool seen() const { return awake; }
+  // Speed of air at a place of the vessel.
+  Vec3 blows(Vec3 x) const { return x.y > n[1] * cell ? Vec3{} : Vec3{flow(0, x.x / cell, x.y / cell, x.z / cell), flow(1, x.x / cell, x.y / cell, x.z / cell), flow(2, x.x / cell, x.y / cell, x.z / cell)}; }
 
   short owner[maxCells];
+  int held_[World::maxBodies];
   real flame[maxCells];  // share of a cell taken by flame
   // The temperature by which a cell shines: flame is much hotter than the mean, and light grows as the fourth power.
   real glows(int e) const {
@@ -194,6 +207,7 @@ class Air {
   // Is anything hot enough to move the air?
   template <class W>
   bool stirs(const World& w, const W& water) const {
+    if (w.wind.on) return true;
     for (int i = 0; i < w.bodies; i++) if (w.body[i].alive && !w.body[i].ball && w.body[i].temperature > around + 60) return true;
     for (int i = 0; i < w.bodies; i++) if (w.body[i].alive && w.body[i].ball && w.body[i].radius > real(0.02) && w.body[i].temperature > around + 60) return true;
     for (int i = 0; i < water.count; i += 7) if (water.drop[i].temperature > around + 25) return true;
@@ -206,7 +220,7 @@ class Air {
 
   // Bodies and water on the grid.
   template <class W>
-  void stand(const World& w, const W& water) {
+  void stand(World& w, const W& water) {
     const int all = cells();
     for (int e = 0; e < all; e++) solid[e] = 0;
     auto box = [&](Vec3 x, real r, auto&& f) {
@@ -236,6 +250,13 @@ class Air {
           solid[e] = 1; skin[e] = warmth; owner[e] = short(b);
         });
       }
+    }
+    for (int b = 0; b < w.bodies; b++) held_[b] = 0;
+    for (int e = 0; e < all; e++) if (solid[e] == 1 && owner[e] >= 0) held_[owner[e]]++;
+    for (int b = 0; b < w.bodies; b++) {
+      const real room = held_[b] * cell * cell * cell;
+      const bool large = held_[b] >= 8 && w.body[b].alive && abs(room - w.volumeOf(b)) < real(0.4) * room;
+      w.stream.seen[b] = held_[b] ? large ? 2 : 1 : 0;
     }
     for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
       const int e = at(i, j, k);
@@ -289,6 +310,79 @@ class Air {
     }
   }
   real heavy(int e) const { return dense / q[e][Heat] - real(0.61) * (q[e][Vapour] - damp) + q[e][Mist] + q[e][Soot] + q[e][Tar]; }
+  // The fan fills a short stretch in front of it with moving air. If it stands behind the glass, it blows from the glass on.
+  struct Fan { bool on = false; Vec3 from, along; real speed = 0, radius = 0, deep = 0; } fan_;
+  bool fanned(Vec3 x) const {
+    const Vec3 d = x - fan_.from;
+    const real far = dot(d, fan_.along);
+    if (far < -cell || far > fan_.deep) return false;
+    const Vec3 off = d - fan_.along * far;
+    return dot(off, off) < fan_.radius * fan_.radius;
+  }
+  void fan(const World& w) {
+    const World::Wind& o = w.wind;
+    fan_.on = o.on;
+    if (!o.on) return;
+    real in = 0;
+    for (int a = 0; a < 3; a++) if (abs(o.along[a]) > real(1e-4) && a != 1) {
+      const real t0 = -o.at[a] / o.along[a], t1 = (w.size[a] - o.at[a]) / o.along[a];
+      in = max(in, min(t0, t1));
+    }
+    if (o.at.y > n[1] * cell && o.along.y < 0) in = max(in, (n[1] * cell - o.at.y) / o.along.y);
+    fan_ = {true, o.at + o.along * in, o.along, o.speed, max(o.radius, cell), max(cell * 2, o.radius / 2)};
+    for (int a = 0; a < 3; a++) for (int k = 0; k < n[2] + (a == 2); k++) for (int j = 0; j < n[1] + (a == 1); j++) for (int i = 0; i < n[0] + (a == 0); i++) {
+      Vec3 x = middle(i, j, k);
+      x[a] -= cell / 2;
+      if (fanned(x)) u[a][face(i, j, k)] = o.along[a] * o.speed;
+    }
+  }
+  // What is finer than cells is met by drag, and air gets the same push back: each small body and each drop in flight.
+  template <class W>
+  void share(const World& w, const W& water, real h) {
+    fan(w);
+    const real room = cell * cell * cell;
+    auto pull = [&](Vec3 x, Vec3 v, real area) {
+      if (!within(x)) return;
+      const int e = cellOf(x);
+      if (solid[e]) return;
+      const Vec3 d = v - blows(x);
+      const real fast = length(d);
+      if (fast < real(0.3)) return;
+      const real part = min(real(0.5) * area * fast * h / room, real(0.5)) / 2;
+      const int f = face(e % n[0], e / n[0] % n[1], e / n[0] / n[1]), go[3] = {1, n[0] + 1, (n[0] + 1) * (n[1] + 1)};
+      for (int a = 0; a < 3; a++) u[a][f] += d[a] * part, u[a][f + go[a]] += d[a] * part;
+    };
+    for (int i = 0; i < w.bodies; i++) {
+      const Body& b = w.body[i];
+      if (b.alive && !b.fixed && !w.stream.seen[i]) pull(b.x, b.v, (b.ball ? real(0.47) : real(1)) * real(3.1416) * b.radius * b.radius);
+    }
+    if (water.n[0]) { const real r = water.cell * real(0.31); for (int k = 0; k < water.count; k++) if (water.crowdAt(water.drop[k].x) < real(0.5)) pull(water.drop[k].x, water.drop[k].v, real(0.47) * real(3.1416) * r * r * water.drop[k].share); }
+  }
+  // Pressure of air on the bodies that stand in it.
+  void thrust(World& w, real h) {
+    for (int i = 0; i < w.bodies; i++) w.stream.force[i] = w.stream.torque[i] = {};
+    const int go[3] = {1, n[0], n[0] * n[1]};
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
+      const int e = at(i, j, k), p[3] = {i, j, k};
+      if (solid[e]) continue;
+      const real pa = pressure.answer[pressure.at(i, j, k)] * dense / q[e][Heat] * cell / h;
+      for (int a = 0; a < 3; a++) for (int d = -1; d < 2; d += 2) {
+        if (p[a] + d < 0 || p[a] + d >= n[a]) continue;
+        const int o = e + d * go[a];
+        if (solid[o] != 1 || owner[o] < 0) continue;
+        Vec3 f, x = middle(i, j, k);
+        x[a] += d * cell / 2;
+        // Where a stream meets the side it stops within the last cell, and its speed turns into pressure (Bernoulli): the cell itself
+        // is too coarse to show that.
+        const Body& b = w.body[owner[o]];
+        const int f0 = face(i, j, k), far = d > 0 ? f0 : f0 + (a == 0 ? 1 : a == 1 ? n[0] + 1 : (n[0] + 1) * (n[1] + 1));
+        const real meets = max((u[a][far] - b.at(x - b.x)[a]) * d, 0);
+        f[a] = d * (pa + dense / q[e][Heat] * meets * meets / 2) * cell * cell;  // towards the body
+        w.stream.force[owner[o]] += f;
+        w.stream.torque[owner[o]] += cross(x - w.body[owner[o]].x, f);
+      }
+    }
+  }
   void lift(const World& w, real h) {
     const Vec3 g = w.gravity.at(w.size * real(0.5));
     const real room = dense / around;
@@ -298,26 +392,44 @@ class Air {
       if (!p[a] || solid[e] || solid[e - go[a]]) continue;
       const real own = (heavy(e) + heavy(e - go[a])) / 2;
       u[a][f] += g[a] * (1 - room / max(own, real(0.15))) * h;
-      if (w.wind.on) {
-        Vec3 x = middle(i, j, k);
-        x[a] -= cell / 2;
-        const Vec3 blow = w.wind(x);
-        const real fast = length(blow);
-        if (fast > real(0.3)) u[a][f] += (blow[a] - u[a][f]) * min(fast * h / cell, 1);
-      }
     }
   }
   real outflow(int i, int j, int k) const {
     const int f = face(i, j, k);
     return u[0][f + 1] - u[0][f] + u[1][f + n[0] + 1] - u[1][f] + u[2][f + (n[0] + 1) * (n[1] + 1)] - u[2][f];
   }
-  void press(real h) {
+  Vec3 x_(int i, int j, int k, int a) const { Vec3 x = middle(i, j, k); x[a] -= cell / 2; return x; }
+  // Where air that is now at x (in cells) was a step ago. Fast air crosses many cells, so its way is followed bit by bit; if it leads
+  // into the fan, air has come from there.
+  bool trace(Vec3& x, Vec3 v, real d) const {
+    const int parts = int(clamp(length(v) * d / 2 + 1, 1, 16));
+    const real bit = d / parts;
+    for (int m = 0; m < parts; m++) {
+      if (m) v = {flow(0, x.x, x.y, x.z), flow(1, x.x, x.y, x.z), flow(2, x.x, x.y, x.z)};
+      const Vec3 y = x - v * bit;
+      if (fan_.on && fanned(y * cell)) return true;
+      if (y.x < 0 || y.z < 0 || y.y < 0 || y.x > n[0] || y.z > n[2] || y.y > n[1] || solid[cellOf(y * cell)] == 1) break;  // no farther than a wall
+      x = y;
+    }
+    return false;
+  }
+  void press(const World& w, real h) {
     const int go[3] = {1, n[0], n[0] * n[1]}, over[3] = {1, n[0] + 1, (n[0] + 1) * (n[1] + 1)};
     // Walls and bodies let nothing through.
     for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
       const int e = at(i, j, k), p[3] = {i, j, k}, f = face(i, j, k);
       for (int a = 0; a < 3; a++) {
-        if (!p[a] || solid[e] || solid[e - go[a]]) u[a][f] = 0;
+        if (!p[a]) { u[a][f] = fan_.on && !solid[e] ? u[a][f] * real(fanned(x_(i, j, k, a))) : real(0); }
+        else if (solid[e] || solid[e - go[a]]) {  // beside a body air moves as its side does: a body drives air before it
+          const int s = solid[e] ? e : e - go[a];
+          u[a][f] = 0;
+          if (solid[s] == 1 && owner[s] >= 0 && (!solid[e] || !solid[e - go[a]])) {
+            const Body& b = w.body[owner[s]];
+            Vec3 x = middle(i, j, k);
+            x[a] -= cell / 2;
+            u[a][f] = b.asleep() || b.fixed ? real(0) : b.at(x - b.x)[a];
+          }
+        }
         if (p[a] + 1 == n[a] && (a != 1 || solid[e])) u[a][f + over[a]] = 0;
       }
     }
@@ -333,7 +445,7 @@ class Air {
       pressure.leak[c] = j + 1 == n[1] ? real(1) : real(1e-3);
       wanted[e] = min(swell[e], real(0.8)) * cell / h;
       swell[e] = 0;
-      pressure.given[c] = wanted[e] - outflow(i, j, k);
+      pressure.given[c] = fan_.on && fanned(middle(i, j, k)) ? real(0) : wanted[e] - outflow(i, j, k);  // the fan lets air in out of nowhere
     }
     pressure.solve(real(0.01), 6);
     for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
@@ -407,6 +519,13 @@ class Air {
     sum[Heat] = warm_;
     return sum.all;
   }
+  real went(int a, Vec3 x, Vec3 v, real d) const {
+    if (dot(v, v) * d * d < real(2.25)) {
+      const Vec3 y = x - v * d;
+      return fan_.on && fanned(y * cell) ? fan_.along[a] * fan_.speed : flow(a, y.x, y.y, y.z);
+    }
+    return trace(x, v, d) ? fan_.along[a] * fan_.speed : flow(a, x.x, x.y, x.z);
+  }
   void carry(real h) {
     const real d = h / cell;
     const int y1 = n[0] + 1, z1 = y1 * (n[1] + 1), go[3] = {1, y1, z1};
@@ -425,7 +544,7 @@ class Air {
         const int before = p[a] ? go[a] : 0, here = p[a] < n[a] ? 0 : go[a];  // both cells beside the face
         v[b] = (u[b][f - here] + u[b][f - here + go[b]] + u[b][f - before] + u[b][f - before + go[b]]) / 4;
       }
-      fresh[a][f] = v[0] == 0 && v[1] == 0 && v[2] == 0 ? real(0) : flow(a, x[0] - v[0] * d, x[1] - v[1] * d, x[2] - v[2] * d);
+      fresh[a][f] = v[0] == 0 && v[1] == 0 && v[2] == 0 ? real(0) : went(a, {x[0], x[1], x[2]}, {v[0], v[1], v[2]}, d);
     }
     // what is carried: there and back shows the error of one way, half of it is taken off
     for (int pass = 0; pass < 2; pass++) for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
