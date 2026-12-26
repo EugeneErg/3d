@@ -99,6 +99,8 @@ struct Piece {
   bool carved = false;  // melting has opened its sides: they must be drawn and washed too
   real skin = 293;      // K, of the hottest side of matter that burns; its heart is as warm as the body
   real burnt = 0;       // share of its mass that has gone as gas and smoke
+  real shrunk = 1;      // its volume against what it was before fire
+  int shed = 0;         // how many times it has dropped ash
   real damp = 0;        // kg of water in its pores for each kg of its own
 };
 

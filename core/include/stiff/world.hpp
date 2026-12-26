@@ -180,16 +180,14 @@ class World {
     const int i = piece[p].body;
     const bool still = body[i].fixed;
     const Vec3 at = body[i].x + body[i].q.matrix() * piece[p].centre;
-    const real left = piece[p].volume * real(0.03);
+    const real rest_ = piece[p].volume / piece[p].shrunk * real(0.01), wide = piece[p].radius;
+    const int s = body[i].stuff;
     rouse(at, piece[p].radius * 2 + real(0.02));  // what lay on it has nothing to lie on any more
     for (int k = bonds - 1; k >= 0; k--) if (bond[k].a == p || bond[k].b == p) loosen(k);
     unlink(p);
     if (body[i].piece < 0) body[i].alive = false;
     else { separate(i); if (still) keepFixed(i); else weigh(i); body[i].calm = 0; }
-    for (int k = 0; k < 3; k++) {
-      const int g = addBall(body[i].stuff, at + Vec3{uniform() - real(0.5), uniform() - real(0.5), uniform() - real(0.5)} * real(0.03), real(0.62035) * exp(log(left / 3) / 3), {});
-      if (g >= 0) body[g].temperature = 700, body[g].angular = true;
-    }
+    ash(s, at, rest_, wide);
   }
 
   // Thin metal, see sheet.hpp and shot.hpp.
@@ -437,8 +435,35 @@ class World {
 
   // Mass, centre and inertia of a lump from its pieces. The origin of the frame moves to the centre of mass.
   // What a piece weighs now against what it weighed when dry as a room: coal, and water in its pores.
-  real remains(int p, int s) const { return max(1 - piece[p].burnt, coal) + piece[p].damp - stuff[s].soaks / 12; }
-  static constexpr real coal = real(0.25);  // charcoal is no lighter than this share of wood; it burns away from the outside
+  real remains(int p, int s) const { return (max(1 - piece[p].burnt, real(0.01)) + piece[p].damp * max(1 - piece[p].burnt, 0) - stuff[s].soaks / 12 * max(1 - piece[p].burnt, 0)) / piece[p].shrunk; }
+  // Wood that chars draws together to about half its volume, more across than along where it is held by its neighbours, and cracks part it
+  // from them. Then coal, as dense as before, burns away from the outside. Ash falls off as it goes.
+  bool shrivel(int i, int p) {
+    Piece& o = piece[p];
+    const real coal = stuff[body[i].stuff].ash, gives = 1 - coal, left = 1 - o.burnt;
+    const real wants = o.burnt < gives ? 1 - real(0.5) * o.burnt / gives : real(0.5) * max(left, real(0.01)) / coal, ratio = wants / o.shrunk;
+    if (ratio > real(0.97)) return false;
+    Vec3 lo = Vec3{1, 1, 1} * real(1e9), hi = lo * -1;
+    for (int v = 0; v < o.shape.vertices; v++) for (int a = 0; a < 3; a++) lo[a] = min(lo[a], o.shape.vertex[v][a]), hi[a] = max(hi[a], o.shape.vertex[v][a]);
+    bool held[3][2] = {};
+    for (int f = 0; f < o.shape.faces; f++) if (o.shape.face[f].neighbour >= 0) for (int a = 0; a < 3; a++) if (abs(o.shape.face[f].normal[a]) > real(0.7)) held[a][o.shape.face[f].normal[a] > 0] = true;
+    real gives_[3], all = 0;
+    for (int a = 0; a < 3; a++) gives_[a] = held[a][0] && held[a][1] ? real(0.15) : held[a][0] || held[a][1] ? real(0.6) : real(1), all += gives_[a];
+    Vec3 scale, hold;
+    for (int a = 0; a < 3; a++) scale[a] = exp(log(ratio) * gives_[a] / all), hold[a] = held[a][0] == held[a][1] ? (lo[a] + hi[a]) / 2 : held[a][1] ? hi[a] : lo[a];
+    o.shape.squeeze(hold, scale);
+    o.shrunk *= ratio;
+    o.carved = true;
+    const Vec3 at = body[i].x + body[i].q.matrix() * o.centre;
+    rouse(at, o.radius * 2 + real(0.02));
+    body[i].calm = 0;
+    if (left < coal * (real(0.75) - real(0.25) * o.shed) && o.shed < 3) { o.shed++; ash(body[i].stuff, at, o.volume / o.shrunk * real(0.01), o.radius); }
+    return true;
+  }
+  void ash(int s, Vec3 at, real volume, real wide) {
+    const int g = addBall(s, at + Vec3{uniform() - real(0.5), uniform() - real(0.5), uniform() - real(0.5)} * wide, real(0.62035) * exp(log(volume) / 3), {});
+    if (g >= 0) body[g].temperature = 600, body[g].angular = true;
+  }
   void weigh(int i) {
     Body& b = body[i];
     Moments all;
@@ -561,7 +586,7 @@ class World {
       piece[i].next = -1;
       piece[i].shift = {};
       piece[i].melted = 0;
-      piece[i].skin = 293; piece[i].burnt = 0; piece[i].damp = 0;
+      piece[i].skin = 293; piece[i].burnt = 0; piece[i].damp = 0; piece[i].shrunk = 1; piece[i].shed = 0;
       piece[i].carved = false;
       piece[i].whole = 0;
       return i;
@@ -2011,7 +2036,7 @@ const Vec3 u = a.v - b.v;
       }
       Piece& c = piece[child[k]];
       c.shape = cell;
-      c.shift = piece[p].shift; c.skin = piece[p].skin; c.burnt = piece[p].burnt; c.damp = piece[p].damp;
+      c.shift = piece[p].shift; c.skin = piece[p].skin; c.burnt = piece[p].burnt; c.damp = piece[p].damp; c.shrunk = piece[p].shrunk; c.shed = piece[p].shed;
       if (k) { c.body = body_; c.next = body[body_].piece; body[body_].piece = child[k]; }
       Moments m;
       m.add(cell);

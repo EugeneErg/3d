@@ -50,6 +50,19 @@ struct Polyhedron {
     return p;
   }
 
+  // Draws it together towards a point, by its own share along each axis.
+  void squeeze(Vec3 to, Vec3 scale) {
+    for (int v = 0; v < vertices; v++) for (int a = 0; a < 3; a++) vertex[v][a] = to[a] + (vertex[v][a] - to[a]) * scale[a];
+    for (int f = 0; f < faces; f++) {
+      Face& o = face[f];
+      for (int a = 0; a < 3; a++) o.normal[a] /= scale[a];
+      o.normal = unit(o.normal);
+      real sum = 0;
+      for (int k = 0; k < o.count; k++) sum += dot(o.normal, vertex[loop[o.first + k]]);
+      o.distance = sum / o.count;
+    }
+  }
+
   // Keeps the part where normal . x <= distance. Returns false when nothing is left.
   bool cut(Vec3 normal, real distance, int neighbour, bool fresh) {
     real side[maxVertices], far = -1e30f, near = 1e30f;

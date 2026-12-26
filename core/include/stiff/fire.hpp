@@ -260,10 +260,10 @@ class Fire {
     }
     bool hot = false;
     const real layer = real(0.0015) * s.density * s.heatCapacity, v = air.cell * air.cell * air.cell;  // J/(m2 K) of the skin
-    const real holds = s.density * w.volumeOf(i) * s.heatCapacity, gives = 1 - s.ash;
+    const real holds = s.density * b.left * w.volumeOf(i) * s.heatCapacity, gives = 1 - s.ash;
     for (int p = b.piece; p >= 0; p = w.piece[p].next) {
       Piece& o = w.piece[p];
-      const real mass = o.volume * s.density;
+      const real mass = o.volume / o.shrunk * s.density;  // before the fire
       o.skin = 0;
       for (int f = 0; f < o.shape.faces; f++) {
         Face& a = o.shape.face[f];
@@ -343,8 +343,11 @@ class Fire {
       }
       hot |= o.skin > 450;
     }
+    bool less = false;
+    if (hot) for (int p = b.piece; p >= 0; p = w.piece[p].next) less |= w.shrivel(i, p);
+    if (less) w.weigh(i);
     // What has gone as gas weighs no more.
-    if (hot && !b.fixed) {
+    if (hot && !less && !b.fixed) {
       real kg = 0;
       for (int p = b.piece; p >= 0; p = w.piece[p].next) kg += w.piece[p].volume * s.density * w.remains(p, b.stuff);
       if (kg * b.inverseMass < real(0.97)) w.weigh(i);
@@ -383,7 +386,7 @@ class Fire {
   void crumble(World& w) {
     for (int i = 0; i < w.bodies; i++) {
       if (!w.body[i].alive || w.stuff[w.body[i].stuff].burns <= 0) continue;
-      for (int p = w.body[i].piece; p >= 0; p = w.piece[p].next) if (w.piece[p].burnt > real(0.97)) { w.ashes(p); break; }
+      for (int p = w.body[i].piece; p >= 0; p = w.piece[p].next) if (w.piece[p].burnt > real(0.985)) { w.ashes(p); break; }
     }
   }
 };

@@ -158,7 +158,7 @@ inline real World::carve(int i, const Vec3* normal, const real* distance, int pl
       child[c] = c ? newPiece() : p;
       if (child[c] < 0) { children = c; break; }
       Piece& o = piece[child[c]];
-      if (c) { o.body = i; o.next = body[i].piece; body[i].piece = child[c]; o.shift = piece[p].shift; o.skin = piece[p].skin; o.burnt = piece[p].burnt; o.damp = piece[p].damp; }
+      if (c) { o.body = i; o.next = body[i].piece; body[i].piece = child[c]; o.shift = piece[p].shift; o.skin = piece[p].skin; o.burnt = piece[p].burnt; o.damp = piece[p].damp; o.shrunk = piece[p].shrunk; o.shed = piece[p].shed; }
       o.shape = part[c];
       Moments m;
       m.add(o.shape);
