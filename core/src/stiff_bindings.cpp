@@ -21,7 +21,7 @@ Elastic elastic;
 Stuff draft;
 real heatPace = 1;
 struct Corner { Vec3 at, normal, rest; real look, heat; };  // look = stuff + 0.5 on a fresh break, 0.25 where it was melting
-constexpr int maxCorners = 160000;
+constexpr int maxCorners = 240000;
 Corner corner[maxCorners];
 struct Round { Vec3 at; real radius; Quat turn; real look, heat; };
 Round round_[World::maxBodies];
@@ -245,7 +245,7 @@ EXPORT int drawCorners() {
   }
   // Liquids that are not clear, and lumps of cells that are not ice.
   water.draw(world);
-  for (int k = 0; k + 2 < water.hots && c + 3 <= maxCorners; k++) { const Water::Hot& q = water.hot[k]; corner[c++] = {q.at, q.normal, q.at, q.stuff, real(int(q.warmth))}; }
+  for (int k = 0; k + 3 <= water.hots && c + 3 <= maxCorners; k += 3) for (int m = 0; m < 3; m++) { const Water::Hot& q = water.hot[k + m]; corner[c++] = {q.at, q.normal, q.at, q.stuff, real(int(q.warmth))}; }
   for (int l = 0; l < Frozen::maxLumps; l++) {
     const int i = world.frozen.lump[l].body;
     if (i < 0 || !world.frozen.corners[l] || world.body[i].stuff == water.ice || !water.n[0]) continue;

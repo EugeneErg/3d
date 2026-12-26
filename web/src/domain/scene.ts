@@ -128,6 +128,13 @@ export const scenes = {
     pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 337 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
     tools: [pool("Вода 20°", 293), breeze],
   },
+  frost: {
+    kind: "stiff", title: "Наледь", planets: [earth], heatPace: 10, vessel: [0.6, 0.5, 0.45], waterCell: 0.025, mostWater: 30, ball: { radius: 0.03, speed: 3 },
+    hint: "Стальная плита −170°. Лейте на неё воду: она застывает там, где легла, и нарастает коркой, пока сталь не согреется. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.13, 0.05, 0.13] }, centre: [0.3, 0.0505, 0.22], fixed: true, temperature: 103 }],
+    pools: [],
+    tools: [rain, { title: "Кипяток 99°", jet: { temperature: 372, radius: 0.012, speed: 1.2 } }, { title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.01, speed: 1 } }, breeze],
+  },
   layers: {
     kind: "stiff", title: "Слои", planets: [earth], heatPace: 10, vessel: [0.5, 0.5, 0.3], waterCell: 0.025, mostWater: 60, ball: { radius: 0.035, speed: 2 },
     hint: "Масло залито под воду. Оно легче и само уйдёт наверх. Дерево плавает высоко, а лёд почти целиком погружён в масло: они почти одной плотности. Талая вода из-подо льда тонет в масле.",

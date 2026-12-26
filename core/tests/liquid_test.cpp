@@ -80,6 +80,7 @@ TEST(iron_quenched, "liquid iron poured into water sets as shot, and its heat is
   v.run(20, 4);
   double solid = 0, warmth = 0;
   for (int i = 0; i < v.world->bodies; i++) if (v.world->body[i].alive && v.world->body[i].stuff == f) { const double m = v.world->volumeOf(i) * 7800; solid += m; warmth += m * v.world->body[i].temperature; }
+  for (int i = 0; i < v.water->count; i++) { const auto& d = v.water->drop[i]; if (d.what == k) { const double m = d.share * v.water->volumeOfDrop() * 7000; solid += m; warmth += m * d.temperature; } }  // a crust thinner than a cell stays drops
   test::near("solid iron, kg", solid, was, 0.01);
   warmth /= solid;
   const double boiled = v.water->boiled * v.water->volumeOfDrop() * 1000;
@@ -113,4 +114,30 @@ TEST(lava_lamp, "wax over a hot plate rises, cools, sinks, and goes on so") {
   test::near("wax, kg", v.liquid(k), was, 1e-3);
   holds("no more drops in a cell than fit", crowd < 1.6, crowd);
   holds("and none is thrown, m/s", fastest < 0.3, fastest);
+}
+
+TEST(cold_steel, "water poured on steel of -170 degrees sets where it fell, and all its heat is in the steel") {
+  Vessel v({0.6f, 0.5f, 0.45f}, 0.025f);
+  Stuff s; s.density = 7800; s.young = 2e11f; s.heatCapacity = 460; s.conductivity = 50;
+  const int b = v.world->addBox(v.world->addStuff(s), {0.3f, 0.05f, 0.22f}, {0.12f, 0.05f, 0.12f}, {}, true);
+  v.world->body[b].temperature = 103;
+  const double steel = 7800 * v.world->volumeOf(b) * 460;
+  v.water->fill({0.25f, 0.15f, 0.17f}, {0.35f, 0.2f, 0.27f}, 288);
+  const double was = v.liquid(0);
+  v.run(20, 10);
+  double set = 0, given = 0, ice = 0, high = 0;
+  for (int i = 0; i < v.water->count; i++) {
+    const auto& d = v.water->drop[i];
+    const double m = d.share * v.water->volumeOfDrop() * 1000;
+    given += m * ((288 - d.temperature) * (d.temperature < 273.1 ? 2100 : 4186) + (d.temperature < 273.1 ? 14.85 * (4186 - 2100) : 0) - d.hidden);
+    if (d.hidden <= -3.33e5) set += m, high = std::max(high, double(d.x.y));
+  }
+  for (int i = 0; i < v.world->bodies; i++) if (v.world->body[i].alive && v.world->body[i].stuff == v.water->ice) {
+    const auto& o = v.world->body[i];
+    const double m = v.world->volumeOf(i) * 917;
+    ice += m; given += m * (14.85 * 4186 + 3.34e5 + 2100 * (o.lump >= 0 ? -v.world->frozen.chill(o.lump) : 273.15 - o.temperature));
+  }
+  test::near("ice and water, kg", ice + v.liquid(0), was, 2e-3);
+  holds("has set, kg", ice + set > 0.1 * was, ice + set);
+  test::near("heat given by water, J", given, steel * (v.world->body[b].temperature - 103), 0.05);
 }

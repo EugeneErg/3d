@@ -23,6 +23,7 @@ class Water {
     real density = 1000, heat = 4186, freezing = real(273.15), melt = real(3.34e5), boiling = real(373.15), steam = real(2.26e6);
     real pulls = 0;  // tension at its border, N/m
     real swells = 0, runs = real(1e-6);  // share of volume for each kelvin; kinematic viscosity, m2/s
+    real cold = 2100;  // J/(kg K) when solid
     real leads = 0;  // conductivity, W/(m K); of water, that stirs itself, see `stirred`
     int stuff = -1;
     real weight = 1, holds = 1;  // density, and heat in a cubic metre, against water
@@ -40,7 +41,7 @@ class Water {
     if (liquids >= maxLiquids) return -1;
     Liquid& o = liquid[liquids];
     o.density = m.liquid; o.heat = m.liquidHeat; o.freezing = m.melting; o.melt = m.meltingHeat; o.boiling = m.boils; o.steam = m.steams;
-    o.swells = m.swells; o.runs = m.runs; o.pulls = m.pulls; o.leads = m.conductivity; o.stuff = stuff;
+    o.swells = m.swells; o.runs = m.runs; o.pulls = m.pulls; o.leads = m.conductivity; o.cold = m.heatCapacity; o.stuff = stuff;
     o.weight = o.density / density; o.holds = o.density * o.heat / (density * heatCapacity);
     return liquids++;
   }
@@ -211,7 +212,7 @@ class Water {
   // beads. That is so where no cell is a quarter full and all water, spread over the floor, would make a film of 0.15 mm.
   bool scattered() {
     lone = false;
-    if (volume() > w0_() * real(0.00015)) return false;
+    if (allWholes() * volumeOfDrop() > w0_() * real(0.00015)) return false;
     for (int i = 0; i < count; i++) if (crowd[cellOf(drop[i].x)] > perCell * real(0.25)) return false;
     for (int e = at(n[0], n[1], n[2]); e >= 0; e--) sheetOf[e] = 0;
     return lone = true;
@@ -244,7 +245,7 @@ class Water {
 
   // Skins of all liquids but water, each with its substance and warmth: they are not clear, and are drawn as solids are.
   struct Hot { Vec3 at, normal; real stuff, warmth; };
-  static constexpr int maxHots = 60000, maxBeads = 6000;
+  static constexpr int maxHots = 150000, maxBeads = 6000;
   Hot hot[maxHots];
   int hots = 0;
   struct Bead { Vec3 at; real radius, stuff, warmth; } bead[maxBeads];
@@ -262,16 +263,194 @@ class Water {
       if (!any) continue;
       outline(w, k);
       const real skinless = liquid[k].freezing, stuff = real(liquid[k].stuff);
-      for (int c = 0; c + 2 < corners && hots + 3 <= maxHots; c += 3) for (int m = 0; m < 3; m++) {
-        const Corner& q = corner[c + m];
-        real t = 0;
-        for (int step = 0; step < 3 && t <= 0; step++) { const int e = cellOf(q.at - q.normal * (cell * real(0.4) * real(step))); if (foreign[e] > real(0.3)) t = warmth[e]; }
-        hot[hots++] = {q.at, q.normal, stuff, t > 0 ? t : skinless};
+      auto put = [&](const Corner& q) {
+        const real t = strangeHeat(q.at);
+        if (hots < maxHots) hot[hots++] = {q.at, q.normal, stuff, t > 0 ? t : skinless};
+      };
+      for (int c = 0; c + 2 < corners && hots + 6 <= maxHots; c += 3) {
+        const Corner* q = corner + c;
+        if (q[0].at.y >= 0 && q[1].at.y >= 0 && q[2].at.y >= 0) { for (int m = 0; m < 3; m++) put(q[m]); continue; }
+        // The edge of a puddle goes under the floor: that part is cut off, or it would show as teeth.
+        Corner cut[4];
+        int left = 0;
+        for (int m = 0; m < 3; m++) {
+          const Corner &a = q[m], &b = q[(m + 1) % 3];
+          if (a.at.y >= 0) cut[left++] = a;
+          if ((a.at.y >= 0) != (b.at.y >= 0)) { const real f = a.at.y / (a.at.y - b.at.y); cut[left++] = {a.at + (b.at - a.at) * f, a.normal + (b.normal - a.normal) * f}; }
+        }
+        for (int m = 1; m + 1 < left; m++) put(cut[0]), put(cut[m]), put(cut[m + 1]);
       }
-      for (int l = 0; l < looses && beads < maxBeads; l++) { const int e = cellOf(loose[l].at); bead[beads++] = {loose[l].at, loose[l].radius, stuff, foreign[e] > real(0.3) ? warmth[e] : skinless}; }
+      weave([&](Vec3 at_, Vec3 normal) { put({at_, normal}); });
+      for (int l = 0; l < looses && beads < maxBeads; l++) { const real t = strangeHeat(loose[l].at); bead[beads++] = {loose[l].at, loose[l].radius, stuff, t > 0 ? t : skinless}; }
       corners = looses = 0;
     }
     outline(w, 0);
+    weave([&](Vec3 at_, Vec3 normal) { if (corners < maxCorners) corner[corners++] = {at_, normal}; });
+  }
+  // How warm other liquids are at a place, evenly from cell to cell; 0 if there are none.
+  real strangeHeat(Vec3 x) const {
+    real t[3]; int c[3];
+    for (int b = 0; b < 3; b++) { const real q = clamp(x[b] * per - real(0.5), 0, real(n[b]) - real(1.0005)); c[b] = int(q); t[b] = q - real(c[b]); }
+    real sum = 0, all = 0;
+    for (int m = 0; m < 8; m++) {
+      const int e = at(c[0] + (m & 1), c[1] + (m >> 1 & 1), c[2] + (m >> 2));
+      const real part = ((m & 1 ? t[0] : 1 - t[0]) + real(0.01)) * ((m & 2 ? t[1] : 1 - t[1]) + real(0.01)) * ((m & 4 ? t[2] : 1 - t[2]) + real(0.01)) * part_[1][e];
+      sum += part * mean_[1][e]; all += part;
+    }
+    return all > 0 ? sum / all : real(0);
+  }
+  // Drops too fine for the field above, a jet in the air first of all, get a skin on a lattice four times finer, laid only where they
+  // are. A drop among others is taken for an egg stretched the way its neighbours lie, and is drawn towards their middle, so a jet is
+  // smooth along itself and a lone drop stays a ball (anisotropic kernels, Yu and Turk 2013).
+  static constexpr int B = 8, maxBlocks = 1500, slots = 4096;
+  struct Block { int key[3]; real v[B * B * B]; } block[maxBlocks];
+  short slot[slots];
+  int blocks = 0;
+  static int hashed(int i, int j, int k) { return int((unsigned(i) * 73856093u ^ unsigned(j) * 19349663u ^ unsigned(k) * 83492791u) % unsigned(slots)); }
+  int blockAt(int i, int j, int k, bool make) {
+    int h = hashed(i, j, k);
+    for (; slot[h] >= 0; h = (h + 1) % slots) { const int* q = block[slot[h]].key; if (q[0] == i && q[1] == j && q[2] == k) return slot[h]; }
+    if (!make || blocks >= maxBlocks) return -1;
+    slot[h] = short(blocks);
+    Block& b = block[blocks];
+    b.key[0] = i; b.key[1] = j; b.key[2] = k;
+    for (real& v : b.v) v = 0;
+    return blocks++;
+  }
+  // axis: the ways of the egg, each over its half-length, so that a point is inside while the sum of squares is under one.
+  static constexpr int maxEggs = 9000, buckets = 8192;
+  struct Egg { Vec3 at, axis[3], reach; } egg[maxEggs];
+  int head[buckets], follow[maxEggs];
+  void lay(real step) {
+    real most = 0;
+    for (int l = 0; l < looses; l++) most = max(most, loose[l].radius);
+    const real wide = max(most, step) * 4, over = 1 / wide;
+    auto key = [&](Vec3 x, int i, int j, int k) { return int((unsigned(int(x.x * over + 100) + i) * 73856093u ^ unsigned(int(x.y * over + 100) + j) * 19349663u ^ unsigned(int(x.z * over + 100) + k) * 83492791u) % unsigned(buckets)); };
+    for (int& h : head) h = -1;
+    for (int l = 0; l < looses; l++) { const int h = key(loose[l].at, 0, 0, 0); follow[l] = head[h]; head[h] = l; }
+    for (int l = 0; l < looses; l++) {
+      const Vec3 x = loose[l].at;
+      const real reach_ = wide * max(loose[l].radius / most, real(0.5));
+      Vec3 mean;
+      real all = 0, m[3][3] = {};
+      int many = 0;
+      auto near_ = [&](auto&& f) {
+        int seen[27], kinds = 0;
+        for (int k = -1; k < 2; k++) for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
+          const int h = key(x, i, j, k);
+          bool was = false;
+          for (int q = 0; q < kinds; q++) was |= seen[q] == h;
+          if (was) continue;
+          seen[kinds++] = h;
+          for (int o = head[h]; o >= 0; o = follow[o]) { const real d = length(loose[o].at - x) / reach_; if (d < 1) f(o, (1 - d * d * d) * loose[o].radius * loose[o].radius * loose[o].radius); }
+        }
+      };
+      near_([&](int o, real w_) { mean += loose[o].at * w_; all += w_; many++; });
+      mean = mean * (1 / all);
+      Vec3 way[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+      real size[3] = {1, 1, 1};
+      if (many > 6) {
+        near_([&](int o, real w_) { const Vec3 d = loose[o].at - mean; for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) m[a][b] += d[a] * d[b] * w_ / all; });
+        // principal ways of the neighbours by turns that clear one pair at a time (Jacobi)
+        for (int turn_ = 0; turn_ < 9; turn_++) {
+          const int a = turn_ % 3 == 2 ? 1 : 0, b = turn_ % 3 == 0 ? 1 : 2, c = 3 - a - b;
+          if (abs(m[a][b]) < real(1e-14)) continue;
+          const real half_ = (m[b][b] - m[a][a]) / (2 * m[a][b]), t = (half_ >= 0 ? 1 : -1) / (abs(half_) + sqrt(half_ * half_ + 1)), cs = 1 / sqrt(t * t + 1), sn = t * cs;
+          const real aa = m[a][a] - t * m[a][b], bb = m[b][b] + t * m[a][b], ac = cs * m[a][c] - sn * m[b][c], bc = sn * m[a][c] + cs * m[b][c];
+          m[a][a] = aa; m[b][b] = bb; m[a][b] = m[b][a] = 0; m[a][c] = m[c][a] = ac; m[b][c] = m[c][b] = bc;
+          const Vec3 u = way[a] * cs - way[b] * sn, v_ = way[a] * sn + way[b] * cs;
+          way[a] = u; way[b] = v_;
+        }
+        real longest = 0;
+        for (int a = 0; a < 3; a++) size[a] = sqrt(max(m[a][a], 0)), longest = max(longest, size[a]);
+        for (real& q : size) q = max(q, longest * real(0.3));
+        const real even_ = exp(log(size[0] * size[1] * size[2]) / 3);  // the egg holds as much as the ball did
+        for (real& q : size) q /= even_;
+      }
+      const real pulled = min(real(many) / 12, 1) * real(0.85);
+      Egg& g = egg[l];
+      g.at = x * (1 - pulled) + mean * pulled;
+      const real r_ = max(loose[l].radius, step) * (many > 6 ? real(2.7) : real(2.45));
+      g.reach = {};
+      for (int a = 0; a < 3; a++) {
+        const real half_ = max(size[a] * r_, step * real(1.6));
+        for (int b = 0; b < 3; b++) g.reach[b] += way[a][b] * way[a][b] * half_ * half_;
+        g.axis[a] = way[a] * (1 / half_);
+      }
+      for (int b = 0; b < 3; b++) g.reach[b] = sqrt(g.reach[b]);
+    }
+  }
+  template <class F>
+  void weave(F&& corner_) {
+    if (!looses) return;
+    const real step = cell / 8, one = 1 / step;
+    blocks = 0;
+    for (short& k : slot) k = -1;
+    if (looses > maxEggs) return;
+    lay(step);
+    int left = 0;
+    for (int l = 0; l < looses; l++) {
+      bool room_ = true;
+      const Egg& g = egg[l];
+      const Vec3 x = g.at * one, r = g.reach * one;
+      const int lo[3] = {int(x.x - r.x + 1000) - 999, int(x.y - r.y + 1000) - 999, int(x.z - r.z + 1000) - 999}, hi[3] = {int(x.x + r.x + 1000) - 1000, int(x.y + r.y + 1000) - 1000, int(x.z + r.z + 1000) - 1000};
+      for (int k = lo[2]; k <= hi[2]; k++) for (int j = lo[1]; j <= hi[1]; j++) for (int i = lo[0]; i <= hi[0]; i++) {
+        const Vec3 d = (Vec3{real(i), real(j), real(k)} - x) * step;
+        const real a = dot(d, g.axis[0]), b_ = dot(d, g.axis[1]), c = dot(d, g.axis[2]), far = 1 - a * a - b_ * b_ - c * c;
+        if (far <= 0) continue;
+        const int b = blockAt((i + 800) / B, (j + 800) / B, (k + 800) / B, true);
+        if (b < 0) { room_ = false; continue; }
+        block[b].v[(i + 800) % B + B * ((j + 800) % B + B * ((k + 800) % B))] += far * far * real(0.72);
+      }
+      if (!room_) loose[left++] = loose[l];
+    }
+    looses = left;  // those for which there was no room are drawn as balls
+    constexpr int N = B + 2;
+    static real v[N * N * N];
+    static Corner mid[(B + 1) * (B + 1) * (B + 1)];
+    for (int b = 0; b < blocks; b++) {
+      int near_[27];
+      for (int m = 0; m < 27; m++) near_[m] = blockAt(block[b].key[0] + m % 3 - 1, block[b].key[1] + m / 3 % 3 - 1, block[b].key[2] + m / 9 - 1, false);
+      bool some = false;
+      for (int k = -1; k <= B; k++) for (int j = -1; j <= B; j++) for (int i = -1; i <= B; i++) {
+        const int m = (i < 0 ? 0 : i < B ? 1 : 2) + 3 * (j < 0 ? 0 : j < B ? 1 : 2) + 9 * (k < 0 ? 0 : k < B ? 1 : 2);
+        const real q = near_[m] < 0 ? real(0) : block[near_[m]].v[(i + B) % B + B * ((j + B) % B + B * ((k + B) % B))];
+        v[i + 1 + N * (j + 1 + N * (k + 1))] = q;
+        some |= q > real(0.5);
+      }
+      if (!some) continue;
+      const Vec3 zero = Vec3{real(block[b].key[0] * B - 800), real(block[b].key[1] * B - 800), real(block[b].key[2] * B - 800)};
+      const int go[3] = {1, N, N * N}, turn[3] = {1, B + 1, (B + 1) * (B + 1)};
+      for (int k = 0; k <= B; k++) for (int j = 0; j <= B; j++) for (int i = 0; i <= B; i++) {  // cubes from the point before the block
+        const real* f = v + i + N * (j + N * k);
+        int in = 0;
+        for (int m = 0; m < 8; m++) in += f[(m & 1) + N * (m >> 1 & 1) + N * N * (m >> 2)] > real(0.5);
+        if (!in || in == 8) continue;
+        Vec3 sum, slope;
+        int cuts = 0;
+        for (int a = 0; a < 3; a++) for (int m = 0; m < 4; m++) {
+          const int p = (a + 1) % 3, q = (a + 2) % 3, base = go[p] * (m & 1) + go[q] * (m >> 1);
+          const real one_ = f[base], two = f[base + go[a]];
+          slope[a] += one_ - two;
+          if ((one_ > real(0.5)) == (two > real(0.5))) continue;
+          Vec3 x;
+          x[p] = real(m & 1); x[q] = real(m >> 1); x[a] = (real(0.5) - one_) / (two - one_);
+          sum += x; cuts++;
+        }
+        mid[i + turn[1] * j + turn[2] * k] = {(zero + Vec3{real(i - 1), real(j - 1), real(k - 1)} + sum * (real(1) / cuts)) * step, slope * (1 / (length(slope) + real(1e-9)))};
+      }
+      for (int k = 0; k < B; k++) for (int j = 0; j < B; j++) for (int i = 0; i < B; i++) {
+        const int e = i + 1 + N * (j + 1 + N * (k + 1)), c = i + 1 + turn[1] * (j + 1) + turn[2] * (k + 1);
+        for (int a = 0; a < 3; a++) {
+          const bool first = v[e] > real(0.5);
+          if (first == (v[e + go[a]] > real(0.5))) continue;
+          const int p = turn[(a + 1) % 3], q = turn[(a + 2) % 3];
+          const Corner s4[4] = {mid[c - p - q], mid[c - q], mid[c], mid[c - p]};
+          static constexpr int order[2][6] = {{0, 2, 1, 0, 3, 2}, {0, 1, 2, 0, 2, 3}};
+          for (int m : order[first]) corner_(s4[m].at, s4[m].normal);
+        }
+      }
+    }
   }
   // The skin of one liquid.
   void outline(const World& w, int what) {
@@ -768,6 +947,23 @@ class Water {
   }
 
   // --- drops -----------------------------------------------------------------------------------------------------
+  // Has all its latent heat been taken? Such drops wait to become a body.
+  // Water beside ice is another matter: it grows onto the ice; and cold gathered in the midst of water starts a floe.
+  bool set_(const Drop& d) const {
+    if (d.hidden > -liquid[d.what].melt) return false;
+    if (d.what) return true;
+    const int e = cellOf(d.x);
+    return ice >= 0 && icy[e] == none && (d.lies > 0 || flies(e));
+  }
+  // Is there no body of liquid here or beside?
+  bool flies(int e) const {
+    if (crowd[e] > real(0.3) * perCell) return false;
+    const int s[3] = {stride(0), stride(1), stride(2)}, c[3] = {e % s[1], e / s[1] % (n[1] + 1), e / s[2]};
+    for (int a = 0; a < 3; a++) if ((c[a] > 0 && crowd[e - s[a]] > real(0.4) * perCell) || (c[a] + 1 < n[a] && crowd[e + s[a]] > real(0.4) * perCell)) return false;
+    return true;
+  }
+  // Heat it has given beyond that, J/kg.
+  real beyond(const Drop& d) const { const Liquid& o = liquid[d.what]; return -d.hidden - o.melt + max(o.freezing - d.temperature, 0) * o.cold; }
   // A drop of one liquid inside another rises or sinks through it, and the grid, that gives a cell one speed, cannot see that. Its
   // steady speed (drift flux, Ishii and Zuber 1979): Stokes for a fine or thick one, drag of a bluff body for a large one.
   Vec3 slip(const World& w, const Drop& d) const {
@@ -775,18 +971,44 @@ class Water {
     if (foreign[e] <= real(0.001) || foreign[e] >= real(0.999) || much_[e] <= 0) return {};
     const Vec3 g = w.gravity.at(d.x);
     const real pull = length(g), rest_ = mass_[e] / much_[e], lack = rest_ - heavy(d), thin = d.what ? 1 - foreign[e] : foreign[e];
-    if (pull < real(0.01) || abs(lack) < real(1e-4) * rest_) return {};
+    Vec3 sum = gathers(d, e, thin);
+    if (pull < real(0.01) || abs(lack) < real(1e-4) * rest_) return sum;
     const Vec3 way = g * ((lack > 0 ? real(-1) : real(1)) / pull);
     const int o = cellOf(d.x + way * cell);
     const real lone_ = o == e ? real(0) : d.what ? 1 - foreign[o] : foreign[o], r = radiusOf(d.share), force = abs(lack) / rest_ * pull;
     const real thickness = max(liquid[d.what].runs, liquid[0].runs);
-    return way * (min(sqrt(force * r * real(5.3)), force * r * r * real(0.22) / thickness) * thin * lone_);  // drag coefficient of a half
+    return sum + way * (min(sqrt(force * r * real(5.3)), force * r * r * real(0.22) / thickness) * thin * lone_);  // drag coefficient of a half
+  }
+  // Drops of one liquid that touch inside another run together: tension closes a gap of size d in about sqrt(rho d^3 / sigma), so they
+  // draw near at sqrt(sigma / (rho d)), towards where there is more of their own. The grid cannot see gaps finer than a cell.
+  Vec3 gathers(const Drop& d, int e, real thin) const {
+    const int kind_ = d.what ? d.what : other_[e];
+    if (liquid[kind_].pulls <= 0) return {};
+    const int s[3] = {stride(0), stride(1), stride(2)}, c[3] = {e % s[1], e / s[1] % (n[1] + 1), e / s[2]};
+    Vec3 lean;
+    for (int a = 0; a < 3; a++) for (int reach = 1; reach <= 2; reach++) {
+      const int f = c[a] + reach < n[a] ? e + reach * s[a] : e, b = c[a] >= reach ? e - reach * s[a] : e;
+      lean[a] += (much_[f] > 0 ? foreign[f] : foreign[e]) - (much_[b] > 0 ? foreign[b] : foreign[e]);
+    }
+    const real l = length(lean);
+    if (l < real(0.02)) return {};
+    return lean * ((d.what ? 1 : -1) / l * min(l * 2, 1) * clamp(3 - 2 * crowd[e] / perCell, 0, 1) * thin * sqrt(liquid[kind_].pulls * per / density));
   }
   void move(World& w, real dt) {
     const bool windy = w.wind.on || w.stream.on;
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       const Vec3 from = d.x;
+      if (set_(d) && d.lies > 0) {  // metal that has set where it lay holds on to what is under it
+        const int e = cellOf(d.x), b = distance[e] < cell ? nearBody[e] : none;
+        const bool floor_ = d.x.y < cell * real(0.6);
+        if (floor_ || (b != none && w.body[b].alive)) {
+          d.v = floor_ ? Vec3{} : w.body[b].at(d.x - w.body[b].x);
+          d.x += d.v * dt;
+          for (Vec3& s : d.slope) s = {};
+          continue;
+        }
+      }
       d.lies = 0;
       d.x += d.v * dt;
       if (mixed) d.x += slip(w, d) * dt;
@@ -1314,7 +1536,7 @@ class Water {
   // Between water and the bodies it washes, between touching bodies, between bodies, water and air; and ice, cell by cell.
   bool icyBody(const World& w, int b) const { return b >= 0 && w.body[b].lump >= 0; }
   // Water colder than its freezing point keeps the cold until it finds ice; that cold spreads like any other.
-  real level(const Drop& d) const { return d.temperature + min(d.hidden, 0) / liquid[d.what].heat; }
+  real level(const Drop& d) const { return d.what ? d.temperature : d.temperature + min(d.hidden, 0) / liquid[0].heat; }
   void heat(World& w, real dt) {
     if (ice >= 0) freezing = w.stuff[ice].melting, iceHeat = w.stuff[ice].meltingHeat;
     liquid[0].swells = real(3.5e-4); liquid[0].freezing = freezing; liquid[0].melt = iceHeat; liquid[0].stuff = ice;
@@ -1324,7 +1546,7 @@ class Water {
     const int s[3] = {stride(0), stride(1), stride(2)};
     int total = at(n[0], n[1], n[2]) + 1;
     for (int i = 0; i < total; i++) warmth[i] = amount[i] = gain[i] = rush[i] = blend[0][i] = foreign[i] = 0;
-    for (int i = 0; i < count; i++) { int e = cellOf(drop[i].x); const real m = drop[i].share * liquid[drop[i].what].holds; if (drop[i].what) foreign[e] += m; warmth[e] += drop[i].temperature * m; rush[e] += length(drop[i].v) * m; amount[e] += m; }
+    for (int i = 0; i < count; i++) { int e = cellOf(drop[i].x); const real m = drop[i].share * liquid[drop[i].what].holds; if (drop[i].what) foreign[e] += m, other_[e] = (unsigned char)(drop[i].what); warmth[e] += drop[i].temperature * m; rush[e] += length(drop[i].v) * m; amount[e] += m; }
     for (int i = 0; i < total; i++) if (amount[i] > 0) warmth[i] /= amount[i], rush[i] /= amount[i], foreign[i] /= amount[i];
     // How a cell passes heat: other liquids only conduct it, what flows in them is seen by the grid itself.
     if (mixed) for (int i = 0; i < total; i++) blend[1][i] = 0;
@@ -1392,6 +1614,8 @@ class Water {
       gain[e] -= q;
       warm(w, owner[e], q);
     }
+    // What has set and now lies beside ice gives its cold to it.
+    for (int i = 0; i < count; i++) { Drop& d = drop[i]; if (!d.what && d.temperature < freezing && icy[cellOf(d.x)] != none) d.hidden += (d.temperature - freezing) * liquid[0].cold, d.temperature = freezing; }
     iceHeat_(w, dt);
     // Drops of a cell share their heat, the finer the sooner. They all tend to one temperature, chosen so that no heat is lost.
     // Water stirs itself, other liquids only conduct: their drops lie half a cell apart.
@@ -1421,13 +1645,20 @@ class Water {
       real change = gain[e] / (amount[e] * piece) + (tends_[g][e] - level(d)) * pace(d) + (g ? over_[e] : -over_[e]) / (part_[g][e] * piece);
       const Liquid& own = liquid[d.what];
       // melting and boiling points hold the temperature until the hidden heat is paid
+      if (set_(d) && (change < 0 || d.temperature < own.freezing)) {  // solid already: it only cools and warms
+        d.temperature = max(d.temperature + change * own.heat / own.cold, 1);
+        if (d.temperature > own.freezing) d.hidden += (d.temperature - own.freezing) * own.cold, d.temperature = own.freezing;
+        i++;
+        continue;
+      }
       if (d.hidden != 0) {
         real j = d.hidden + change * own.heat;
         if (j * d.hidden > 0) d.hidden = j, change = 0; else d.hidden = 0, change = j / own.heat;
       }
       d.temperature += change;
       if (d.temperature > own.boiling) d.hidden += (d.temperature - own.boiling) * own.heat, d.temperature = own.boiling;
-      if (d.temperature < own.freezing) d.hidden += (d.temperature - own.freezing) * own.heat, d.temperature = own.freezing;
+      if (d.temperature < own.freezing) d.hidden += (d.temperature - own.freezing) * (d.hidden <= -own.melt ? own.cold : own.heat), d.temperature = own.freezing;
+      if (set_(d)) d.temperature = max(own.freezing + (d.hidden + own.melt) / own.cold, 1), d.hidden = -own.melt;
       if (d.what && d.hidden > own.steam) { flown += d.share; d = drop[--count]; continue; }  // vapour of other liquids is only counted
       if (!d.what && d.hidden > steamHeat) { puffed(d.x, d.share * volumeOfDrop() * density); boiled += d.share; d = drop[--count]; continue; }
       i++;
@@ -1449,7 +1680,7 @@ class Water {
     }
     liquefy(w);
     if (ice >= 0) sprout(w, 0);
-    if (mixed) for (int k = 1; k < liquids; k++) shot(w, k);
+    for (int k = ice >= 0 ? 0 : 1; k < liquids; k++) shot(w, k);
     if (++meltTurn % 3 == 0) reshape(w);
   }
 
@@ -1873,7 +2104,7 @@ class Water {
       for (int k = c[2] - 3; k <= c[2] + 3; k++) for (int j = c[1] - 3; j <= c[1] + 3; j++) for (int i = c[0] - 3; i <= c[0] + 3; i++)
         if (l.holds(i, j, k) && i > 0 && j > 0 && k > 0 && i + 1 < l.n[0] && j + 1 < l.n[1] && k + 1 < l.n[2]) f(l.at(i, j, k), length(Vec3{i + real(0.5), j + real(0.5), k + real(0.5)} - y), body.x + body.q.matrix() * l.middle(i, j, k));
     };
-    const real given_ = clamp((d.hidden + liquid[d.what].melt) / w.stuff[body.stuff].heatCapacity, 1 - liquid[d.what].freezing, 0);  // colder by the heat given beyond the latent
+    const real given_ = clamp(-(d.what ? beyond(d) : -d.hidden - liquid[0].melt) / w.stuff[body.stuff].heatCapacity, 1 - liquid[d.what].freezing, 0);  // colder by the heat given beyond the latent
     bool solid_ = false;
     each([&](int e, real far, Vec3) { if (far < 3) room += max(1 - w.frozen.fill[e], 0), solid_ |= w.frozen.fill[e] > real(0.5); });
     if (!solid_ || room < left) return false;
@@ -1892,36 +2123,40 @@ class Water {
   // Drops that have lost all their heat with nothing solid near to join set by themselves, those of one cell together: shot.
   void shot(World& w, int what) {
     const Liquid& o = liquid[what];
+    int tries = 0;
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
-      if (d.what != what || d.share <= 0 || d.hidden > -o.melt) continue;
+      if (d.what != what || d.share <= 0 || !set_(d)) continue;
       const int e = cellOf(d.x);
       if (iced(w, d) && stick(w, icy[e], d)) { d.share = 0; continue; }
-      // Many cold drops lying together make a crust, not shot.
-      if (d.lies > 0 || crowd[e] > real(0.3) * perCell) {
-        auto joins = [&](const Drop& o_) { return o_.what == what && o_.share > 0 && o_.hidden < -o.melt / 2 && length(o_.x - d.x) < cell * 3; };
-        real sum = 0, paid = 0;
-        for (int k = i; k < count; k++) if (joins(drop[k])) sum += drop[k].share, paid += (-drop[k].hidden - o.melt) * drop[k].share;
-        if (sum >= 4 && paid >= 0) {  // together they have given all their latent heat, and what is over it makes the crust colder
-          const Vec3 at_ = d.x;
-          const int l = sheet(w, what);
-          if (l >= 0) {
-            for (int k = count - 1; k >= i; k--) if (drop[k].what == what && drop[k].share > 0 && drop[k].hidden < -o.melt / 2 && length(drop[k].x - at_) < cell * 3) { pourInto(w, l, drop[k].x, volumeOfDrop() * drop[k].share); drop[k].share = 0; }
-            const Lump& crust = w.frozen.lump[w.body[l].lump];
-            const real cold = max(-paid / (sum * w.stuff[o.stuff].heatCapacity), 1 - o.freezing);
-            for (int z = 0; z < crust.n[2]; z++) for (int y = 0; y < crust.n[1]; y++) for (int x = 0; x < crust.n[0]; x++) w.frozen.warm[crust.at(x, y, z)] = cold;
-            finish(w, l);
-            break;  // one at a time: the grid has to learn of it first
-          }
-        }
+      // What sets where it lies stays there as a thin crust, still made of drops. When half a cell of them has gathered in one place,
+      // the crust is thick enough for the lattice and becomes a body. Only what sets in flight or sinking through water makes shot.
+      if (d.lies > 0 || sheetOf[e] > 0) {
+        d.lies = max(d.lies, 1);
+        if (crowd[e] < perCell * real(0.4) || tries++ > 8) continue;
+        auto joins = [&](const Drop& o_) { return o_.what == what && o_.share > 0 && o_.hidden < -o.melt / 2 && length(o_.x - d.x) < cell * 3 && !iced(w, o_); };
+        real here = 0, sum = 0, paid = 0;
+        for (int k = 0; k < count; k++) if (joins(drop[k])) { sum += drop[k].share; paid += beyond(drop[k]) * drop[k].share; if (cellOf(drop[k].x) == e) here += drop[k].share; }
+        if (here < perCell * real(0.5) || paid < 0) continue;  // all together must have given their latent heat
+        const Vec3 first = d.x;
+        const int l = sheet(w, what);
+        if (l < 0) continue;
+        for (int k = count - 1; k >= 0; k--) if (drop[k].what == what && drop[k].share > 0 && drop[k].hidden < -o.melt / 2 && length(drop[k].x - first) < cell * 3 && !iced(w, drop[k])) { pourInto(w, l, drop[k].x, volumeOfDrop() * drop[k].share); drop[k].share = 0; }
+        const Lump& crust = w.frozen.lump[w.body[l].lump];
+        const real cold = max(-paid / (sum * w.stuff[o.stuff].heatCapacity), 1 - o.freezing);  // what was given beyond the latent makes it colder
+        for (int z = 0; z < crust.n[2]; z++) for (int y = 0; y < crust.n[1]; y++) for (int x = 0; x < crust.n[0]; x++) w.frozen.warm[crust.at(x, y, z)] = cold;
+        finish(w, l);
+        break;  // one at a time: the grid has to learn of it first
       }
+      if (d.x.y < cell) continue;  // it is about to touch the floor, and will stay there
+      if (distance[e] < cell * real(0.8) && nearBody[e] != none) { d.lies = 1; continue; }  // it has set on the side of a body
       Vec3 x = d.x * d.share, v = d.v * d.share;
-      real share = d.share, paid = (-d.hidden - o.melt) * d.share;  // heat given beyond the latent: the ball is so much colder
+      real share = d.share, paid = beyond(d) * d.share;  // heat given beyond the latent: the ball is so much colder
       d.share = 0;
-      for (int k = i + 1; k < count; k++) if (drop[k].what == what && drop[k].share > 0 && paid + (-drop[k].hidden - o.melt) * drop[k].share >= 0 && cellOf(drop[k].x) == e) { paid += (-drop[k].hidden - o.melt) * drop[k].share; x += drop[k].x * drop[k].share; v += drop[k].v * drop[k].share; share += drop[k].share; drop[k].share = 0; }
+      for (int k = i + 1; k < count; k++) if (drop[k].what == what && drop[k].share > 0 && paid + beyond(drop[k]) * drop[k].share >= 0 && cellOf(drop[k].x) == e) { paid += beyond(drop[k]) * drop[k].share; x += drop[k].x * drop[k].share; v += drop[k].v * drop[k].share; share += drop[k].share; drop[k].share = 0; }
       const real volume = share * volumeOfDrop() * o.density / w.stuff[o.stuff].density;
       const int g = w.addBall(o.stuff, x * (1 / share), real(0.62035) * exp(log(volume) / 3), v * (1 / share));
-      if (g < 0) { d.share = share; d.hidden = -o.melt - paid / share; return; }
+      if (g < 0) { d.share = share; d.hidden = -o.melt; d.temperature = max(o.freezing - paid / share / o.cold, 1); return; }
       w.body[g].temperature = max(o.freezing - paid / (share * w.stuff[o.stuff].heatCapacity), 1); w.body[g].angular = true;
     }
     for (int i = 0; i < count;) if (drop[i].share <= 0) drop[i] = drop[--count]; else i++;
@@ -2116,6 +2351,7 @@ class Water {
   Drop sorted[maxDrops];
   int turn = 0, rowY = 1, rowZ = 1;  // steps to the next cell along y and z
   real owe[maxLiquids] = {};  // m3 of each melt too small to be a drop when its piece vanished
+  unsigned char other_[maxCells];  // which other liquid is in a cell
   real foreign[maxCells], mass_[maxCells], much_[maxCells], light_[3][maxCells];
   real flown = 0;
   bool unsettled = false;
