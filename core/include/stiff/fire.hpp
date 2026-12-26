@@ -13,16 +13,19 @@ class Fire {
   struct Lamp { Vec3 x; real watts; } lamp[maxLamps];  // glowing gas, gathered in blocks of cells
   int lamps = 0;
   real power = 0, burnt = 0;  // W now; kg of gas burnt in all
+  real boiled = 0;            // kg of water driven out of pores
   Vec3 heart;                 // the middle of the light
   struct Torch { bool on = false; Vec3 at, along = {0, -1, 0}; } torch;  // a gas burner in the hand
 
-  void close() { turn = 2; for (int& f : flaming) f = 0; lamps = 0; power = burnt = 0; torch.on = false; }
+  void close() { turn = 2; for (int& f : flaming) f = 0; lamps = embers = 0; power = burnt = boiled = 0; torch.on = false; }
 
   // One step of air: called between placing bodies on its grid and moving it.
   void step(World& w, Water& water, Air& air, real h, real pace) {
     if (torch.on) light(air, h);
     burn(air, h);
     bool any = false;
+    embers = 0;
+    for (int i = 0; i < w.bodies && embers < 16; i++) if (w.body[i].alive && w.body[i].lump < 0 && w.body[i].temperature > 650 && w.body[i].radius > real(0.015) && w.stuff[w.body[i].stuff].burns <= 0) ember[embers++] = i;
     for (int i = 0; i < w.bodies; i++) if (w.body[i].alive && w.body[i].sheet < 0) any |= expose(w, air, i, h, pace);
     if (any) { quench(w, water); crumble(w); }
   }
@@ -32,6 +35,8 @@ class Fire {
     for (int i = 0; i < w.bodies; i++) if (w.body[i].alive && w.stuff[w.body[i].stuff].burns > 0) for (int p = w.body[i].piece; p >= 0; p = w.piece[p].next) if (w.piece[p].skin > 450) return true;
     return false;
   }
+
+  int ember[16], embers = 0;  // bodies hot enough to set others on fire
 
  private:
   int flaming[Air::maxCells], turn = 2;  // when a flame was last in a cell
@@ -180,11 +185,12 @@ class Fire {
       return false;
     }
     // Matter that burns. A large piece near something hot is first cut into smaller ones, so that fire can spread along it.
-    if (lamps || torch.on) for (int p = b.piece; p >= 0; p = w.piece[p].next) {
+    if (lamps || torch.on || embers) for (int p = b.piece; p >= 0; p = w.piece[p].next) {
       if (w.piece[p].radius < real(0.06)) continue;
       const Vec3 c = b.x + r * w.piece[p].centre;
       bool near = torch.on && length(torch.at + torch.along * real(0.05) - c) < w.piece[p].radius + real(0.05);
       for (int l = 0; l < lamps && !near; l++) near = length(lamp[l].x - c) < w.piece[p].radius + real(0.08) && lamp[l].watts > 10;
+      for (int l = 0; l < embers && !near; l++) near = length(w.body[ember[l]].x - c) < w.piece[p].radius + w.body[ember[l]].radius + real(0.03);
       if (near && w.dice(p)) break;  // one at a time
     }
     bool hot = false;
@@ -200,15 +206,28 @@ class Fire {
         real area;
         const Vec3 c = o.shape.middle(a, area), x = b.x + r * c, n = r * a.normal;
         const real gets = falls(air, x, n, a.skin, open);
-        if (!open) {  // pressed against something: it only shares warmth with its own heart
+        const Vec3 beyond = x + n * (air.cell * real(0.9));
+        int e = air.within(beyond) ? air.cellOf(beyond) : -1;
+        const int other = open || e < 0 ? -1 : air.whose(e);
+        if (!open && (other < 0 || other == i)) {  // pressed against the floor or itself: it only shares warmth with its own heart
           a.skin += (b.temperature - a.skin) * min(solid / 60, 1);
           o.skin = max(o.skin, a.skin);
           continue;
         }
-        const int e = air.cellOf(x + n * (air.cell * real(0.9)));
+        if (e < 0) e = air.cellOf(beyond);
+        real in = gets, sees = 0;
+        if (other >= 0) {  // another body lies close: it gives light and, through the thin gap, warmth
+          const real t = air.skinOf(e);
+          sees = t * t * t * t;
+          in = 10 * (t - a.skin);
+          // gases creep out sideways
+          const int go[3] = {1, air.n[0], air.n[0] * air.n[1]}, at[3] = {e % air.n[0], e / air.n[0] % air.n[1], e / air.n[0] / air.n[1]};
+          for (int m = 0; m < 6; m++) if ((m & 1 ? at[m / 2] + 1 < air.n[m / 2] : at[m / 2] > 0) && !air.blocked(e + (m & 1 ? go[m / 2] : -go[m / 2]))) { e += m & 1 ? go[m / 2] : -go[m / 2]; break; }
+        } else sees = air.sees(x, n);
         const bool breathes = !air.blocked(e);
         Air::Load& q = air.q[e];
-        real in = gets + real(0.9) * sigma * (air.sees(x, n) - real(a.skin) * a.skin * a.skin * a.skin);
+        in += real(0.9) * sigma * (sees - real(a.skin) * a.skin * a.skin * a.skin);
+        if (other >= 0 && !w.body[other].fixed && w.body[other].lump < 0 && w.stuff[w.body[other].stuff].burns <= 0) w.body[other].temperature -= in * area * solid * w.body[other].inverseMass / w.stuff[w.body[other].stuff].heatCapacity;
         // Coal burns as fast as the stream brings oxygen to it (mass goes as warmth does), so it glows brighter when blown upon.
         const real black = min(a.coal / real(0.5), 1);
         if (breathes && a.skin > 650 && black > 0) {
@@ -220,7 +239,16 @@ class Fire {
           q[Air::Spent] += eats * area * h * real(1.69) / v;
           o.burnt += eats * area * solid / mass;
         }
-        const real inward = s.conductivity * (a.skin - b.temperature) / real(0.008);  // into the depth
+        // Heat goes into the depth. While there is water in the pores, all that is above the boil is spent on it, and steam comes out.
+        real inward = s.conductivity * (a.skin - b.temperature) / real(0.008);
+        if (o.damp > 0 && a.skin > 373) {
+          const real front = s.conductivity * (a.skin - 373) / real(0.008), gone = min(front * area * solid / Water::steamHeat, o.damp * mass);
+          o.damp = max(o.damp - gone / mass, 0);
+          boiled += gone;
+          in -= gone * Water::steamHeat / (area * solid);
+          inward = min(inward, s.conductivity * max(373 - b.temperature, 0) / real(0.008));
+          if (breathes) { air.enter(e, gone / pace / v * q[Air::Heat] / Air::dense); q[Air::Vapour] += gone / pace / v; }
+        }
         b.temperature += inward * area * solid / holds;
         in -= inward;
         // Gas comes off when the skin has reached the heat at which matter breaks up; what warmth is left over goes into that. Coal
@@ -254,7 +282,7 @@ class Fire {
     // What has gone as gas weighs no more.
     if (hot && !b.fixed) {
       real kg = 0;
-      for (int p = b.piece; p >= 0; p = w.piece[p].next) kg += w.piece[p].volume * s.density * max(1 - w.piece[p].burnt, World::coal);
+      for (int p = b.piece; p >= 0; p = w.piece[p].next) kg += w.piece[p].volume * s.density * w.remains(p, b.stuff);
       if (kg * b.inverseMass < real(0.97)) w.weigh(i);
     }
     return hot;

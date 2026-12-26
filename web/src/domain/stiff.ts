@@ -54,6 +54,8 @@ export interface Stuff {
   /** How far thin metal stretches before it tears, a share of its length. */
   readonly stretch?: number;
   /** Matter that burns: J per kg of the gas it gives off, the heat (K) at which it breaks up, the share left as coal. */
+  /** kg of water that its pores can take for each kg. */
+  readonly soaks?: number;
   readonly burns?: { readonly heat: number; readonly from: number; readonly coal: number };
   readonly melting?: number;
   readonly meltingHeat?: number;
@@ -98,7 +100,7 @@ export const iron: Stuff = {
 };
 export const wood: Stuff = {
   name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10, hardness: 3e7,
-  friction: 0.5, bounce: 0.3, heatCapacity: 1700, conductivity: 0.12, burns: { heat: 1.35e7, from: 600, coal: 0.22 },
+  friction: 0.5, bounce: 0.3, heatCapacity: 1700, conductivity: 0.12, burns: { heat: 1.35e7, from: 600, coal: 0.22 }, soaks: 1.44,
 };
 /** Soft rubber, about 20 on the Shore A scale. */
 export const rubber: Stuff = {

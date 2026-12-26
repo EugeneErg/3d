@@ -95,6 +95,18 @@ export const scenes = {
     pools: [],
     tools: [torch, rain, breeze],
   },
+  brand: {
+    kind: "stiff", title: "Железо", planets: [earth], heatPace: 6, vessel: [0.9, 0.7, 0.4], waterCell: 0.03, ball: { radius: 0.04, speed: 3 },
+    hint: "Три одинаковых куска железа, 1100°: на доске, на льду и на граните. Что будет дальше, решают свойства: дерево обуглится и загорится, лёд растает. Тепло идёт в 6 раз быстрее, чем в жизни.",
+    bodies: [
+      { stuff: wood, shape: { kind: "box", half: [0.12, 0.025, 0.1] }, centre: [0.16, 0.0255, 0.2] },
+      { stuff: ice, shape: { kind: "box", half: [0.1, 0.06, 0.1] }, centre: [0.45, 0.0605, 0.2], temperature: 268 },
+      { stuff: granite, shape: { kind: "box", half: [0.1, 0.025, 0.1] }, centre: [0.74, 0.0255, 0.2] },
+      ...([[0.16, 0.052], [0.45, 0.122], [0.74, 0.052]] as const).map(([x, y]): StiffBody => ({ stuff: iron, shape: { kind: "box", half: [0.035, 0.035, 0.035] }, centre: [x, y + 0.035, 0.2], temperature: 1373 })),
+    ],
+    pools: [],
+    tools: [rain, breeze, hotBall],
+  },
   range: {
     kind: "stiff", title: "Тир", ...ground, vessel: [1.7, 0.9, 1.1], waterCell: 0.034, ball: { radius: 0.01, speed: 400 },
     hint: "Стальной шарик 20 мм, 33 г, 400 м/с. Слева направо: железо 1 мм, железо 4 мм, сосна, стекло, лёд, гранит. Меньшая скорость и ядро дают вмятины.",

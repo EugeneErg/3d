@@ -17,7 +17,7 @@ class Dew {
 
   void step(World& w, Water& water, Air& air, real dt, real pace) {
     wait += dt;
-    if (wait < real(0.1) || !air.n[0]) return;
+    if (wait < real(0.1) || !air.n[0] || pace <= 0) return;
     const real h = min(wait, real(0.3));
     wait = 0;
     wet(w, water);
@@ -103,6 +103,15 @@ class Dew {
     }
     if (gains == 0 && b.dew <= 0) return;
     b.dew = max(b.dew + gains, 0);
+    // Pores draw the film in, the slower the fuller they are: about 0.4 kg/m2 in the first hour across the grain.
+    const real room = w.stuff[b.stuff].soaks;
+    if (room > 0 && b.dew > 0 && b.piece >= 0) {
+      const real own = w.stuff[b.stuff].density * w.volumeOf(i), full = w.piece[b.piece].damp / room;
+      const real takes = min(b.dew, real(1.1e-4) * b.skinArea * max(1 - full, 0) * h * pace);
+      for (int p = b.piece; p >= 0; p = w.piece[p].next) w.piece[p].damp += takes / own;
+      b.dew -= takes;
+      if (!b.fixed && (b.soaked += takes / own) > real(0.02)) b.soaked = 0, w.weigh(i);
+    }
     if (b.lump >= 0) {
       if (w.strucks < World::maxStrucks && gains > 0) {
         const Lump& l = w.frozen.lump[b.lump];

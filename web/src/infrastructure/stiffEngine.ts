@@ -137,7 +137,7 @@ const never = 1e30;
 const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
   s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never, s.stretch ?? 0.5,
-  s.burns?.heat ?? 0, s.burns?.from ?? 600, s.burns?.coal ?? 0.22,
+  s.burns?.heat ?? 0, s.burns?.from ?? 600, s.burns?.coal ?? 0.22, s.soaks ?? 0,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -233,7 +233,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     if (!this.watery) return null;
     const [solid, liquid, steam, soaked] = [0, 1, 2, 3].map((p) => this.core.massOf(p).toFixed(1).replace(".", ",")) as [string, string, string, string];
     const air = Math.round((this.tool?.air?.temperature ?? 293) - 273);
-    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${soaked === "0,0" ? "" : ` · в песке ${soaked} л`}${steam === "0,0" ? "" : ` · пар ${steam} кг`}`;
+    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${soaked === "0,0" ? "" : ` · в песке ${soaked} л`}${steam === "0,0" || steam === "-0,0" || steam === "−0,0" ? "" : ` · пар ${steam} кг`}`;
   }
 
   pick(from: Vector, ray: Vector): Vector | null {

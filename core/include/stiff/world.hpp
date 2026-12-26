@@ -88,6 +88,7 @@ class World {
     b.fixed = fixed;
     piece[p].shape = Polyhedron::box(half);
     piece[p].body = i;
+    piece[p].damp = stuff[material].soaks / 12;
     b.piece = p;
     weigh(i);
     return i;
@@ -364,12 +365,14 @@ class World {
   }
 
   // Mass, centre and inertia of a lump from its pieces. The origin of the frame moves to the centre of mass.
+  // What a piece weighs now against what it weighed when dry as a room: coal, and water in its pores.
+  real remains(int p, int s) const { return max(1 - piece[p].burnt, coal) + piece[p].damp - stuff[s].soaks / 12; }
   static constexpr real coal = real(0.25);  // charcoal is no lighter than this share of wood; it burns away from the outside
   void weigh(int i) {
     Body& b = body[i];
     Moments all;
     if (b.lump >= 0) all = frozen.moments(b.lump);
-    for (int p = b.piece; p >= 0; p = piece[p].next) all.add(piece[p].shape, max(1 - piece[p].burnt, coal));
+    for (int p = b.piece; p >= 0; p = piece[p].next) all.add(piece[p].shape, remains(p, b.stuff));
     if (all.volume <= 0) return;
     Vec3 c = all.centre();
     Mat3 r = b.q.matrix();
@@ -486,7 +489,7 @@ class World {
       piece[i].next = -1;
       piece[i].shift = {};
       piece[i].melted = 0;
-      piece[i].skin = 293; piece[i].burnt = 0;
+      piece[i].skin = 293; piece[i].burnt = 0; piece[i].damp = 0;
       piece[i].carved = false;
       piece[i].whole = 0;
       return i;
@@ -1938,7 +1941,7 @@ const Vec3 u = a.v - b.v;
       }
       Piece& c = piece[child[k]];
       c.shape = cell;
-      c.shift = piece[p].shift; c.skin = piece[p].skin; c.burnt = piece[p].burnt;
+      c.shift = piece[p].shift; c.skin = piece[p].skin; c.burnt = piece[p].burnt; c.damp = piece[p].damp;
       if (k) { c.body = body_; c.next = body[body_].piece; body[body_].piece = child[k]; }
       Moments m;
       m.add(cell);

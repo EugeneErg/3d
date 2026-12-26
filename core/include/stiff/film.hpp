@@ -37,7 +37,7 @@ class Film {
 
   // Film lives by the hastened time of heat, drops run by ordinary time.
   void step(Air& air, Water& water, real dt, real pace) {
-    if (!all) return;
+    if (!all || pace <= 0) return;
     wait += dt;
     const bool awake = air.awake;
     if (!awake && !any) return;

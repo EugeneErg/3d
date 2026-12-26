@@ -21,6 +21,7 @@ struct Stuff {
   real burns = 0;          // J/kg of the gas it gives off when hot; 0: it does not burn
   real breaks = 600;       // K at which it begins to break up into gas and coal
   real ash = 0.22f;        // share left as coal when all gas is gone
+  real soaks = 0;          // kg of water its pores can take for each kg; in the air of a room it holds a twelfth of that
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {
@@ -68,6 +69,7 @@ struct Body {
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;
   real warmed = 0;     // J taken since the last look
+  real soaked = 0;     // share of its weight that water has added since it was last weighed
   real dew = 0, skinArea = 0;  // kg of water on its skin, and the skin, m2
   static constexpr int sleepAfter = 40;
   bool asleep() const { return calm >= sleepAfter; }
@@ -85,6 +87,7 @@ struct Piece {
   bool carved = false;  // melting has opened its sides: they must be drawn and washed too
   real skin = 293;      // K, of the hottest side of matter that burns; its heart is as warm as the body
   real burnt = 0;       // share of its mass that has gone as gas and smoke
+  real damp = 0;        // kg of water in its pores for each kg of its own
 };
 
 // A long bar: cross-sections one after another, a piece between each two. It bends by turning its sections.

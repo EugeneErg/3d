@@ -111,6 +111,7 @@ class Air {
   void step(World& w, W& water, real dt, real pace) { step(w, water, dt, pace, false, [](real) {}); }
   bool seen() const { return awake; }
 
+  short owner[maxCells];
   real flame[maxCells];  // share of a cell taken by flame
   // The temperature by which a cell shines: flame is much hotter than the mean, and light grows as the fourth power.
   real glows(int e) const {
@@ -152,6 +153,9 @@ class Air {
   // Below this a skin in the air of the room gathers dew (Magnus).
   real dewPoint() const { const real a = log(damp * real(461.5) * around / real(611.2)); return real(273.15) + real(243.1) * a / (real(17.62) - a); }
   bool blocked(int e) const { return solid[e] != 0; }
+  real skinOf(int e) const { return skin[e]; }
+  int whose(int e) const { return solid[e] == 1 ? owner[e] : -1; }  // the body in a cell
+  bool within(Vec3 x) const { return x.x >= 0 && x.y >= 0 && x.z >= 0 && x.x < n[0] * cell && x.y < n[1] * cell && x.z < n[2] * cell; }
   void push(int a, int i, int j, int k, real v) { const int f = face(i, j, k); u[a][f] = v; u[a][f + (a == 0 ? 1 : a == 1 ? n[0] + 1 : (n[0] + 1) * (n[1] + 1))] = v; }
   // What a small surface sees around it, as the fourth power of a temperature: five rays through the cells to the nearest skin.
   real sees(Vec3 x, Vec3 normal) const {
@@ -213,9 +217,9 @@ class Air {
     for (int b = 0; b < w.bodies; b++) {
       const Body& o = w.body[b];
       if (!o.alive || (o.ball && o.radius < cell * real(0.6))) continue;
-      if (o.ball) { box(o.x, o.radius, [&](int e, Vec3 x) { const Vec3 d = x - o.x; if (dot(d, d) < o.radius * o.radius) solid[e] = 1, skin[e] = o.temperature; }); continue; }
+      if (o.ball) { box(o.x, o.radius, [&](int e, Vec3 x) { const Vec3 d = x - o.x; if (dot(d, d) < o.radius * o.radius) solid[e] = 1, skin[e] = o.temperature, owner[e] = short(b); }); continue; }
       const Mat3 r = o.q.matrix();
-      if (o.lump >= 0) { const Lump& l = w.frozen.lump[o.lump]; box(o.x, o.radius, [&](int e, Vec3 x) { if (w.frozen.full(l, back(r, x - o.x)) > real(0.5)) solid[e] = 1, skin[e] = 273; }); continue; }
+      if (o.lump >= 0) { const Lump& l = w.frozen.lump[o.lump]; box(o.x, o.radius, [&](int e, Vec3 x) { if (w.frozen.full(l, back(r, x - o.x)) > real(0.5)) solid[e] = 1, skin[e] = 273, owner[e] = short(b); }); continue; }
       for (int p = o.piece; p >= 0; p = w.piece[p].next) {
         const Piece& s = w.piece[p];
         box(o.x + r * s.centre, s.radius, [&](int e, Vec3 x) {
@@ -229,7 +233,7 @@ class Air {
             if (d < 0) return;
             if (burns && a.neighbour < 0 && d < deep) deep = d, warmth = a.skin;
           }
-          solid[e] = 1; skin[e] = warmth;
+          solid[e] = 1; skin[e] = warmth; owner[e] = short(b);
         });
       }
     }
@@ -237,7 +241,7 @@ class Air {
       const int e = at(i, j, k);
       if (solid[e]) continue;
       const Vec3 x = middle(i, j, k);
-      if (w.dune.here() && x.y < w.dune.at(x.x, x.z)) { solid[e] = 1; skin[e] = around; continue; }
+      if (w.dune.here() && x.y < w.dune.at(x.x, x.z)) { solid[e] = 1; skin[e] = around; owner[e] = -1; continue; }
       real t;
       if (water.fills(x, t)) solid[e] = 2, skin[e] = t;
     }

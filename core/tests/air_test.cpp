@@ -47,12 +47,12 @@ namespace {
 struct Hearth : Room {
   std::unique_ptr<Fire> fire = std::make_unique<Fire>();
   int wood = 0;
-  Hearth() {
+  explicit Hearth(int layers = 5) {
     fire->close();
     Stuff s;
-    s.density = 520; s.young = 1e10f; s.friction = 0.5f; s.bounce = 0.3f; s.heatCapacity = 1700; s.conductivity = 0.12f; s.burns = 1.35e7f;
+    s.density = 520; s.young = 1e10f; s.friction = 0.5f; s.bounce = 0.3f; s.heatCapacity = 1700; s.conductivity = 0.12f; s.burns = 1.35e7f; s.soaks = 1.44f;
     wood = world->addStuff(s);
-    for (int layer = 0; layer < 5; layer++) for (int k = -1; k < 2; k++) {
+    for (int layer = 0; layer < layers; layer++) for (int k = -1; k < 2; k++) {
       const float y = 0.0155f + layer * 0.031f, off = k * 0.085f;
       world->addBox(wood, layer % 2 ? Vec3{0.4f, y, 0.4f + off} : Vec3{0.4f + off, y, 0.4f}, layer % 2 ? Vec3{0.13f, 0.015f, 0.015f} : Vec3{0.015f, 0.015f, 0.13f}, {});
     }
@@ -68,7 +68,7 @@ struct Hearth : Room {
     }
   }
   void go(double time) { go(time, [] {}); }
-  double kg() const { double m = 0; for (int p = 0; p < world->pieces; p++) if (world->piece[p].body >= 0) m += world->piece[p].volume * 520 * (1 - world->piece[p].burnt); return m; }
+  double kg() const { double m = 0; for (int p = 0; p < world->pieces; p++) if (world->piece[p].body >= 0) m += world->piece[p].volume * 520 * world->remains(p, wood); return m; }
   double weighs() const { double m = 0; for (int i = 0; i < world->bodies; i++) if (world->body[i].alive) m += 1 / world->body[i].inverseMass; return m; }
   double hottest() const { double t = 0; for (int p = 0; p < world->pieces; p++) if (world->piece[p].body >= 0) t = std::max(t, double(world->piece[p].skin)); return t; }
 };
@@ -193,4 +193,43 @@ TEST(sodden, "wet wood takes fire later than dry wood") {
   }
   test::holds("dry, s", first[0] < 10, first[0]);
   test::holds("wet, s", first[1] > first[0], first[1]);
+}
+
+TEST(sappy, "wood gives off its own water as it heats, and drinks what is poured on it") {
+  Hearth r;
+  r.fire->torch.on = true;
+  r.go(12);
+  double held = 0, heavy = 0;
+  for (int p = 0; p < r.world->pieces; p++) if (r.world->piece[p].body >= 0) { const double m = r.world->piece[p].volume * 520; held += m * r.world->piece[p].damp; heavy += m; }
+  test::holds("water driven out of 15 sticks, g", r.fire->boiled * 1000 > 5, r.fire->boiled * 1000);
+  test::holds("what has come out was in them, g", std::abs(heavy * 0.12 - held - r.fire->boiled) < 0.05 * heavy * 0.12, (heavy * 0.12 - held - r.fire->boiled) * 1000);
+
+  Hearth w;
+  auto dew = std::make_unique<Dew>();
+  Body& b = w.world->body[0];
+  const double before = 1 / b.inverseMass;
+  b.skinArea = Dew::area(*w.world, 0); b.dew = b.skinArea * Dew::bears;
+  for (int k = 0; k < 60 * 600; k++) dew->step(*w.world, *w.water, *w.air, 1 / 60.f, 1);
+  w.world->weigh(0);
+  const double gained = (1 / b.inverseMass - before) * 1000;
+  test::holds("a wet stick has drunk in ten minutes, g", gained > 0.3 && gained < 3.5, gained);
+}
+
+TEST(branded, "a red-hot iron ball laid on a plank chars it and may set it on fire; a warm one leaves no mark") {
+  double coal[2], ball[2];
+  for (int k = 0; k < 2; k++) {
+    Hearth r(0);
+    r.world->addBox(r.wood, {0.4f, 0.03f, 0.4f}, {0.15f, 0.03f, 0.1f}, {});
+    Stuff s;
+    s.density = 7870; s.heatCapacity = 460;
+    const int b = r.world->addBall(r.world->addStuff(s), {0.4f, 0.12f, 0.4f}, 0.05f, {});
+    r.world->body[b].temperature = k ? 1373 : 450;
+    r.go(20);
+    coal[k] = 0;
+    for (int p = 0; p < r.world->pieces; p++) if (r.world->piece[p].body >= 0) for (int f = 0; f < r.world->piece[p].shape.faces; f++) coal[k] = std::max(coal[k], double(r.world->piece[p].shape.face[f].coal));
+    ball[k] = r.world->body[b].temperature;
+  }
+  test::holds("coal under the ball of 177 degrees, kg/m2", coal[0] < 1e-6, coal[0]);
+  test::holds("coal under the ball of 1100 degrees, kg/m2", coal[1] > 0.3, coal[1]);
+  test::holds("the ball has cooled to, K", ball[1] < 1372, ball[1]);
 }
