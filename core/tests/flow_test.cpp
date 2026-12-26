@@ -27,6 +27,19 @@ TEST(flow_still, "flow: water in a vessel stands still, and its pressure is that
   test::holds("fullest cell", t.crowd() < 1.1, t.crowd());
 }
 
+TEST(flow_calm, "flow: water under air, with tension and in glass that it wets, comes to rest and stays so") {
+  Tank t({0.15f, 0.3f, 0.15f}, 0.0125f);
+  Substance s = still(1000, 6e-4, 0.0435);
+  t.f->tension.air = 0.0285f;
+  t.f->tension.wets = t.f->know(s);
+  t.f->fill({0, 0, 0}, {0.15f, 0.2f, 0.15f}, 0, 293);
+  t.f->run(12);
+  double all = 0;
+  for (int i = 0; i < t.f->matter.count; i++) all += dot(t.f->matter.parcel[i].v, t.f->matter.parcel[i].v);
+  test::holds("fastest parcel, m/s", t.fastest() < 0.015, t.fastest());
+  test::holds("on the whole, m/s", std::sqrt(all / t.f->matter.count) < 0.0015, std::sqrt(all / t.f->matter.count));
+}
+
 TEST(flow_wave, "flow: a standing wave swings with the period of the theory of small waves") {
   const float L = 0.8f, H = 0.2f;
   Tank t({L, 0.4f, 0.05f}, 0.0125f);
@@ -104,9 +117,10 @@ TEST(flow_rise, "flow: a thick light drop rises in a thick liquid as Hadamard an
   t.f->run(1);
   const double from = high();
   t.f->run(3);
-  // in endless liquid 2/3 (d rho) g R^2 / mu (mu + mu') / (2 mu + 3 mu'); a vessel eight radii wide slows it by about a quarter (Haberman and Sayre 1958)
+  // in endless liquid 2/3 (d rho) g R^2 / mu (mu + mu') / (2 mu + 3 mu'); in a round vessel four times as wide as the drop, L = 1/4, and
+  // with equal viscosities it is slowed to 1 / (1 - 0.7017 * 5/2 L + ...) of that, 0.58 (Haberman and Sayre 1958); ours is square
   const double free = 2.0 / 3 * 100 * 9.81 * R * R / mu * 2 / 5;
-  test::near("speed, m/s", (high() - from) / 3, free * 0.76, 0.15);
+  test::near("speed, m/s", (high() - from) / 3, free * 0.578, 0.1);
 }
 
 TEST(flow_heat, "flow: heat spreads as Fourier says, a melt sets as Neumann found, and none is lost") {

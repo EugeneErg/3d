@@ -71,6 +71,8 @@ class Fluid {
     for (int a = 0; a < 3; a++) for (int e = 0; e < grid.all; e++) if (fields.mass[a][e] > 0) fields.speed[a][e] += gravity[a] * dt;
     tension.pull(grid, fields, matter, dt);
     shut();
+    // Weight alone, not yet borne by pressure, would have the walls hold up water at rest.
+    pressure.lean(grid, fields, dt, tension.skin);
     viscosity.drag(grid, fields, dt);
     pressure.project(grid, fields, dt);
     beyond(dt);

@@ -137,6 +137,11 @@ export const scenes = {
     plate: { from: [0, 0], to: [0.15, 0.15], temperature: 372 },
     tools: [{ title: "Вода 20°", bath: 293 }, { title: "Вода 80°", bath: 353 }],
   },
+  calm: {
+    kind: "flow", title: "Вода (новое)", planets: [earth], heatPace: 1, vessel: [0.4, 0.3, 0.2], cell: 0.0125, bodies: [], wets: water,
+    hint: "Новое ядро. Спокойная вода 20°: ничего не греет и не толкает, верх должен быть ровным.",
+    fills: [{ what: water, from: [0, 0, 0], to: [0.4, 0.1, 0.2], temperature: 293 }],
+  },
   still: {
     kind: "stiff", title: "Перегонка", planets: [earth], heatPace: 10, vessel: [0.5, 0.55, 0.36], waterCell: 0.02, mostWater: 30,
     hint: "На горячей плите масло, на нём спирт. Спирт кипит при 78° и уходит паром, масло остаётся. Пар садится на холодный шар и на стекло и стекает обратно. Поднесите горелку: пар загорится. При лампе видно лучше. Тепло идёт в 10 раз быстрее, чем в жизни.",

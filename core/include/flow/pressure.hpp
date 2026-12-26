@@ -14,20 +14,25 @@ class Pressure {
 
   void close() { for (real& q : p) q = 0; for (real& q : apart) q = 0; }
 
-  // Takes from the flow what would squeeze or stretch matter.
-  void project(const Grid& g, Fields& f, real dt) {
+  // Pressure stands on what it was a step ago; layers then drag each other under it, and what is left to correct is only its change
+  // (Van Kan 1986). In steady flow nothing is, however thick the liquid. `skin`: what the surface itself lends, on the sides it crosses.
+  void lean(const Grid& g, Fields& f, real dt, const real (*skin)[Grid::most]) {
     borders(g, f);
     weigh(g, [&](int a, int e) { const real r = f.density(a, e); return r > 0 ? dt / (r * g.h * g.h) : real(0); });
+    for (int e = 0; e < g.all; e++) if (!inside[e]) p[e] = 0;
+    press(g, f, p, skin);
+  }
+  // Takes from the flow what would squeeze or stretch matter.
+  void project(const Grid& g, Fields& f, real dt) {
     g.cells([&](int e, const int*) {
       real out = 0;
       if (inside[e]) for (int a = 0; a < 3; a++) out += f.speed[a][e + g.step[a]] - f.speed[a][e];
       wants[e] = -out / g.h;
     });
-    run(g, p, real(0.0002) / dt);  // a part in five thousand of a cell's volume in a step
-    for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
-      if (c[a] == 0 || c[a] == g.n[a]) return;
-      f.speed[a][e] -= side[a][e] * (p[e] - p[e - g.step[a]]) * g.h;
-    });
+    for (int e = 0; e < g.all; e++) more[e] = 0;
+    run(g, more, real(0.0002) / dt);  // a part in five thousand of a cell's volume in a step
+    press(g, f, more, nullptr);
+    for (int e = 0; e < g.all; e++) p[e] += more[e];
   }
   // Parcels stand a little closer here and further there than the volume of matter allows, since they are carried with errors. The same
   // law for places instead of speeds: moves them so that each cell holds what it can (Kugelstadt et al. 2019). A free surface keeps
@@ -46,8 +51,16 @@ class Pressure {
   }
 
  private:
+  void press(const Grid& g, Fields& f, const real* by, const real (*skin)[Grid::most]) const {
+    for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
+      if (c[a] == 0 || c[a] == g.n[a]) return;
+      const int o = e - g.step[a];
+      const real out = skin && inside[e] != inside[o] ? skin[a][e] : real(0);
+      f.speed[a][e] -= side[a][e] * ((inside[e] ? by[e] : out) - (inside[o] ? by[o] : out)) * g.h;
+    });
+  }
 
-  real side[3][Grid::most], sum[Grid::most], wants[Grid::most], apart[Grid::most] = {}, pivot[Grid::most], half[Grid::most];
+  real side[3][Grid::most], sum[Grid::most], wants[Grid::most], apart[Grid::most] = {}, more[Grid::most], pivot[Grid::most], half[Grid::most];
   Solver<Grid::most> solver;
   struct Shift : Fields {} shift;
 
