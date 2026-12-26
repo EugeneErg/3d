@@ -23,6 +23,7 @@ class Fire {
   void step(World& w, Water& water, Air& air, real h, real pace) {
     if (torch.on) light(air, h);
     burn(air, h);
+    if (lamps) shine(water, air, h, pace);
     bool any = false;
     embers = 0;
     for (int i = 0; i < w.bodies && embers < 16; i++) if (w.body[i].alive && w.body[i].lump < 0 && w.body[i].temperature > 650 && w.body[i].radius > real(0.015) && w.stuff[w.body[i].stuff].burns <= 0) ember[embers++] = i;
@@ -51,6 +52,7 @@ class Fire {
       last = e;
       const real gas = Air::dense / 2100 / 17, spent = gas * real(4.6e7) / perOxygen;  // one part of propane to sixteen of air
       air.become(e, 2100);
+      flaming[e] = turn + 1;  // a flame like any other: it lights gas beside it and touches what stands in it
       air.q[e][Air::Fuel] = 0;
       air.q[e][Air::Spent] = spent; air.q[e][Air::Vapour] = gas * real(1.6);
       const int c[3] = {e % air.n[0], e / air.n[0] % air.n[1], e / air.n[0] / air.n[1]};
@@ -74,16 +76,24 @@ class Fire {
       const int e = air.at(i, j, k);
       if (air.blocked(e)) continue;
       Air::Load& q = air.q[e];
-      if (q[Air::Fuel] + q[Air::Tar] < real(1e-6) && q[Air::Soot] < real(1e-7)) { air.flame[e] = 0; continue; }
-      const real t = q[Air::Heat], oxygen = max(real(0.232) * Air::dense / t - q[Air::Spent], 0);
-      real heats = 0, inside = 0;
+      real gas = 0, room = 0;  // vapours that burn, and the share of space that vapours of all liquids take from air
+      if (air.strange) for (int l = 1; l <= Air::others; l++) if (air.liquid[l].molar > 0) {
+        const real c = air.vapour(e, l) + air.mist(e, l);
+        if (air.liquid[l].flares > 0) gas += c;
+        room += air.vapour(e, l) * real(8.314) * q[Air::Heat] / (101325 * air.liquid[l].molar);
+      }
+      if (q[Air::Fuel] + q[Air::Tar] + gas < real(1e-6) && q[Air::Soot] < real(1e-7)) { air.flame[e] = 0; continue; }
+      const real t = q[Air::Heat], oxygen = max(real(0.232) * Air::dense / t * max(1 - room, 0) - q[Air::Spent], 0);
+      real heats = 0, inside = 0, shines = 0;  // J of burning; share of the cell in flame; J of it that leave as light
       // It takes fire by itself above 650 K or from a flame in the next cell (flame runs through gas at a metre a second or so), and
       // only if there is enough oxygen for a flame to reach 1700 K (as in FDS); in stale air it goes out.
       bool lit = t > 650;
-      if (!lit && q[Air::Fuel] > real(2e-3)) {
+      bool near_ = false;
+      if ((!lit && q[Air::Fuel] > real(2e-3)) || gas > real(1e-4)) {
         const int c[3] = {i, j, k};
-        for (int a = 0; a < 3 && !lit; a++) lit = (c[a] && flaming[e - go[a]] >= turn - 1) || (c[a] + 1 < air.n[a] && flaming[e + go[a]] >= turn - 1);
-        lit |= flaming[e] >= turn - 1;
+        for (int a = 0; a < 3 && !near_; a++) near_ = (c[a] && flaming[e - go[a]] >= turn - 1) || (c[a] + 1 < air.n[a] && flaming[e + go[a]] >= turn - 1);
+        near_ |= flaming[e] >= turn - 1;
+        lit |= near_ && q[Air::Fuel] > real(2e-3);
       }
       lit = lit && (t > 1100 || t + oxygen * t / Air::dense * real(1.05e4) > 1700);
       if (lit && q[Air::Fuel] > 0) {
@@ -93,6 +103,7 @@ class Fire {
         q[Air::Vapour] += gone * real(0.5);
         q[Air::Soot] += gone * real(0.05);  // most of it burns further up
         heats = gone * gasHeat * v;
+        shines = heats * real(0.33);
         burnt += gone * v;
         if (gone * gasHeat / h > real(5e4)) flaming[e] = turn;  // W/m3: a flame, not a trace
         // Flames give about 1.2 MW from each cubic metre (Orloff and de Ris 1982): so much of the cell is flame, of 1600 K.
@@ -101,6 +112,29 @@ class Fire {
         const real falls = q[Air::Fuel] * (1 - exp(-h * 3));
         q[Air::Fuel] -= falls;
         q[Air::Tar] += falls * real(0.15);
+      }
+      // Vapour of any liquid that burns goes by the same rule: hot enough or lit from beside, and the mixture must be able to warm itself
+      // to 1600 K. So too little vapour does not burn, nor too much of it; no limits have to be told.
+      // Right above its liquid vapour is as thick as it gets there, though the cell knows only its mean: that is where a flash point comes from.
+      if (gas > real(1e-5)) for (int l = 1; l <= Air::others; l++) {
+        const Water::Liquid& own = air.liquid[l];
+        real &c = air.vapour(e, l), &drops = air.mist(e, l);
+        if (own.flares <= 0 || c + drops <= real(1e-6)) continue;
+        const real left = max(real(0.232) * Air::dense / t * max(1 - room, 0) - q[Air::Spent], 0), could = min((c + drops) * own.flares, left * perOxygen);
+        const int under = e - air.n[0];
+        const real skin = j && air.wet(under) && air.kindOf(under) == l ? min(air.skinOf(under), own.boiling) : real(0);
+        const real best = skin > 0 ? max(could, min(air.bears(l, skin) * own.flares, left * perOxygen)) : could;
+        if ((t < own.ignites && !near_) || (t < 1100 && t + best * t / (Air::dense * real(1100)) < 1600)) continue;
+        const real gone = could / own.flares * mixes, from = gone / (c + drops);
+        c -= c * from; drops -= drops * from;
+        q[Air::Spent] += gone * own.flares / perOxygen;
+        q[Air::Vapour] += gone;
+        q[Air::Soot] += gone * own.soots;
+        heats += gone * own.flares * v;
+        shines += gone * own.flares * v * (real(0.18) + real(1.6) * own.soots);  // a clean flame gives a fifth as light, a sooty one a third (Koseki 1989)
+        burnt += gone * v;
+        if (gone * own.flares / h > real(5e4)) flaming[e] = turn;
+        inside = min(inside + gone * own.flares / h / real(1.2e6), 1);
       }
       if (t > 600 && q[Air::Tar] > 0) { q[Air::Fuel] += q[Air::Tar]; q[Air::Tar] = 0; }
       if (oxygen > real(0.01)) q[Air::Soot] *= exp(-h * 9 * (t > 1050 ? real(1) : inside));
@@ -112,7 +146,7 @@ class Fire {
       if ((now < 600 || stops < real(1e-2)) && heats <= 0) continue;
       const real a = 4 * stops * sigma * now / (Air::dense * Air::heatCapacity), cooled = now * exp(-log(1 + 3 * a * now * now * now * h) / 3);
       // The flame itself is hotter than the mean of its cell: about a third of what burns leaves as light and warmth (as in FDS).
-      const real watts = max((now - cooled) * Air::dense / now * Air::heatCapacity * v, heats * real(0.33)) / h;
+      const real watts = max((now - cooled) * Air::dense / now * Air::heatCapacity * v, shines) / h;
       air.warm(e, -watts * h);
       int& to = block[i / side + b0 * (j / side + b1 * (k / side))];
       if (to < 0) { if (lamps == maxLamps) continue; to = lamps++; lamp[to] = {{}, 0}; }
@@ -125,8 +159,34 @@ class Fire {
   }
   static constexpr real gasHeat = 1.35e7f;  // J/kg of the gases of wood
 
+  // Liquids take warmth from fire by their surface, as bodies do; that is what keeps a burning pool boiling.
+  void shine(Water& water, Air& air, real h, real pace) const {
+    const real area = air.cell * air.cell;
+    for (int k = 0; k < air.n[2]; k++) for (int j = 0; j + 1 < air.n[1]; j++) for (int i = 0; i < air.n[0]; i++) {
+      const int e = air.at(i, j, k);
+      if (!air.wet(e) || air.blocked(e + air.n[0])) continue;
+      const Vec3 x = air.middle(i, j, k);
+      bool open;
+      // Vapour that rises from the surface stands between it and the flame: it takes light away, about 6 m2 for each kilogram, and
+      // pushes the hot gas off (half of its touch, as over burning pools).
+      real thick = 0, light = 0;
+      for (int up = 1; up <= 12 && j + up < air.n[1] && !air.blocked(e + up * air.n[0]); up++) for (int l = 1; air.strange && l <= Air::others; l++) if (air.liquid[l].molar > 0) thick += air.vapour(e + up * air.n[0], l) * air.cell;
+      const real t = air.skinOf(e), all = falls(air, x, {0, 1, 0}, t, open, &light), got = light * exp(-6 * thick) + max(all - light, 0) / 2 - 10 * (air.around - t);  // still air of the room is reckoned by the liquid itself
+      if (got <= 0) continue;
+      water.bask(x, got * area * h * pace);
+      // The uppermost millimetres come to the boil at once, though the depth is cold: what they do not pass down turns into vapour.
+      const int what = air.kindOf(e);
+      const Water::Liquid& own = water.liquid[what];
+      const real boil = own.boiling, down = (what ? max(own.leads, real(0.1)) : real(0.6)) / real(0.003) * max(boil - t, 0);
+      if (got <= down || (what && own.molar <= 0)) continue;
+      const real kg = (got - down) * area * h / (own.steam + own.heat * max(boil - t, 0));
+      water.lose(x, kg * pace, what);
+      if (what) air.strange = true, air.vapourInto(e + air.n[0], kg, what); else air.steam(air.middle(i, j + 1, k), kg);
+    }
+  }
+
   // What falls on a bit of surface looking along n: warm gas that touches it and the glow of flames.
-  real falls(const Air& air, Vec3 x, Vec3 n, real skin, bool& open) const {
+  real falls(const Air& air, Vec3 x, Vec3 n, real skin, bool& open, real* light = nullptr) const {
     const Vec3 y = x + n * (air.cell * real(0.9));
     open = false;
     for (int a = 0; a < 3; a++) if (y[a] < 0 || (a != 1 && y[a] > air.n[a] * air.cell)) return 0;
@@ -136,13 +196,15 @@ class Fire {
     open = true;
     // Where gas burns, the flame is a thin sheet of about 1500 K close to the surface; the cell knows only its mean.
     const real gas = flaming[e] >= turn - 1 ? max(air.q[e][Air::Heat], 1500) : air.q[e][Air::Heat];
-    real sum = (10 + real(3.9) * sqrt(air.fast(e) / real(0.03))) * (gas - skin);  // a flow along a plate, its length 3 cm
+    const real touch = (10 + real(3.9) * sqrt(air.fast(e) / real(0.03))) * (gas - skin);  // a flow along a plate, its length 3 cm
+    real sum = 0;
     for (int l = 0; l < lamps; l++) {
       const Vec3 d = lamp[l].x - x;
       const real r2 = dot(d, d) + air.cell * air.cell, c = dot(d, n);
       if (c > 0) sum += lamp[l].watts * c / (real(12.566) * r2 * sqrt(r2));
     }
-    return sum;
+    if (light) *light = sum;
+    return sum + touch;
   }
 
   // Every body takes warmth from fire; one that can burn also gives off gas. True if the body can burn and is hot.
@@ -247,7 +309,7 @@ class Fire {
           boiled += gone;
           in -= gone * Water::steamHeat / (area * solid);
           inward = min(inward, s.conductivity * max(373 - b.temperature, 0) / real(0.008));
-          if (breathes) { air.enter(e, gone / pace / v * q[Air::Heat] / Air::dense); q[Air::Vapour] += gone / pace / v; }
+          if (breathes) air.vapourInto(e, gone / pace, 0);
         }
         b.temperature += inward * area * solid / holds;
         in -= inward;
@@ -260,7 +322,7 @@ class Fire {
           const real gone = min((next - 373) * layer * area / Water::steamHeat, b.dew * min(area / max(b.skinArea, area), 1));
           next -= gone * Water::steamHeat / (layer * area);
           b.dew -= gone;
-          if (breathes) { air.enter(e, gone / pace / v * q[Air::Heat] / Air::dense); q[Air::Vapour] += gone / pace / v; }
+          if (breathes) air.vapourInto(e, gone / pace, 0);
         }
         if (next > bound && left > 0) {
           const real gas = min((next - bound) * layer * area * veil / real(1.8e6), left);
@@ -268,10 +330,9 @@ class Fire {
           o.burnt += gas / mass;
           a.coal += gas / area;
           if (breathes) {
-            const real adds = gas * s.burns / gasHeat / pace / v, share = min(adds / (Air::dense / q[Air::Heat]), 1);
-            air.enter(e, adds * q[Air::Heat] / Air::dense);
+            const real adds = gas * s.burns / gasHeat / pace / v, own = max(a.skin, q[Air::Heat]);
             q[Air::Fuel] += adds;
-            air.turnTo(e, q[Air::Heat] + max(a.skin - q[Air::Heat], 0) * share);
+            air.join(e, adds * own / Air::dense, own);
           }
         }
         a.skin = clamp(next, 200, 1500);

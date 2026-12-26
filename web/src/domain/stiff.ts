@@ -61,7 +61,8 @@ export interface Stuff {
   readonly meltingHeat?: number;
   /** What it is when molten: kg/m3, J/(kg K), boiling K, J/kg, share of volume for each kelvin, kinematic viscosity m2/s, tension at its border N/m. */
   readonly liquid?: { readonly density: number; readonly heat: number; readonly boils: number; readonly steams: number; readonly swells: number; readonly runs: number; /** N/m */ readonly pulls: number;
-    /** kg/mol of its vapour. */ readonly molar: number; /** Light goes through it as through water. */ readonly clear?: boolean };
+    /** kg/mol of its vapour. */ readonly molar: number; /** Light goes through it as through water. */ readonly clear?: boolean;
+    /** Its vapour burns: J/kg, K at which it takes fire by itself, share of it that becomes soot. */ readonly burns?: { readonly heat: number; readonly from: number; readonly soot: number } };
   /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
   readonly thaws?: boolean;
 }
@@ -110,18 +111,18 @@ export const lead: Stuff = {
 export const wax: Stuff = {
   name: "Воск", look: "wax", color: [0.86, 0.16, 0.10], density: 1060, young: 2e8, tensile: 2e6,
   friction: 0.4, bounce: 0.1, heatCapacity: 2200, conductivity: 0.25, melting: 320, meltingHeat: 1.9e5,
-  liquid: { density: 998, heat: 2500, boils: 640, steams: 3e5, swells: 1.1e-3, runs: 1e-5, pulls: 0.02, molar: 0.35 },
+  liquid: { density: 998, heat: 2500, boils: 640, steams: 3e5, swells: 1.1e-3, runs: 1e-5, pulls: 0.02, molar: 0.35, burns: { heat: 4.6e7, from: 518, soot: 0.06 } },
 };
 export const oil: Stuff = {
   name: "Масло", look: "wax", color: [0.88, 0.66, 0.12], density: 940, young: 1e8, tensile: 1e6,
   friction: 0.2, bounce: 0.1, heatCapacity: 2000, conductivity: 0.17, melting: 256, meltingHeat: 1.5e5,
-  liquid: { density: 930, heat: 2000, boils: 600, steams: 3e5, swells: 7e-4, runs: 6e-5, pulls: 0.025, molar: 0.28 },
+  liquid: { density: 930, heat: 2000, boils: 600, steams: 3e5, swells: 7e-4, runs: 6e-5, pulls: 0.025, molar: 0.28, burns: { heat: 3.9e7, from: 640, soot: 0.09 } },
 };
 /** Ethanol. In life it mixes with water; here liquids of different substances never do. */
 export const spirit: Stuff = {
   name: "Спирт", look: "clear", color: [0.93, 0.96, 1], density: 900, young: 1e8, tensile: 1e6, optics: { index: 1.36, absorption: [0.3, 0.1, 0.05], haze: 0 },
   friction: 0.2, bounce: 0.1, heatCapacity: 2000, conductivity: 0.17, melting: 159, meltingHeat: 1.08e5,
-  liquid: { density: 789, heat: 2440, boils: 351.4, steams: 8.4e5, swells: 1.1e-3, runs: 1.5e-6, pulls: 0.022, molar: 0.046, clear: true },
+  liquid: { density: 789, heat: 2440, boils: 351.4, steams: 8.4e5, swells: 1.1e-3, runs: 1.5e-6, pulls: 0.022, molar: 0.046, clear: true, burns: { heat: 2.68e7, from: 636, soot: 0.008 } },
 };
 export const wood: Stuff = {
   name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10, hardness: 3e7,

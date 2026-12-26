@@ -130,13 +130,13 @@ export const scenes = {
   },
   still: {
     kind: "stiff", title: "Перегонка", planets: [earth], heatPace: 10, vessel: [0.5, 0.55, 0.36], waterCell: 0.02, mostWater: 30,
-    hint: "На горячей плите масло, на нём спирт. Спирт кипит при 78° и уходит паром, масло остаётся. Пар садится на холодный шар и на стекло и стекает обратно. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    hint: "На горячей плите масло, на нём спирт. Спирт кипит при 78° и уходит паром, масло остаётся. Пар садится на холодный шар и на стекло и стекает обратно. Поднесите горелку: пар загорится. При лампе видно лучше. Тепло идёт в 10 раз быстрее, чем в жизни.",
     bodies: [
       { stuff: rigidSteel, shape: { kind: "box", half: [0.25, 0.01, 0.18] }, centre: [0.25, 0.01, 0.18], fixed: true, temperature: 385, heater: { watts: 1500, upTo: 400 } },
       { stuff: rigidSteel, shape: { kind: "ball", radius: 0.07 }, centre: [0.25, 0.32, 0.18], fixed: true, temperature: 235 },
     ],
     pools: [{ stuff: oil, centre: [0.25, 0.04, 0.18], half: [0.25, 0.02, 0.18], temperature: 350 }, { stuff: spirit, centre: [0.25, 0.08, 0.18], half: [0.25, 0.02, 0.18], temperature: 345 }],
-    tools: [{ title: "Лить спирт", jet: { stuff: spirit, temperature: 293, radius: 0.012, speed: 1.2 } }, { title: "Лить масло 280°", jet: { stuff: oil, temperature: 553, radius: 0.012, speed: 1 } }, rain, breeze],
+    tools: [torch, { title: "Лить спирт", jet: { stuff: spirit, temperature: 293, radius: 0.012, speed: 1.2 } }, { title: "Лить масло 280°", jet: { stuff: oil, temperature: 553, radius: 0.012, speed: 1 } }, rain, breeze],
   },
   frost: {
     kind: "stiff", title: "Наледь", planets: [earth], heatPace: 10, vessel: [0.6, 0.5, 0.45], waterCell: 0.025, mostWater: 30, ball: { radius: 0.03, speed: 3 },

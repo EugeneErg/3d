@@ -141,6 +141,7 @@ const numbers = (s: Stuff): number[] => [
   s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never, s.stretch ?? 0.5,
   s.burns?.heat ?? 0, s.burns?.from ?? 600, s.burns?.coal ?? 0.22, s.soaks ?? 0,
   s.liquid?.density ?? 0, s.liquid?.heat ?? 1000, s.liquid?.boils ?? 1e9, s.liquid?.steams ?? 1e9, s.liquid?.swells ?? 0, s.liquid?.runs ?? 1e-6, s.liquid?.pulls ?? 0, s.liquid?.molar ?? 0, Number(s.liquid?.clear ?? false),
+  s.liquid?.burns?.heat ?? 0, s.liquid?.burns?.from ?? 650, s.liquid?.burns?.soot ?? 0,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */

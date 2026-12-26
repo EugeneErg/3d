@@ -30,6 +30,7 @@ struct Stuff {
   real pulls = 0;          // of the liquid: tension at its border, N/m
   real molar = 0;          // kg/mol of its vapour; 0: what boils off is lost from sight
   real clear = 0;          // 1: light goes through the liquid as through water
+  real flares = 0, ignites = 650, soots = 0;  // of its vapour: J/kg when it burns, 0 if it does not; K at which it takes fire by itself; share that becomes soot
 
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {

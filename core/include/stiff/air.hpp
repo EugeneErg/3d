@@ -22,6 +22,7 @@ class Air {
   // Vapour and mist of the other liquids, two numbers for each; reckoned only while there are any.
   static constexpr int others = 4;
   Load more[maxCells];
+  double away[others + 1] = {};  // kg of vapour and mist of each liquid that went out over the brim, for tests
   bool strange = false;
   Water::Liquid liquid[others + 1];
   real& vapour(int e, int what) { return what ? more[e][2 * what - 2] : q[e][Vapour]; }
@@ -68,26 +69,28 @@ class Air {
   void calm() {
     const int all = cells(), faces = (n[0] + 1) * (n[1] + 1) * (n[2] + 1);
     for (int e = 0; e < all; e++) { q[e][Heat] = around; q[e][Vapour] = damp; q[e][Mist] = q[e][Soot] = q[e][Fuel] = q[e][Spent] = q[e][Tar] = swell[e] = flame[e] = 0; more[e].all = Eight{}; }
-    strange = false; owes.all = Eight{};
+    strange = false; owes.all = lent.all = Eight{};
     for (int a = 0; a < 3; a++) for (int f = 0; f < faces; f++) u[a][f] = 0;
     for (int e = 0; e < Poisson::maxCells; e++) pressure.answer[e] = 0;
   }
 
   // Gas that takes more room holds less in each cubic metre.
-  void thin(int e, real k) { const real t = q[e][Heat]; q[e].all *= k; q[e][Heat] = t; if (strange) owes.all += more[e].all * (1 - k), more[e].all *= k; }
-  Load owes;  // what expanding gas has pushed out of its cell; carrying gives it back to the neighbours, kg/m3 of one cell
+  void thin(int e, real k) { const real t = q[e][Heat]; lent.all += q[e].all * (1 - k); q[e].all *= k; q[e][Heat] = t; if (strange) owes.all += more[e].all * (1 - k), more[e].all *= k; }
+  Load owes, lent;  // what expanding gas has pushed out of its cell (of other liquids; of all else); carrying gives it back to the neighbours, kg/m3 of one cell
+  // Gas of a cell takes more room by a share of it, or less.
+  void grow(int e, real share) { swell[e] += share; }
   void turnTo(int e, real t) { thin(e, q[e][Heat] / t); q[e][Heat] = t; }
   // New gas comes in, its room a share of the cell's.
-  void enter(int e, real share) { swell[e] += share; thin(e, 1 / (1 + share)); }
+  void enter(int e, real share) { grow(e, share); thin(e, 1 / (1 + share)); }
   // Joules given to the air of a cell: it grows warmer and takes more room.
   void warm(int e, real joules) {
     if (solid[e]) return;
     const real t = q[e][Heat], dt_ = joules * t / (dense * heatCapacity * cell * cell * cell), next = clamp(t + dt_, 200, 2600);
-    swell[e] += (next - t) / t;
     turnTo(e, next);
+    grow(e, (next - t) / t);
   }
   // Hot gas takes the place of what was in a cell.
-  void become(int e, real t) { if (t > q[e][Heat]) swell[e] += (t - q[e][Heat]) / t; turnTo(e, t); }
+  void become(int e, real t) { const real was = q[e][Heat]; turnTo(e, t); if (t > was) grow(e, (t - was) / t); }
   // Steam comes in as hot as its liquid boils.
   void steam(Vec3 x, real kg, int what = 0) {
     if (what && liquid[what].molar <= 0) return;
@@ -96,21 +99,19 @@ class Air {
     for (int up = 0; up < 4 && solid[e] && e + n[0] < cells(); up++) e += n[0];
     if (solid[e]) return;
     strange |= what > 0;
-    if (what) { vapourInto(e, kg, what); return; }
-    const real boil = what ? liquid[what].boiling : real(373), v = cell * cell * cell, room = kg / (bears(what, boil) * v), share = min(room, 1);  // it pushes away as much air as it needs room
-    turnTo(e, q[e][Heat] + (boil - q[e][Heat]) * share);
-    vapour(e, what) += kg / v;
-    swell[e] += room;
+    vapourInto(e, kg, what);
     if (!what) taken += kg;
   }
 
-  // New vapour of a liquid pushes away what was in the cell: there cannot be more of it than one atmosphere holds.
+  // New vapour, as hot as its liquid boils or as the air it comes into, takes room of its own: it mixes with what is in the cell,
+  // and the cell swells by that much.
   void vapourInto(int e, real kg, int what) {
-    const real v = cell * cell * cell, boil = liquid[what].boiling, pure = 101325 * liquid[what].molar / (real(8.314) * max(q[e][Heat], boil)), room = kg / (pure * v);
-    turnTo(e, q[e][Heat] + max(boil - q[e][Heat], 0) * min(room, 1));
-    enter(e, room);
+    const real v = cell * cell * cell, t = q[e][Heat], own = max(what ? liquid[what].boiling : real(373), t), pure = 101325 * (what ? liquid[what].molar : real(0.018)) / (real(8.314) * own), room = kg / (pure * v);
     vapour(e, what) += kg / v;
+    join(e, room, own);
   }
+  // New gas of temperature `own`, already counted among what the cell holds, takes `room` cells of its own.
+  void join(int e, real room, real own) { q[e][Heat] = (1 + room) / (1 / q[e][Heat] + room / own); enter(e, room); }
 
   // `fire(h)` is called between placing bodies and moving the air; while it is `busy`, air does not sleep.
   template <class W, class F>
@@ -191,6 +192,8 @@ class Air {
   // Below this a skin in the air of the room gathers dew (Magnus).
   real dewPoint() const { const real a = log(damp * real(461.5) * around / real(611.2)); return real(273.15) + real(243.1) * a / (real(17.62) - a); }
   bool blocked(int e) const { return solid[e] != 0; }
+  bool wet(int e) const { return solid[e] >= 2; }
+  int kindOf(int e) const { return solid[e] - 2; }  // of the liquid in a cell
   real skinOf(int e) const { return skin[e]; }
   int whose(int e) const { return solid[e] == 1 ? owner[e] : -1; }  // the body in a cell
   bool within(Vec3 x) const { return x.x >= 0 && x.y >= 0 && x.z >= 0 && x.x < n[0] * cell && x.y < n[1] * cell && x.z < n[2] * cell; }
@@ -223,7 +226,7 @@ class Air {
  private:
   Poisson pressure;
   real swell[maxCells], wanted[maxCells], fresh[3][maxFaces];
-  Load next_[maxCells], back_[maxCells], nextMore_[maxCells], backMore_[maxCells];
+  Load next_[maxCells], first_[maxCells], firstMore_[maxCells];
   unsigned char solid[maxCells];
   real skin[maxCells];  // temperature of what stands in a cell
   real wait = 0;
@@ -319,10 +322,9 @@ class Air {
           real more = (bears(what, min(skin[o], boil)) - vapour(e, what)) * passes / (dense / q[e][Heat] * heatCapacity) * area * h;
           more = max(more, -vapour(e, what) * area * cell * real(0.3));
           if (what && !strange) { if (more * pace < real(1e-9)) continue; strange = true; }
-          if (what && more > 0) enter(e, more / (area * cell) * real(8.314) * q[e][Heat] / (101325 * liquid[what].molar));
           vapour(e, what) += more / (area * cell);
+          if (more > 0) enter(e, more / (area * cell) * real(8.314) * q[e][Heat] / (101325 * (what ? liquid[what].molar : real(0.018))));
           if (!what) taken += more;
-          if (!what) swell[e] += max(more, 0) / (bears(what, boil) * area * cell);
           water.lose(middle(i, j, k) + Vec3{a == 0 ? d * cell : 0, a == 1 ? d * cell : 0, a == 2 ? d * cell : 0}, more * pace, what);
         }
       }
@@ -340,7 +342,7 @@ class Air {
       const real warms = liquid[k].steam * t / (dense * heatCapacity), slope = t < liquid[k].boiling ? can * liquid[k].steam * liquid[k].molar / (real(8.314) * t * t) : real(0);
       const real moved = max(min(over / (1 + warms * slope), (liquid[k].boiling - t) / warms), -drops);
       gas -= moved; drops += moved;
-      turnTo(e, clamp(t + moved * warms, 200, 2600)); swell[e] += moved * warms / t;
+      turnTo(e, clamp(t + moved * warms, 200, 2600)); grow(e, moved * warms / t);
     }
     for (int e = 0; e < cells(); e++) {
       if (solid[e]) continue;
@@ -349,7 +351,7 @@ class Air {
       const real warms = latent * t / (dense * heatCapacity), slope = can * real(17.27) * real(237.3) / ((t - real(35.85)) * (t - real(35.85)));
       const real moved = max(over / (1 + warms * slope), -q[e][Mist]);
       q[e][Vapour] -= moved; q[e][Mist] += moved;
-      turnTo(e, t + moved * warms); swell[e] += moved * warms / t;
+      turnTo(e, t + moved * warms); grow(e, moved * warms / t);
     }
   }
   real heavy(int e) const {
@@ -490,8 +492,10 @@ class Air {
       // The vessel is open at the top. Elsewhere air gives a little, as real air does: in a pocket shut on all sides pressure had
       // nowhere to go and grew without end.
       pressure.leak[c] = j + 1 == n[1] ? real(1) : real(1e-3);
-      wanted[e] = min(swell[e], real(0.8)) * cell / h;
-      swell[e] = 0;
+      // Gas that has swelled goes out to the neighbours with its warmth.
+      const real now = clamp(swell[e], real(-0.9), real(8));
+      wanted[e] = now * cell / h;
+      swell[e] -= now;
       pressure.given[c] = fan_.on && fanned(middle(i, j, k)) ? real(0) : wanted[e] - outflow(i, j, k);  // the fan lets air in out of nowhere
     }
     pressure.solve(real(0.01), 6);
@@ -513,68 +517,10 @@ class Air {
     return ((v[f] * (1 - p[0]) + v[f + 1] * p[0]) * (1 - p[1]) + (v[f + y1] * (1 - p[0]) + v[f + y1 + 1] * p[0]) * p[1]) * (1 - p[2]) +
            ((v[f + z1] * (1 - p[0]) + v[f + z1 + 1] * p[0]) * (1 - p[1]) + (v[f + z1 + y1] * (1 - p[0]) + v[f + z1 + y1 + 1] * p[0]) * p[1]) * p[2];
   }
-  static Eight least(Eight a, Eight b) { return a < b ? a : b; }
-  static Eight most(Eight a, Eight b) { return a > b ? a : b; }
-  // All that air carries, at a place given in cells; bodies hold nothing, above the brim is the room.
-  template <bool Bounds>
-  bool sample(const Load* from, real x, real y, real z, Eight& out, Eight& lo, Eight& hi, bool others_ = false) const {
-    if (y > n[1]) { out = lo = hi = others_ ? Eight{} : room_.all; return true; }
-    x = clamp(x - real(0.5), 0, n[0] - real(1.001)); y = clamp(y - real(0.5), 0, n[1] - real(1.001)); z = clamp(z - real(0.5), 0, n[2] - real(1.001));
-    const int i = int(x), j = int(y), k = int(z), e = at(i, j, k);
-    const real s = x - i, t = y - j, r = z - k;
-    const int near[8] = {e, e + 1, e + n[0], e + n[0] + 1, e + n[0] * n[1], e + n[0] * n[1] + 1, e + n[0] * n[1] + n[0], e + n[0] * n[1] + n[0] + 1};
-    const real part[8] = {(1 - s) * (1 - t) * (1 - r), s * (1 - t) * (1 - r), (1 - s) * t * (1 - r), s * t * (1 - r), (1 - s) * (1 - t) * r, s * (1 - t) * r, (1 - s) * t * r, s * t * r};
-    real all = 0;
-    out = Eight{};
-    bool first = true;
-    for (int m = 0; m < 8; m++) {
-      const int o = near[m];
-      if (solid[o]) continue;
-      all += part[m];
-      const Eight v = from[o].all;
-      out += v * part[m];
-      if (Bounds) { if (first) lo = hi = v, first = false; else lo = least(lo, v), hi = most(hi, v); }
-    }
-    if (all < real(0.02)) return false;
-    out = out * (1 / all);
-    return true;
-  }
   Load room_;
-  // Sums over all cells; for heat it is what is above the room, as 1 - around / T.
-  Eight held() const {
-    Load sum;
-    sum.all = Eight{};
-    real warm_ = 0;
-    for (int e = 0; e < cells(); e++) if (!solid[e]) sum.all += q[e].all, warm_ += max(1 - around / q[e][Heat], 0);
-    sum[Heat] = warm_;
-    return sum.all;
-  }
+  // Sums over all cells.
+  Eight held() const { Eight sum = Eight{}; for (int e = 0; e < cells(); e++) if (!solid[e]) sum += q[e].all; return sum; }
   Eight heldMore() const { Eight sum = Eight{}; for (int e = 0; e < cells(); e++) if (!solid[e]) sum += more[e].all; return sum; }
-  Eight leavesMore(real d) const {
-    Eight sum = Eight{};
-    for (int k = 0; k < n[2]; k++) for (int i = 0; i < n[0]; i++) {
-      real far = u[1][face(i, n[1], k)] * d;
-      for (int j = n[1] - 1; j >= 0 && far > 0; j--, far -= 1) { const int e = at(i, j, k); if (solid[e]) break; sum += more[e].all * min(far, 1); }
-    }
-    return sum;
-  }
-  // What goes out over the brim in a step of h = d cells per m/s.
-  Eight leaves(real d) const {
-    Load sum;
-    sum.all = Eight{};
-    real warm_ = 0;
-    for (int k = 0; k < n[2]; k++) for (int i = 0; i < n[0]; i++) {
-      real far = u[1][face(i, n[1], k)] * d;
-      for (int j = n[1] - 1; j >= 0 && far > 0; j--, far -= 1) {
-        const int e = at(i, j, k);
-        if (solid[e]) break;
-        const real part = min(far, 1);
-        sum.all += q[e].all * part; warm_ += max(1 - around / q[e][Heat], 0) * part;
-      }
-    }
-    sum[Heat] = warm_;
-    return sum.all;
-  }
   real went(int a, Vec3 x, Vec3 v, real d) const {
     if (dot(v, v) * d * d < real(2.25)) {
       const Vec3 y = x - v * d;
@@ -582,16 +528,72 @@ class Air {
     }
     return trace(x, v, d) ? fan_.along[a] * fan_.speed : flow(a, x.x, x.y, x.z);
   }
+  // What air holds goes from cell to cell through their sides, as much as the flow carries: what leaves one comes into the next, so
+  // nothing is made or lost; where gas swells, it is what the cell held at first that goes out. The value at a side is that of the cell the flow comes from, sharpened towards the next one where that
+  // makes no new peaks (van Leer 1979). In each cell only what differs from it changes it: where gas swells, the flow only leaves.
+  // Fast air passes several cells in a step, so the step is cut to pieces in which it passes less than one.
+  void spread(real d) {
+    const int go[3] = {1, n[0], n[0] * n[1]}, over[3] = {1, n[0] + 1, (n[0] + 1) * (n[1] + 1)};
+    real most_ = 0;
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
+      if (solid[at(i, j, k)]) continue;
+      const int f = face(i, j, k);
+      real in = 0;
+      for (int a = 0; a < 3; a++) in += max(u[a][f], 0) + max(-u[a][f + over[a]], 0);
+      most_ = max(most_, max(in, abs(wanted[at(i, j, k)])));
+    }
+    const int parts = int(clamp(most_ * d / real(0.9) + 1, 1, 24));
+    const real bit = min(d / parts, real(0.95) / max(most_, real(1e-6)));
+    gone_.all = goneMore_.all = Eight{}; space_ = 0;
+    if (most_ * d < real(1e-5)) return;
+    for (int e = 0; e < cells(); e++) q[e][Heat] = 1 / q[e][Heat];
+    Load room = room_;
+    room[Heat] = 1 / around;
+    for (int e = 0; e < cells(); e++) if (!solid[e] && wanted[e] != 0) { first_[e] = q[e]; if (strange) firstMore_[e] = more[e]; }
+    for (int m = 0; m < parts; m++) {
+      if (strange) goneMore_.all += carried(more, next_, firstMore_, Eight{}, bit, go, over);
+      gone_.all += carried(q, next_, first_, room.all, bit, go, over);
+    }
+    for (int e = 0; e < cells(); e++) q[e][Heat] = 1 / q[e][Heat];
+    gone_[Heat] = space_ - around * gone_[Heat];  // as 1 - around / T
+  }
+  Load gone_, goneMore_;
+  real space_ = 0;  // cells of gas that went out
+  // Returns what has gone out over the brim.
+  Eight carried(Load* from, Load* gets, const Load* first, Eight room, real bit, const int* go, const int* over) {
+    Eight gone = Eight{};
+    for (int e = 0; e < cells(); e++) gets[e].all = Eight{};
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
+      const int e = at(i, j, k), p[3] = {i, j, k}, f = face(i, j, k);
+      if (solid[e]) continue;
+      for (int a = 0; a < 3; a++) {
+        if (!p[a] || solid[e - go[a]]) continue;
+        const real v = u[a][f] * bit;
+        if (v == 0) continue;
+        const int o = e - go[a], up = v > 0 ? o : e, down = v > 0 ? e : o, back = v > 0 ? o - go[a] : e + go[a];
+        Eight c = from[up].all;
+        if ((v > 0 ? p[a] > 1 : p[a] + 1 < n[a]) && !solid[back]) {
+          const Eight x = c - from[back].all, y = from[down].all - c, xy = x * y;
+          c += (xy > 0 ? xy / (x + y + (x + y == 0 ? Eight{} + 1 : Eight{})) : Eight{}) * (1 - abs(v));
+        }
+        gets[e].all += (c - from[e].all) * v;
+        gets[o].all -= (c - from[o].all) * v;
+      }
+      if (j + 1 < n[1]) continue;
+      const real v = u[1][f + over[1]] * bit;
+      if (v < 0) gets[e].all -= (room - from[e].all) * v, gone += room * v; else gone += from[e].all * v;  // the room comes in
+      if (from == q) space_ += v;
+    }
+    for (int e = 0; e < cells(); e++) if (!solid[e]) from[e].all += gets[e].all + (wanted[e] != 0 ? (first[e].all - from[e].all) * (wanted[e] * bit) : Eight{});
+    return gone;
+  }
   void carry(real h) {
     const real d = h / cell;
     const int y1 = n[0] + 1, z1 = y1 * (n[1] + 1), go[3] = {1, y1, z1};
     room_.all = Eight{};
-    const Eight before = held() - leaves(d);
-    Load otherBefore;
-    otherBefore.all = strange ? heldMore() + owes.all - leavesMore(d) : Eight{};
-    room_[Heat] = around; room_[Vapour] = damp * around;
-    // Shares of mass travel, not kilograms in a cubic metre: hot and cold gas mix without making matter out of nothing.
-    for (int e = 0; e < cells(); e++) { const real t = q[e][Heat]; q[e].all *= t; q[e][Heat] = t; if (strange) more[e].all *= t; }
+    const Eight before = held() + lent.all;
+    const Eight others0 = strange ? heldMore() + owes.all : Eight{};
+    room_[Heat] = around; room_[Vapour] = damp;
     // speeds: along the face its own, across it the mean of the four nearest
     for (int a = 0; a < 3; a++) for (int k = 0; k < n[2] + (a == 2); k++) for (int j = 0; j < n[1] + (a == 1); j++) for (int i = 0; i < n[0] + (a == 0); i++) {
       const int p[3] = {i, j, k}, f = face(i, j, k);
@@ -604,46 +606,26 @@ class Air {
       }
       fresh[a][f] = v[0] == 0 && v[1] == 0 && v[2] == 0 ? real(0) : went(a, {x[0], x[1], x[2]}, {v[0], v[1], v[2]}, d);
     }
-    // what is carried: there and back shows the error of one way, half of it is taken off
-    for (int pass = 0; pass < 2; pass++) for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
-      const int e = at(i, j, k), f = face(i, j, k);
-      if (solid[e]) { if (!pass) next_[e].all = q[e].all, nextMore_[e].all = Eight{}; else back_[e].all = q[e].all, backMore_[e].all = Eight{}; continue; }
-      const real x = i + real(0.5), y = j + real(0.5), z = k + real(0.5);
-      const real p = (u[0][f] + u[0][f + 1]) / 2 * d, q_ = (u[1][f] + u[1][f + y1]) / 2 * d, r = (u[2][f] + u[2][f + z1]) / 2 * d;
-      Eight v, lo, hi;
-      if (strange) {
-        Eight a;
-        if (!pass) nextMore_[e].all = sample<false>(more, x - p, y - q_, z - r, v, lo, hi, true) ? v : more[e].all;
-        else if (sample<false>(nextMore_, x + p, y + q_, z + r, v, lo, hi, true) && sample<true>(more, x - p, y - q_, z - r, a, lo, hi, true)) backMore_[e].all = least(most(nextMore_[e].all + (more[e].all - v) * real(0.5), lo), hi);
-        else backMore_[e].all = nextMore_[e].all;
-      }
-      if (!pass) { next_[e].all = sample<false>(q, x - p, y - q_, z - r, v, lo, hi) ? v : q[e].all; continue; }
-      Eight first;
-      if (sample<false>(next_, x + p, y + q_, z + r, v, lo, hi) && sample<true>(q, x - p, y - q_, z - r, first, lo, hi)) back_[e].all = least(most(next_[e].all + (q[e].all - v) * real(0.5), lo), hi);
-      else back_[e].all = next_[e].all;
-    }
-    for (int e = 0; e < cells(); e++) { const real t = back_[e][Heat]; q[e].all = back_[e].all * (1 / t); q[e][Heat] = t; if (strange) more[e].all = backMore_[e].all * (1 / t); }
-    // Carrying by looking back does not count kilograms: near a wall one cell may be taken by several. What has appeared or been
-    // lost this way is taken off everywhere in the same share.
+    spread(d);
+    for (int l = 0; l <= others; l++) away[l] += double(l ? goneMore_[2 * l - 2] + goneMore_[2 * l - 1] : gone_[Vapour] + gone_[Mist]) * cell * cell * cell;
+    // The flow is only as free of sources as pressure has made it; what little has appeared or been lost by that is taken off
+    // everywhere in the same share. Warmth is left as it is: to touch it means to swell gas all over the vessel, and air shakes.
     Load was, is;
-    was.all = before; is.all = held();
+    was.all = before - gone_.all; is.all = held();
     real k_[Kinds];
-    for (int a = 0; a < Kinds; a++) k_[a] = a == Vapour || is[a] <= real(1e-6) ? real(1) : clamp(was[a] / is[a], real(0.7), real(1.1));
+    k_[Heat] = 1;
+    for (int a = Heat + 1; a < Kinds; a++) k_[a] = is[a] <= real(1e-6) ? real(1) : clamp(was[a] / is[a], real(0.5), real(1.2)), lent[a] = clamp(was[a] - is[a] * k_[a], -is[a], is[a]);
     if (strange) {
-      Load now, part;
+      Load now, part, otherBefore;
+      otherBefore.all = others0 - goneMore_.all;
       now.all = heldMore(); part.all = Eight{};
-      for (int a = 0; a < 2 * others; a++) part[a] = now[a] <= real(1e-7) ? real(1) : clamp(otherBefore[a] / now[a], real(0.7), real(1.2)), owes[a] = max(otherBefore[a], 0) - now[a] * part[a];
+      for (int a = 0; a < 2 * others; a++) part[a] = now[a] <= real(1e-7) ? real(1) : clamp(otherBefore[a] / now[a], real(0.1), real(1.2)), owes[a] = max(otherBefore[a], 0) - now[a] * part[a];
       for (int e = 0; e < cells(); e++) if (!solid[e]) more[e].all *= part.all;
     }
     Load all_;
     all_.all = Eight{};
     for (int a = 0; a < Kinds; a++) all_[a] = k_[a];
-    for (int e = 0; e < cells(); e++) if (!solid[e]) {
-      const real t = q[e][Heat], over = 1 - around / t;
-      q[e].all *= all_.all;
-      q[e][Heat] = t;
-      if (over > real(0.01)) { const real next = around / (1 - min(over * k_[Heat], real(0.88))); turnTo(e, next); }
-    }
+    for (int e = 0; e < cells(); e++) if (!solid[e]) { const real t = q[e][Heat]; q[e].all *= all_.all; q[e][Heat] = t; }
     for (int a = 0; a < 3; a++) for (int f = 0; f < (n[0] + 1) * (n[1] + 1) * (n[2] + 1); f++) u[a][f] = fresh[a][f];
   }
 };

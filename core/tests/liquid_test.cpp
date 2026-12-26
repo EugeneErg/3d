@@ -142,33 +142,71 @@ TEST(cold_steel, "water poured on steel of -170 degrees sets where it fell, and 
   test::near("heat given by water, J", given, steel * (v.world->body[b].temperature - 103), 0.05);
 }
 
+// Spirit on a steel plate in a vessel open at the top, with air, glass and a ball above.
+struct Still : Vessel {
+  std::unique_ptr<stiff::Air> air = std::make_unique<stiff::Air>();
+  std::unique_ptr<stiff::Film> film = std::make_unique<stiff::Film>();
+  std::unique_ptr<stiff::Dew> dew = std::make_unique<stiff::Dew>();
+  std::unique_ptr<stiff::Fire> fire = std::make_unique<stiff::Fire>();
+  int spirit, plate, ball;
+  float pace;
+  double was;
+  Still(float warmth, float pace_) : Vessel({0.5f, 0.6f, 0.3f}, 0.025f), pace(pace_) {
+    water->airTouch = 10;
+    air->open(world->size); film->reach = world->size; film->open(*air); fire->close();
+    Stuff s = liquidOf(789, 2440, 0.17f, 159, 1.08e5f, 900, 2000);
+    s.boils = 351.4f; s.steams = 8.4e5f; s.pulls = 0.022f; s.molar = 0.046f; s.clear = 1; s.flares = 2.68e7f; s.ignites = 636; s.soots = 0.008f;
+    spirit = water->liquidOf(*world, world->addStuff(s));
+    Stuff m; m.density = 7800; m.young = 2e11f; m.heatCapacity = 460; m.conductivity = 50;
+    const int steel = world->addStuff(m);
+    plate = world->addBox(steel, {0.25f, 0.0125f, 0.15f}, {0.25f, 0.0125f, 0.15f}, {}, true);
+    ball = world->addBall(steel, {0.25f, 0.35f, 0.15f}, 0.06f, {});
+    world->hold(ball);
+    world->body[plate].temperature = warmth;
+    water->fill({0, 0.025f, 0}, {0.5f, 0.05f, 0.3f}, warmth, spirit);
+    was = liquid(spirit);
+  }
+  void step() {
+    water->step(*world, 1 / 60.f, pace);
+    air->step(*world, *water, 1 / 60.f, pace, fire->alive(*world), [&](float h) { fire->step(*world, *water, *air, h, pace); });
+    film->step(*air, *water, 1 / 60.f, pace); dew->step(*world, *water, *air, 1 / 60.f, pace); world->step(1 / 60.f);
+  }
+  void go(double seconds) { for (int q = 0; q < seconds * 60; q++) step(); }
+  double hottest() const { double t = 0; for (int e = 0; e < air->cells(); e++) t = std::max(t, double(air->q[e][stiff::Air::Heat])); return t; }
+  // Air lives by ordinary time, heat of solids and liquids may run faster, so a gram of vapour stands for `pace` grams.
+  double all() const { return liquid(spirit) + (air->wetness(spirit) + air->away[spirit] + fire->burnt) * pace + film->kg(spirit) + dew->kgOf(*world, spirit); }
+};
+
 TEST(distilled, "spirit boils off a hot plate, settles on glass and on a cold ball, and none is lost") {
-  Vessel v({0.5f, 0.6f, 0.3f}, 0.025f);
-  auto& w = *v.water;
-  w.airTouch = 10;
-  auto air = std::make_unique<stiff::Air>();
-  auto film = std::make_unique<stiff::Film>();
-  auto dew = std::make_unique<stiff::Dew>();
-  air->open(v.world->size); film->reach = v.world->size; film->open(*air);
-  Stuff s = liquidOf(789, 2440, 0.17f, 159, 1.08e5f, 900, 2000);
-  s.boils = 351.4f; s.steams = 8.4e5f; s.pulls = 0.022f; s.molar = 0.046f; s.clear = 1;
-  const int k = w.liquidOf(*v.world, v.world->addStuff(s));
-  Stuff m; m.density = 7800; m.young = 2e11f; m.heatCapacity = 460; m.conductivity = 50;
-  const int steel = v.world->addStuff(m), plate = v.world->addBox(steel, {0.25f, 0.0125f, 0.15f}, {0.25f, 0.0125f, 0.15f}, {}, true), ball = v.world->addBall(steel, {0.25f, 0.35f, 0.15f}, 0.06f, {});
-  v.world->hold(ball);
-  v.world->body[ball].temperature = 250;
-  w.fill({0, 0.025f, 0}, {0.5f, 0.05f, 0.3f}, 340, k);
-  const double was = v.liquid(k);
+  Still v(340, 10);
+  v.world->body[v.ball].temperature = 250;
   double hottest = 0;
   for (int q = 0; q < 30 * 60; q++) {
-    v.world->body[plate].temperature = 370;
-    w.step(*v.world, 1 / 60.f, 10); air->step(*v.world, w, 1 / 60.f, 10); film->step(*air, w, 1 / 60.f, 10); dew->step(*v.world, w, *air, 1 / 60.f, 10); v.world->step(1 / 60.f);
-    if (q % 60 == 0) for (int e = 0; e < air->cells(); e++) hottest = std::max(hottest, double(air->q[e][stiff::Air::Heat]));
+    v.world->body[v.plate].temperature = 370;
+    v.step();
+    if (q % 60 == 0) hottest = std::max(hottest, v.hottest());
   }
-  holds("boiled off, kg", v.liquid(k) < 0.3 * was, was - v.liquid(k));
-  holds("on the glass, kg", film->kg(k) > 0.05, film->kg(k));
-  holds("on the ball, g", dew->kgOf(*v.world, k) > 1e-3, dew->kgOf(*v.world, k) * 1000);
-  test::near("in all, kg", v.liquid(k) + air->wetness(k) * 10 + film->kg(k) + dew->kgOf(*v.world, k), was, 0.03);
-  // the plate has 370; heat lost in carrying is given back to all warm air alike, and that may put a cell a few degrees above it
-  holds("hottest air, K", hottest < 382, hottest);
+  holds("boiled off, kg", v.liquid(v.spirit) < 0.3 * v.was, v.was - v.liquid(v.spirit));
+  holds("on the glass, kg", v.film->kg(v.spirit) > 0.05, v.film->kg(v.spirit));
+  holds("on the ball, g", v.dew->kgOf(*v.world, v.spirit) > 1e-3, v.dew->kgOf(*v.world, v.spirit) * 1000);
+  holds("gone over the brim, kg", v.air->away[v.spirit] > 0, v.air->away[v.spirit] * v.pace);
+  test::near("in all, kg", v.all(), v.was, 0.03);
+  holds("hottest air over a plate of 370, K", hottest < 376, hottest);
+}
+
+TEST(flares, "vapour of spirit takes fire from a burner and keeps itself burning; what is told is only heat, ignition and soot") {
+  Still v(293, 1);
+  v.go(3);
+  holds("without fire nothing burns, kg", v.fire->burnt == 0, v.fire->burnt);
+  v.fire->torch.on = true; v.fire->torch.at = {0.25f, 0.12f, 0.15f};
+  v.go(2);
+  v.fire->torch.on = false;
+  v.go(4);
+  const double before = v.fire->burnt;
+  v.go(6);
+  // Koseki 1989 and others: 15-30 g from a square metre each second for pools of this size; in a vessel hot air comes back to the pool
+  const double flux = (v.fire->burnt - before) / 6 / 0.15 * 1000, hottest = v.hottest();
+  holds("burns by itself, g from a square metre in a second", flux > 10 && flux < 40, flux);
+  holds("hottest cell, K", hottest > 1000 && hottest < 2300, hottest);
+  test::near("liquid, vapour, dew, what has burnt and gone, kg", v.all(), v.was, 0.01);
 }
