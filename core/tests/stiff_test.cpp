@@ -710,3 +710,20 @@ TEST(perforated, "a sheet shot through from corner to corner falls into two, and
   const auto& part = b.world->body[b.world->sheet[1].body];
   holds("height of the loose part, m", !part.fixed && part.x.y > 0 && part.x.y < 0.04f, part.x.y);
 }
+
+TEST(rubbing, "friction turns motion into heat: what has slid to a stop is warmer by v^2 / 2c, and two that rub share it") {
+  Bench b({20, 2, 4});
+  Stuff s;
+  s.density = 7800; s.heatCapacity = 460; s.friction = 0.4f; s.bounce = 0; s.conductivity = 50;
+  const int steel = b.world->addStuff(s);
+  s.density = 2600; s.heatCapacity = 800; s.conductivity = 3;
+  const int granite = b.world->addStuff(s);
+  const int block = b.world->addBox(steel, {2, 0.1f, 1}, {0.1f, 0.1f, 0.1f}, {8, 0, 0});
+  b.world->addBox(granite, {4, 0.05f, 3}, {2, 0.05f, 0.3f}, {}, true);
+  const int rider = b.world->addBox(steel, {2.5f, 0.1501f, 3}, {0.05f, 0.05f, 0.05f}, {3, 0, 0});
+  b.run(6);
+  test::near("alone on the floor, warmer by, K", b.world->body[block].temperature - 293, 8 * 8 / 2. / 460, 0.1);
+  test::holds("and stands still, m/s", length(b.world->body[block].v) < 1e-3, length(b.world->body[block].v));
+  // by sqrt(k rho c) steel has 13 400 and granite 2 500, so steel keeps 84 %
+  test::near("on granite steel keeps, J", 7.8 * 460 * (b.world->body[rider].temperature - 293), 7.8 * 9 / 2 * 0.843, 0.12);
+}

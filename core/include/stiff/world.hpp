@@ -1215,10 +1215,13 @@ const Vec3 u = a.v - b.v;
     heats = 0;
     for (int i = 0; i < contacts && heats + 2 <= maxHeats; i++) {
       const real joules = solver.lost(contact[i]);
-      if (joules <= 0) continue;
+      if (joules <= real(1e-5)) continue;
       const Contact& c = contact[i];
-      heat_[heats++] = {c.a, body[c.a].x + c.ra, c.b < 0 ? joules : joules / 2};
-      if (c.b >= 0) heat_[heats++] = {c.b, body[c.b].x + c.rb, joules / 2};
+      // Of two that touch, the one that leads warmth away better takes more: sqrt(conductivity density capacity).
+      const Stuff &p = stuff[body[c.a].stuff], &q = stuff[body[c.b < 0 ? c.a : c.b].stuff];
+      const real own = sqrt(p.conductivity * p.density * p.heatCapacity), other = sqrt(q.conductivity * q.density * q.heatCapacity), part = c.b < 0 ? real(1) : own / (own + other);
+      heat_[heats++] = {c.a, body[c.a].x + c.ra, joules * part};
+      if (c.b >= 0) heat_[heats++] = {c.b, body[c.b].x + c.rb, joules * (1 - part)};
     }
     for (int i = 0; i < bodies; i++) body[i].support += body[i].v;
     for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].asleep()) body[i].inverseMass = held[i];

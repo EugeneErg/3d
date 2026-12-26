@@ -14,6 +14,7 @@ struct Contact {
   real gap, friction, rolling, bounce;
   real normalMass, tangentMass, spinMass;
   real most = 1e30f;  // loose ground yields: it cannot push harder than this in one small step
+  real rubbed = 0;  // J that friction has turned into heat over the frame
   real normalPush, approach, total;  // impulses; speed of approach before the solve; whole impulse of the frame
   Vec3 tangentPush, spinPush;
 };
@@ -71,7 +72,7 @@ class ContactSolver {
       c.tangentMass = s > 0 ? 1 / s : 0;
       c.spinMass = spin > 0 ? 1 / spin : 0;
       c.approach = -dot(dv, c.normal);
-      c.total = 0;
+      c.total = c.rubbed = 0;
     }
   }
   void warmStart() {
@@ -114,7 +115,18 @@ class ContactSolver {
       }
     }
   }
-  void count_() { for (int i = 0; i < count; i++) contact[i].total += contact[i].normalPush; }  // all that was pushed in this small step
+  // All that was pushed in this small step, and the work of friction: its impulse times the speed at which the sides slip.
+  void count_() {
+    for (int i = 0; i < count; i++) {
+      Contact& c = contact[i];
+      c.total += c.normalPush;
+      if (c.normalPush <= 0) continue;
+      const Vec3 dv = relative(c), slide = dv - c.normal * dot(dv, c.normal);
+      real work = -dot(c.tangentPush, slide);
+      if (c.rolling > 0) work -= dot(c.spinPush, body[c.a].w - (c.b >= 0 ? body[c.b].w : Vec3{}));
+      if (work > 0) c.rubbed += work;
+    }
+  }
   void bounce() {
     for (int i = 0; i < count; i++) {
       Contact& c = contact[i];
@@ -125,7 +137,8 @@ class ContactSolver {
     }
   }
   // Energy of motion a blow has turned into heat: its whole impulse times the mean of the speeds before and after.
-  real lost(const Contact& c) const { return c.approach < real(0.3) ? real(0) : max(c.total * (c.approach - dot(relative(c), c.normal)) / 2, 0); }
+  // Heat of friction comes on top.
+  real lost(const Contact& c) const { return c.rubbed + (c.approach < real(0.3) ? real(0) : max(c.total * (c.approach - dot(relative(c), c.normal)) / 2, 0)); }
   void advanceGaps() {
     for (int i = 0; i < count; i++) {
       Contact& c = contact[i];
