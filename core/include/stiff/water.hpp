@@ -1055,8 +1055,8 @@ class Water {
     const int s[3] = {stride(0), stride(1), stride(2)}, c[3] = {e % s[1], e / s[1] % (n[1] + 1), e / s[2]};
     Vec3 lean;
     for (int a = 0; a < 3; a++) for (int reach = 1; reach <= 2; reach++) {
-      const int f = c[a] + reach < n[a] ? e + reach * s[a] : e, b = c[a] >= reach ? e - reach * s[a] : e;
-      lean[a] += (much_[f] > 0 ? foreign[f] : foreign[e]) - (much_[b] > 0 ? foreign[b] : foreign[e]);
+      const int f = c[a] + reach < n[a] ? e + reach * s[a] : -1, b = c[a] >= reach ? e - reach * s[a] : -1;
+      lean[a] += (f < 0 ? real(0) : much_[f] > 0 ? foreign[f] : foreign[e]) - (b < 0 ? real(0) : much_[b] > 0 ? foreign[b] : foreign[e]);
     }
     const real l = length(lean);
     if (l < real(0.02)) return {};
@@ -1238,6 +1238,7 @@ class Water {
   }
   // A border between liquids is pulled tight, so what floats in another gathers into balls and what has parted closes: a force
   // sigma kappa grad c on the border (Brackbill, Kothe and Zemach 1992), where c is the share of this liquid, made smooth first.
+  // Glass is wetted by water and not by oils, wax or metals: for them there is nothing of their own beyond the wall, and they round off from it.
   void gatherUp(int k, real dt) {
     const int s[3] = {stride(0), stride(1), stride(2)}, total = at(n[0], n[1], n[2]) + 1;
     real *c = blend[0], *way = blend[1];
@@ -1248,11 +1249,11 @@ class Water {
     for (int pass = 0; pass < 2; pass++) for (int a = 0; a < 3; a++) {
       for (int z = 0; z < n[2]; z++) for (int y = 0; y < n[1]; y++) for (int x = 0; x < n[0]; x++) {
         const int e = at(x, y, z), q[3] = {x, y, z};
-        way[e] = c[e] / 2 + (c[q[a] ? e - s[a] : e] + c[q[a] + 1 < n[a] ? e + s[a] : e]) / 4;
+        way[e] = c[e] / 2 + ((q[a] ? c[e - s[a]] : real(0)) + (q[a] + 1 < n[a] ? c[e + s[a]] : real(0))) / 4;
       }
       real* t = c; c = way; way = t;
     }
-    auto lean = [&](int e, const int* q) { Vec3 g; for (int a = 0; a < 3; a++) g[a] = (c[q[a] + 1 < n[a] ? e + s[a] : e] - c[q[a] ? e - s[a] : e]) / 2; return g; };
+    auto lean = [&](int e, const int* q) { Vec3 g; for (int a = 0; a < 3; a++) g[a] = ((q[a] + 1 < n[a] ? c[e + s[a]] : real(0)) - (q[a] ? c[e - s[a]] : real(0))) / 2; return g; };
     auto bent = [&](int x, int y, int z) {  // - div of the unit slope, times the cell
       real sum = 0;
       for (int a = 0; a < 3; a++) for (int d = -1; d < 2; d += 2) {

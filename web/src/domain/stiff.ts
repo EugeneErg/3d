@@ -111,7 +111,7 @@ export const lead: Stuff = {
 export const wax: Stuff = {
   name: "Воск", look: "wax", color: [0.86, 0.16, 0.10], density: 1060, young: 2e8, tensile: 2e6,
   friction: 0.4, bounce: 0.1, heatCapacity: 2200, conductivity: 0.25, melting: 320, meltingHeat: 1.9e5,
-  liquid: { density: 998, heat: 2500, boils: 640, steams: 3e5, swells: 1.1e-3, runs: 1e-5, pulls: 0.02, molar: 0.35, burns: { heat: 4.6e7, from: 518, soot: 0.06 } },
+  liquid: { density: 994, heat: 2500, boils: 640, steams: 3e5, swells: 1.1e-3, runs: 1e-5, pulls: 0.045, molar: 0.35, burns: { heat: 4.6e7, from: 518, soot: 0.06 } },
 };
 export const oil: Stuff = {
   name: "Масло", look: "wax", color: [0.88, 0.66, 0.12], density: 940, young: 1e8, tensile: 1e6,
