@@ -154,8 +154,6 @@ EXPORT int addSoft(int s, float x, float y, float z, float hx, float hy, float h
   return hy > 0 ? elastic.addBox(world, s, {x, y, z}, {hx, hy, hz}, {vx, vy, vz}, spacing) : elastic.addBall(world, s, {x, y, z}, hx, {vx, vy, vz}, spacing);
 }
 EXPORT void setDrain(int on) { water.drain = on != 0; }
-// Set liquids stay particles.
-EXPORT void setWhole(int on) { water.whole = on != 0; water.solid.close(); }
 EXPORT void setWalls(int on) { world.walls = on != 0; warmth.airless = !on; if (on) { air.open(world.size); film.reach = world.size; film.open(air); } }
 // Air as a block of cells, four bytes each: mist, soot, warmth, light that gets there. Zero when there is nothing to see.
 EXPORT int drawAir(float x, float y, float z, int point) { if (!air.seen()) return 0; air.draw({x, y, z}, point != 0); return air.number; }
