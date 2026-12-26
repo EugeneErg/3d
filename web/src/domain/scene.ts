@@ -26,6 +26,8 @@ export interface StiffScene extends AnyScene {
   readonly pools: readonly Pool[];
   /** Size of a cell of the water grid, metres. Absent: there is no water. */
   readonly waterCell?: number;
+  /** Set liquids stay the same particles and move as rigid pieces: the new way, tried beside the old one. */
+  readonly whole?: boolean;
   /** Water leaves through the floor. */
   readonly drain?: boolean;
   /** No floor, no walls, no air and no light but the sun's. */
@@ -127,6 +129,13 @@ export const scenes = {
     bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.00625, 0.05] }, centre: [0.075, 0.00625, 0.075], fixed: true, temperature: 372, heater: { watts: 400, upTo: 372 } }],
     pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 341 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
     tools: [pool("Вода 20°", 293), breeze],
+  },
+  wax: {
+    kind: "stiff", title: "Воск (новое)", whole: true, planets: [earth], heatPace: 2, vessel: [0.15, 0.5, 0.15], waterCell: 0.0125, mostWater: 30,
+    hint: "Та же лампа, но воск, застывая, остаётся теми же частицами. Нажмите «Вода 20°»: пузыри застынут такими, какие они есть, и утонут.",
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.00625, 0.05] }, centre: [0.075, 0.00625, 0.075], fixed: true, temperature: 372, heater: { watts: 400, upTo: 372 } }],
+    pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 341 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
+    tools: [pool("Вода 20°", 293), pool("Вода 80°", 353), { title: "Лить воск 90°", jet: { stuff: wax, temperature: 363, radius: 0.008, speed: 0.6 } }],
   },
   still: {
     kind: "stiff", title: "Перегонка", planets: [earth], heatPace: 10, vessel: [0.5, 0.55, 0.36], waterCell: 0.02, mostWater: 30,

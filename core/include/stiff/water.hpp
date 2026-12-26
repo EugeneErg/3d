@@ -5,6 +5,7 @@
 #pragma once
 #include "poisson.hpp"
 #include "world.hpp"
+#include "whole.hpp"
 
 struct Anew {};  // builds an object again where it stands
 inline void* operator new(decltype(sizeof(0)), void* where, Anew) noexcept { return where; }
@@ -26,7 +27,7 @@ class Water {
     real cold = 2100;  // J/(kg K) when solid
     real leads = 0;  // conductivity, W/(m K); of water, that stirs itself, see `stirred`
     int stuff = -1;
-    real weight = 1, holds = 1;  // density, and heat in a cubic metre, against water
+    real weight = 1, firm = 1, holds = 1;  // density, and heat in a cubic metre, against water
     real molar = 0;    // of its vapour, kg/mol
     bool clear = true;
     real flares = 0, ignites = 650, soots = 0;
@@ -54,13 +55,16 @@ class Water {
     Liquid& o = liquid[liquids];
     o.density = m.liquid; o.heat = m.liquidHeat; o.freezing = m.melting; o.melt = m.meltingHeat; o.boiling = m.boils; o.steam = m.steams;
     o.swells = m.swells; o.runs = m.runs; o.pulls = m.pulls; o.leads = m.conductivity; o.cold = m.heatCapacity; o.stuff = stuff; o.molar = m.molar; o.clear = m.clear > 0; o.flares = m.flares; o.ignites = m.ignites; o.soots = m.soots;
-    o.weight = o.density / density; o.holds = o.density * o.heat / (density * heatCapacity);
+    o.firm = m.density / density; o.weight = o.density / density; o.holds = o.density * o.heat / (density * heatCapacity);
     return liquids++;
   }
-  struct Drop { Vec3 x, v; Vec3 slope[3]; real temperature, hidden, share, lies; int what; };  // hidden: J/kg on the way to steam (+) or to ice (-)
+  struct Drop { Vec3 x, v; Vec3 slope[3]; real temperature, hidden, share, lies; Vec3 rest; int piece; int what; };  // hidden: J/kg on the way to steam (+) or to ice (-)
   // share: size of a drop against a whole one, eight of which fill a cell. Alone in the air a drop falls to fine ones, deep in
   // water fine ones join again: detail is computed where it is seen (adaptive sampling, Adams et al. 2007).
   static constexpr real finest = real(1) / 32;
+  // Set drops of other liquids stay drops and move together as rigid pieces (whole.hpp), instead of being cast into lumps and balls.
+  bool whole = false;
+  Whole solid;
   int rounds = 0;  // the last solve took so many
   int count = 0;
   Drop drop[maxDrops];
@@ -113,7 +117,7 @@ class Water {
   real allWholes() const { real sum = 0; for (int i = 0; i < count; i++) sum += drop[i].share; return sum; }
   real volume() const { return wholes() * volumeOfDrop(); }
   // How heavy a drop is against water of the same volume: warm liquid is lighter, and rises.
-  real heavy(const Drop& d) const { const Liquid& o = liquid[d.what]; return o.weight * (1 - o.swells * (d.temperature - o.freezing)); }
+  real heavy(const Drop& d) const { const Liquid& o = liquid[d.what]; if (d.piece) return o.firm; return o.weight * (1 - o.swells * (d.temperature - o.freezing)); }
   real radiusOf(real share) const { return cell * real(0.31) * exp(log(share) / 3); }
   bool add(Vec3 x, Vec3 v, real temperature, real share = 1, int what = 0) {
     if (count >= maxDrops || !n[0]) return false;
@@ -240,6 +244,7 @@ class Water {
       if (scattered()) slide(w, dt);
       else { project(w, dt); scatter(w, dt); }
       rest(w, dt);
+      if (whole) solid.hold(*this);
     }
     unheated += waited;
     // Heat is slower than motion: through a cell of ice it goes for minutes, so a quarter of a second at once is exact enough.
@@ -601,6 +606,7 @@ class Water {
   }
 
  private:
+  friend class Whole;
   int fine[3] = {0, 0, 0};
   Skin<24000> skin;
   bool drawn = false;
@@ -986,7 +992,7 @@ class Water {
     const int many = count;
     for (int i = 0; i < many && count < maxDrops * 3 / 4; i++) {
       const int e = cellOf(drop[i].x);
-      if (drop[i].share < finest * 8 || full(e) > real(0.3) || (sheetOf[e] > 0 && drop[i].share < real(0.3))) continue;
+      if (drop[i].piece || drop[i].share < finest * 8 || full(e) > real(0.3) || (sheetOf[e] > 0 && drop[i].share < real(0.3))) continue;
       Drop d = drop[i];
       d.share /= 8;
       const real apart = radiusOf(drop[i].share) * real(0.55);
@@ -1011,7 +1017,7 @@ class Water {
       int open[8] = {none, none, none, none, none, none, none, none};
       for (int i = first; i < end; i++) {
         const Drop d = drop[i];
-        if (!deep || d.share >= largest) { drop[kept++] = d; continue; }
+        if (!deep || d.piece || d.share >= largest) { drop[kept++] = d; continue; }
         int eighth = 0;
         for (int a = 0; a < 3; a++) { const real q = d.x[a] * per; eighth |= int(q - int(q) >= real(0.5)) << a; }
         const int o_ = open[eighth];
@@ -1039,7 +1045,7 @@ class Water {
     if (foreign[e] <= real(0.001) || foreign[e] >= real(0.999) || much_[e] <= 0) return {};
     const Vec3 g = w.gravity.at(d.x);
     const real pull = length(g), rest_ = mass_[e] / much_[e], lack = rest_ - heavy(d), thin = d.what ? 1 - foreign[e] : foreign[e];
-    Vec3 sum = gathers(d, e, thin);
+    Vec3 sum = d.piece ? Vec3{} : gathers(d, e, thin);
     if (pull < real(0.01) || abs(lack) < real(1e-4) * rest_) return sum;
     const Vec3 way = g * ((lack > 0 ? real(-1) : real(1)) / pull);
     const int o = cellOf(d.x + way * cell);
@@ -1070,7 +1076,7 @@ class Water {
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       const Vec3 from = d.x;
-      if (set_(d) && d.lies > 0) {  // metal that has set where it lay holds on to what is under it
+      if (!whole && set_(d) && d.lies > 0) {  // metal that has set where it lay holds on to what is under it
         const int e = cellOf(d.x), b = distance[e] < cell ? nearBody[e] : none;
         const bool floor_ = d.x.y < cell * real(0.6);
         if (floor_ || (b != none && w.body[b].alive)) {
@@ -1770,7 +1776,8 @@ class Water {
     }
     liquefy(w);
     scraps_(w);
-    for (int k = ice >= 0 ? 0 : 1; k < liquids; k++) setUp(w, k);
+    if (whole) { solid.knit(*this); if (ice >= 0) setUp(w, 0); }
+    else for (int k = ice >= 0 ? 0 : 1; k < liquids; k++) setUp(w, k);
     if (++meltTurn % 3 == 0) reshape(w);
   }
 
@@ -2501,6 +2508,7 @@ class Water {
   int iceParts = 3;  // cells of ice along one cell of water
 
  private:
+  friend class Whole;
   real iceShare[maxCells] = {}, iceCover[3][maxCells] = {};
   real drawnKey[4] = {0, -1, 0, 0};
   int icy[maxCells], plain[maxCells];  // body of ice in a cell or beside it; the nearest body of another kind

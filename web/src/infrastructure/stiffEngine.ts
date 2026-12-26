@@ -9,6 +9,7 @@ import { nearest } from "./nearest.ts";
 interface Core {
   readonly memory: WebAssembly.Memory;
   initialize(): void;
+  setWhole(on: number): void;
   open(x: number, y: number, z: number, waterCell: number, heatPace: number): number;
   addMass(x: number, y: number, z: number, gm: number): number;
   stuffDraft(): number;
@@ -181,6 +182,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     this.core.setAttraction(scene.attraction ?? 0);
     this.core.setDrain(Number(scene.drain ?? false));
     this.watery = scene.waterCell !== undefined;
+    this.core.setWhole(Number(!!scene.whole));
     if (this.watery) this.core.setIce(this.idOf(ice));
     if (scene.mostWater) this.core.setMostWater(scene.mostWater);
     this.use(null);

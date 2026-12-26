@@ -210,3 +210,37 @@ TEST(flares, "vapour of spirit takes fire from a burner and keeps itself burning
   holds("hottest cell, K", hottest > 1000 && hottest < 2300, hottest);
   test::near("liquid, vapour, dew, what has burnt and gone, kg", v.all(), v.was, 0.01);
 }
+
+TEST(whole, "wax that has set stays the same drops: it keeps its shape, sinks as one body, and melts back") {
+  Vessel v({0.2f, 0.4f, 0.2f}, 0.0125f);
+  auto& w = *v.water;
+  w.whole = true; w.glass = false; w.airTouch = 0;
+  Stuff s = wax(); s.pulls = 0.045f;
+  const int k = w.liquidOf(*v.world, v.world->addStuff(s));
+  w.fill({0, 0, 0}, {0.2f, 0.2f, 0.2f}, 310);
+  w.fill({0.06f, 0.2f, 0.07f}, {0.15f, 0.25f, 0.12f}, 319, k);
+  w.fill({0, 0.25f, 0}, {0.2f, 0.32f, 0.2f}, 310);
+  for (int i = 0; i < w.count; i++) if (w.drop[i].what == k) w.drop[i].hidden = -w.liquid[k].melt;
+  const double was = v.liquid(k);
+  v.run(0.5, 1);
+  int one = 0, set = 0;
+  for (int i = 0; i < w.count; i++) if (w.drop[i].what == k) one = w.drop[i].piece, set++;
+  struct Mark { Vec3 rest, x; };
+  auto marks = [&] { std::vector<Mark> m; for (int i = 0; i < w.count; i++) if (w.drop[i].piece == one) m.push_back({w.drop[i].rest, w.drop[i].x}); return m; };
+  const double high = v.height(k);
+  v.run(4, 1);
+  double worst = 0;
+  const auto m = marks();
+  for (std::size_t a = 0; a < m.size(); a += 7) for (std::size_t b = a + 3; b < m.size(); b += 11) worst = std::max(worst, std::abs(double(length(m[a].x - m[b].x) - length(m[a].rest - m[b].rest))));
+  holds("one piece of drops", one > 0 && int(m.size()) == set, double(m.size()));
+  holds("distances in it have changed by, mm", worst < 0.05, worst * 1000);
+  holds("it has sunk by, m", high - v.height(k) > 0.1, high - v.height(k));
+  test::near("wax, kg", v.liquid(k), was, 1e-4);
+  holds("no lumps or balls were made of it", v.world->bodies == 0, v.world->bodies);
+  for (int i = 0; i < w.count; i++) if (!w.drop[i].what) w.drop[i].temperature = 370;
+  v.run(30, 20);
+  int left = 0;
+  for (int i = 0; i < w.count; i++) left += w.drop[i].piece > 0;
+  holds("in hot water it melts, drops still solid", left < int(m.size()) / 20, left);
+  holds("and rises, m", v.height(k) > 0.2, v.height(k));
+}
