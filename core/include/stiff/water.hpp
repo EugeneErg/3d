@@ -1060,7 +1060,10 @@ class Water {
     }
     const real l = length(lean);
     if (l < real(0.02)) return {};
-    return lean * ((d.what ? 1 : -1) / l * min(l * 2, 1) * clamp(3 - 2 * crowd[e] / perCell, 0, 1) * thin * sqrt(liquid[kind_].pulls * per / density));
+    const Vec3 way = lean * ((d.what ? real(1) : real(-1)) / l);
+    // It goes only where there is room: other liquid has to leave first.
+    const real there = max(crowdAt(d.x + way * (cell / 2)), crowdAt(d.x));
+    return way * (min(l * 2, 1) * clamp(5 - 4 * there, 0, 1) * thin * sqrt(liquid[kind_].pulls * per / density));
   }
   void move(World& w, real dt) {
     const bool windy = w.wind.on || w.stream.on;
@@ -1492,6 +1495,18 @@ class Water {
         ease[a][e] = c[a] == 0 || c[a] == n[a] ? 0 : max(1 - cover[a][e], 0);
         if (ease[a][e] < real(0.05)) ease[a][e] = 0;
       }
+    // A cell that is empty for a moment in the midst of liquid is not air: taken for air, it lets everything around rush in at once.
+    for (int k = 0; k < n[2]; k++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
+      const int e = at(i, j, k), c[3] = {i, j, k};
+      if (kind[e] || owner[e] != none) continue;
+      int shut = 0;
+      for (int a = 0; a < 3; a++) {
+        shut += c[a] == 0 ? true : kind[e - s[a]] == 1 || owner[e - s[a]] != none;
+        shut += c[a] == n[a] - 1 ? a != 1 : kind[e + s[a]] == 1 || owner[e + s[a]] != none;
+      }
+      if (shut == 6) kind[e] = 3;
+    }
+    for (int i = 0; i < total; i++) if (kind[i] == 3) kind[i] = 1;
     // What crowds beside a solid may not be let into it: the cells of the solid there are closed vessels, not empty places.
     if (anyBody) for (int i = 0; i < total; i++) if (kind[i] == 1 && owner[i] == none) for (int a = 0; a < 3; a++) {
       if (i >= s[a] && !kind[i - s[a]] && owner[i - s[a]] != none) kind[i - s[a]] = 2;
