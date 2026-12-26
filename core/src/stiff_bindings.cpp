@@ -2,6 +2,7 @@
 #include "stiff/elastic.hpp"
 #include "stiff/water.hpp"
 #include "stiff/film.hpp"
+#include "stiff/dew.hpp"
 #include "stiff/fire.hpp"
 
 #define EXPORT extern "C" __attribute__((visibility("default")))
@@ -13,6 +14,7 @@ Water water;
 Air air;
 Fire fire;
 Film film;
+Dew dew;
 Elastic elastic;
 Stuff draft;
 real heatPace = 1;
@@ -33,6 +35,7 @@ EXPORT int open(float x, float y, float z, float waterCell, float pace) {
   air.close();
   fire.close();
   film.close();
+  dew.close();
   water.count = 0;
   water.n[0] = 0;
   water.ice = -1;
@@ -42,6 +45,8 @@ EXPORT int open(float x, float y, float z, float waterCell, float pace) {
 EXPORT int addMass(float x, float y, float z, float gm) { return world.gravity.add({x, y, z}, gm); }
 EXPORT void setAttraction(float g) { world.attraction = g; }
 // Heaps around bodies: corners in the frame of the core, places and normals; ten numbers for each heap as for lumps of ice.
+// Warmth of a body for drawing in whole kelvins; the fraction tells how much water is on it.
+static real shown(const Body& b, real t) { return real(int(t)) + (b.dew > 0 && b.skinArea > 0 ? min(sqrt(b.dew / b.skinArea / (t < 272 ? Dew::frosts : Dew::bears)), 1) * real(0.95) : real(0)); }
 static Dune::Corner mantleCorner[World::maxMantles * 6 * Mantle::N * Mantle::N * 6];
 static float mantleBlock[World::maxMantles * 10];
 static int mantlePicture_ = 1000000, mantleKey = -1;
@@ -152,6 +157,7 @@ EXPORT int drawFilm() { if (!film.any) return 0; film.draw(); return film.number
 EXPORT const unsigned char* filmPicture() { return film.picture; }
 EXPORT int filmSize(int k) { return k < 4 ? film.wide[k] : film.high; }
 EXPORT float filmSide() { return film.side; }
+EXPORT float dewWater() { return dew.kg(world); }
 EXPORT float filmWater() { return film.kg(); }
 EXPORT float airCell() { return air.cell; }
 EXPORT void setTorch(int on, float x, float y, float z, float dx, float dy, float dz) { fire.torch.on = on != 0; fire.torch.along = {dx, dy, dz}; fire.torch.at = Vec3{x, y, z} - fire.torch.along * real(0.05); }
@@ -176,6 +182,7 @@ EXPORT float advance(float time, int maxSteps) {
     water.step(world, dt, heatPace);
     air.step(world, water, dt, heatPace, fire.alive(world), [&](real h) { fire.step(world, water, air, h, heatPace); });
     film.step(air, water, dt, heatPace);
+    dew.step(world, water, air, dt, heatPace);
     // What lies between something soft and something heavy is told by both how to move, and must not wait long for the other's
     // word: at full steps a cube sank through the board that carried it.
     const int parts = elastic.solids ? 2 : 1;
@@ -208,7 +215,7 @@ EXPORT int drawCorners() {
         const int own[3] = {net->tri[t].a, net->tri[t].b, net->tri[t].c};
         for (int k : own) if (c < maxCorners) {
           const Vec3 q = net->at(k) + net->frame.column[2] * (net->half * real(side));
-          corner[c++] = {b.x + r * q, r * lean[k] * (real(side) / length(lean[k])), q - net->origin, real(b.stuff), b.temperature};
+          corner[c++] = {b.x + r * q, r * lean[k] * (real(side) / length(lean[k])), q - net->origin, real(b.stuff), shown(b, b.temperature)};
         }
       }
     }
@@ -222,7 +229,7 @@ EXPORT int drawCorners() {
           const int fan[3] = {0, k, k + 1};
           for (int v : fan) {
             Vec3 q = s.shape.vertex[s.shape.loop[a.first + v]];
-            corner[c++] = {b.x + r * q, n, q + s.shift, real(b.stuff) + (world.stuff[b.stuff].burns > 0 ? min(a.coal * real(2.5), 1) * real(0.85) : a.fresh ? real(0.5) : s.carved || abs(s.volume - s.whole) > real(0.01) * s.whole ? real(0.25) : real(0)), world.stuff[b.stuff].burns > 0 ? a.skin : b.temperature};
+            corner[c++] = {b.x + r * q, n, q + s.shift, real(b.stuff) + (world.stuff[b.stuff].burns > 0 ? min(a.coal * real(2.5), 1) * real(0.85) : a.fresh ? real(0.5) : s.carved || abs(s.volume - s.whole) > real(0.01) * s.whole ? real(0.25) : real(0)), world.stuff[b.stuff].burns > 0 ? shown(b, a.skin) : shown(b, b.temperature)};
           }
         }
       }
@@ -256,7 +263,7 @@ EXPORT int drawBalls() {
   rounds = 0;
   for (int i = 0; i < world.bodies; i++) {
     const Body& b = world.body[i];
-    if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff), b.temperature};
+    if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff), shown(b, b.temperature)};
   }
   return rounds;
 }
@@ -283,7 +290,7 @@ EXPORT int drawIce() {
     const int b = world.frozen.lump[l].body;
     if (b < 0 || !world.frozen.corners[l]) continue;
     const Body& body = world.body[b];
-    block[n++] = {real(world.frozen.cornerFirst[l]), real(world.frozen.corners[l]), body.x, body.q, real(body.stuff)};
+    block[n++] = {real(world.frozen.cornerFirst[l]), real(world.frozen.corners[l]), body.x, body.q, real(body.stuff) + min(sqrt(body.dew / (max(body.skinArea, real(1e-6)) * Dew::frosts)), 1) * (world.frozen.chill(l) > 1 ? real(0.18) : real(0))};
   }
   return n;
 }

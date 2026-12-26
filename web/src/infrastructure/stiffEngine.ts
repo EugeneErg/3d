@@ -74,6 +74,7 @@ interface Core {
   filmSize(k: number): number;
   filmSide(): number;
   filmWater(): number;
+  dewWater(): number;
   setTorch(on: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): void;
   fireLight(): number;
 }

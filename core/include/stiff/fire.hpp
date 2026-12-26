@@ -227,6 +227,13 @@ class Fire {
         // over it grows hotter and lets less and less through.
         const real veil = 1 / (1 + a.coal * real(0.6)), bound = s.breaks + 280 * min(a.coal / 3, 1), left = max(gives - o.burnt, 0) * mass;
         real next = a.skin + in * solid / layer;
+        // Wet matter stays at the boil until its water has gone.
+        if (next > 373 && b.dew > 0) {
+          const real gone = min((next - 373) * layer * area / Water::steamHeat, b.dew * min(area / max(b.skinArea, area), 1));
+          next -= gone * Water::steamHeat / (layer * area);
+          b.dew -= gone;
+          if (breathes) { air.enter(e, gone / pace / v * q[Air::Heat] / Air::dense); q[Air::Vapour] += gone / pace / v; }
+        }
         if (next > bound && left > 0) {
           const real gas = min((next - bound) * layer * area * veil / real(1.8e6), left);
           next = bound + (next - bound) * (1 - veil);

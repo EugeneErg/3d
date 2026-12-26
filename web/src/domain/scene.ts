@@ -198,6 +198,22 @@ export const scenes = {
     pools: [{ centre: [0.45, 0.144, 0.36], half: [0.45, 0.144, 0.36], temperature: 293 }],
     tools: [pool("Вода 20°", 293), pool("Ледяная 0°", 273.2), pool("Кипяток 99°", 372), iceBall, hotBall, freeze, frost],
   },
+  dew: {
+    kind: "stiff", title: "Роса", planets: [earth], heatPace: 30, vessel: [0.9, 0.6, 0.5], waterCell: 0.036, mostWater: 40,
+    hint: "Слева сталь −60°, потом сталь 2°, сосна 20° и лёд −25°. Влага садится из воздуха комнаты: росой или инеем. С кипятком пара больше. Тепло идёт в 30 раз быстрее, чем в жизни.",
+    bodies: [0, 1, 2, 3].flatMap((i): StiffBody[] => {
+      const x = 0.15 + i * 0.2, y = 0.2;
+      return [
+        { stuff: granite, shape: { kind: "box", half: [0.06, 0.07, 0.06] }, centre: [x, 0.07, 0.25] },
+        i === 0 ? { stuff: rigidSteel, shape: { kind: "ball", radius: 0.055 }, centre: [x, y - 0.004, 0.25], temperature: 213 }
+          : i === 1 ? { stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.05, 0.05] }, centre: [x, y - 0.009, 0.25], temperature: 275 }
+          : i === 2 ? { stuff: wood, shape: { kind: "box", half: [0.05, 0.05, 0.05] }, centre: [x, y - 0.009, 0.25] }
+          : { stuff: ice, shape: { kind: "box", half: [0.05, 0.05, 0.05] }, centre: [x, y - 0.009, 0.25], temperature: 248 },
+      ];
+    }),
+    pools: [{ centre: [0.45, 0.025, 0.25], half: [0.45, 0.025, 0.25], temperature: 293 }],
+    tools: [pool("Вода 20°", 293), pool("Кипяток 99°", 372), rain, hotBall],
+  },
   // Down is wherever the mass is. Around it: a ring of balls on circular orbits, v = sqrt(GM / r), and matter at rest that falls.
   space: {
     kind: "stiff", title: "Космос", planets: [{ centre: [1, 0.8, 0.8], pull: 0.12 }], heatPace: 1, vessel: [2, 1.6, 1.6], space: true, attraction: 1.35e-3,

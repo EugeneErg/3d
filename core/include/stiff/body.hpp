@@ -68,6 +68,7 @@ struct Body {
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;
   real warmed = 0;     // J taken since the last look
+  real dew = 0, skinArea = 0;  // kg of water on its skin, and the skin, m2
   static constexpr int sleepAfter = 40;
   bool asleep() const { return calm >= sleepAfter; }
   Vec3 at(Vec3 r) const { return v + cross(w, r); }

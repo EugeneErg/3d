@@ -19,7 +19,7 @@ class Film {
   int runs = 0, number = 0;
   bool any = false;
 
-  void close() { all = runs = 0; any = false; }
+  void close() { all = runs = turn = 0; any = false; owed = wait = 0; last = {}; }
   void open(const Air& air) {
     close();
     if (!air.n[0]) return;
@@ -128,7 +128,7 @@ class Film {
       }
       real t;
       const Vec3 at = place(o);
-      if (water.fills(at, t)) { water.lose(at, -o.kg); run[r--] = run[--runs]; }  // it joins the water without a splash
+      if (water.fills(at, t)) { water.join(at, o.kg); run[r--] = run[--runs]; }  // it joins the water without a splash
       else if (o.y <= real(0.5)) { owed += o.kg; last = at; run[r--] = run[--runs]; }
     }
     // What has run down joins the water in portions that a drop can hold.

@@ -61,6 +61,14 @@ const mirrors = `
 // Measured against a white sheet in full sun (about 1600, 1800 and 2000 W/m2 per micron), and brought to the scale of the screen.
 // A lamp lights hundreds of times weaker, the eye opens, and the same iron seems far brighter.
 vec3 glow(float t){return t<750.?vec3(0):min(vec3(1.7),pow(vec3(2.75e6,3.97e6,8.2e6)*exp(-14388./(vec3(.61,.555,.465)*t))*(lamp>.5?200.:1.),vec3(.4545)));}
+// Water that lies on a body: k is its warmth in whole kelvins, and the fraction is how much water there is. Fine droplets whiten
+// the skin, grown ones are seen one by one and darken what is under them; below freezing it is hoarfrost.
+vec3 dewy(vec3 c,vec3 n,vec3 ray,vec3 rest,vec3 p,float k){float q=fract(k)/.95;if(q<.02)return c;vec3 day=daylight(p,n,lit(p+n*.004));
+if(k<272.){float f=noise(rest*700.)*.5+noise(rest*190.)*.5,cover=smoothstep(0.,.2,q*(.55+.9*f));vec3 m=normalize(n+(vec3(noise(rest*900.),noise(rest*900.+31.),noise(rest*900.+57.))-.5)*.5);return mix(c,vec3(.90,.94,.98)*daylight(p,m,lit(p+n*.004))*(.85+.25*f),cover*.88);}
+float kg=q*q*.1,white=1.-exp(-kg/.0012),grown=smoothstep(.012,.05,kg);c=mix(c,vec3(.85,.90,.94)*day,white*.34*(1.-grown*.9));
+vec3 g=rest/.0032,at=floor(g);float px=length(fwidth(rest))/.0032,fade=clamp(1.5-px*2.2,0.,1.);if(fade<=0.)return mix(c,c*.82,grown);
+vec3 o=vec3(hash(at),hash(at+7.3),hash(at+13.7)),d=fract(g)-.5-(o-.5)*.4;float r=.22+.24*q*o.x,l=length(d);float bead=(1.-smoothstep(r-px,r+px,l))*grown*fade;
+vec3 m=normalize(n+(d-n*dot(d,n))/r*.8);vec3 h=normalize(toward(p)-ray);return mix(mix(c,c*.86,grown),c*.72+sky(reflect(ray,m))*.16+vec3(1.,.97,.92)*pow(max(dot(m,h),0.),90.)*1.2*lit(p+n*.004),bead);}
 uniform sampler2D solids;uniform int solidCount,bounces;uniform vec3 colors[16];uniform int looks[16];uniform vec3 vessel;
 vec4 cell_(int row,int k){return texelFetch(solids,ivec2(k,row),0);}
 vec3 unturn(vec4 q,vec3 v){vec3 u=-q.yzw;return v+2.*cross(u,cross(u,v)+q.x*v);}
@@ -85,7 +93,7 @@ void main(){vec4 seat=vec4(place,look),q=turn;if(which>-.5){seat=texelFetch(pose
 if(which<-1.5){gl_Position=vec4(2,2,2,1);return;}P=seat.xyz+spin(q,at);K=heat;N=spin(q,normal);R=rest;L=seat.w;gl_Position=(looks[int(L+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
 export const solidFragment = `${camera}${light}${matter}${mirrors}
 in vec3 P,N,R;flat in float L,K;out vec4 color;uniform int traced;
-void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}float coal=looks[s]==4?clamp((fract(L+.1)-.1)/.85,0.,1.):0.;color=vec4(surface(looks[s],mix(colors[s],vec3(.035,.032,.030),coal),R,n,normalize(P-eye),P,fract(L+.1)>.4)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+void main(){if(hidden(P))discard;int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}float coal=looks[s]==4?clamp((fract(L+.1)-.1)/.85,0.,1.):0.;color=vec4(dewy(surface(looks[s],mix(colors[s],vec3(.035,.032,.030),coal),R,n,normalize(P-eye),P,fract(L+.1)>.4),n,normalize(P-eye),R,P,K)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;
@@ -122,6 +130,7 @@ if(back_.y<-.02){vec2 v=screen(out_+back_*(out_.y/-back_.y));if(all(greaterThan(
 if(dot(go,go)<.5)through=mirror*.92;else{float solid=distanceOf(texture(depthMap,u).x);vec2 e=screen(out_+go*max(solid-b.w,0.)/max(dot(go,forward),.2));bool off=any(lessThan(e,vec2(.002)))||any(greaterThan(e,vec2(.998)));vec3 seen=off?around(go):texture(picture,e).rgb;through=mix(seen,mirror,f);}}
 vec3 kept=exp(-absorb[s]*way);through=through*kept+glow*liquid*(1.-kept)*1.6;
 vec3 c=R+in_*way*.5;float bubbles=smoothstep(.35,.95,noise(c*vec3(34.,11.,34.))*.6+noise(c*90.)*.4),milk=.6*(1.-exp(-haze[s]*way*(.35+1.5*bubbles)));if(fresh)milk=max(milk,.32+.3*noise(R*60.));
+float rime=clamp((fract(L+.1)-.1)/.18,0.,1.);if(!fresh&&!soft&&rime>.02)milk=max(milk,smoothstep(0.,.3,rime*(.5+noise(R*160.)*.6+noise(R*600.)*.4))*1.1);
 float day=lit(P+n*.004);vec3 white=vec3(.95,.97,1.)*daylight(P,normalize(n+vec3(0,.8,0)),day);vec3 inside=mix(through,white,milk*.8);
 vec3 h=normalize(toward(P)-ray);color=vec4(mix(inside,sky(reflect(ray,n)),fresnel(clamp(dot(-ray,n),0.,1.),1.,k))+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),fresh?60.:260.)*(fresh?.35:1.3)*day*min(power_(P),2.),1);}`;
 
@@ -153,7 +162,7 @@ in vec3 P;flat in vec4 B,T;flat in float L,K;out vec4 color;
 vec3 unspin(vec3 v){vec3 q=-T.yzw;return v+2.*cross(q,cross(q,v)+T.x*v);}
 void main(){vec3 o=parallel>.5?P-forward*2.:eye,d=parallel>.5?forward:normalize(P-eye),m=o-B.xyz;float b=dot(m,d),h=b*b-dot(m,m)+B.w*B.w;if(h<0.)discard;
 if(hidden(o+d*(-b-sqrt(h))))discard;vec3 p=o+d*(-b-sqrt(h)),n=(p-B.xyz)/B.w;if(plain>.5){color=vec4(1);return;}
-int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
+int s=int(L+.1);if(looks[s]==7){color=vec4(mirror(n,d,p,vec3(0),true),1);return;}vec3 r=unspin(n);color=vec4(dewy(surface(looks[s],colors[s]*(1.-.25*smoothstep(.02,.0,abs(r.y))),r*B.w,n,d,p,false),n,d,r*B.w,p,K)*(1.-.75*smoothstep(900.,1300.,K))+glow(K),1);}`;
 
 /** Sand: every computed grain is shown as a handful of finer ones, which move and turn with it. */
 export const sandVertex = `${camera}

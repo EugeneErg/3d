@@ -55,12 +55,16 @@ async function start(): Promise<void> {
   };
 
   open("blow");
-  let last = performance.now();
+  let last = performance.now(), drawn = 0;
   const frame = (now: number) => {
+    const start = performance.now();
     current.tick((now - last) / 1000);
-    controls.report(1000 / Math.max(1, now - last), current.pace, current.count(), current.note());
+    const counted = performance.now() - start;
+    controls.report(now - last, counted, drawn, current.pace, current.count(), current.note());
     last = now;
+    const from = performance.now();
     current.draw(camera);
+    drawn = performance.now() - from;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

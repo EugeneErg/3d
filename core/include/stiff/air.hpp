@@ -149,6 +149,8 @@ class Air {
   }
   real wetness() const { real m = 0; for (int e = 0; e < cells(); e++) if (!solid[e]) m += q[e][Vapour] + q[e][Mist]; return m * cell * cell * cell; }
   real whirl() const { real m = 0; for (int e = 0; e < cells(); e++) if (!solid[e]) { int i = e % n[0], j = e / n[0] % n[1], k = e / n[0] / n[1]; m = max(m, abs(outflow(i, j, k) - wanted[e])); } return m; }  // worst imbalance, for tests
+  // Below this a skin in the air of the room gathers dew (Magnus).
+  real dewPoint() const { const real a = log(damp * real(461.5) * around / real(611.2)); return real(273.15) + real(243.1) * a / (real(17.62) - a); }
   bool blocked(int e) const { return solid[e] != 0; }
   void push(int a, int i, int j, int k, real v) { const int f = face(i, j, k); u[a][f] = v; u[a][f + (a == 0 ? 1 : a == 1 ? n[0] + 1 : (n[0] + 1) * (n[1] + 1))] = v; }
   // What a small surface sees around it, as the fourth power of a temperature: five rays through the cells to the nearest skin.

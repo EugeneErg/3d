@@ -43,8 +43,9 @@ class Water {
     for (decltype(sizeof(0)) i = 0; i < sizeof(Water); i++) byte[i] = 0;
     new (static_cast<void*>(this), Anew{}) Water;
     count = boiled = frozen = drained = 0;
-    vapoured = 0; puffs = 0;
+    vapoured = 0; spill = 0; puffs = 0;
     for (real& d : dry_) d = 0;
+    for (real& d : join_) d = 0;
     owing = 0;
     jet = Jet{};
     airTemperature = 293; airTouch = 10;
@@ -109,11 +110,17 @@ class Water {
   }
   // Vapour taken from the surface: it leaves as mass and takes its heat along.
   void lose(Vec3 x, real kg) { dry_[cellOf(x)] += kg; }
+  // Water comes back as it is, with no heat of condensation: that was given where it settled.
+  void join(Vec3 x, real kg) { join_[cellOf(x)] += kg; }
   void dry() {
     const real one = volumeOfDrop() * density;
     for (int i = 0; i < count; i++) {
       Drop& d = drop[i];
       const int e = cellOf(d.x);
+      if (join_[e] > 0 && amount[e] > 0) {
+        const real adds = join_[e] * d.share / amount[e], takes = min(adds, max(real(1.25) - d.share, 0) * one);
+        d.share += takes / one; spill += adds - takes;
+      }
       if (dry_[e] == 0 || amount[e] <= 0) continue;
       // what settles makes drops larger, up to a quarter; the rest waits to become a drop of its own
       const real asked = dry_[e] * d.share / amount[e], most_ = min(d.share - real(1.25), 0) * one;
@@ -122,7 +129,7 @@ class Water {
       d.temperature -= gone * steamHeat / (d.share * one * heatCapacity);
       d.share -= gone / one; vapoured += gone / one;
     }
-    for (int e = 0; e < maxCells; e++) dry_[e] = 0;
+    for (int e = 0; e < maxCells; e++) dry_[e] = join_[e] = 0;
   }
   real spill = 0;     // kg
   real vapoured = 0;  // in whole drops: gone without boiling
@@ -1714,7 +1721,7 @@ class Water {
   real distance[maxCells], cover[3][maxCells], speed[3][maxCells], before[3][maxCells], weight[3][maxCells], ease[3][maxCells];
   real gives[3][maxCells];  // how readily the part taken by a body yields to pressure, against water
   real gape[3][maxCells], moved_[3][maxCells];  // share of a face that immovable things leave to water, and what they carry through it themselves
-  real dry_[maxCells];
+  real dry_[maxCells], join_[maxCells];
   real crowd[maxCells], excess[maxCells], pressure[maxCells], warmth[maxCells], amount[maxCells], gain[maxCells];
   bool thin_[maxCells];
   real sheetOf[maxCells], topOf[maxCells]; int wait_[maxCells];  // height of water in cells it only covers thinly

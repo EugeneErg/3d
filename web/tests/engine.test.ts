@@ -51,7 +51,8 @@ test("a scene opened after any other runs exactly as if it were the first", asyn
 
 for (const id of ["blow", "bridge", "sand", "temper"] as const)
   test(`scene "${id}" comes to complete rest`, async () => {
-    const engine = await openStiff(scenes[id]), look = () => { const { corners, balls, drops } = engine.shapes(); return [corners.slice(), balls.slice(), drops.slice()]; };
+    // places and turns; warmth and dew may go on changing on a body at rest
+    const engine = await openStiff(scenes[id]), look = () => { const { corners, balls, drops } = engine.shapes(); return [corners.filter((_, i) => i % cornerSize < 9), balls.filter((_, i) => i % ballSize < 8), drops.slice()]; };
     for (let i = 0; i < 900; i++) engine.advance(1 / 60, 1);
     const before = look();
     for (let i = 0; i < 60; i++) engine.advance(1 / 60, 1);

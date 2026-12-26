@@ -1,5 +1,6 @@
 #include "harness.hpp"
 #include "stiff/film.hpp"
+#include "stiff/dew.hpp"
 #include "stiff/fire.hpp"
 #include <memory>
 using namespace stiff;
@@ -144,4 +145,52 @@ TEST(misted, "steam settles on cold glass, runs down it, and dry air takes the r
   r.air->awake = false;  // fresh air of the room
   for (int k = 0; k < 60 * 60; k++) film->step(*r.air, *r.water, 1 / 60.f, 60);
   test::holds("an hour later in the dry air of the room, g", film->kg() * 1000 < most * 0.5, film->kg() * 1000);
+}
+
+TEST(dewy, "room air leaves frost on a frozen ball and dew on a cold one, and none on a warm one") {
+  Room r;
+  Stuff s;
+  s.density = 7800; s.heatCapacity = 460;
+  const int steel = r.world->addStuff(s);
+  const float at[3] = {230, 276, 293};
+  int ball[3];
+  for (int k = 0; k < 3; k++) { ball[k] = r.world->addBall(steel, {0.2f + 0.2f * k, 0.05f, 0.4f}, 0.05f, {}); r.world->body[ball[k]].temperature = at[k]; }
+  auto dew = std::make_unique<Dew>();
+  const double warm = r.world->body[ball[1]].temperature;
+  for (int k = 0; k < 60 * 600; k++) dew->step(*r.world, *r.water, *r.air, 1 / 60.f, 1);  // ten minutes
+  const double skin = 4 * 3.14159 * 0.05 * 0.05;
+  // by hand: h = 1.4 (64)^(1/3) = 5.6 W/(m2 K), over 1210 J/(m3 K) is 4.6 mm/s; times 8.5 g/m3 over 600 s: about 24 g/m2
+  const double frost = r.world->body[ball[0]].dew / skin * 1000, drops = r.world->body[ball[1]].dew / skin * 1000;
+  test::holds("frost, g/m2", frost > 15 && frost < 35, frost);
+  test::holds("dew, g/m2", drops > 1 && drops < frost, drops);
+  test::holds("on the ball as warm as the room, g/m2", r.world->body[ball[2]].dew < 1e-9, r.world->body[ball[2]].dew);
+  test::holds("dew has warmed the ball, K", r.world->body[ball[1]].temperature > warm, r.world->body[ball[1]].temperature - warm);
+}
+
+TEST(soaked, "a body bathed in water keeps a film, taken from the drops and given back whole") {
+  Room r;
+  Stuff s;
+  s.density = 2600; s.heatCapacity = 800;
+  const int stone = r.world->addStuff(s);
+  const int b = r.world->addBox(stone, {0.4f, 0.05f, 0.4f}, {0.05f, 0.05f, 0.05f}, {});
+  r.water->fill({0, 0, 0}, {0.8f, 0.1f, 0.8f}, 293);
+  auto dew = std::make_unique<Dew>();
+  auto kg = [&] { double m = 0; for (int i = 0; i < r.water->count; i++) m += r.water->drop[i].share; return m * r.water->volumeOfDrop() * Water::density; };
+  const double before = kg();
+  for (int k = 0; k < 120; k++) { r.world->step(1 / 60.f); r.water->step(*r.world, 1 / 60.f, 1); dew->step(*r.world, *r.water, *r.air, 1 / 60.f, 1); }
+  const double film = r.world->body[b].dew;
+  test::holds("film on the stone, g", film * 1000 > 0.5 && film * 1000 < 8, film * 1000);
+  test::holds("water in all, change in g", std::abs(kg() + dew->kg(*r.world) - before) * 1000 < 0.5, (kg() + dew->kg(*r.world) - before) * 1000);
+}
+
+TEST(sodden, "wet wood takes fire later than dry wood") {
+  double first[2] = {99, 99};
+  for (int wet = 0; wet < 2; wet++) {
+    Hearth r;
+    if (wet) for (int i = 0; i < r.world->bodies; i++) { Body& b = r.world->body[i]; b.skinArea = Dew::area(*r.world, i); b.dew = b.skinArea * Dew::bears; }
+    r.fire->torch.on = true;
+    for (int k = 0; k < 150 && first[wet] > 90; k++) { r.go(0.1); if (r.fire->burnt > 2e-5) first[wet] = k * 0.1; }
+  }
+  test::holds("dry, s", first[0] < 10, first[0]);
+  test::holds("wet, s", first[1] > first[0], first[1]);
 }

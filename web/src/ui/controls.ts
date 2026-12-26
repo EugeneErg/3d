@@ -21,7 +21,9 @@ export class Controls {
   private readonly tools: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly status: HTMLElement;
-  private frames = 60;
+  private span = 17;
+  private counted = 0;
+  private drawn = 0;
   private quietUntil = 0;
 
   constructor(page: Document) {
@@ -78,10 +80,13 @@ export class Controls {
     this.quietUntil = performance.now() + 4000;
   }
 
-  report(framesPerSecond: number, pace: number, pieces: number, note: string | null): void {
-    this.frames += (framesPerSecond - this.frames) * 0.05;
+  /** All times in ms: the whole frame, the physics in it, and the script that prepares the picture; the rest is the video card. */
+  report(span: number, counted: number, drawn: number, pace: number, pieces: number, note: string | null): void {
+    this.span += (span - this.span) * 0.05;
+    this.counted += (counted - this.counted) * 0.05;
+    this.drawn += (drawn - this.drawn) * 0.05;
     if (performance.now() < this.quietUntil) return;
-    this.status.textContent = `${note ? `${note}\n` : ""}Кадров в секунду ${Math.round(this.frames)} · частиц ${pieces} · время идёт на ${Math.min(100, Math.round(pace * 100))} %`;
+    this.status.textContent = `${note ? `${note}\n` : ""}Кадров в секунду ${Math.round(1000 / Math.max(this.span, 1))} · частиц ${pieces} · время идёт на ${Math.min(100, Math.round(pace * 100))} %\nФизика ${this.counted.toFixed(0)} мс · подготовка картинки ${this.drawn.toFixed(0)} мс${this.span > 20 ? ` · видеокарта и ожидание ${Math.max(0, this.span - this.counted - this.drawn).toFixed(0)} мс` : ""}`;
   }
 
   private gestures(view: HTMLElement): void {
