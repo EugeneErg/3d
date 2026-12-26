@@ -47,6 +47,8 @@ interface Core {
   setMostWater(litres: number): void;
   massOf(phase: number): number;
   fillWater(...rest: number[]): void;
+  setHeater(body: number, watts: number, upTo: number): void;
+  fillLiquid(stuff: number, ...rest: number[]): void;
   advance(time: number, maxSteps: number): number;
   corners(): number;
   drawCorners(): number;
@@ -138,6 +140,7 @@ const numbers = (s: Stuff): number[] => [
   s.density, s.young, s.tensile ?? never, s.friction, s.rolling ?? 0, s.bounce, s.heatCapacity, s.melting ?? 1e9, s.meltingHeat ?? 0,
   s.yield?.cold ?? never, s.yield?.thermal ?? 0, s.yield?.cooling ?? 0, s.yield?.hurry ?? 0, s.conductivity, s.poisson ?? 0, s.toughness ?? never, s.hardness ?? never, s.stretch ?? 0.5,
   s.burns?.heat ?? 0, s.burns?.from ?? 600, s.burns?.coal ?? 0.22, s.soaks ?? 0,
+  s.liquid?.density ?? 0, s.liquid?.heat ?? 1000, s.liquid?.boils ?? 1e9, s.liquid?.steams ?? 1e9, s.liquid?.swells ?? 0, s.liquid?.runs ?? 1e-6, s.liquid?.pulls ?? 0,
 ];
 
 /** Adapter of the core for matter that keeps its shape, and for water. */
@@ -176,7 +179,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     if (scene.mostWater) this.core.setMostWater(scene.mostWater);
     this.use(null);
     for (const p of scene.planets) this.core.addMass(...p.centre, p.pull);
-    for (const p of scene.pools) this.core.fillWater(...p.centre, ...p.half, p.temperature);
+    for (const p of scene.pools) if (p.stuff) this.core.fillLiquid(this.idOf(p.stuff), ...p.centre, ...p.half, p.temperature); else this.core.fillWater(...p.centre, ...p.half, p.temperature);
   }
 
   add(body: StiffBody): boolean {
@@ -184,7 +187,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
     switch (shape.kind) {
       case "box":
         if (body.stuff.thaws) return this.core.addIce(stuff, ...centre, ...shape.half, Math.min(0, temperature - (body.stuff.melting ?? temperature)), Number(body.fixed ?? false)) >= 0;
-        return this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
+        const made = this.core.addBox(stuff, ...centre, ...shape.half, ...velocity, temperature, Number(body.fixed ?? false));
+        if (made >= 0 && body.heater) this.core.setHeater(made, body.heater.watts, body.heater.upTo);
+        return made >= 0;
       case "ball":
         if (body.stuff.thaws) return this.core.addIceBall(stuff, ...centre, shape.radius, ...velocity, Math.min(0, temperature - (body.stuff.melting ?? temperature))) >= 0;
         return this.core.addBall(stuff, ...centre, shape.radius, ...velocity, temperature, Number(body.fixed ?? false)) >= 0;
@@ -214,7 +219,7 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   /** The nozzle hangs above the touched place. */
   private point(): void {
     const jet = this.tool?.jet, [x, , z] = this.target;
-    this.core.setJet(Number(!!jet), x, this.vessel[1] - 0.06, z, 0, -(jet?.speed ?? 1), 0, jet?.radius ?? 0.02, jet?.temperature ?? 290);
+    this.core.setJet(Number(!!jet), x, this.vessel[1] - 0.06, z, 0, -(jet?.speed ?? 1), 0, jet?.radius ?? 0.02, jet?.temperature ?? 290, jet?.stuff ? this.idOf(jet.stuff) : -1);
     this.core.setTorch(Number(!!this.tool?.torch && this.aimed), ...this.target, ...this.along);
     const wind = this.tool?.wind, from = add(this.target, scale(this.along, -0.4));
     this.core.setWind(Number(!!wind && this.aimed), ...from, ...this.along, wind?.speed ?? 0, wind?.radius ?? 0.1);
@@ -232,8 +237,9 @@ export class StiffEngine implements MatterEngine<StiffScene, StiffBody>, Hands<T
   note(): string | null {
     if (!this.watery) return null;
     const [solid, liquid, steam, soaked] = [0, 1, 2, 3].map((p) => this.core.massOf(p).toFixed(1).replace(".", ",")) as [string, string, string, string];
+    const melt = this.core.massOf(-1).toFixed(1).replace(".", ","), other = melt === "0,0" ? "" : ` · других жидкостей ${melt} кг`;
     const air = Math.round((this.tool?.air?.temperature ?? 293) - 273);
-    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${soaked === "0,0" ? "" : ` · в песке ${soaked} л`}${steam === "0,0" || steam === "-0,0" || steam === "−0,0" ? "" : ` · пар ${steam} кг`}`;
+    return `воздух ${air}° · лёд ${solid} кг · вода ${liquid} л${other}${soaked === "0,0" ? "" : ` · в песке ${soaked} л`}${steam === "0,0" || steam === "-0,0" || steam === "−0,0" ? "" : ` · пар ${steam} кг`}`;
   }
 
   pick(from: Vector, ray: Vector): Vector | null {

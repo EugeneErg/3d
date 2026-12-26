@@ -128,7 +128,7 @@ class Film {
       }
       real t;
       const Vec3 at = place(o);
-      if (water.fills(at, t)) { water.join(at, o.kg); run[r--] = run[--runs]; }  // it joins the water without a splash
+      if (water.fills(at, t) && !water.strange(at)) { water.join(at, o.kg); run[r--] = run[--runs]; }  // it joins the water without a splash
       else if (o.y <= real(0.5)) { owed += o.kg; last = at; run[r--] = run[--runs]; }
     }
     // What has run down joins the water in portions that a drop can hold.

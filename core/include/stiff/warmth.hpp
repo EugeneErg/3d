@@ -13,6 +13,10 @@ class Warmth {
   void close() { wait = 0; airless = false; sunny = true; }
 
   void step(World& w, const Water& water, real dt, real pace) {
+    for (int i = 0; i < w.bodies; i++) {
+      Body& b = w.body[i];
+      if (b.alive && b.watts > 0 && b.lump < 0 && b.temperature < b.upTo) b.temperature = min(b.temperature + b.watts * dt * pace / (w.volumeOf(i) * w.stuff[b.stuff].density * w.stuff[b.stuff].heatCapacity), b.upTo);
+    }
     wait += dt;
     if (wait < real(0.2) || pace <= 0) return;
     const real h = wait * pace;

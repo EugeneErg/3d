@@ -11,7 +11,7 @@ export class OrbitCamera {
   /** Puts a box standing at the origin into view. */
   frame([x, y, z]: Vector): void {
     this.target = [x / 2, y * 0.3, z / 2];
-    this.distance = 1.55 * Math.hypot(x, z);
+    this.distance = Math.max(1.55 * Math.hypot(x, z), 2.5 * y);
   }
 
   turn(dx: number, dy: number): void {
@@ -19,7 +19,7 @@ export class OrbitCamera {
     this.pitch = Math.min(1.45, Math.max(0.03, this.pitch + dy));
   }
   zoom(factor: number): void {
-    this.distance = Math.min(8, Math.max(1.2, this.distance * factor));
+    this.distance = Math.min(8, Math.max(0.4, this.distance * factor));
   }
 
   get forward(): Vector {

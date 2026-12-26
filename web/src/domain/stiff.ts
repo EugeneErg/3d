@@ -29,7 +29,7 @@ export const water: Optics & { readonly glow: Vector } = { index: 1.33, absorpti
 export interface Stuff {
   readonly name: string;
   /** How it is drawn. */
-  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber" | "mirror";
+  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber" | "mirror" | "wax";
   readonly color: Vector;
   readonly density: number;
   /** Young's modulus and tensile strength, Pa. Without the latter it does not break. */
@@ -59,6 +59,8 @@ export interface Stuff {
   readonly burns?: { readonly heat: number; readonly from: number; readonly coal: number };
   readonly melting?: number;
   readonly meltingHeat?: number;
+  /** What it is when molten: kg/m3, J/(kg K), boiling K, J/kg, share of volume for each kelvin, kinematic viscosity m2/s, tension at its border N/m. */
+  readonly liquid?: { readonly density: number; readonly heat: number; readonly boils: number; readonly steams: number; readonly swells: number; readonly runs: number; /** N/m */ readonly pulls: number };
   /** It thaws into the liquid of the world, so it is made of small cells that can be lost and gained one by one. */
   readonly thaws?: boolean;
 }
@@ -96,7 +98,23 @@ export const steel: Stuff = {
 export const iron: Stuff = {
   name: "Железо", look: "metal", color: [0.50, 0.53, 0.57], density: 7800, young: 2e11, tensile: 6.5e8,
   yield: { cold: 65e6, thermal: 1033e6, cooling: 0.00698, hurry: 0.0595 },
-  friction: 0.4, bounce: 0.2, heatCapacity: 460, conductivity: 75, melting: 1800, meltingHeat: 2.5e5,
+  friction: 0.4, bounce: 0.2, heatCapacity: 460, conductivity: 75, melting: 1811, meltingHeat: 2.47e5, liquid: { density: 7000, heat: 820, boils: 3134, steams: 6.1e6, swells: 1.3e-4, runs: 8e-7, pulls: 1.8 },
+};
+export const lead: Stuff = {
+  name: "Свинец", look: "metal", color: [0.36, 0.38, 0.42], density: 11340, young: 1.6e10, tensile: 1.5e7,
+  friction: 0.5, rolling: 0.02, bounce: 0.05, heatCapacity: 128, conductivity: 35, melting: 600.6, meltingHeat: 2.3e4,
+  liquid: { density: 10660, heat: 147, boils: 2022, steams: 8.6e5, swells: 1.2e-4, runs: 2.5e-7, pulls: 0.45 },
+};
+/** Wax of a lava lamp: made as heavy as water, it swells with heat three times as much as water does. */
+export const wax: Stuff = {
+  name: "Воск", look: "wax", color: [0.86, 0.16, 0.10], density: 1060, young: 2e8, tensile: 2e6,
+  friction: 0.4, bounce: 0.1, heatCapacity: 2200, conductivity: 0.25, melting: 320, meltingHeat: 1.9e5,
+  liquid: { density: 994, heat: 2500, boils: 640, steams: 3e5, swells: 1.1e-3, runs: 1e-5, pulls: 0.02 },
+};
+export const oil: Stuff = {
+  name: "Масло", look: "wax", color: [0.88, 0.66, 0.12], density: 940, young: 1e8, tensile: 1e6,
+  friction: 0.2, bounce: 0.1, heatCapacity: 2000, conductivity: 0.17, melting: 256, meltingHeat: 1.5e5,
+  liquid: { density: 930, heat: 2000, boils: 600, steams: 3e5, swells: 7e-4, runs: 6e-5, pulls: 0.025 },
 };
 export const wood: Stuff = {
   name: "Сосна", look: "wood", color: [0.76, 0.56, 0.35], density: 520, young: 1e10, hardness: 3e7,
@@ -128,6 +146,8 @@ export type StiffShape =
   | { readonly kind: "heap" }
 
 export interface StiffBody {
+  /** An electric heater inside, W, that switches off at a temperature, K. Boxes only. */
+  readonly heater?: { readonly watts: number; readonly upTo: number };
   readonly stuff: Stuff;
   readonly shape: StiffShape;
   readonly centre: Vector;
@@ -143,7 +163,7 @@ export interface Tool {
   readonly torch?: true;
   readonly title: string;
   /** Water falling on the touched place. */
-  readonly jet?: { readonly temperature: number; readonly radius: number; readonly speed: number };
+  readonly jet?: { readonly stuff?: Stuff; readonly temperature: number; readonly radius: number; readonly speed: number };
   /** Takes all heat from all water at once, leaving ice this cold, Celsius. A wish, not a process. */
   readonly freeze?: number;
   /** Air blown over everything; `touch` is heat transfer, W/(m2 K). */
@@ -157,6 +177,8 @@ export interface Tool {
 }
 
 export interface Pool {
+  /** What liquid; water if absent. */
+  readonly stuff?: Stuff;
   readonly centre: Vector;
   readonly half: Vector;
   readonly temperature: number;

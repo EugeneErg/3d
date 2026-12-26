@@ -23,6 +23,12 @@ struct Stuff {
   real ash = 0.22f;        // share left as coal when all gas is gone
   real soaks = 0;          // kg of water its pores can take for each kg; in the air of a room it holds a twelfth of that
 
+  real liquid = 0;         // kg/m3 when molten; 0: it does not melt into a liquid of its own
+  real liquidHeat = 1000, boils = 1e9f, steams = 1e9f;  // J/(kg K); K; J/kg
+  real swells = 0;         // of the liquid: share of volume for each kelvin
+  real runs = 1e-6f;       // of the liquid: kinematic viscosity, m2/s
+  real pulls = 0;          // of the liquid: tension at its border, N/m
+
   // Stress at which it flows at this temperature when strained so many times per second.
   real flow(real temperature, real rate) const {
     if (yield > real(1e29)) return yield;
@@ -69,6 +75,7 @@ struct Body {
   real borne = 0;      // the hardest blow it has survived, N s
   real temperature = 293;
   real warmed = 0;     // J taken since the last look
+  real watts = 0, upTo = 0;  // an electric heater inside, with a thermostat, K
   real soaked = 0;     // share of its weight that water has added since it was last weighed
   real dew = 0, skinArea = 0;  // kg of water on its skin, and the skin, m2
   static constexpr int sleepAfter = 40;

@@ -48,6 +48,7 @@ if(look==3){float near=1.-smoothstep(1.,4.5,length(p-eye));vec3 g=floor(rest*700
 vec3 c=base*(.80+.30*tone);c=mix(c,vec3(.93,.88,.78),step(.86,pick)*.55*near);c=mix(c,vec3(.42,.30,.20),step(pick,.10)*.55*near);return shine(c*(1.-.45*damp),n,ray,p,.03+.35*damp*damp,14.+60.*damp);}
 if(look==1){float vein=noise(rest*300.);return shine(vec3(.80,.88,.93)*(.86+.2*vein),n,ray,p,.18,60.)+sky(reflect(ray,n))*.10;}
 if(look==6){float speck=noise(rest*900.)*.5+noise(rest*260.)*.5;float rim=pow(1.-max(dot(-ray,n),0.),3.);return shine(base*(.86+.22*speck),n,ray,p,.05,14.)+sky(reflect(ray,n))*rim*.10*open_(p,n);}
+if(look==8)return shine(base,n,ray,p,.5,60.)+sky(reflect(ray,n))*(.04+.5*pow(1.-max(dot(-ray,n),0.),5.));
 if(look==5){float turn=sin(rest.x*420.+rest.y*3.)*.5+.5;return shine(base*(.55+.5*turn),n,ray,p,.03,10.);}
 if(look==4){float ring=noise(vec3(rest.x*3.,rest.y*60.,rest.z*60.)),fine=noise(vec3(rest.x*14.,rest.y*240.,rest.z*240.));return shine(base*(.72+.35*ring+.12*fine),n,ray,p,.06,20.);}
 vec4 cell=crystal(rest/crystalSize);float pick=cell.x,sum=0.;vec3 grain=base;for(int i=0;i<4;i++){sum+=shares[i];if(pick<=sum){grain=minerals[i];break;}}

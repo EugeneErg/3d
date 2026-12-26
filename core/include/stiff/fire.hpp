@@ -166,7 +166,7 @@ class Fire {
       const real area = real(6) * b.radius * b.radius / max(real(l.knobs / step), 1);
       for (int k = 0; k < l.knobs && w.strucks < World::maxStrucks; k += step) {
         const Frozen::Knob& o = w.frozen.knob[l.knob + k];
-        const real got = falls(air, b.x + r * o.at, r * o.normal, 273, open);
+        const real got = falls(air, b.x + r * o.at, r * o.normal, s.melting + w.frozen.chill(b.lump), open);
         if (got > 50) w.struck[w.strucks++] = {o.at, got * area * solid, i};
       }
       return false;
@@ -292,6 +292,7 @@ class Fire {
     const real one = water.volumeOfDrop() * Water::density;
     for (int i = 0; i < water.count; i++) {
       Water::Drop& d = water.drop[i];
+      if (d.what) continue;
       int b = -1;
       const int p = water.beside(d.x, b);
       if (b < 0 || !w.body[b].alive || w.stuff[w.body[b].stuff].burns <= 0) continue;

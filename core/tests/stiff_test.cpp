@@ -502,7 +502,7 @@ TEST(pond, "a pond freezes from above as Stefan calculated, and new water freeze
   s.conductivity = 2.2f;
   b.water->ice = b.world->addStuff(s);
   b.water->fill({0, 0, 0}, {0.6f, 0.21f, 0.6f}, 273.2f);
-  b.water->airTemperature = 243; b.water->airTouch = 60;
+  b.water->airTemperature = 243; b.water->airTouch = 60; b.water->glass = false;
   auto solid = [&] { double m = 0; for (int i = 0; i < b.world->bodies; i++) if (b.world->body[i].alive) m += 917 * b.world->volumeOf(i); return m; };
   auto wet = [&] { return b.water->volume() * 1000.0; };
   const double was = wet();

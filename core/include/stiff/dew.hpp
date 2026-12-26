@@ -54,6 +54,7 @@ class Dew {
     const real spot = water.cell * water.cell / 4, one = water.volumeOfDrop() * Water::density;
     for (int k = 0; k < water.count; k++) {
       Water::Drop& d = water.drop[k];
+      if (d.what) continue;
       int b;
       water.beside(d.x, b);
       if (b < 0 || b >= w.bodies) continue;
@@ -71,7 +72,7 @@ class Dew {
     b.skinArea = area(w, i);
     const real mass = 1 / max(b.inverseMass, real(1e-6)), c = w.stuff[b.stuff].heatCapacity;
     const real dry = max(b.skinArea - covered[i], 0);
-    const real skin = b.lump >= 0 ? 273 - w.frozen.chill(b.lump) : b.temperature;
+    const real skin = b.lump >= 0 ? w.stuff[b.stuff].melting + w.frozen.chill(b.lump) : b.temperature;
     // hot matter boils its film off
     if (skin > 373 && b.dew > 0) {
       const real gone = b.fixed ? b.dew : min(b.dew, (skin - 373) * mass * c / Air::latent);

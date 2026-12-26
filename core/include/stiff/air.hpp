@@ -233,7 +233,7 @@ class Air {
       if (!o.alive || (o.ball && o.radius < cell * real(0.6))) continue;
       if (o.ball) { box(o.x, o.radius, [&](int e, Vec3 x) { const Vec3 d = x - o.x; if (dot(d, d) < o.radius * o.radius) solid[e] = 1, skin[e] = o.temperature, owner[e] = short(b); }); continue; }
       const Mat3 r = o.q.matrix();
-      if (o.lump >= 0) { const Lump& l = w.frozen.lump[o.lump]; box(o.x, o.radius, [&](int e, Vec3 x) { if (w.frozen.full(l, back(r, x - o.x)) > real(0.5)) solid[e] = 1, skin[e] = 273, owner[e] = short(b); }); continue; }
+      if (o.lump >= 0) { const Lump& l = w.frozen.lump[o.lump]; box(o.x, o.radius, [&](int e, Vec3 x) { if (w.frozen.full(l, back(r, x - o.x)) > real(0.5)) solid[e] = 1, skin[e] = o.stuff == water.ice ? real(273) : o.temperature, owner[e] = short(b); }); continue; }
       for (int p = o.piece; p >= 0; p = w.piece[p].next) {
         const Piece& s = w.piece[p];
         box(o.x + r * s.centre, s.radius, [&](int e, Vec3 x) {
@@ -264,7 +264,7 @@ class Air {
       const Vec3 x = middle(i, j, k);
       if (w.dune.here() && x.y < w.dune.at(x.x, x.z)) { solid[e] = 1; skin[e] = around; owner[e] = -1; continue; }
       real t;
-      if (water.fills(x, t)) solid[e] = 2, skin[e] = t;
+      if (water.fills(x, t)) solid[e] = water.strange(x) ? 3 : 2, skin[e] = t;
     }
     for (int e = 0; e < all; e++) if (solid[e]) { q[e][Heat] = around; q[e][Vapour] = damp; q[e][Mist] = q[e][Soot] = q[e][Fuel] = q[e][Spent] = q[e][Tar] = swell[e] = flame[e] = 0; }
   }

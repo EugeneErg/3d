@@ -118,6 +118,40 @@ class World {
     weigh(i);
     return i;
   }
+  // The same body made of small cells, at its melting point and ready to lose them one by one. -1 if there is no room for it.
+  int cast(int i, real h) {
+    const Body was = body[i];
+    Vec3 half;
+    if (was.ball) half = Vec3{1, 1, 1} * was.radius;
+    else for (int p = was.piece; p >= 0; p = piece[p].next) for (int v = 0; v < piece[p].shape.vertices; v++) for (int a = 0; a < 3; a++) half[a] = max(half[a], abs(piece[p].shape.vertex[v][a]));
+    const real volume = volumeOf(i) * was.left;
+    const int b = addIce(was.stuff, was.x, half, h, 0, was.fixed, was.ball);
+    if (b < 0) return -1;
+    const int l = body[b].lump;
+    const Lump& o = frozen.lump[l];
+    if (!was.ball) for (int k = 0; k < o.n[2]; k++) for (int j = 0; j < o.n[1]; j++) for (int x = 0; x < o.n[0]; x++) {
+      const Vec3 c = o.middle(x, j, k);
+      int in = 0;
+      for (int m = 0; m < 27; m++) {
+        const Vec3 y = c + Vec3{real(m % 3 - 1), real(m / 3 % 3 - 1), real(m / 9 - 1)} * (h / 3);
+        for (int p = was.piece; p >= 0; p = piece[p].next) {
+          const Polyhedron& s = piece[p].shape;
+          bool inside = true;
+          for (int f = 0; f < s.faces && inside; f++) inside = dot(s.face[f].normal, y) < s.face[f].distance;
+          if (inside) { in++; break; }
+        }
+      }
+      frozen.fill[o.at(x, j, k)] = real(in) / 27;
+    }
+    const real got = frozen.volume(l);
+    if (got <= 0) { remove(b); return -1; }
+    for (int e = o.first; e < o.first + o.total; e++) frozen.fill[e] = min(frozen.fill[e] * volume / got, real(1.02));
+    frozen.lump[l].changed = true;
+    body[b].q = was.q; body[b].v = was.v; body[b].w = was.w; body[b].temperature = stuff[was.stuff].melting;
+    weigh(b);
+    remove(i);
+    return b;
+  }
   // Cuts a piece into small blocks that hold together as before: fire spreads from one to the next.
   bool dice(int p) {
     static Vec3 seed[64];

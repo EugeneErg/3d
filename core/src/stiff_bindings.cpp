@@ -101,10 +101,12 @@ EXPORT int addIceBall(int s, float x, float y, float z, float r, float vx, float
   if (i >= 0) world.body[i].v = {vx, vy, vz};
   return i;
 }
+EXPORT void setHeater(int body, float watts, float upTo) { world.body[body].watts = watts; world.body[body].upTo = upTo; }
 EXPORT void bathe(float t) { water.bathe(t); }
 EXPORT void freezeAll(float degrees) { water.freezeAll(world, degrees); }
-EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float vz, float r, float t) {
+EXPORT void setJet(int on, float x, float y, float z, float vx, float vy, float vz, float r, float t, int stuff) {
   water.jet.on = on != 0;
+  water.jet.what = stuff < 0 ? 0 : max(water.liquidOf(world, stuff), 0);
   water.jet.at = {x, y, z};
   water.jet.velocity = {vx, vy, vz};
   water.jet.radius = r;
@@ -136,11 +138,12 @@ EXPORT void setMostWater(float litres) {
 // Kilograms: 0 of what can melt and is solid, 1 of water, 2 of steam.
 EXPORT float massOf(int phase) {
   if (phase == 3) return world.dune.here() ? world.dune.water() * Water::density : real(0);
-  if (phase) return (phase == 1 ? water.wholes() : water.boiled + water.vapoured) * water.volumeOfDrop() * Water::density;
+  if (phase > 0) return (phase == 1 ? water.wholes() : water.boiled + water.vapoured) * water.volumeOfDrop() * Water::density;
   real m = 0;
+  if (phase == -1) { for (int k = 1; k < water.liquids; k++) m += water.wholes(k) * water.volumeOfDrop() * water.liquid[k].density; return m; }  // all other liquids
   for (int i = 0; i < world.bodies; i++) {
     const Stuff& s = world.stuff[world.body[i].stuff];
-    if (world.body[i].alive && (world.body[i].lump >= 0 || (world.body[i].ball && world.body[i].stuff == water.ice))) m += world.volumeOf(i) * s.density;
+    if (world.body[i].alive && ((world.body[i].lump >= 0 && world.body[i].stuff == water.ice) || (world.body[i].ball && world.body[i].stuff == water.ice))) m += world.volumeOf(i) * s.density;
   }
   return m;
 }
@@ -175,6 +178,7 @@ EXPORT int addBall(int s, float x, float y, float z, float r, float vx, float vy
   return i;
 }
 EXPORT int addGrains(int s, float x, float y, float z, float hx, float hy, float hz, float r, float apart, float vx, float vy, float vz) { return world.addGrains(s, {x, y, z}, {hx, hy, hz}, r, apart, {vx, vy, vz}); }
+EXPORT void fillLiquid(int stuff, float x, float y, float z, float hx, float hy, float hz, float t) { const int k = water.liquidOf(world, stuff); if (k >= 0) water.fill({x - hx, y - hy, z - hz}, {x + hx, y + hy, z + hz}, t, k); }
 EXPORT void fillWater(float x, float y, float z, float hx, float hy, float hz, float t) { water.fill({x - hx, y - hy, z - hz}, {x + hx, y + hy, z + hz}, t); }
 
 EXPORT float advance(float time, int maxSteps) {
@@ -239,6 +243,17 @@ EXPORT int drawCorners() {
       }
     }
   }
+  // Liquids that are not clear, and lumps of cells that are not ice.
+  water.draw(world);
+  for (int k = 0; k + 2 < water.hots && c + 3 <= maxCorners; k++) { const Water::Hot& q = water.hot[k]; corner[c++] = {q.at, q.normal, q.at, q.stuff, real(int(q.warmth))}; }
+  for (int l = 0; l < Frozen::maxLumps; l++) {
+    const int i = world.frozen.lump[l].body;
+    if (i < 0 || !world.frozen.corners[l] || world.body[i].stuff == water.ice || !water.n[0]) continue;
+    const Body& b = world.body[i];
+    const Mat3 r = b.q.matrix();
+    for (int k = 0; k < world.frozen.corners[l] && c < maxCorners; k++) { const Frozen::Corner& q = world.frozen.corner[world.frozen.cornerFirst[l] + k]; corner[c++] = {b.x + r * q.at, r * q.normal, q.at, real(b.stuff), shown(b, b.temperature)}; }
+    c -= c % 3;
+  }
   elastic.surface([&](int stuff, Vec3 at, Vec3 normal, Vec3 rest) { if (c < maxCorners) corner[c++] = {at, normal, rest, real(stuff), 293}; });
   return c;
 }
@@ -269,6 +284,7 @@ EXPORT int drawBalls() {
     const Body& b = world.body[i];
     if (b.alive && b.ball) round_[rounds++] = {b.x, b.radius, b.q, real(b.stuff), shown(b, b.temperature)};
   }
+  for (int k = 0; k < water.beads && rounds < World::maxBodies; k++) { const Water::Bead& q = water.bead[k]; round_[rounds++] = {q.at, q.radius, Quat{}, q.stuff, real(int(q.warmth))}; }
   return rounds;
 }
 EXPORT const Water::Drop* drops() { return water.drop; }
@@ -292,9 +308,9 @@ EXPORT int drawIce() {
   int n = 0;
   for (int l = 0; l < Frozen::maxLumps; l++) {
     const int b = world.frozen.lump[l].body;
-    if (b < 0 || !world.frozen.corners[l]) continue;
+    if (b < 0 || !world.frozen.corners[l] || (water.n[0] && world.body[b].stuff != water.ice)) continue;
     const Body& body = world.body[b];
-    block[n++] = {real(world.frozen.cornerFirst[l]), real(world.frozen.corners[l]), body.x, body.q, real(body.stuff) + min(sqrt(body.dew / (max(body.skinArea, real(1e-6)) * Dew::frosts)), 1) * (world.frozen.chill(l) > 1 ? real(0.18) : real(0))};
+    block[n++] = {real(world.frozen.cornerFirst[l]), real(world.frozen.corners[l]), body.x, body.q, real(body.stuff) + min(sqrt(body.dew / (max(body.skinArea, real(1e-6)) * Dew::frosts)), 1) * (world.frozen.chill(l) < -1 ? real(0.18) : real(0))};
   }
   return n;
 }

@@ -1,5 +1,5 @@
 import type { Pool, StiffBody, Tool } from "./stiff.ts";
-import { glass, granite, ice, iron, mirror, rubber, sand, steel as rigidSteel, wood } from "./stiff.ts";
+import { glass, granite, ice, iron, lead, mirror, oil, rubber, sand, steel as rigidSteel, wax, wood } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
 
 /** Gravity has no direction of its own: it comes from planets. */
@@ -106,6 +106,34 @@ export const scenes = {
     ],
     pools: [],
     tools: [rain, breeze, hotBall],
+  },
+  foundry: {
+    kind: "stiff", title: "Плавка", planets: [earth], heatPace: 10, vessel: [0.9, 0.5, 0.45], waterCell: 0.025, mostWater: 30, ball: { radius: 0.04, speed: 3 },
+    hint: "Плита греет до 700°: свинец на ней плавится при 327°, железо нет. Лейте жидкое железо 1700° на лёд, в воду, на доску. Тепло идёт в 10 раз быстрее, чем в жизни.",
+    bodies: [
+      { stuff: rigidSteel, shape: { kind: "box", half: [0.13, 0.025, 0.12] }, centre: [0.16, 0.0255, 0.22], fixed: true, temperature: 873, heater: { watts: 6000, upTo: 973 } },
+      ...([[0.045, 0.22, 0.01, 0.14], [0.275, 0.22, 0.01, 0.14], [0.16, 0.09, 0.105, 0.01], [0.16, 0.35, 0.105, 0.01]] as const).map(([x, z, a, b]): StiffBody => ({ stuff: rigidSteel, shape: { kind: "box", half: [a, 0.03, b] }, centre: [x, 0.0805, z], fixed: true })),
+      { stuff: lead, shape: { kind: "box", half: [0.035, 0.035, 0.035] }, centre: [0.12, 0.09, 0.2] },
+      { stuff: iron, shape: { kind: "box", half: [0.02, 0.02, 0.02] }, centre: [0.21, 0.075, 0.27] },
+      { stuff: ice, shape: { kind: "box", half: [0.08, 0.06, 0.1] }, centre: [0.46, 0.0605, 0.22], temperature: 263 },
+      { stuff: wood, shape: { kind: "box", half: [0.09, 0.02, 0.1] }, centre: [0.75, 0.0205, 0.22] },
+    ],
+    pools: [],
+    tools: [{ title: "Лить железо 1700°", jet: { stuff: iron, temperature: 1973, radius: 0.01, speed: 1 } }, { title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.01, speed: 1 } }, rain, breeze],
+  },
+  lava: {
+    kind: "stiff", title: "Лавовая лампа", planets: [earth], heatPace: 2, vessel: [0.15, 0.5, 0.15], waterCell: 0.0125, mostWater: 30,
+    hint: "На дне горячая плитка 100°. Воск от тепла расширяется сильнее воды, становится легче и всплывает, наверху остывает и тонет. Лампа уже прогрета: с холода она, как и настоящая, грелась бы около часа.",
+    bodies: [{ stuff: rigidSteel, shape: { kind: "box", half: [0.05, 0.00625, 0.05] }, centre: [0.075, 0.00625, 0.075], fixed: true, temperature: 372, heater: { watts: 400, upTo: 372 } }],
+    pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 337 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
+    tools: [pool("Вода 20°", 293), breeze],
+  },
+  layers: {
+    kind: "stiff", title: "Слои", planets: [earth], heatPace: 10, vessel: [0.5, 0.5, 0.3], waterCell: 0.025, mostWater: 60, ball: { radius: 0.035, speed: 2 },
+    hint: "Масло залито под воду. Оно легче и само уйдёт наверх. Дерево плавает высоко, а лёд почти целиком погружён в масло: они почти одной плотности. Талая вода из-подо льда тонет в масле.",
+    bodies: [{ stuff: wood, shape: { kind: "box", half: [0.04, 0.02, 0.03] }, centre: [0.12, 0.4, 0.15] }, { stuff: ice, shape: { kind: "box", half: [0.035, 0.025, 0.035] }, centre: [0.36, 0.4, 0.15], temperature: 268 }],
+    pools: [{ stuff: oil, centre: [0.25, 0.06, 0.15], half: [0.25, 0.06, 0.15], temperature: 293 }, { centre: [0.25, 0.18, 0.15], half: [0.25, 0.06, 0.15], temperature: 293 }],
+    tools: [{ title: "Лить масло", jet: { stuff: oil, temperature: 293, radius: 0.015, speed: 1 } }, rain, { title: "Лить свинец 400°", jet: { stuff: lead, temperature: 673, radius: 0.008, speed: 1 } }],
   },
   range: {
     kind: "stiff", title: "Тир", ...ground, vessel: [1.7, 0.9, 1.1], waterCell: 0.034, ball: { radius: 0.01, speed: 400 },

@@ -11,7 +11,7 @@ import { ballSize, cornerSize, solidSize, type Block, type Film, type Shapes, ty
 const sun = unit([0.42, 1, 0.55]);
 const sunRight = unit(cross([0, 0, 1], sun)), sunUp = cross(sun, sunRight);
 const sunSpread = 1.6, shadowSize = 1536, reliefSize = 512, floorSkySize = 384, reliefEye = 5;
-const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4, rope: 5, rubber: 6, mirror: 7 };
+const looks: Record<Stuff["look"], number> = { rock: 0, clear: 1, metal: 2, sand: 3, wood: 4, rope: 5, rubber: 6, mirror: 7, wax: 8 };
 /** Water has no number among the substances of a scene: it takes the last one. */
 const waterLook = 15;
 const finePerGrain = 12, big = 0.05;
