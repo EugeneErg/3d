@@ -58,18 +58,20 @@ function dice(seed: number): () => number {
   return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 }
 
-/** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, – воздух комнаты со всех сторон. */
-function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1]) {
-  const cells: Vec3 = [inner[0] + 2, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2];
+/** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, и на around клеток вокруг – воздух комнаты. */
+function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1], around = 0) {
+  const cells: Vec3 = [inner[0] + 2 + 2 * around, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2 + 2 * around];
   const m = cells.map(c => c + 1) as Vec3, solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length);
   for (let z = 0; z < cells[2]; z++) for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
-    const i = x + m[0] * (y + m[1] * z), side = !x || !z || x === cells[0] - 1 || z === cells[2] - 1;
-    if (side && y > brim) solid[i] = OUTSIDE;
-    else if (side || !y || (top === "lid" && y === cells[1] - 1)) { solid[i] = WALL; made[i] = !y ? base : PANE; }
+    // Сколько клеток до внутреннего места вбок: 0 – внутри, 1 – стенка, больше – комната.
+    const i = x + m[0] * (y + m[1] * z), off = Math.max(around + 1 - x, x - around - inner[0], around + 1 - z, z - around - inner[2], 0);
+    const rim = !x || !z || x === cells[0] - 1 || z === cells[2] - 1;
+    if ((rim && (off > 1 || y > brim)) || (off > 1 && !y)) solid[i] = OUTSIDE;
+    else if ((off === 1 && y <= brim) || (off <= 1 && (!y || (top === "lid" && y === cells[1] - 1)))) { solid[i] = WALL; made[i] = !y ? base : PANE; }
     else if (y === cells[1] - 1) solid[i] = OUTSIDE;
   }
   // Рисуем стекло его настоящей толщины, прижатым к внутреннему месту.
-  const a = size, b = size, [x, , z] = inner.map(c => c * size) as Vec3, y = brim * size, t = Math.max(thick, 0.002);
+  const a = size * (around + 1), b = size, [x, , z] = inner.map(c => c * size) as Vec3, y = brim * size, t = Math.max(thick, 0.002);
   const pane = (min: Vec3, max: Vec3, kind: Box["kind"] = "glass"): Box => ({ kind, min: [min[0] + a, min[1] + b, min[2] + a], max: [max[0] + a, max[1] + b, max[2] + a] });
   const boxes = [
     pane([-t, 0, -t], [0, y, z + t]), pane([x, 0, -t], [x + t, y, z + t]), pane([0, 0, -t], [x, y, 0]), pane([0, 0, z], [x, y, z + t]),
@@ -160,12 +162,13 @@ export type Top = "open" | "mesh" | "lid";
 export function pot(substance: Substance, outside: number, warmth: number, stove: number, top: Top = "open"): Scene {
   // Без крышки ведём воздух ещё на четверть метра выше края: там и виден пар.
   const size = 0.0125, wide = 24, depth = 10, shut = top === "lid", brim = shut ? 24 : 18, high = shut ? 24 : 40, side = wide * size, thick = 0.004;
-  const { cells, solid, made, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim);
-  const fill = block([size, size, size], [size + side, (1 + depth) * size, size + side], size, [0, 0, 0], dice(5));
+  const around = shut ? 0 : 7, edge = (around + 1) * size;
+  const { cells, solid, made, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim, around);
+  const fill = block([edge, size, edge], [edge + side, (1 + depth) * size, edge + side], size, [0, 0, 0], dice(5));
   return {
     ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid", substance, kinds: [substance, AIR, GLASS, ALUMINIUM], warmth, stove, outside,
     cells, size, solid, made, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
-    dusk: 1, look: [side / 2 + size, shut ? 0.12 : 0.19, side / 2 + size], distance: shut ? 0.72 : 0.85, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
+    dusk: 1, look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
   };
 }

@@ -20,6 +20,7 @@ fn bend(q: vec3u) -> f32 {
   if (any(c > world.cells)) { return; }
   let i = node(c); let st = stride(); let me = before[i].w;
   var e = vec3f(0);
+  for (var a = 0u; a < 3u; a++) { flow[i][a] += ease[i][a]; } // что прибавило трение слоёв
   for (var a = 0u; a < 3u; a++) {
     if (me == SOLID || c[a] == 0u) { continue; }
     let j = i - st[a]; let other = before[j].w;

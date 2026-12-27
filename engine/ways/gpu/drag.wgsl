@@ -1,0 +1,27 @@
+// Слои тянут друг друга и цепляются за стенку. Сколько один потерял, столько другой получил. Прибавку применит edges. Скорость – до тяжести этого шага.
+@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
+fn kind(c: vec3i) -> f32 { if (any(c < vec3i(0)) || any(c >= vec3i(world.cells))) { return SOLID; } return before[node(vec3u(c))].w; }
+fn thickness(c: vec3i) -> f32 { return ease[node(vec3u(c))].w; }
+@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
+  if (any(c > world.cells)) { return; }
+  let i = node(c); let q = vec3i(c); var gain = vec3f(0); let h = world.size;
+  for (var a = 0u; a < 3u; a++) {
+    var e = vec3i(0); e[a] = 1;
+    if (kind(q) != LIQUID || kind(q - e) != LIQUID) { continue; }
+    let own = viscosityAt(MAIN, seen[i].x) / world.density; let u = before[i][a];
+    let mine = 0.5 * (thickness(q) + thickness(q - e)) + own;
+    for (var k = 0u; k < 6u; k++) {
+      let b = k % 3u; var o = vec3i(0); o[b] = select(-1, 1, k > 2u); let r = q + o;
+      let one = kind(r); let two = kind(r - e);
+      if (one == LIQUID && two == LIQUID) {
+        gain[a] += 0.5 * (mine + 0.5 * (thickness(r) + thickness(r - e)) + own) * (before[node(vec3u(r))][a] - u) / (h * h) * world.dt;
+      } else if (b != a && (one == SOLID || two == SOLID)) {
+        let part = 0.5 * (f32(one == SOLID) + f32(two == SOLID));
+        gain[a] -= sign(u) * min(part * rub(abs(u), 0.5 * h, own) / h * world.dt, abs(u) * 0.5);
+      }
+    }
+  }
+  ease[i].x = gain.x; ease[i].y = gain.y; ease[i].z = gain.z;
+}

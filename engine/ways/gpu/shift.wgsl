@@ -7,6 +7,6 @@
     let s = spot(x, c);
     for (var k = 0u; k < 8u; k++) { let o = corner(k); way[c] += share(o, s.part) * flow[node(s.base + o)][c]; }
   }
-  way *= world.dt; way *= min(1f, 0.25 * world.size / max(length(way), 0.000001));
+  way *= world.dt * inside(x); way *= min(1f, 0.25 * world.size / max(length(way), 0.000001));
   place[p] = vec4f(settleAt(travel(x, way).at), place[p].w);
 }

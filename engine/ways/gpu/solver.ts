@@ -31,6 +31,8 @@ import derive from "./derive.wgsl";
 import trade from "./change.wgsl";
 import take from "./take.wgsl";
 import level from "./level.wgsl";
+import swirl from "./swirl.wgsl";
+import drag from "./drag.wgsl";
 import edges from "./edges.wgsl";
 import inflow from "./inflow.wgsl";
 import ready from "./ready.wgsl";
@@ -44,6 +46,8 @@ import chart from "./chart.wgsl";
 import scatter from "./scatter.wgsl";
 import settle from "./settle.wgsl";
 import relax from "./relax.wgsl";
+import extend from "./extend.wgsl";
+import inside from "./inside.wgsl";
 import push from "./push.wgsl";
 import slide from "./slide.wgsl";
 import gather from "./gather.wgsl";
@@ -90,7 +94,7 @@ export class Solver {
   readonly seen: GPUBuffer;
   /** Ветер на гранях; давление ветра, плотность, место и отток газа. */
   readonly wind: GPUBuffer; readonly lift: GPUBuffer;
-  private readonly tasks: Record<"speed" | "room" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
+  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
   private readonly sums: GPUBuffer;
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
@@ -156,6 +160,7 @@ export class Solver {
     const { place, motion, mixes, seen, store } = this;
     this.tasks = {
       speed: task(place, motion, pile, flow, before, ease, press, room), room: task(place, motion, pile, flow, before, ease, squeeze, room),
+      step: task(place, motion, seen, flow, before, ease, press, room), nudge: task(place, motion, seen, flow, before, ease, squeeze, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
@@ -223,7 +228,7 @@ export class Solver {
     for (let s = 0; s < this.steps; s++) {
       // Перенос: частицы и газ на сетку.
       use(tasks.spread); run(p.scatter, crowd);
-      use(tasks.gas); run(p.settle, ...all); run(p.level, ...all); for (const q of [p.name, p.unite, p.flatten]) run(q, ...all);
+      use(tasks.gas); run(p.settle, ...all); for (const q of p.level) run(q, ...all); for (const q of [p.name, p.unite, p.flatten]) run(q, ...all);
       use(tasks.cells); for (const q of [p.give, p.enter, p.tally, p.even]) run(q, ...all);
       if (!this.windy) for (const q of [p.pool, p.still, p.enter]) run(q, ...all);
       // Обмен и превращение: пишут в книгу.
@@ -232,12 +237,12 @@ export class Solver {
       // Книга.
       enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } use(tasks.count); run(p.take, crowd);
       // Движение.
-      use(tasks.gas); run(p.edges, ...all);
+      use(tasks.gas); run(p.swirl, ...all); run(p.drag, ...all); run(p.edges, ...all);
       use(tasks.speed); run(p.inflow, ...all);
       use(tasks.gas); run(p.ready[0]!, ...all);
       use(tasks.chart); run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
       use(tasks.speedTiles); listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!);
-      use(tasks.speed); run(p.push, ...all); run(p.slide, ...all); run(p.gather, crowd);
+      use(tasks.speed); run(p.push, ...all); run(p.extend, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
       // Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной.
       if (this.windy) {
       use(tasks.berth); run(p.berth, ...all);
@@ -248,7 +253,7 @@ export class Solver {
       }
       use(tasks.room); run(p.crowd, ...all); run(p.ready[1]!, ...all);
       use(tasks.roomTiles); solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!);
-      use(tasks.room); run(p.push, ...all); run(p.slide, ...all); run(p.shift, crowd);
+      use(tasks.room); run(p.push, ...all); run(p.extend, ...all); run(p.slide, ...all); use(tasks.nudge); run(p.shift, crowd);
       use(tasks.gas); run(p.clean, ...all);
     }
     pass.end();
@@ -276,7 +281,7 @@ export class Solver {
 /** Готовые программы видеокарты. Собираются один раз на все сцены. */
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
-  readonly scatter; readonly settle; readonly level; readonly edges; readonly inflow; readonly push; readonly slide; readonly gather; readonly crowd; readonly shift;
+  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly swirl; readonly drag; readonly edges; readonly inflow; readonly push; readonly extend; readonly slide; readonly gather; readonly crowd; readonly shift;
   /** Разметка объёмов газа и делёж газа внутри них. */
   readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
@@ -305,9 +310,9 @@ export class Pipes {
     const board = pockets + line(1), cell = board + cells, grain = line(3);
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
-    this.level = make("level", level); this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
-    this.push = make("push", push); this.slide = make("slide", slide); this.gather = make("gather", travel + gather);
-    this.crowd = make("crowd", crowd); this.shift = make("shift", travel + shift);
+    this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", swirl); this.drag = make("drag", drag); this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
+    this.push = make("push", push); this.extend = make("extend", extend); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + gather);
+    this.crowd = make("crowd", crowd); this.shift = make("shift", travel + inside + shift);
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
     this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.even = make("even", pockets + even);
     this.berth = make("berth", cell + air + berth);

@@ -3,7 +3,7 @@ struct Eye {
   right: vec3f, aspect: f32,
   up: vec3f, radius: f32,
   ahead: vec3f, dusk: f32,
-  screen: vec2f, sweep: vec2f,
+  screen: vec2f, spare: vec2f,
   cells: vec3f, size: f32,
 }
 @group(0) @binding(0) var<uniform> eye: Eye;
