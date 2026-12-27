@@ -18,6 +18,7 @@ struct World {
   tension: f32, wets: f32, time: f32, idle: f32,
   outsideWarmth: f32, outsideVapour: f32, dust: f32, gap: f32, // воздух снаружи; пылинок в кубометре, на них садится туман; щель под крышкой
   joule: f32, sumKg: f32, sumJoule: f32, blank: f32, // единицы книги и сверки
+  handWay: vec4f, // куда вытянута рука и какое ускорение ей по силам, м/с²
   kind: array<Kind, 8>,
   pairs: array<vec4f, 64>, // угол смачивания, натяжение, растворимость, диффузия
 }

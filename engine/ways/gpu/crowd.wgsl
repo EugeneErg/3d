@@ -21,14 +21,18 @@ fn around(c: vec3u) -> f32 {
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
-  let i = node(c); let st = stride(); let full = flow[i].w;
+  let i = node(c); let full = flow[i].w;
   flow[i] = vec4f(0, 0, 0, full);
   // Начинаем с прошлого ответа, как и с давлением: с нуля решатель за отведённые проходы не доходит,
   // и недосчитанный сдвиг поднимал воду против тяжести – энергия бралась из ниоткуда.
   if (before[i].w != LIQUID) { press[i] = 0; return; }
-  var inner = true;
-  for (var a = 0u; a < 3u; a++) {
-    if (gassy(before[i + st[a]].w) || (c[a] > 0u && gassy(before[i - st[a]].w))) { inner = false; }
+  // У поверхности клетки полны не до краёв, и это не пустота. Стягивать можно только там, где до воздуха больше двух клеток:
+  // иначе теснота вокруг меряется вместе с ними, вода видит пустоту, которой нет, и раскачивает сама себя в такт волне.
+  var inner = true; let v = vec3i(c);
+  for (var k = 0; k < 125 && inner; k++) {
+    let o = vec3i(k % 5, (k / 5) % 5, k / 25) - 2; let q = v + o;
+    if (abs(o.x) + abs(o.y) + abs(o.z) > 3 || any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
+    if (gassy(before[node(vec3u(q))].w)) { inner = false; }
   }
   ease[i].w = -crowding(max(around(c), full + room[i].z - SCATTER), inner) * world.size / world.dt;
 }

@@ -28,10 +28,12 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
     v[a] = u[a] + (height(y) - height(x)) / world.size * (1 - light) * world.dt;
   }
   if (world.handRadius > 0) {
+    // Рука тянется вдоль взгляда и задевает всё, что под ней видно. Она толкает с конечной силой, а не назначает скорость.
     for (var a = 0u; a < 3u; a++) {
       var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
-      let d = length(x - world.hand.xyz) / world.handRadius;
-      if (d < 1) { v[a] = mix(v[a], world.handSpeed[a], (1 - d * d) * 0.8); }
+      let d = length(cross(x - world.hand.xyz, world.handWay.xyz)) / world.handRadius;
+      let most = world.handWay.w * world.dt;
+      if (d < 1) { v[a] += (1 - d * d) * clamp(world.handSpeed[a] - v[a], -most, most); }
     }
   }
   flow[i] = vec4f(v * has, full);

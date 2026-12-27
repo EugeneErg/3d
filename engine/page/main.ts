@@ -127,6 +127,7 @@ async function start(): Promise<void> {
   // Один палец толкает жидкость, два поворачивают и приближают.
   const fingers = new Map<number, { x: number; y: number }>();
   let last: { at: Vec3; t: number } | null = null;
+  const toward = (e: PointerEvent): Vec3 => { const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), l = Math.hypot(...d); return d.map(q => q / l) as Vec3; };
   const touch = (e: PointerEvent): Vec3 => {
     const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
     return along(camera.eye, d, dot(sub(camera.look, camera.eye), camera.forward) / dot(d, camera.forward));
@@ -148,11 +149,11 @@ async function start(): Promise<void> {
       release();
     } else {
       const at = touch(e), t = performance.now();
-      // Рука как рука: ладонь 8 см в поперечнике, но не мельче, чем видит сетка.
+      // Рука: в баке 20 см в поперечнике, в кастрюле 8. Воду разгоняет не быстрее 25 м/с², ртуть – в 13 раз слабее.
       const wide = Math.min(...solver.scene.cells) * solver.scene.size, fast = Math.min(4, wide * 6);
       if (last && t > last.t) {
         const v = sub(at, last.at).map(d => Math.max(-fast, Math.min(fast, d / Math.max(0.008, (t - last!.t) / 1000)))) as Vec3;
-        solver.hand = { at, speed: v, radius: Math.max(0.04, 2 * solver.scene.size) };
+        solver.hand = { at, speed: v, radius: Math.max(0.04, 3 * solver.scene.size), way: toward(e), force: 25_000 };
       }
       last = { at, t };
     }
