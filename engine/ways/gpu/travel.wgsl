@@ -11,8 +11,11 @@ fn travel(start: vec3f, way: vec3f) -> Trip {
     for (var k = 0u; k < parts; k++) {
       let was = t.at[c]; t.at[c] += hop[c];
       let out = t.at[c] < gap || t.at[c] > top[c] - gap;
-      if (out || room[node(cellOf(t.at))].x != 0) { t.at[c] = clamp(was, gap, top[c] - gap); t.hit[c] = 1u; break; }
+      if (out || room[node(cellOf(t.at))].x == 1) { t.at[c] = clamp(was, gap, top[c] - gap); t.hit[c] = 1u; break; }
     }
   }
   return t;
 }
+// За краем мира частицы больше нет: её уносит далеко, а массу снимает warm.
+const GONE = -1000f;
+fn settleAt(x: vec3f) -> vec3f { return select(x, vec3f(0, GONE, 0), room[node(cellOf(x))].x == 2); }

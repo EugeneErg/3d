@@ -1,6 +1,6 @@
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let n = id.x;
-  if (n < world.sites || n >= MANY) { return; }
+  if (n >= MANY) { return; }
   let b = bubbles[n]; let j = u32(atomicLoad(&tray[8u + n * 8u + 7u]));
   if (b.alive == 0 || j == n || u32(atomicLoad(&tray[8u + j * 8u + 7u])) != j) { return; }
   // Количество – в кубических микрометрах тысячами: целые складываются точно.

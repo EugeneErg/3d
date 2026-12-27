@@ -3,7 +3,7 @@
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(6) var<storage, read_write> stuff: array<vec4f>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= world.count) { return; }
+  if (id.x >= world.count || stuff[id.x].y <= 0) { return; }
   let i = node(cellOf(place[id.x].xyz)) * 24u;
   var s = stuff[id.x];
   s.x += bitcast<f32>(atomicLoad(&pile[i + 14u]));

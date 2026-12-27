@@ -3,7 +3,7 @@
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
-  if (p >= world.count) { return; }
+  if (p >= world.count || place[p].y < -500) { return; }
   let x = place[p].xyz; var v = vec3f(0);
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);
@@ -19,5 +19,5 @@
   }
   let t = travel(x, v * world.dt);
   for (var c = 0u; c < 3u; c++) { if (t.hit[c] != 0u) { motion[p * 3u + c].x = 0; } }
-  place[p] = vec4f(t.at, length(v));
+  place[p] = vec4f(settleAt(t.at), length(v));
 }
