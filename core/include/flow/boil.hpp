@@ -11,16 +11,18 @@ class Boil {
  public:
   void close() { for (auto& d : dew) for (real& x : d) x = 0; }
 
-  void change(const Grid& g, const Fields& f, Matter& m, Gas& gas, Heat& heat, real weight, real dt) {
+  // Matter may live `pace` times faster than the gas over it, which gets the true stream of vapour, kg/s, and no more.
+  void change(const Grid& g, const Fields& f, Matter& m, Gas& gas, Heat& heat, real weight, real dt, real pace) {
     const real cell = g.h * g.h * g.h, whole = cell / 8;
     bool any = false;
+    for (int e = 0; e < g.all; e++) gas.ripe[e] = 0;
     for (int k = 0; k < m.substances; k++) any |= m.substance[k].boils > 0;
     if (!any) return;
     for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) {
       real* made = heat.seethes[k];
       for (int e = 0; e < g.all; e++) has[e] = 0;
       for (int i = 0; i < m.count; i++) if (m.parcel[i].what == k && !m.parcel[i].piece) has[g.cellOf(m.parcel[i].x)] += m.parcel[i].mass;
-      for (int e = 0; e < g.all; e++) if (made[e] > 0) { const real d = min(made[e], has[e] * real(0.5)); gas.add(e, k, d, m.substance[k].boils); share_[e] = has[e] > 0 ? d / has[e] : real(0); made[e] -= d; } else share_[e] = 0;
+      for (int e = 0; e < g.all; e++) if (made[e] > 0) { const real d = min(made[e], has[e] * real(0.5)); gas.add(e, k, d / pace, m.substance[k].boils); share_[e] = has[e] > 0 ? d / has[e] : real(0); made[e] -= d; } else share_[e] = 0;
       for (int i = 0; i < m.count; i++) if (m.parcel[i].what == k && !m.parcel[i].piece) m.parcel[i].mass *= 1 - share_[g.cellOf(m.parcel[i].x)];
     }
     for (int i = 0; i < m.count; i++) {
@@ -29,10 +31,10 @@ class Boil {
       const real t = s.boils > 0 ? s.warmth(p.heat) : real(0);
       if (s.boils <= 0 || t <= s.boils || p.piece) continue;
       const real part = min(s.heatLiquid * (t - s.boils) / s.steams, real(0.3));
-      gas.add(g.cellOf(p.x), p.what, p.mass * part, s.boils);
+      gas.add(g.cellOf(p.x), p.what, p.mass * part / pace, s.boils);
       p.mass *= 1 - part; p.heat -= part * s.steams;
     }
-    within(g, f, m, gas, heat, dt);
+    within(g, f, m, gas, heat, dt / pace);
     for (int k = 0; k < m.substances; k++) {
       const Substance& s = m.substance[k];
       if (s.boils <= 0) continue;
@@ -47,17 +49,28 @@ class Boil {
         const real t = heat.at(in), over = Gas::thick(s, t), there = gas.vapour(k, out, cell);
         const real through = gas.rubsAt(g, heat.leads, in, out, t, weight, a) / (gas.around * Gas::airHeat) * g.h * g.h * dt;  // m3 of gas that comes by this side in the time
         real j = through * (over - there);
+        if (s.burns > 0 && f.share[k][in] > real(0.3) && over * s.burns > gas.around * Gas::airHeat * Gas::thin) gas.ripe[out] |= 1u << k;
         if (j > 0) { const real wet = dew[k][in] > 0 ? real(1) : min(f.share[k][in] / max(f.full[in], real(1e-6)), 1); j *= wet; }
-        else j = max(j, -gas.kg[k][out] * real(0.3));
+        else j = max(j, -gas.kg[k][out] * real(0.3) * pace);
         if (j == 0) return;
         if (j > 0) { j = min(j, dew[k][in] + has[in] * real(0.2) - goes[in]); if (j <= 0) return; }
-        gas.add(out, k, j, j > 0 ? t : gas.warmth[out]);
+        gas.add(out, k, j / pace, j > 0 ? t : gas.warmth[out]);
         goes[in] += j;
+      });
+      // A film or drops too thin to fill half a cell have a skin too, as wide as the cell if there is a millimetre or so of them.
+      g.cells([&](int e, const int*) {
+        if (heat.leads[e] > 0 || has[e] <= 0 || gas.free[e] < real(0.02)) return;
+        const real t = heat.at(e), wide = Heat::film(f.full[e]), through = Gas::rubs(t, gas.warmth[e], weight, false) / (gas.around * Gas::airHeat) * g.h * g.h * wide * dt;
+        real j = through * (Gas::thick(s, t) - gas.vapour(k, e, cell));
+        if (s.burns > 0 && Gas::thick(s, t) * s.burns > gas.around * Gas::airHeat * Gas::thin) gas.ripe[e] |= 1u << k;
+        j = j > 0 ? min(j, has[e] * real(0.2)) : max(j, -gas.kg[k][e] * real(0.3) * pace);
+        gas.add(e, k, j / pace, j > 0 ? t : gas.warmth[e]);
+        goes[e] += j;
       });
       const real cold = s.steams;  // J for each kg that goes; ice gives up that of melting too, being so much lower in heat
       for (int e = 0; e < g.all; e++) if (goes[e] != 0) {
         if (goes[e] > 0) { const real d = min(dew[k][e], goes[e]); dew[k][e] -= d; share_[e] = has[e] > 0 ? (goes[e] - d) / has[e] : real(0); }
-        else if (has[e] > whole * s.liquid / 2) share_[e] = goes[e] / has[e];
+        else if (has[e] > whole * s.liquid / 2 || heat.leads[e] <= 0) share_[e] = goes[e] / has[e];
         else dew[k][e] -= goes[e], share_[e] = 0;
         extra[e] = -goes[e] * cold;
       }
@@ -88,8 +101,8 @@ class Boil {
       const Substance& s = m.of(p);
       if (s.boils <= 0 || p.piece || p.mass > whole * s.liquid * real(0.08)) continue;
       const int e = g.cellOf(p.x);
-      gas.add(e, p.what, p.mass, s.warmth(p.heat));
-      gas.joule[e] -= p.mass * s.steams;
+      gas.add(e, p.what, p.mass / pace, s.warmth(p.heat));
+      gas.joule[e] -= p.mass * s.steams / pace;
       gas.joule[e] = max(gas.joule[e], 0);
       p = m.parcel[--m.count];
     }

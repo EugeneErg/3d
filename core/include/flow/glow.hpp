@@ -17,6 +17,7 @@ class Glow {
   void pass(const Grid& g, const Fields& f, const Matter& m, Heat& heat, Gas* gas, real dt, real own) {
     const real area = g.h * g.h, cell = area * g.h;
     shines = 0; heart = {};
+    for (int e = 0; e < g.all; e++) got[e] = 0;
     g.cells([&](int e, const int*) {
       real all = 0, by = 0;
       for (int k = 0; k < m.substances; k++) all += f.share[k][e], by += f.share[k][e] * m.substance[k].gives;
@@ -28,7 +29,7 @@ class Glow {
       if ((heat.leads[e] > 0) == (heat.leads[o] > 0)) return;
       const bool up = heat.leads[o] > 0;  // matter is below this side, gas over it
       const int from = up ? o : e;
-      const real t = heat.at(from);
+      const real t = heat.faces[from] > 0 ? heat.skin[from] : heat.at(from);
       if (abs(t - heat.room) < 3 && !hot) return;
       Vec3 n;
       n[a] = up ? real(1) : real(-1);
@@ -56,14 +57,16 @@ class Glow {
       way = way * (1 / sqrt(l));
       const int to = run(g, heat, x, way);
       gas->joule[e] -= all;
-      if (to >= 0) heat.lent[to] += all * gives[to];  // the rest is thrown back and leaves
+      if (to >= 0) heat.lent[to] += all * gives[to] * (dt / own), got[to] += all * gives[to] * (dt / own);  // the rest is thrown back and leaves
       shines += all / own; heart += x * (g.h * all / own);
     });
     if (shines > 0) heart = heart * (1 / shines);
+    // what a skin takes in is known by a ray or two in a step: the mean of the last ten
+    for (int e = 0; e < g.all; e++) if (heat.faces[e] > 0) { const real t = heat.skin[e]; heat.sun[e] += (max(got[e] / (heat.faces[e] * area * dt) + gives[e] * sigma * t * t * t * t, 0) - heat.sun[e]) * real(0.1); }
   }
 
  private:
-  real gives[Grid::most];
+  real gives[Grid::most], got[Grid::most];
   bool hot = false;
   unsigned seed = 362436069u;
   real chance() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return real(seed & 0xffffff) / 16777216; }
@@ -78,7 +81,7 @@ class Glow {
     }
     for (;;) {
       const int e = g.at(c[0], c[1], c[2]);
-      if (heat.leads[e] > 0) return e;
+      if (heat.leads[e] > 0 || heat.veil[e] > real(0.5)) return e;
       const int a = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
       c[a] += go[a]; next[a] += step[a];
       if (c[a] < 0 || c[a] >= g.n[a]) return a == 1 && c[1] < 0 ? -2 : -1;
@@ -87,9 +90,9 @@ class Glow {
   void send(const Grid& g, Heat& heat, Gas*, int from, real black, real t, Vec3 x, Vec3 way, real, real) {
     const int to = run(g, heat, x, way);
     if (to == -2) return;  // the bare floor gives back what it gets
-    const real other = to >= 0 ? heat.at(to) : heat.room, j = black * (to >= 0 ? gives[to] : real(0.9)) * (other * other * other * other - t * t * t * t);
-    heat.lent[from] += j;
-    if (to >= 0) heat.lent[to] -= j; else heat.given += j;
+    const real other = to >= 0 ? (heat.faces[to] > 0 ? heat.skin[to] : heat.at(to)) : heat.room, j = black * (to >= 0 ? gives[to] : real(0.9)) * (other * other * other * other - t * t * t * t);
+    heat.lent[from] += j; got[from] += j;
+    if (to >= 0) heat.lent[to] -= j, got[to] -= j; else heat.given += j;
   }
 };
 

@@ -50,6 +50,7 @@ if(look==1){float vein=noise(rest*300.);return shine(vec3(.80,.88,.93)*(.86+.2*v
 if(look==6){float speck=noise(rest*900.)*.5+noise(rest*260.)*.5;float rim=pow(1.-max(dot(-ray,n),0.),3.);return shine(base*(.86+.22*speck),n,ray,p,.05,14.)+sky(reflect(ray,n))*rim*.10*open_(p,n);}
 if(look==8)return shine(base,n,ray,p,.5,60.)+sky(reflect(ray,n))*(.04+.5*pow(1.-max(dot(-ray,n),0.),5.));
 if(look==5){float turn=sin(rest.x*420.+rest.y*3.)*.5+.5;return shine(base*(.55+.5*turn),n,ray,p,.03,10.);}
+if(look==9){float crack=smoothstep(.42,.5,noise(rest*vec3(90.,130.,130.)))*.6+.4;return shine(base*(.6+.5*noise(rest*420.))*crack,n,ray,p,.10,18.);}
 if(look==4){float ring=noise(vec3(rest.x*3.,rest.y*60.,rest.z*60.)),fine=noise(vec3(rest.x*14.,rest.y*240.,rest.z*240.));return shine(base*(.72+.35*ring+.12*fine),n,ray,p,.06,20.);}
 vec4 cell=crystal(rest/crystalSize);float pick=cell.x,sum=0.;vec3 grain=base;for(int i=0;i<4;i++){sum+=shares[i];if(pick<=sum){grain=minerals[i];break;}}
 grain*=.90+.2*cell.y;float away=length(p-eye);float blur=smoothstep(1.2,4.,away);grain=mix(grain,base,blur*.45);
@@ -98,7 +99,7 @@ void main(){vec4 seat=vec4(place,look),q=turn;if(which>-.5){seat=texelFetch(pose
 if(which<-1.5){gl_Position=vec4(2,2,2,1);return;}P=seat.xyz+spin(q,at);K=heat;N=spin(q,normal);R=rest;L=seat.w;gl_Position=(looks[int(L+.1)]==1)==(clear==1)?project(P):vec4(2,2,2,1);}`;
 export const solidFragment = `${camera}${light}${matter}${mirrors}
 in vec3 P,N,R;flat in float L,K;out vec4 color;uniform int traced;
-void main(){if(hidden(P))discard;float K_=warmth_(K,R);int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}float coal=looks[s]==4?clamp((fract(L+.1)-.1)/.85,0.,1.):0.;color=vec4(dewy(surface(looks[s],mix(colors[s],vec3(.035,.032,.030),coal),R,n,normalize(P-eye),P,fract(L+.1)>.4),n,normalize(P-eye),R,P,K_)*(1.-.75*smoothstep(900.,1300.,K_))+glow(K_),1);}`;
+void main(){if(hidden(P))discard;float K_=warmth_(K,R);int s=int(L+.1);if(traced==0&&looks[s]==7){color=vec4(sky(reflect(normalize(P-eye),normalize(N)))*.93,1);return;}damp=clamp(length(N)-1.,0.,1.);vec3 n=normalize(N);if(looks[s]==7){color=vec4(mirror(n,normalize(P-eye),P,R,false),1);return;}float coal=looks[s]==4||looks[s]==9?clamp((fract(L+.1)-.1)/.85,0.,1.):0.;color=vec4(dewy(surface(looks[s],mix(colors[s],looks[s]==9?vec3(.62,.60,.57):vec3(.035,.032,.030),coal),R,n,normalize(P-eye),P,fract(L+.1)>.4),n,normalize(P-eye),R,P,K_)*(1.-.75*smoothstep(900.,1300.,K_))+glow(K_),1);}`;
 
 /** Clear matter lets part of the sunlight through, so its shadow is thin. */
 export const clearShadowFragment = `in vec3 P,N,R;flat in float L;void main(){ivec2 q=ivec2(gl_FragCoord.xy);if((q.x+q.y)%3!=0)discard;}`;

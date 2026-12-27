@@ -29,7 +29,7 @@ export const water: Optics & { readonly glow: Vector } = { index: 1.33, absorpti
 export interface Stuff {
   readonly name: string;
   /** How it is drawn. */
-  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber" | "mirror" | "wax";
+  readonly look: "rock" | "metal" | "sand" | "wood" | "clear" | "rope" | "rubber" | "mirror" | "wax" | "coal";
   readonly color: Vector;
   readonly density: number;
   /** Young's modulus and tensile strength, Pa. Without the latter it does not break. */

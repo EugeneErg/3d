@@ -56,7 +56,7 @@ class Pressure {
     run(g, more, real(0.0002) / dt, &s, dt);  // a part in five thousand of a cell's volume in a step
     press(g, f, s, more, dt, nullptr);
     if (!last) for (int e = 0; e < g.all; e++) p[e] += more[e];
-    if (gas) for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] == 0 || c[a] == g.n[a]) { if (!c[a] || a != 1) gas->speed[a][e] = 0; } else if (wet[e] || wet[e - g.step[a]]) gas->speed[a][e] = f.speed[a][e]; });
+    if (gas) for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] == 0 || c[a] == g.n[a]) { if (!c[a] || a != 1) gas->speed[a][e] = 0; } else if (wet[e] || wet[e - g.step[a]]) gas->speed[a][e] = f.speed[a][e]; else if (!inside[e] || !inside[e - g.step[a]]) gas->speed[a][e] = 0; });  // pores too small to count are shut
   }
   // Parcels stand a little closer here and further there than the volume of matter allows, since they are carried with errors. The same
   // law for places instead of speeds: moves them so that each cell holds what it can (Kugelstadt et al. 2019). A free surface keeps
@@ -126,6 +126,7 @@ class Pressure {
       if (c[a] == 0 || c[a] == g.n[a]) return;
       const int o = e - g.step[a];
       if (!inside[e] && !inside[o]) return;
+      if (gas && dt > 0 && !wet[e] && !wet[o] && by.open(a, e) < Gas::chink) return;
       real s = w(a, e);
       if (!gas && inside[e] != inside[o]) {
         const int in = inside[e] ? e : o, out = in == e ? o : e;

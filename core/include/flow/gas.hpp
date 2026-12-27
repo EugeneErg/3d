@@ -17,6 +17,8 @@ class Gas {
   static constexpr real grows = 3.6e-4f;
   static real deep(real t) { const real d = max(t - 293, 0); return t + grows / 2 * d * d; }
   static real level(real d) { return d <= 293 ? d : 293 + (sqrt(1 + 2 * grows * (d - 293)) - 1) / grows; }
+  static constexpr int skinsMost = 60000;
+  static constexpr real chink = 0.03f;  // a side with less of it open lets no gas through
   bool on = false;
   real room = 293, damp = 0.5f;          // of the room above: K, share of the vapour of water it could hold
   int humid = -1;                        // which substance the room is damp with
@@ -24,6 +26,7 @@ class Gas {
   real kg[kinds + 1][N] = {}, mist[kinds][N] = {}, joule[N] = {};
   real burnt[N] = {}, soot[N] = {};      // kg: air whose oxygen is spent, and soot
   real flame[N] = {};                    // W/m3 of fire
+  unsigned ripe[N] = {};                 // by a bit for each substance: over a skin here its vapour is thick enough to burn, though a cell may be thin on the mean
   real lit[N] = {};                      // kg of soot that glows in it before it burns away
   real rho[N] = {}, swell[N] = {}, warmth[N] = {}, free[N] = {};  // kg/m3; what it still lacks of room, 1/s; K; share of a cell it fills
   real around = 1.2f;                    // density of the air of the room
@@ -41,8 +44,13 @@ class Gas {
     started = true;
   }
   bool started = false;
+  static constexpr real thin = 1300;  // K: a mixture that would warm itself by less does not carry a flame (Burgess and Wheeler 1911)
   double gone[kinds] = {}, lost = 0;  // kg of vapour and J that have left over the brim
-  void close() { started = on = false; lost = 0; for (double& x : gone) x = 0; }
+  // Heat goes between it and the skins that it blows past while it moves, as a cell of gas may be gone many times in a step.
+  struct Skin { int in, out; real rubs, warmth; } skin[skinsMost];  // W/K, K
+  int skins = 0;
+  void touches(int in, int out, real by, real t) { if (skins < skinsMost) skin[skins++] = {in, out, by, t}; }
+  void close() { started = on = false; skins = 0; lost = 0; for (double& x : gone) x = 0; }
 
   // What there is in each cell, how dense it is and what room it wants.
   void ready(const Grid& g, const Fields& f, const Matter& m, const bool* wet, real dt) {
@@ -56,11 +64,11 @@ class Gas {
       free[e] = wants;
       rho[e] = wants > real(1e-6) ? (mass + fog) / (wants * cell) : around;
       const real lacks = wet[e] ? max(wants - has, 0) : wants - has;
-      swell[e] = clamp(lacks / (3 * dt), -real(0.3) / dt, real(0.5) / dt);
+      swell[e] = wet[e] ? clamp(lacks / (3 * dt), -real(0.3) / dt, real(0.5) / dt) : clamp(lacks / dt, -real(0.3) / dt, real(100) / dt);
     });
   }
   // A side that solid takes lets no gas through.
-  void shut(const Grid& g, const Cover& s) { for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] == 0 || (c[a] == g.n[a] ? a != 1 : s.open(a, e) < real(0.03))) speed[a][e] = 0; }); }
+  void shut(const Grid& g, const Cover& s) { for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) { if (c[a] == 0 || (c[a] == g.n[a] ? a != 1 : s.open(a, e) < chink)) speed[a][e] = 0; }); }
   void drive(const Grid& g, Vec3 gravity, real dt) {
     for (int a = 0; a < 3; a++) if (gravity[a] != 0) g.sides(a, [&](int e, const int* c) {
       if (c[a] == 0) return;
@@ -114,35 +122,95 @@ class Gas {
       for (int a = 0; a < 3; a++) top |= (c[a] && !wet[e - g.step[a]] && f.firm[e - g.step[a]] < real(0.5)) || (c[a] + 1 < g.n[a] && !wet[e + g.step[a]] && f.firm[e + g.step[a]] < real(0.5));
       if (top) sinks[e] = free[e] > real(1e-6) ? clamp(1 - max(1 - f.full[e], 0) / free[e], 0, 1) : real(0);
     });
-    const int parts = 1 + int(3 * (most + rises) * dt / g.h);
-    const real way = dt / parts / g.h;
+    for (int e = 0; e < g.all; e++) rub[e] = meets[e] = took[e] = 0;
+    for (int k = 0; k < skins; k++) rub[skin[k].out] += skin[k].rubs, meets[skin[k].out] += skin[k].rubs * skin[k].warmth;
+    int list = 0;
+    for (int e = 0; e < g.all; e++) if (rub[e] > 0) meets[e] /= rub[e], beside[list++] = e;
+    // All that there is of it at all, cell by cell side by side
+    real* all[scalars];
+    real out[scalars], holds_[scalars];
+    int n = 0, leaves[scalars];  // whose loss over the brim it is
+    auto takes = [&](real* x, real room_, real heat, int who, bool always) {
+      bool is = always;
+      for (int e = 0; e < g.all && !is; e++) is = x[e] != 0;
+      if (is) out[n] = room_, holds_[n] = heat, leaves[n] = who, all[n++] = x;
+    };
+    takes(kg[Air], fill_[Air], airHeat, -1, true); takes(joule, fillHeat, 0, -2, true); takes(burnt, 0, airHeat, -1, false); takes(soot, 0, 0, -1, false);
+    for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) takes(kg[k], fill_[k], vapourHeat, k, false), takes(mist[k], 0, 0, k, false);
+    for (int e = 0; e < g.all; e++) for (int q = 0; q < n; q++) mix[e * n + q] = all[q][e];
+    // What goes through each side in a part of the step, in shares of the cell that it leaves
+    real loses = 0;
+    for (int e = 0; e < g.all; e++) lost_[e] = 0;
+    for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
+      real& w = through[a][e];
+      w = 0;
+      if (c[a] == 0 || (c[a] == g.n[a] && a != 1)) return;
+      const bool lid = c[a] == g.n[a];
+      const int o = e - g.step[a];
+      real u = speed[a][e] * (lid ? real(1) : s.open(a, e));
+      if (!lid && (wet[e] || wet[o])) u += up[a] * rises;
+      if (u == 0) return;
+      if (lid && u < 0) { w = u * dt / g.h; return; }
+      const int from = u > 0 ? o : e, into = u > 0 ? e : o;
+      w = u * dt / g.h / max(1 - f.firm[from], real(0.1)) * (!lid && wet[from] && wet[into] ? sinks[from] : real(1));
+      lost_[from] += abs(w);
+    });
+    for (int e = 0; e < g.all; e++) loses = max(loses, lost_[e]);
+    // In a part of the step a cell gives no more than it has. Where gas is so fast that this would take too many parts, it lags a little.
+    const int parts = 1 + int(min(loses * real(1.6), real(11)));
+    const real part_ = real(1) / parts;
+    for (int e = 0; e < g.all; e++) lost_[e] = min(part_, real(0.62) / max(lost_[e], real(1e-6)));
+    double left[scalars] = {};
+    const real brim = part_ * g.h * g.h * g.h;
     for (int part = 0; part < parts; part++) {
-      int n = 0;
-      double left[scalars] = {};
-      real* all[scalars];
-      real out[scalars];
-      for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) { out[n] = fill_[k]; all[n++] = kg[k]; out[n] = 0; all[n++] = mist[k]; }
-      out[n] = fill_[Air]; all[n++] = kg[Air]; out[n] = 0; all[n++] = burnt; out[n] = 0; all[n++] = soot; out[n] = fillHeat; all[n++] = joule;
-      for (int q = 0; q < n; q++) for (int e = 0; e < g.all; e++) change[q][e] = 0;
+      for (int k = 0; k < g.all * n; k++) alters[k] = 0;
       for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
-        if (c[a] == 0 || (c[a] == g.n[a] && a != 1)) return;
+        const real u = through[a][e];
+        if (u == 0) return;
         const bool lid = c[a] == g.n[a];
         const int o = e - g.step[a];
-        real u = speed[a][e] * (lid ? real(1) : s.open(a, e));
-        if (!lid && (wet[e] || wet[o])) u += up[a] * rises;
-        if (u == 0) return;
-        const int from = u > 0 ? o : e;
-        if (lid && from == e) { const real w = -u * way * g.h * g.h * g.h; for (int q = 0; q < n; q++) change[q][o] += w * out[q], left[q] -= w * out[q]; return; }
-        const int into = u > 0 ? e : o;
-        const real w = abs(u) * way / max(1 - f.firm[from], real(0.1)) * (!lid && wet[from] && wet[into] ? sinks[from] : real(1));
-        for (int q = 0; q < n; q++) { const real t = all[q][from] * w; change[q][from] -= t; if (!lid) change[q][u > 0 ? e : o] += t; else left[q] += t; }
+        if (lid && u < 0) { for (int q = 0; q < n; q++) alters[o * n + q] -= u * brim * out[q], left[q] += u * brim * out[q]; return; }
+        const int from = u > 0 ? o : e, into = u > 0 ? e : o;
+        const real w = abs(u) * lost_[from], *x = mix + from * n;
+        real* gives = alters + from * n;
+        if (lid) { for (int q = 0; q < n; q++) { const real t = x[q] * w; gives[q] -= t; left[q] += t; } return; }
+        real* gets = alters + into * n;
+        // What goes through a side is not the mean of the cell behind but what a slope in it has there (van Leer 1974), one share for all that
+        // goes, so that a mixture stays what it was; first order beside liquids and solids.
+        const int back = u > 0 ? from - g.step[a] : from + g.step[a], at = c[a] - (u > 0 ? 1 : 0) + (u > 0 ? -1 : 1);
+        real slope = 0;
+        const real *y = mix + into * n, *z = mix + back * n;
+        if (at >= 0 && at < g.n[a] && f.full[from] < real(0.02) && f.full[into] < real(0.02) && f.full[back] < real(0.02)) {
+          slope = 2;
+          bool even = true;
+          for (int q = 0; q < n; q++) {
+            const real d = y[q] - x[q], b = x[q] - z[q];
+            if (abs(d) <= real(1e-4) * x[q]) continue;
+            even = false;
+            if (b * d <= 0) { slope = 0; break; }
+            slope = min(slope, 2 * b / (d + b));
+          }
+          slope = even ? real(0) : slope * real(0.5) * (1 - w);
+        }
+        for (int q = 0; q < n; q++) { const real t = max(x[q] + slope * (y[q] - x[q]), 0) * w; gives[q] -= t; gets[q] += t; }
       });
-      for (int q = 0; q < n; q++) for (int e = 0; e < g.all; e++) all[q][e] = max(all[q][e] + change[q][e], 0);
-      int q_ = 0;
-      for (int k = 0; k < m.substances; k++) if (m.substance[k].boils > 0) gone[k] += left[q_] + left[q_ + 1], q_ += 2;
-      lost += left[n - 1];
+      for (int k = 0; k < g.all * n; k++) mix[k] = max(mix[k] + alters[k], 0);
+      for (int q = 0; q < list; q++) {
+        const int e = beside[q];
+        real* x = mix + e * n;
+        real c = 0;
+        for (int k = 0; k < n; k++) c += x[k] * holds_[k];
+        if (c <= real(1e-12)) continue;
+        const real t = level(x[1] / c), to = t + (meets[e] - t) * (1 - exp(-rub[e] * dt / parts / c)), j = c * (deep(t) - deep(to));
+        x[1] -= j; took[e] += j;
+      }
     }
+    for (int e = 0; e < g.all; e++) for (int q = 0; q < n; q++) all[q][e] = mix[e * n + q];
+    for (int q = 0; q < n; q++) { if (leaves[q] >= 0) gone[leaves[q]] += left[q]; if (leaves[q] == -2) lost += left[q]; }
   }
+  // What each skin has got of it, J: as much as a gas of one warmth would give them all.
+  template <class F>
+  void gave(real dt, F&& f) { for (int k = 0; k < skins; k++) { const Skin& s = skin[k]; f(s.in, s.rubs * ((meets[s.out] - s.warmth) * dt + took[s.out] / rub[s.out])); } skins = 0; }
   // Vapour above what gas so warm can hold becomes mist, and mist dries where it can hold more.
   void cloud(const Grid& g, const Matter& m) {
     for (int k = 0; k < m.substances; k++) {
@@ -174,12 +242,25 @@ class Gas {
   void fire(const Grid& g, const Matter& m, real weight, real dt) {
     constexpr real air = 3e6f;
     power = 0;
-    for (int e = 0; e < g.all; e++) flame[e] = lit[e] = 0;
+    // Fire lights what is beside it, and goes out where what is to be warmed (the air that it needs with all that is mixed into it) would leave
+    // it colder than a flame can be, about 1600 K: with less than some 15 % of oxygen, or in much steam (Beyler; as FDS has it).
+    for (int e = 0; e < g.all; e++) had.speed[0][e] = flame[e], flame[e] = lit[e] = 0;
+    const real* burnt_ = had.speed[0];
     for (int k = 0; k < m.substances; k++) {
       const Substance& s = m.substance[k];
       if (s.burns <= 0) continue;
-      g.cells([&](int e, const int*) {
-        if (kg[k][e] <= real(1e-12) || kg[Air][e] <= real(1e-12) || warmth[e] < s.fires) return;
+      g.cells([&](int e, const int* c) {
+        if (kg[k][e] <= real(1e-12) || kg[Air][e] <= real(1e-12)) return;
+        if (warmth[e] < s.fires) {
+          bool near = burnt_[e] > 1e4f;
+          for (int a = 0; a < 3 && !near; a++) near = (c[a] && burnt_[e - g.step[a]] > 1e4f) || (c[a] + 1 < g.n[a] && burnt_[e + g.step[a]] > 1e4f);
+          real all = burnt[e] + kg[Air][e];
+          for (int j = 0; j < m.substances; j++) all += kg[j][e];
+          if (!near || (!(ripe[e] >> k & 1) && kg[k][e] * s.burns < all * airHeat * thin)) return;
+        }
+        real rest = burnt[e];
+        for (int j = 0; j < m.substances; j++) if (j != k) rest += kg[j][e] * (vapourHeat / airHeat);
+        if (s.burns < (vapourHeat + s.burns / air * airHeat * (1 + rest / kg[Air][e])) * max(deep(1600) - deep(warmth[e]), 0)) return;
         const real fuel = min(kg[k][e], kg[Air][e] * air / s.burns) * (1 - exp(-dt / mixes(g, e, weight))), used = fuel * s.burns / air, heat = fuel * (s.burns * (1 - s.soots) - vapourHeat * deep(warmth[e])) + (fuel * (1 - s.soots)) * airHeat * deep(warmth[e]);
         kg[k][e] -= fuel; kg[Air][e] -= used; burnt[e] += used + fuel * (1 - s.soots); soot[e] += fuel * s.soots;
         joule[e] += heat;
@@ -210,7 +291,13 @@ class Gas {
   // The same where it blows along the skin of `in`, which it has done from the edge of that skin, x metres upwind: Nu = 0.332 Re^(1/2) Pr^(1/3)
   // (Pohlhausen 1921), whichever is more.
   real rubsAt(const Grid& g, const real* solid, int in, int e, real surface, real weight, int axis) const {
-    const real own = rubs(surface, warmth[e], weight, axis != 1);
+    real own = rubs(surface, warmth[e], weight, axis != 1);
+    // a stream that strikes it head on and turns aside within the cell: 0.763 k Pr^0.4 (b / nu)^(1/2), b the speed over that way (Sibulkin 1952)
+    const real strikes = in < e ? -speed[axis][e + g.step[axis]] : speed[axis][e];
+    if (strikes > real(0.05)) {
+      const real t = (surface + warmth[e]) / 2, k = real(0.026) * exp(log(t / 300) * real(0.82)), nu = real(1.6e-5) * exp(log(t / 300) * real(1.7));
+      own = max(own, real(0.763) * real(0.87) * k * sqrt(strikes / (g.h * nu)));
+    }
     const int b = (axis + 1) % 3, d = (axis + 2) % 3;
     const real u = (speed[b][e] + speed[b][e + g.step[b]]) / 2, v = (speed[d][e] + speed[d][e + g.step[d]]) / 2, blows = sqrt(u * u + v * v);
     if (blows < real(0.02)) return own;
@@ -219,6 +306,27 @@ class Gas {
     while (far < 24 && c + back * (far + 1) >= 0 && c + back * (far + 1) < g.n[along] && solid[in + back * (far + 1) * g.step[along]] > 0 && solid[e + back * (far + 1) * g.step[along]] <= 0) far++;
     const real t = (surface + warmth[e]) / 2, k = real(0.026) * exp(log(t / 300) * real(0.82)), nu = real(1.6e-5) * exp(log(t / 300) * real(1.7));
     return max(own, real(0.332) * real(0.89) * k * sqrt(blows / (nu * (far + real(0.5)) * g.h)));
+  }
+  // A burner: air and gas that have burnt in it already, 3 MJ for each kg of that air, come out at the speed that they have as they swell.
+  void burner(const Grid& g, const Cover& s, Vec3 x, Vec3 way, real wide, real watts, real dt) {
+    const real mass = watts * dt / 3e6f * real(1.07), hot = level(watts * dt / (mass * airHeat) * real(0.8) + 293), fast = watts / 3e6f * R * hot / (press * airMolar) / (real(3.14) * wide * wide);
+    const real reach = max(wide, g.h);
+    real all = 0;
+    for (int turn = 0; turn < 2; turn++) g.cells([&](int e, const int* c) {
+      const Vec3 d = Vec3{real(c[0]) + real(0.5), real(c[1]) + real(0.5), real(c[2]) + real(0.5)} * g.h - x;
+      const real w = (1 - dot(d, d) / (reach * reach)) * free[e];
+      if (w <= 0) return;
+      if (!turn) { all += w; return; }
+      lit[e] += watts / 4.6e7f * real(0.01) * mixes(g, e, 9.81f) * w / all;  // a trace of soot by which such a flame is seen
+      burnt[e] += mass * w / all; joule[e] += mass * airHeat * deep(hot) * w / all;
+    });
+    if (all <= 0) return;
+    for (int a = 0; a < 3; a++) g.sides(a, [&](int e, const int* c) {
+      if (c[a] == 0 || c[a] == g.n[a] || s.open(a, e) < real(0.5)) return;
+      Vec3 at = Vec3{real(c[0]) + real(0.5), real(c[1]) + real(0.5), real(c[2]) + real(0.5)} * g.h; at[a] -= g.h / 2;
+      const Vec3 d = at - x;
+      if (dot(d, d) < reach * reach) speed[a][e] += (way[a] * fast - speed[a][e]) * (1 - dot(d, d) / (reach * reach));
+    });
   }
   // Heat from outside put into the gas around a place.
   void warm(const Grid& g, Vec3 x, real reach, real j) {
@@ -239,9 +347,10 @@ class Gas {
  private:
   static constexpr int scalars = 2 * kinds + 4;
   Fields had;
-  real sinks[N];
+  real sinks[N], rub[N], meets[N], took[N];
+  int beside[N];
   real fill_[kinds + 1] = {}, fillHeat = 0;  // a cubic metre of the air of the room
-  real change[scalars][N];
+  real mix[scalars * N], alters[scalars * N], through[3][N], lost_[N];
   void fresh(const Matter& m) {
     real moles = press / (R * room);
     fillHeat = 0;

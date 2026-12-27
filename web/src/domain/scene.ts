@@ -131,6 +131,15 @@ export const scenes = {
     pools: [{ stuff: wax, centre: [0.075, 0.0375, 0.075], half: [0.075, 0.0375, 0.075], temperature: 341 }, { centre: [0.075, 0.2375, 0.075], half: [0.075, 0.1625, 0.075], temperature: 328 }],
     tools: [pool("Вода 20°", 293), breeze],
   },
+  camp: {
+    kind: "flow", title: "Костёр (новое)", planets: [earth], heatPace: 4, vessel: [0.4, 0.6, 0.4], cell: 0.0125, ball: { radius: 0.03, speed: 3 },
+    hint: "Новое ядро. Одной горелкой толстые поленья не разжечь, как и в жизни: плесните спирта и поднесите огонь к луже. От жара сосна распадается на уголь и газ, газ горит пламенем, уголь тлеет там, куда доходит воздух, и оставляет золу. Залейте водой. Тепло идёт в 4 раза быстрее, чем в жизни.",
+    bodies: Array.from({ length: 5 }, (_, layer) => [-1, 0, 1].map((k): StiffBody => {
+      const y = 0.0155 + layer * 0.0305, off = k * 0.07;
+      return { stuff: wood, shape: { kind: "box", half: layer % 2 ? [0.1, 0.015, 0.015] : [0.015, 0.015, 0.1] }, centre: layer % 2 ? [0.2, y, 0.2 + off] : [0.2 + off, y, 0.2] };
+    })).flat(),
+    tools: [torch, { title: "Лить спирт", jet: { stuff: spirit, temperature: 293, radius: 0.012, speed: 1 } }, rain, iceBall_],
+  },
   smelt: {
     kind: "flow", title: "Плавка (новое)", planets: [earth], heatPace: 10, vessel: [0.6, 0.345, 0.3], cell: 0.015, ball: { radius: 0.03, speed: 3 },
     hint: "Новое ядро. Плита греет до 700°: свинец на ней плавится при 327°, железо нет. Тепло идёт в 10 раз быстрее, чем в жизни.",

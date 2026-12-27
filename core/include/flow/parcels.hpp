@@ -15,6 +15,10 @@ struct Parcel {
   int what = 0;
   real part = 0;    // share of its mass that is already what it turns into
   bool flies = false;  // no liquid around: only weight acts on it
+  static constexpr int layers = 5;
+  static constexpr real layer[layers] = {0.04f, 0.08f, 0.16f, 0.28f, 0.44f};  // what share of its depth each of them takes, from the skin inwards
+  real over[layers] = {};  // K: how much warmer than the whole of it they are, where it has a bare skin
+  bool bare = false;
   int piece = 0;    // the rigid piece it belongs to, 0 if it flows
   Vec3 rest;        // its place in that piece
   Vec3 out;         // from it to the skin of the piece, in the frame of the piece

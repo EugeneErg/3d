@@ -1,6 +1,6 @@
 import type { AnyScene } from "./scene.ts";
 import type { Pool, StiffBody, Stuff, Tool } from "./stiff.ts";
-import { ice, wax } from "./stiff.ts";
+import { granite, ice, wax, wood } from "./stiff.ts";
 import type { Vector } from "./vector.ts";
 
 /** A liquid, or what melts into one, as the laws of core/include/flow know it: numbers, no names. */
@@ -35,6 +35,10 @@ export interface Substance {
   readonly burns: number;
   readonly fires: number;
   readonly soots: number;
+  /** Heat breaks it up (Arrhenius): into a solid, that share of its mass, and a gas; 1/s, K (energy over the gas constant), J/kg. */
+  readonly breaks?: { readonly into: Substance; readonly gas: Substance; readonly left: number; readonly often: number; readonly needs: number; readonly takes: number };
+  /** Its skin burns in air and leaves `into`: J/kg, kg/(m2 s) and K of what the skin can do, and the share that does not burn. */
+  readonly glows?: { readonly into: Substance; readonly heat: number; readonly bites: number; readonly stirs: number; readonly dust: number };
   /** Of the solid: Coulomb's number and the share of speed left after a blow. */
   readonly friction: number;
   readonly bounce: number;
@@ -46,7 +50,15 @@ export const water: Substance = { look: ice, clear: true, liquid: 1000, solid: 9
 /** Wax of a lava lamp: made so heavy that warm it is a little lighter than water and cool a little heavier. It is a mixture and sets over several degrees. */
 export const paraffin: Substance = { look: wax, liquid: 996, solid: 1060, swells: 1.1e-3, viscosity: 1e-2, tension: 0.030 - airTension, heatLiquid: 2500, heatSolid: 2200, leads: 0.25, gives: 0.92, sets: 316, melts: 322, latent: 1.9e5, boils: 640, steams: 3e5, molar: 0.35, burns: 4.6e7, fires: 518, soots: 0.06, friction: wax.friction, bounce: wax.bounce };
 
-const made = new Map<Stuff, Substance>([[ice, water]]);
+const never = { sets: 5999, melts: 6000, latent: 1e5, swells: 0, viscosity: 1, tension: 0, boils: 0, steams: 1, molar: 0.03, burns: 0, fires: 600, soots: 0 };
+/** Heavy smoke of wood: hot it is a gas that burns, in the cold it turns to fog and tar. One substance stands for hundreds. */
+const smoke: Substance = { look: { ...wax, name: "Дёготь", color: [0.16, 0.09, 0.04] }, liquid: 1100, solid: 1150, swells: 7e-4, viscosity: 0.05, tension: 0.015, heatLiquid: 2000, heatSolid: 1800, leads: 0.15, gives: 0.9, sets: 250, melts: 260, latent: 1e5, boils: 430, steams: 4e5, molar: 0.06, burns: 1.17e7, fires: 640, soots: 0.015, friction: 0.4, bounce: 0.1 };
+const ash: Substance = { ...never, look: { ...granite, name: "Зола", look: "sand", color: [0.62, 0.60, 0.57] }, liquid: 600, solid: 600, heatLiquid: 900, heatSolid: 900, leads: 0.1, gives: 0.9, friction: 0.6, bounce: 0 };
+const coal: Substance = { ...never, look: { ...granite, name: "Уголь", look: "coal", color: [0.035, 0.032, 0.030] }, liquid: 145, solid: 145, heatLiquid: 1300, heatSolid: 1300, leads: 0.2, gives: 0.95, friction: 0.5, bounce: 0.05, glows: { into: ash, heat: 3.28e7, bites: 53, stirs: 9000, dust: 0.02 } };
+/** With the 12 % of water that wood in a room has: driving it out takes as much as breaking the wood up, and it goes with the smoke. */
+const pine: Substance = { ...never, look: wood, liquid: 520, solid: 520, heatLiquid: 1700, heatSolid: 1700, leads: 0.14, gives: 0.9, friction: wood.friction, bounce: wood.bounce, breaks: { into: coal, gas: smoke, left: 0.196, often: 7e7, needs: 15150, takes: 5.5e5 } };
+
+const made = new Map<Stuff, Substance>([[ice, water], [wood, pine]]);
 /** The same matter in the numbers of the new core. What has no numbers for a melt never melts. */
 export function substanceOf(s: Stuff): Substance {
   const had = made.get(s);

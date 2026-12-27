@@ -38,9 +38,9 @@ class Fluid {
   // An electric heater inside a body, with a thermostat.
   struct Heater { real watts = 0, upTo = 0; } heater[8];
   int heaters = 0;
-  struct Torch { bool on = false; Vec3 at; real watts = 1500; } torch;  // a gas burner held at a place
+  struct Torch { bool on = false; Vec3 at; real watts = 3000; Vec3 way = {0, -1, 0}; real wide = 0.01f; } torch;  // a gas burner held at a place
 
-  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); gas.close(); boil.close(); heat = Heat{}; steps = 0; spout = Spout{}; torch = Torch{}; heaters = 0; return grid.open(size, cell); }
+  bool open(Vec3 size, real cell) { matter.count = matter.substances = 0; pressure.close(); rigid.close(); gas.close(); boil.close(); heat.close(); steps = 0; spout = Spout{}; torch = Torch{}; heaters = 0; return grid.open(size, cell); }
   int know(const Substance& s) { matter.substance[matter.substances] = s; matter.substances++; matter.blend(); return matter.substances - 1; }
   // Eight parcels to a cell.
   void fill(Vec3 lo, Vec3 hi, int what, real warmth, Vec3 v = {}) { fill(lo, hi, what, warmth, v, [](Vec3) { return true; }); }
@@ -175,12 +175,13 @@ class Fluid {
     heat.flow(grid, fields, matter, dt * pace, &gas, length(gravity), tension.air);
     if (gas.on) {
       gas.shut(grid, cover);
-      boil.change(grid, fields, matter, gas, heat, max(length(gravity), real(0.01)), dt * pace);
-      react.go(grid, matter, gas, heat, rigid, max(length(gravity), real(0.01)), dt * pace);
+      boil.change(grid, fields, matter, gas, heat, max(length(gravity), real(0.01)), dt * pace, pace);
+      react.go(grid, matter, gas, heat, rigid, max(length(gravity), real(0.01)), dt * pace, pace);
       const real g_ = length(gravity);
       gas.carry(grid, fields, cover, matter, pressure.wet, g_ > 0 ? gravity * (-1 / g_) : Vec3{}, bubble(g_), dt);
+      gas.gave(dt, [&](int e, real j) { heat.lent[e] += j * pace; });
       gas.fire(grid, matter, length(gravity), dt);
-      if (torch.on) gas.warm(grid, torch.at, real(0.03), torch.watts * dt);
+      if (torch.on) gas.burner(grid, cover, torch.at, torch.way, torch.wide, torch.watts, dt);
       gas.cloud(grid, matter);
     }
     rigid.knit(grid, matter);

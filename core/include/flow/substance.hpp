@@ -33,6 +33,9 @@ struct Substance {
   real glows = 0, bites = 0, stirs = 0, dust = 0;  // `dust`: share of what stays of it from the first
   int kin = -1;                           // drawn as one body with that substance
 
+  // How much of it has turned, by the share of its mass that is already the other.
+  real charred(real part) const { return breaks > 0 ? min(part / max(left + (1 - left) * part, real(1e-6)), 1) : real(0); }
+
   // Numbers of a mixture are between those of its parts: by mass, and densities by volume.
   static Substance blend(const Substance& a, const Substance& b, real part) {
     Substance s = a;

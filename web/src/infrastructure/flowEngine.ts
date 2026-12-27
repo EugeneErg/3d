@@ -11,11 +11,12 @@ interface Core {
   initialize(): void;
   substance(): number;
   know(clear: number): number;
+  kin(what: number, with_: number): void;
   open(x: number, y: number, z: number, cell: number, pace: number): number;
   setAir(tension: number, wets: number, room: number, touch: number): void;
   setPlate(x0: number, z0: number, x1: number, z1: number, warmth: number, on: number): void;
   setGas(on: number, humid: number, damp: number): void;
-  torch(on: number, x: number, y: number, z: number): void;
+  torch(on: number, x: number, y: number, z: number, dx: number, dy: number, dz: number): void;
   drawBubbles(): number;
   bubbles(): number;
   drawGas(x: number, y: number, z: number, lamp: number): number;
@@ -89,14 +90,14 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
     if (tool?.freeze !== undefined) { this.known.forEach((s, k) => { if (s.clear) this.core.bathe(k, 273.15 + tool.freeze!); }); return; }
     this.jet = tool?.jet ?? null;
     this.burner = tool?.torch ?? false;
-    this.core.torch(0, 0, 0, 0);
+    this.core.torch(0, 0, 0, 0, 0, -1, 0);
     this.core.spout(0, 0, 293, 0.01, 1);
     if (this.jet) this.aim(this.last);  // it runs at once, there where one touched last
   }
   /** The nozzle hangs a quarter of a metre over the touched place, or as high as the vessel lets it. */
-  aim(at: Vector): void {
+  aim(at: Vector, along: Vector = [0, -1, 0]): void {
     this.last = at;
-    if (this.burner) this.core.torch(1, ...at);
+    if (this.burner) this.core.torch(1, ...at, ...along);
     const j = this.jet;
     if (!j) return;
     const within = (v: number, a: number) => Math.min(this.vessel[a]! - j.radius, Math.max(j.radius, v));
@@ -156,8 +157,11 @@ export class FlowEngine implements MatterEngine<FlowScene, StiffBody>, Hands<Too
   private idOf(s: Substance): number {
     const had = this.known.indexOf(s);
     if (had >= 0) return had;
-    new Float32Array(this.core.memory.buffer, this.core.substance(), 20).set([s.liquid, s.solid, s.swells, s.viscosity, s.tension, s.heatLiquid, s.heatSolid, s.leads, s.sets, s.melts, s.latent, s.friction, s.bounce, s.boils, s.steams, s.molar, s.burns, s.fires, s.soots, s.gives]);
+    const b = s.breaks, g = s.glows, into = b ?? g, next = into ? this.idOf(into.into) : -1, gas = b ? this.idOf(b.gas) : -1;
+    new Float32Array(this.core.memory.buffer, this.core.substance(), 30).set([s.liquid, s.solid, s.swells, s.viscosity, s.tension, s.heatLiquid, s.heatSolid, s.leads, s.sets, s.melts, s.latent, s.friction, s.bounce, s.boils, s.steams, s.molar, s.burns, s.fires, s.soots, s.gives, next, gas, b?.left ?? 0, b?.often ?? 0, b?.needs ?? 0, b?.takes ?? 0, g?.heat ?? 0, g?.bites ?? 0, g?.stirs ?? 0, g?.dust ?? 0]);
     this.known.push(s);
-    return this.core.know(Number(s.clear ?? false));
+    const id = this.core.know(Number(s.clear ?? false));
+    for (let of: Substance | undefined = into?.into; of; of = (of.breaks ?? of.glows)?.into) this.core.kin(this.known.indexOf(of), id);
+    return id;
   }
 }

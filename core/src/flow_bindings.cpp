@@ -26,17 +26,21 @@ EXPORT int know(int clear) {
   const float* q = numbers;
   Substance s;
   s.liquid = q[0]; s.solid = q[1]; s.swells = q[2]; s.viscosity = q[3]; s.tension = q[4]; s.heatLiquid = q[5]; s.heatSolid = q[6]; s.leads = q[7]; s.sets = q[8]; s.melts = q[9]; s.latent = q[10]; s.friction = q[11]; s.bounce = q[12]; s.boils = q[13]; s.steams = q[14]; s.molar = q[15]; s.burns = q[16]; s.fires = q[17]; s.soots = q[18]; s.gives = q[19];
+  s.into = int(q[20]); s.gas = int(q[21]); s.left = q[22]; s.breaks = q[23]; s.needs = q[24]; s.takes = q[25]; s.glows = q[26]; s.bites = q[27]; s.stirs = q[28]; s.dust = q[29];
   const int k = fluid.know(s);
   clear_[k] = clear != 0;
   return k;
 }
+// One turns into the other in the same body, so they are drawn as one.
+EXPORT void kin(int what, int with) { fluid.matter.substance[what].kin = with; }
 // Nothing of the last scene is left: the whole of memory is made anew.
 EXPORT int open(float x, float y, float z, float cell, float pace) { __builtin_memset(static_cast<void*>(&fluid), 0, sizeof fluid); new (&fluid) Fluid; look.close(); const bool fits = fluid.open({x, y, z}, cell); fluid.pace = pace; return fits; }
 EXPORT void setAir(float tension, int wets, float room, float touch) { fluid.tension.air = tension; fluid.tension.wets = wets; fluid.heat.room = room; fluid.heat.touch = touch; }
 EXPORT void setPlate(float x0, float z0, float x1, float z1, float warmth, int on) { fluid.heat.plate = {{x0, -1, z0}, {x1, 1, z1}, warmth, on != 0}; }
 // Air and vapours; `humid`: the substance the room is damp with, or -1.
 EXPORT void setGas(int on, int humid, float damp) { fluid.gas.on = on != 0; fluid.gas.humid = humid; fluid.gas.damp = damp; fluid.gas.room = fluid.heat.room; }
-EXPORT void torch(int on, float x, float y, float z) { fluid.torch.on = on != 0; fluid.torch.at = {x, y, z}; }
+// It is held two and a half centimetres from the place that it is aimed at.
+EXPORT void torch(int on, float x, float y, float z, float dx, float dy, float dz) { fluid.torch.on = on != 0; fluid.torch.way = {dx, dy, dz}; fluid.torch.at = Vec3{x, y, z} - fluid.torch.way * real(0.025); }
 EXPORT int drawGas(float x, float y, float z, int lamp) { if (!fluid.gas.on || !fluid.gas.started) return 0; sight.draw(fluid.grid, fluid.gas, fluid.matter.substances, {x, y, z}, lamp != 0); return sight.any ? sight.number : 0; }
 EXPORT const unsigned char* gasPicture() { return sight.picture; }
 EXPORT int gasCells(int a) { return fluid.grid.n[a]; }
@@ -74,7 +78,13 @@ EXPORT int drawMatter() {
   const auto& m = fluid.matter;
   auto soft = [&](const Parcel& p) { return !p.piece || !look.shows(m, p); };
   auto put = [&](Vec3 x, Vec3 n, Vec3 rest, int what, real heat) { if (corners_ < 900000) corner[corners_++] = {x, n, rest, float(what), float(int(heat))}; };
-  look.draw(fluid.grid, m, fluid.rigid, surface, [&](Vec3 x, Vec3 n, Vec3 rest, int what, int parcel) { put(x, n, rest, what, m.warmth(m.parcel[parcel])); });
+  look.draw(fluid.grid, m, fluid.rigid, surface, [&](Vec3 x, Vec3 n, Vec3 rest, int what, int parcel) { 
+    // how far it has turned into what comes next is told by the fraction
+    const Parcel& p = m.parcel[parcel];
+    const Substance& s = m.substance[p.what];
+    // a front goes in from the skin, and half a millimetre of coal is black
+    const real far = s.breaks > 0 ? s.charred(p.part) * fluid.grid.h / real(0.001) : p.part;
+    put(x, n, rest, p.what, m.warmth(p) + (p.bare ? p.over[0] : real(0))); corner[corners_ - 1].look += float(real(0.94) * clamp(far, 0, 1)); });
   for (int k = 0; k < m.substances; k++) {
     if (clear_[k]) continue;
     bool any = false;
