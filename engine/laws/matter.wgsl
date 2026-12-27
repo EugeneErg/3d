@@ -9,12 +9,15 @@ fn massOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world
 fn molesOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += max((*m).kg[k], 0f) / world.kind[k].molar; } return s; }
 // Сколько места занимает плотное, м³.
 fn bulkOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += (*m).kg[k] / world.kind[k].density; } return s; }
-// Температура газа: теплоёмкости складываются.
-fn gasWarmth(m: ptr<function, Mix>) -> f32 {
-  var h = (*m).heat; var c = 0f;
+// Температура газа вместе с висящими в нём каплями: теплоёмкости складываются.
+fn gasWarmth(m: ptr<function, Mix>, fog: f32) -> f32 {
+  let w = world.kind[MAIN]; let f = max(fog, 0f);
+  var h = (*m).heat - f * denseHeat(MAIN, w.melts + 1) + f * w.heatLiquid * (w.melts + 1); var c = f * w.heatLiquid;
   for (var k = 0u; k < world.kinds; k++) { let q = max((*m).kg[k], 0f); h -= q * gasHeat(k, 0f); c += q * world.kind[k].heatGas; }
-  return select(world.outsideWarmth, clamp(h / max(c, 1e-20), 1f, 4000f), c > 1e-14 * world.whole * 1000);
+  return select(world.outsideWarmth, clamp(h / max(c, 1e-20), 1f, 4000f), c > 1e-5 * world.whole);
 }
+// Плотность спокойного воздуха снаружи при одной атмосфере, кг/м³.
+fn calm() -> f32 { return 101325 / (MOLAR_GAS * world.outsideWarmth) * mix(world.kind[BREATH].molar, world.kind[MAIN].molar, world.outsideVapour); }
 // Температура плотного. У чистого – сразу; у смеси каждое вещество плавится при своей, поэтому ищем делением пополам.
 fn denseWarmth(m: ptr<function, Mix>) -> f32 {
   var n = 0u; var one = 0u; let all = massOf(m);

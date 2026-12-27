@@ -1,7 +1,7 @@
 // Книга учёта. Закон ничего не меняет сам: он записывает перевод из счёта в счёт одним и тем же целым числом.
-// На клетку: сколько плотного в ней лежит, счета частиц, тела, плёнки и крупинок, импульс, место под пузырями.
+// На клетку: сколько плотного в ней лежит, счета частиц, тела, плёнки и крупинок и импульс.
 const PAGE = 52u;
-const HELD = 0u; const DENSE = 9u; const BODY = 18u; const FILM = 27u; const GRAIN = 36u; const PUSH = 45u; const SPACE = 48u; const TOUCHED = 51u;
+const HELD = 0u; const DENSE = 9u; const BODY = 18u; const FILM = 27u; const GRAIN = 36u; const PUSH = 45u; const TOUCHED = 51u;
 const COARSE = 32; // сосчитанное и ушедшее наружу меряем крупнее, чем переводы: там больше диапазон
 fn kgUnit() -> f32 { return world.whole / 536870912f; }
 fn outsideNode() -> u32 { return node(world.cells); }
@@ -19,10 +19,12 @@ fn carry(i: u32, from_: u32, j: u32, to: u32, slot: u32, v: f32) -> f32 {
   post(i, from_, slot, -n); post(j, to, slot, n);
   return f32(n) * u;
 }
+// Счёт «снаружи» один на весь мир, и за шаг туда уходит много. Держим его двумя числами: мелочь и тысячи.
+fn outward(slot: u32, n: i32) { let o = outsideNode(); let big = n >> 10u; post(o, HELD, slot, n - (big << 10u)); post(o, DENSE, slot, big); }
 // Ушло наружу (минус – пришло оттуда).
 fn leave(i: u32, from_: u32, slot: u32, v: f32) {
   let n = fair(v / unitFor(slot) / f32(COARSE), i * 17u + slot);
   if (n == 0) { return; }
-  post(i, from_, slot, -n * COARSE); post(outsideNode(), HELD, slot, n);
+  post(i, from_, slot, -n * COARSE); outward(slot, n);
 }
 fn held(i: u32, slot: u32) -> f32 { return f32(atomicLoad(&book[i * PAGE + HELD + slot])) * unitFor(slot) * f32(COARSE); }

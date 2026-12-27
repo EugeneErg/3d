@@ -14,21 +14,24 @@ fn boiling(k: u32, p: f32) -> f32 {
   for (var n = 0; n < 3; n++) { t -= (log(vapour(k, t) / ATMOSPHERE) - l) * MOLAR_GAS * t * t / (m.molar * max(latent(k, t), 1f)); }
   return t;
 }
+// Теплоотдача между поверхностью и спокойным газом, Вт/(м²·К): тёплый сам поднимается вдоль неё (McAdams, 1954).
+// Слой у поверхности тоньше клетки. Вязкость газа берём из теплопроводности: число Прандтля у газов около 0,71.
+fn rubs(surface: f32, t: f32, density: f32, cp: f32, conducts: f32, g: f32) -> f32 {
+  let k = conducts * pow(0.5 * (surface + t) / 300, 0.82); let a = k / max(density * cp, 0.01);
+  let ra = g * abs(surface - t) / (0.5 * (surface + t) * 0.71 * a * a);
+  return max(2 * k / world.size, 0.15 * k * pow(ra, 0.33333));
+}
 // Сколько вещества уходит с поверхности, кг/(м²·с). Минус – пар оседает.
 // p – давление газа у поверхности, own – доля в нём своего пара, part – доля вещества в самой жидкости (закон Рауля).
-fn leaving(k: u32, t: f32, p: f32, own: f32, part: f32) -> f32 {
+// supply – как быстро газ отводит пар, м/с: так же, как тепло (Льюис).
+fn leaving(k: u32, t: f32, p: f32, own: f32, part: f32, supply: f32) -> f32 {
   let here = part * vapour(k, t); let there = p * own; let molar = world.kind[k].molar;
-  // Пар пробирается сквозь чужой газ (закон Стефана). 5 мм/с – подвоз спокойным воздухом: уйдёт, когда газ начнёт двигаться.
   var rate = 0f;
-  if (p > 1) { rate = 0.005 * p * molar / (MOLAR_GAS * t) * log((max(p - there, 0.02 * p)) / max(p - here, 0.02 * p)); }
+  if (p > 1) { rate = supply * p * molar / (MOLAR_GAS * t) * log((max(p - there, 0.02 * p)) / max(p - here, 0.02 * p)); }
   // Чужой газ не мешает, когда давление пара выше общего: предел Герца – Кнудсена.
   if (here > p) { rate += 0.04 * (here - p) * sqrt(molar / (6.283 * MOLAR_GAS * t)); }
   return rate;
 }
-// Теплоотдача между жидкостью и пузырём поперечником d, Вт/(м²·К). Nu = 22 у трёхмиллиметрового, растёт как корень из Re.
-fn film(d: f32) -> f32 { return 22 * world.kind[MAIN].conducts / 0.003 * pow(0.003 / max(d, 0.0003), 0.25); }
-// Поперечник, при котором пузырь отрывается от стенки: всплытие пересиливает натяжение (Fritz, 1935).
-fn parting(g: f32) -> f32 { return 0.0208 * world.wets * sqrt(world.tension / (world.density * max(g, 0.0001))); }
 // Вязкость при температуре t: чем теплее, тем легче молекулам сорваться с места (Андраде).
 fn viscosityAt(k: u32, t: f32) -> f32 { let m = world.kind[k]; return m.viscosity * exp(clamp(m.loosens / MOLAR_GAS * (1 / t - 1 / m.boils), -20f, 20f)); }
 // Теплоотдача между жидкостью и твёрдой стенкой, Вт/(м²·К). Слой у стенки тоньше клетки, поэтому формулы из опыта:

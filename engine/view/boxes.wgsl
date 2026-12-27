@@ -18,8 +18,8 @@ struct Pix { @location(0) colour: vec4f, @location(1) z: f32 }
   if (o.kind == 2u) {
     let t = abs(fract(o.p.xz * 4) - 0.5);
     let line = 1 - min(smoothstep(0f, w.x + 0.012, 0.5 - t.x), smoothstep(0f, w.y + 0.012, 0.5 - t.y));
-    c = mix(vec3f(0.93, 0.94, 0.94), vec3f(0.72, 0.76, 0.78), line);
+    c = mix(vec3f(0.93, 0.94, 0.94), vec3f(0.72, 0.76, 0.78), line) * mix(vec3f(1), vec3f(0.16, 0.18, 0.21), eye.dusk);
     return Pix(vec4f(c, 1 - smoothstep(1.6, 3.9, length(o.p.xz - vec2f(0.9, 0.4)))), o.z);
   }
-  return Pix(vec4f(c * light, 1), o.z);
+  return Pix(vec4f(c * light * mix(1f, 0.6, eye.dusk), 1), o.z);
 }

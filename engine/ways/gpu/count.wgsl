@@ -4,8 +4,11 @@
   if (p >= world.count) { return; }
   var m = mixes[p];
   if (massOf(&m) <= 0) { return; }
-  let gone = place[p].y < -500; let i = select(node(cellOf(place[p].xyz)), outsideNode(), gone);
+  if (place[p].y < -500) {
+    for (var k = 0u; k < world.kinds; k++) { outward(k, fair(m.kg[k] / kgUnit() / f32(COARSE), p + k)); }
+    outward(HEAT, fair(m.heat / world.joule / f32(COARSE), p)); mixes[p] = Mix(); return;
+  }
+  let i = node(cellOf(place[p].xyz));
   for (var k = 0u; k < world.kinds; k++) { atomicAdd(&book[i * PAGE + HELD + k], fair(m.kg[k] / kgUnit() / f32(COARSE), p + k)); }
   atomicAdd(&book[i * PAGE + HELD + HEAT], fair(m.heat / world.joule / f32(COARSE), p));
-  if (gone) { atomicOr(&book[i * PAGE + TOUCHED], 1); mixes[p] = Mix(); }
 }

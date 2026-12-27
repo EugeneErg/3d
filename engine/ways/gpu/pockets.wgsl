@@ -1,6 +1,6 @@
 // Связный объём газа. Звук проходит его быстрее шага, поэтому давление в нём одно: для решателя это одно число.
 // Номер объёма – номер его наименьшей клетки плюс один; ноль – то, что соединено с окружением.
-// Доска pile после settle свободна. Ячейки корня: место, количество, прошлое давление, приток, податливость, давление, нужда, суммы.
+// Доска pile после settle свободна. Ячейки корня: место, количество, прошлое давление, приток, податливость, давление, нужда.
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
@@ -8,7 +8,6 @@
 @group(0) @binding(7) var<storage, read_write> press: array<f32>;
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>; 
 const LABEL = 0u; const VOLUME = 1u; const AMOUNT = 2u; const LAST = 3u; const INFLUX = 4u; const GIVE = 5u; const PRESS = 6u; const WANT = 7u;
-const SUMS = 8u; // девять ячеек: вещества и тепло всего объёма
 @group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;
 const FINE = 8192f; const NONE = -1;
 fn add(i: u32, slot: u32, v: f32) { atomicAdd(&pile[i * 24u + slot], i32(round(v * FINE))); }

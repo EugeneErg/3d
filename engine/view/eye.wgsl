@@ -2,7 +2,7 @@ struct Eye {
   at: vec3f, lens: f32,
   right: vec3f, aspect: f32,
   up: vec3f, radius: f32,
-  ahead: vec3f, spare: f32,
+  ahead: vec3f, dusk: f32,
   screen: vec2f, sweep: vec2f,
   cells: vec3f, size: f32,
 }
@@ -23,5 +23,6 @@ fn sky(d: vec3f) -> vec3f {
   let up = mix(vec3f(0.86, 0.91, 0.94), vec3f(0.30, 0.50, 0.70), smoothstep(0.5, 0.95, h));
   let base = mix(vec3f(0.88, 0.90, 0.91), up, smoothstep(0.44, 0.54, h));
   let lamp = smoothstep(0.86, 0.93, dot(d, normalize(vec3f(-0.35, 0.85, 0.40))));
-  return base + lamp * 0.9;
+  // Вечером фон тёмный, а лампа та же.
+  return base * mix(vec3f(1), vec3f(0.13, 0.16, 0.20), eye.dusk) + lamp * 0.9;
 }

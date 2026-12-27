@@ -40,7 +40,7 @@ async function start(): Promise<void> {
   if (!adapter) throw new Error("WebGPU есть, но видеокарта не нашлась.");
   const gpu = await adapter.requestDevice();
   gpu.lost.then(l => say(`Видеокарта отключилась: ${l.message || l.reason}. Обновите страницу.`));
-  gpu.onuncapturederror = e => say(`Ошибка видеокарты: ${e.error.message.slice(0, 240)}`);
+  gpu.onuncapturederror = e => { console.error(e.error.message); say(`Ошибка видеокарты: ${e.error.message.slice(0, 240)}`); };
 
   const canvas = $<HTMLCanvasElement>("view"), context = canvas.getContext("webgpu")!;
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -175,7 +175,7 @@ async function start(): Promise<void> {
   for (const name of Object.keys(TOPS)) top.add(new Option(name));
   top.onchange = () => open(which, true);
   // В кастрюле крышка собирает пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
-  $("pot").onclick = () => { top.value = "Холодная крышка"; open("pot"); }; $("void").onclick = () => { top.value = "Сетка сверху"; open("void"); };
+  $("pot").onclick = () => { top.value = "Верх открыт"; open("pot"); }; $("void").onclick = () => { top.value = "Сетка сверху"; open("void"); };
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
     const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar button,#bar select")];
@@ -200,7 +200,7 @@ async function start(): Promise<void> {
   };
   // Раз в секунду – сверка книги: средняя температура, сколько осталось и не пропало ли что-нибудь.
   let state = "", asking = false, whose: Solver | null = null, first: number[] = [], book = false;
-  const HOMES = ["Жидкость", "Пузыри", "Газ", "Стенки", "Плёнка", "Снаружи"];
+  const HOMES = ["Жидкость", "Газ", "Стенки", "Плёнка", "Туман", "Снаружи"];
   const sum = (a: Audit) => a.given.map((g, k) => a.homes.reduce((s, h) => s + h[k]!, 0) - g);
   const ask = async () => {
     if (asking || measuring || document.hidden) return;
@@ -245,7 +245,7 @@ async function start(): Promise<void> {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "bubbles" = "place") {
+    async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" = "place") {
       const source = solver[from], size = from === "place" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;

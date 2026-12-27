@@ -10,7 +10,7 @@ export interface Scene {
   /** Ровная тяжесть и тела, которые притягивают. */
   /** Сетка вместо открытого верха: пар проходит, жидкость нет. */
   mesh: boolean;
-  gravity: Vec3; pulls: Pull[]; sites: Site[];
+  gravity: Vec3; pulls: Pull[];
   /** Что налито и какой оно температуры, К. Мощность горячих стенок, Вт/м². */
   substance: Substance; warmth: number; stove: number;
   /** Все вещества сцены по порядку. Первые два места всегда заняты: налитая жидкость и воздух. */
@@ -21,7 +21,11 @@ export interface Scene {
   gap: boolean;
   /** Окружение: давление в атмосферах (0 – пустота), температура, доля пара того же вещества. */
   outside: number; outsideWarmth: number; outsideVapour: number;
+  /** Пылинок в кубометре, на них садится туман. Измерено в паровых струях: 6·10⁹ в отфильтрованном воздухе, 10¹² с дымом (Fourcade и др., 2026, arXiv 2609.14787). Берём кухню. */
+  dust: number;
   rest: number; topSpeed: number; sweeps: number; capacity: number;
+  /** Насколько темно вокруг, 0..1: белый туман на белом не виден. Только для картинки. */
+  dusk: number;
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
   start(): Float32Array;
   /** Что доливается в этом кадре. */
@@ -31,15 +35,12 @@ export interface Scene {
 /** strength – масса, умноженная на постоянную тяготения, м³/с². */
 export interface Pull { at: Vec3; strength: number }
 
-/** Ямка на стенке: need – перегрев, при котором в ней рождается пузырь, К. */
-export interface Site { at: Vec3; normal: Vec3; need: number }
-
 const PER_CELL = 8;
 /** Что стоит в клетке: свободно, стенка, край мира. */
 const WALL = 1, OUTSIDE = 2;
 /** Номера веществ, из которых сосуды. */
 const PANE = 2, BASE = 3;
-const PLAIN = { mesh: false, gap: false, substance: WATER, kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[], sites: [] as Site[] };
+const PLAIN = { mesh: false, gap: false, substance: WATER, kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[], dust: 5e10, dusk: 0 };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -57,17 +58,18 @@ function dice(seed: number): () => number {
   return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 }
 
-/** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. */
-function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE) {
+/** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, – воздух комнаты со всех сторон. */
+function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1]) {
   const cells: Vec3 = [inner[0] + 2, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2];
   const m = cells.map(c => c + 1) as Vec3, solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length);
   for (let z = 0; z < cells[2]; z++) for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
     const i = x + m[0] * (y + m[1] * z), side = !x || !z || x === cells[0] - 1 || z === cells[2] - 1;
-    if (side || !y || (top === "lid" && y === cells[1] - 1)) { solid[i] = WALL; made[i] = !y ? base : PANE; }
+    if (side && y > brim) solid[i] = OUTSIDE;
+    else if (side || !y || (top === "lid" && y === cells[1] - 1)) { solid[i] = WALL; made[i] = !y ? base : PANE; }
     else if (y === cells[1] - 1) solid[i] = OUTSIDE;
   }
   // Рисуем стекло его настоящей толщины, прижатым к внутреннему месту.
-  const a = size, b = size, [x, y, z] = inner.map(c => c * size) as Vec3, t = Math.max(thick, 0.002);
+  const a = size, b = size, [x, , z] = inner.map(c => c * size) as Vec3, y = brim * size, t = Math.max(thick, 0.002);
   const pane = (min: Vec3, max: Vec3, kind: Box["kind"] = "glass"): Box => ({ kind, min: [min[0] + a, min[1] + b, min[2] + a], max: [max[0] + a, max[1] + b, max[2] + a] });
   const boxes = [
     pane([-t, 0, -t], [0, y, z + t]), pane([x, 0, -t], [x + t, y, z + t]), pane([0, 0, -t], [x, y, 0]), pane([0, 0, z], [x, y, z + t]),
@@ -156,25 +158,14 @@ export function maze(seed: number): Scene {
 export type Top = "open" | "mesh" | "lid";
 /** Кастрюля 30 × 30 см на горячей плите. Код не знает, что в ней. */
 export function pot(substance: Substance, outside: number, warmth: number, stove: number, top: Top = "open"): Scene {
-  const size = 0.0125, wide = 24, high = 24, depth = 10, side = wide * size, thick = 0.004;
-  const { cells, solid, made, boxes } = vessel([wide, high + (top === "lid" ? 0 : 1), wide], size, thick, top === "lid" ? "lid" : "open", BASE);
+  // Без крышки ведём воздух ещё на четверть метра выше края: там и виден пар.
+  const size = 0.0125, wide = 24, depth = 10, shut = top === "lid", brim = shut ? 24 : 18, high = shut ? 24 : 40, side = wide * size, thick = 0.004;
+  const { cells, solid, made, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim);
   const fill = block([size, size, size], [size + side, (1 + depth) * size, size + side], size, [0, 0, 0], dice(5));
-  // Ямки разные: одни просыпаются сразу, другие только на сильном огне. На дне по одной на 2,5 см, на стенках реже.
-  const random = dice(11), sites: Site[] = [], need = () => 3 + 9 * random();
-  const patch = 2 * size, spot = (k: number) => size + (k + 0.15 + 0.7 * random()) * patch;
-  for (let j = 0; j < wide / 2; j++) for (let i = 0; i < wide / 2; i++) {
-    sites.push({ at: [spot(i), size, spot(j)], normal: [0, 1, 0], need: need() });
-  }
-  for (let k = 0; k < 64; k++) {
-    const u = size + random() * side, y = size * (1.5 + depth * 0.8 * random()), face = k % 4;
-    const at: Vec3 = face === 0 ? [size, y, u] : face === 1 ? [size + side, y, u] : face === 2 ? [u, y, size] : [u, y, size + side];
-    const normal: Vec3 = face === 0 ? [1, 0, 0] : face === 1 ? [-1, 0, 0] : face === 2 ? [0, 0, 1] : [0, 0, -1];
-    sites.push({ at, normal, need: need() });
-  }
   return {
-    ...PLAIN, sites, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid", substance, kinds: [substance, AIR, GLASS, ALUMINIUM], warmth, stove, outside,
+    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid", substance, kinds: [substance, AIR, GLASS, ALUMINIUM], warmth, stove, outside,
     cells, size, solid, made, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
-    look: [side / 2 + size, 0.12, side / 2 + size], distance: 0.72, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
+    dusk: 1, look: [side / 2 + size, shut ? 0.12 : 0.19, side / 2 + size], distance: shut ? 0.72 : 0.85, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
   };
 }
