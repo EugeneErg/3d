@@ -4,6 +4,7 @@ struct Eye {
   up: vec3f, radius: f32,
   ahead: vec3f, spare: f32,
   screen: vec2f, sweep: vec2f,
+  cells: vec3f, size: f32,
 }
 @group(0) @binding(0) var<uniform> eye: Eye;
 const NEAR = 0.05; const FAR = 30f;

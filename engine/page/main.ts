@@ -55,7 +55,7 @@ async function start(): Promise<void> {
   const build = (scene: Scene, keepLook = false) => {
     solver?.free();
     solver = new Solver(gpu, pipes, scene);
-    painter.show(scene, solver.place);
+    painter.show(scene, solver);
     frames = 0;
     if (!keepLook) { camera.look = scene.look; camera.distance = scene.distance; camera.turn = scene.turn; camera.tilt = scene.tilt; }
   };

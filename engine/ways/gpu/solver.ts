@@ -39,6 +39,8 @@ export class Solver {
   readonly place: GPUBuffer;
   /** Стенка, количество газа, место под пузырями – на клетку. */
   readonly room: GPUBuffer;
+  /** Скорость на гранях и наполненность. */
+  readonly flow: GPUBuffer;
   readonly capacity: number;
   readonly steps: number;
   count = 0;
@@ -72,7 +74,7 @@ export class Solver {
     this.motion = make(this.capacity * 48);
     const pile = make(nodes * 32), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 16);
-    this.room = walls;
+    this.room = walls; this.flow = flow;
     // Газ лежит там, где нет ни стенки, ни жидкости.
     const start = scene.start(), taken = new Set<number>();
     for (let p = 0; p < start.length; p += 6) {

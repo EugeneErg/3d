@@ -1,13 +1,14 @@
 import eye from "./eye.wgsl";
 import boxes from "./boxes.wgsl";
 import drops from "./drops.wgsl";
+import skin from "./skin.wgsl";
 import smooth from "./smooth.wgsl";
 import compose from "./compose.wgsl";
 import type { Camera } from "../math/camera";
 import type { Scene } from "../world/scene";
 
 const KIND = { wall: 0, edge: 1, floor: 2 } as const;
-const EYE_BYTES = 80;
+const EYE_BYTES = 96;
 const DEPTH = "depth32float" as const;
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
@@ -18,7 +19,12 @@ export class Painter {
   private sheets: Record<string, GPUTexture> = {};
   private boxes: GPUBuffer | null = null;
   private boxCount = 0;
+  private scene: Scene | null = null;
   private place: GPUBuffer | null = null;
+  private skin: GPUBuffer | null = null;
+  private readonly skinPipe: GPUComputePipeline;
+  private readonly field: GPUBuffer;
+  private skinBind: GPUBindGroup | null = null;
   private radius = 0.02;
   private w = 0; private h = 0;
 
@@ -45,16 +51,27 @@ export class Painter {
     };
     // Вдоль и поперёк: сглаживание проходит дважды, каждому направлению свои числа.
     this.eyes = [0, 1].map(() => gpu.createBuffer({ size: EYE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.skinPipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: skin }) } });
+    this.field = gpu.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
   }
 
-  show(scene: Scene, place: GPUBuffer): void {
+  show(scene: Scene, world: { place: GPUBuffer; flow: GPUBuffer; room: GPUBuffer }): void {
     const data = new Float32Array(scene.boxes.flatMap(b => [...b.min, KIND[b.kind], ...b.max, 0]));
     this.boxes?.destroy();
     this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.gpu.queue.writeBuffer(this.boxes, 0, data);
     this.boxCount = scene.boxes.length;
-    this.place = place;
+    this.place = world.place; this.scene = scene;
+    const raw = new ArrayBuffer(16);
+    new Uint32Array(raw).set(scene.cells); new Float32Array(raw)[3] = scene.size;
+    this.gpu.queue.writeBuffer(this.field, 0, raw);
+    this.skin?.destroy();
+    this.skin = this.gpu.createBuffer({ size: scene.cells[0] * scene.cells[1] * scene.cells[2] * 4, usage: GPUBufferUsage.STORAGE });
+    this.skinBind = this.gpu.createBindGroup({
+      layout: this.skinPipe.getBindGroupLayout(0),
+      entries: [this.field, world.flow, world.room, this.skin].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
     this.radius = scene.size * 0.62;
   }
 
@@ -74,7 +91,7 @@ export class Painter {
   draw(encoder: GPUCommandEncoder, camera: Camera, count: number, target = this.canvas.getCurrentTexture()): void {
     const s = this.sheets, view = (n: string) => s[n]!.createView();
     [[1, 0], [0, 1]].forEach((way, i) => this.gpu.queue.writeBuffer(this.eyes[i]!, 0, new Float32Array([
-      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, 0, this.w, this.h, ...way])));
+      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, 0, this.w, this.h, ...way, ...this.scene!.cells, this.scene!.size])));
     const bind = (pipe: GPURenderPipeline, eyeAt: number, ...rest: GPUBindingResource[]) => this.gpu.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
       entries: [{ buffer: this.eyes[eyeAt]! }, ...rest].map((resource, binding) => ({ binding, resource })),
@@ -86,13 +103,16 @@ export class Painter {
       });
       body(p); p.end();
     };
-    const { pipes } = this;
+    const { pipes } = this, [x, y, z] = this.scene!.cells;
+    const work = encoder.beginComputePass();
+    work.setPipeline(this.skinPipe); work.setBindGroup(0, this.skinBind!);
+    work.dispatchWorkgroups(Math.ceil(x / 4), Math.ceil(y / 4), Math.ceil(z / 4)); work.end();
     pass(["colour", "colourZ"], true, p => {
       p.setPipeline(pipes.boxes); p.setBindGroup(0, bind(pipes.boxes, 0)); p.setVertexBuffer(0, this.boxes); p.draw(36, this.boxCount);
     });
     const particles = (pipe: GPURenderPipeline) => (p: GPURenderPassEncoder) => {
       if (!count) return;
-      p.setPipeline(pipe); p.setBindGroup(0, bind(pipe, 0, { buffer: this.place! })); p.draw(6, count);
+      p.setPipeline(pipe); p.setBindGroup(0, bind(pipe, 0, { buffer: this.place! }, { buffer: this.skin! })); p.draw(6, count);
     };
     pass(["a"], true, particles(pipes.front));
     pass(["thick"], false, particles(pipes.thick));
