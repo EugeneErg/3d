@@ -5,13 +5,14 @@ fn latent(k: u32, t: f32) -> f32 { return max(gasHeat(k, t) - denseHeat(k, max(t
 fn vapour(k: u32, t: f32) -> f32 {
   let m = world.kind[k]; let d = m.heatGas - m.heatLiquid;
   let a = (m.vaporization - d * m.boils) * (1 / m.boils - 1 / t) + d * log(t / m.boils);
-  return ATMOSPHERE * exp(clamp(m.molar / MOLAR_GAS * a, -60f, 12f));
+  return m.escapes * ATMOSPHERE * exp(clamp(m.molar / MOLAR_GAS * a, -60f, 12f));
 }
 // Обратное: при какой температуре давление пара равно данному.
 fn boiling(k: u32, p: f32) -> f32 {
-  let m = world.kind[k]; let l = log(max(p, 50f) / ATMOSPHERE);
+  let m = world.kind[k]; if (m.escapes <= 0) { return 5000f; } // не кипит
+  let l = log(max(p, 50f) / (m.escapes * ATMOSPHERE));
   var t = 1 / max(1 / m.boils - MOLAR_GAS * l / (m.molar * m.vaporization), 0.0002);
-  for (var n = 0; n < 3; n++) { t -= (log(vapour(k, t) / ATMOSPHERE) - l) * MOLAR_GAS * t * t / (m.molar * max(latent(k, t), 1f)); }
+  for (var n = 0; n < 3; n++) { t -= (log(vapour(k, t) / (m.escapes * ATMOSPHERE)) - l) * MOLAR_GAS * t * t / (m.molar * max(latent(k, t), 1f)); }
   return t;
 }
 // Теплоотдача между поверхностью и спокойным газом, Вт/(м²·К): тёплый сам поднимается вдоль неё (McAdams, 1954).

@@ -71,10 +71,10 @@ async function start(): Promise<void> {
     which = name;
     for (const n of ["wave", "calm", "pot", "void", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
     $("many").hidden = name !== "wave" && name !== "calm"; $("what").hidden = name !== "pot" && name !== "void";
-    $("fire").hidden = name !== "pot"; $("top").hidden = name !== "pot" && name !== "void";
+    $("fire").hidden = name !== "pot"; $("top").hidden = name !== "pot" && name !== "void"; $("dry").hidden = name !== "void";
     const top = TOPS[$<HTMLSelectElement>("top").value]!;
     const what = SUBSTANCES[$<HTMLSelectElement>("what").selectedIndex]!;
-    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 1.5, FIRES[$<HTMLSelectElement>("fire").value]!, top) : name === "void" ? pot(what, 0, 293, 0, top) : name === "calm" ? calm(many) : wave(many);
+    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 1.5, FIRES[$<HTMLSelectElement>("fire").value]!, top) : name === "void" ? pot({ ...what, volatile: Number($<HTMLSelectElement>("dry").value) }, 0, 293, 0, top) : name === "calm" ? calm(many) : wave(many);
     weigh(scene); build(scene, keepLook);
   };
   const resize = () => {
@@ -148,11 +148,11 @@ async function start(): Promise<void> {
       release();
     } else {
       const at = touch(e), t = performance.now();
-      // Рука по размеру сосуда: в кастрюле – ложка, а не весло.
+      // Рука как рука: ладонь 8 см в поперечнике, но не мельче, чем видит сетка.
       const wide = Math.min(...solver.scene.cells) * solver.scene.size, fast = Math.min(4, wide * 6);
       if (last && t > last.t) {
         const v = sub(at, last.at).map(d => Math.max(-fast, Math.min(fast, d / Math.max(0.008, (t - last!.t) / 1000)))) as Vec3;
-        solver.hand = { at, speed: v, radius: wide * 0.2 };
+        solver.hand = { at, speed: v, radius: Math.max(0.04, 2 * solver.scene.size) };
       }
       last = { at, t };
     }
@@ -175,7 +175,7 @@ async function start(): Promise<void> {
   fire.onchange = () => open(which, true);
   const top = $<HTMLSelectElement>("top");
   for (const name of Object.keys(TOPS)) top.add(new Option(name));
-  top.onchange = () => open(which, true);
+  top.onchange = () => open(which, true); $("dry").onchange = () => open(which, true);
   // В кастрюле крышка собирает пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
   $("pot").onclick = () => { top.value = "Верх открыт"; open("pot"); }; $("void").onclick = () => { top.value = "Сетка сверху"; open("void"); };
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);

@@ -60,7 +60,7 @@ import type { Scene, Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number }
 
-const WORLD_BYTES = 208 + 8 * 64 + 64 * 16;
+const WORLD_BYTES = 208 + 8 * 80 + 64 * 16;
 /** Числа одной смеси: восемь веществ, тепло и запас до шестнадцати байт. */
 const MIX = 12, CELL = MIX * 3, HEAT = 8, PAGE = 52, HOMES = 5;
 /** Теплота килограмма от общего нуля – твёрдого при плавлении. То же, что в laws/matter.wgsl. */
@@ -271,7 +271,7 @@ export class Solver {
     f.set([m.tension, m.wets, this.time], 40); 
     f.set([scene.outsideWarmth, scene.outsideVapour], 44); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
     f.set([units.joule, units.sumKg, units.sumJoule], 48);
-    scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, k.dims], 52 + i * 16));
+    scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, k.dims, k.volatile ?? 1], 52 + i * 20));
     this.time += 1 / 60;
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); }
     this.gpu.queue.writeBuffer(this.world, 0, raw);
