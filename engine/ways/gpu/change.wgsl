@@ -83,6 +83,11 @@ fn wall(c: vec3u, i: u32) {
     let y = min(vapour(MAIN, t) / max(room[i].y, 1f), 0.99); let have = max(gas.kg[MAIN], 0f); let molar = world.kind[MAIN].molar;
     let fits = (molesOf(&gas) * molar - have) * y / (1 - y); over = clamp((fits - have) * min(dt / 0.05, 1f), over, -over);
   }
+  else {
+    // Пузырь раздвигает воду, а у неё есть вес: быстрее скорости Рэлея (1917) он не растёт. В пустоте предел – именно это.
+    let full = vapour(MAIN, t); let grows = sqrt(0.667 * max(full - room[i].y, 0f) / world.kind[MAIN].density);
+    over = min(over, s * s * grows * dt * full * world.kind[MAIN].molar / (MOLAR_GAS * t));
+  }
   let boils = clamp(over, -0.9 * max(gas.kg[MAIN], 0f), 0.3 * m);
   let made = carry(i, DENSE, i, BODY, MAIN, boils);
   if (made != 0) { heatOver(i, DENSE, i, BODY, made * gasHeat(MAIN, select(gasWarmth(&gas, 0f), ts, made > 0))); }

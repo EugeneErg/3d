@@ -166,7 +166,7 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
   const { cells, solid, made, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim, around);
   const fill = block([edge, size, edge], [edge + side, (1 + depth) * size, edge + side], size, [0, 0, 0], dice(5));
   return {
-    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid", substance, kinds: [substance, AIR, GLASS, ALUMINIUM], warmth, stove, outside,
+    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, substance, kinds: [substance, AIR, GLASS, ALUMINIUM], warmth, stove, outside,
     cells, size, solid, made, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
     dusk: 1, look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,

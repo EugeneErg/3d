@@ -6,6 +6,7 @@ import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
 import cells from "./cells.wgsl";
 import pockets from "./pockets.wgsl";
+import grown from "./grown.wgsl";
 import name from "./name.wgsl";
 import unite from "./unite.wgsl";
 import flatten from "./flatten.wgsl";
@@ -235,7 +236,7 @@ export class Solver {
       use(tasks.count); run(p.count, crowd);
       use(tasks.cells); run(p.derive, ...all); run(p.trade, ...all);
       // Книга.
-      enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } use(tasks.count); run(p.take, crowd);
+      enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } run(p.grown, ...all); use(tasks.count); run(p.take, crowd);
       // Движение.
       use(tasks.gas); run(p.swirl, ...all); run(p.drag, ...all); run(p.edges, ...all);
       use(tasks.speed); run(p.inflow, ...all);
@@ -283,7 +284,7 @@ export class Pipes {
   readonly layout: GPUBindGroupLayout;
   readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly swirl; readonly drag; readonly edges; readonly inflow; readonly push; readonly extend; readonly slide; readonly gather; readonly crowd; readonly shift;
   /** Разметка объёмов газа и делёж газа внутри них. */
-  readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly even; readonly pool; readonly still;
+  readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly grown; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
   readonly berth; readonly drift; readonly gust; readonly strain; readonly slack: GPUComputePipeline[]; readonly blow; readonly outrun; readonly convey; readonly cloud;
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
@@ -314,7 +315,7 @@ export class Pipes {
     this.push = make("push", push); this.extend = make("extend", extend); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + gather);
     this.crowd = make("crowd", crowd); this.shift = make("shift", travel + inside + shift);
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
-    this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.even = make("even", pockets + even);
+    this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.grown = make("grown", cell + air + grown); this.even = make("even", pockets + even);
     this.berth = make("berth", cell + air + berth);
     this.drift = make("drift", wind + drift); this.gust = make("gust", wind + gust); this.strain = make("strain", wind + strain);
     this.slack = [0, 1].map(colour => make("ease", wind + slack, { colour })); this.blow = make("blow", wind + blow); this.outrun = make("outrun", wind + outrun, { parts: PARTS });

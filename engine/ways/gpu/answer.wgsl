@@ -12,5 +12,9 @@ override task = 0;
     soft = sum(i, VOLUME) * unitOf() * world.size / world.dt / max(absolute(kept(i, LAST)), 100f);
     more = -soft * (q - kept(i, LAST));
   } else { more = -kept(i, WANT); }
-  if (give + soft > 0.0001) { keep(i, PRESS, q + (push + more) / (give + soft)); }
+  if (give + soft <= 0.0001) { return; }
+  // Сдвигая частицы, вода правит свой объём, а большой газ просто подвигается: за его давлением следит состояние.
+  // Место под ним меряется целыми клетками и дрожит; требуя точного места, он тряс бы воду вечно.
+  let free = select(0f, trusted(sum(i, VOLUME)), task == 1);
+  keep(i, PRESS, (q + (push + more) / (give + soft)) * (1 - free));
 }

@@ -1,13 +1,13 @@
 // Связный объём газа. Звук проходит его быстрее шага, поэтому давление в нём одно: для решателя это одно число.
 // Номер объёма – номер его наименьшей клетки плюс один; ноль – то, что соединено с окружением.
-// Доска pile после settle свободна. Ячейки корня: место, количество, прошлое давление, приток, податливость, давление, нужда.
+// Доска pile после settle свободна. Ячейки корня: место, количество, прошлое давление, приток, податливость, давление, нужда; GROWN – количество после испарения.
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
 @group(0) @binding(7) var<storage, read_write> press: array<f32>;
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>; 
-const LABEL = 0u; const VOLUME = 1u; const AMOUNT = 2u; const LAST = 3u; const INFLUX = 4u; const GIVE = 5u; const PRESS = 6u; const WANT = 7u;
+const LABEL = 0u; const VOLUME = 1u; const AMOUNT = 2u; const LAST = 3u; const INFLUX = 4u; const GIVE = 5u; const PRESS = 6u; const WANT = 7u; const GROWN = 18u;
 @group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;
 const FINE = 8192f; const NONE = -1;
 fn add(i: u32, slot: u32, v: f32) { atomicAdd(&pile[i * 24u + slot], i32(round(v * FINE))); }
@@ -20,6 +20,8 @@ fn root(start: i32) -> i32 {
   for (var k = 0; k < 4096 && v > 0; k++) { let n = label(u32(v - 1)); if (n == v) { break; } v = n; }
   return v;
 }
+// Насколько верим измеренному месту: у маленького пузыря клетки считаются слишком грубо.
+fn trusted(volume: f32) -> f32 { return smoothstep(100f, 600f, volume); }
 // Соседи: 0..2 назад, 3..5 вперёд. Где соседа нет, возвращает саму клетку.
 fn beside(c: vec3u, i: u32, k: u32) -> u32 {
   let a = k % 3u; let st = stride()[a];
@@ -39,4 +41,4 @@ fn owner(c: vec3u, i: u32) -> i32 {
 fn space(i: u32) -> f32 { return clamp(1 - flow[i].w, select(0f, 0.5, gassy(before[i].w)), 1f); }
 // Газ под неплотной крышкой: лишний выходит в щель, недостающий входит. GIVE до ready занято: касается ли объём крышки.
 fn vented(r: u32) -> bool { return world.gap > 0 && atomicLoad(&pile[r * 24u + GIVE]) > 0; }
-fn held_(r: u32) -> f32 { return select(sum(r, AMOUNT), world.outside * sum(r, VOLUME), vented(r)); }
+fn held_(r: u32) -> f32 { return select(sum(r, GROWN), world.outside * sum(r, VOLUME), vented(r)); }
