@@ -75,6 +75,8 @@ export class Solver {
   private readonly gasTask: GPUBindGroup;
   private readonly bubbleTask: GPUBindGroup;
   readonly bubbles: GPUBuffer;
+  /** Газ в клетках: чужой, свой пар. */
+  readonly gases: GPUBuffer;
   private time = 0;
   /** То же, но вместо частиц подложен список плиток. */
   private readonly chartTask: GPUBindGroup;
@@ -101,7 +103,7 @@ export class Solver {
     this.place = make(this.capacity * 16);
     this.motion = make(this.capacity * 48);
     this.stuff = make(this.capacity * 16);
-    const gases = make(nodes * 16);
+    const gases = this.gases = make(nodes * 16);
     const pile = make(nodes * 96), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 16);
     this.room = walls; this.flow = flow;

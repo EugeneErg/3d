@@ -2,7 +2,7 @@
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;
-  let who = owner(c, i); let v = clamp(1 - flow[i].w, 0f, 1f);
+  let who = owner(c, i); let v = space(i);
   if (who == 0) {
     let n = world.outside * ROOM / world.outsideWarmth * v;
     room[i].y = v * world.outside; gas[i] = vec4f(n * (1 - world.outsideVapour), n * world.outsideVapour, 0, 0);

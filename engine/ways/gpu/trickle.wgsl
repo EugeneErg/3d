@@ -1,24 +1,36 @@
-// Роса не лежит слоем: по стенке стекает вниз, под крышкой сползается в капли, одну на пятачок в пять клеток.
+// Роса сползает по стенке туда, куда тянет, и сливается с соседней каплей, если та крупнее.
+// Где верх, а где бок, решает только тяжесть и то, с какой стороны стенка.
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>;
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
-  let i = node(c);
-  if (before[i].w != AIR || room[i].z >= 0) { return; }
-  let q = vec3i(c); let top = c.y + 2u == world.cells.y; let g = pull((vec3f(c) + 0.5) * world.size);
-  var to = q;
-  if (top || length(g) < 0.01) {
-    let mid = q / 5 * 5 + 2;
-    if (q.x != mid.x) { to.x += sign(mid.x - q.x); } else if (q.z != mid.z) { to.z += sign(mid.z - q.z); }
-  } else {
-    let a = abs(g);
-    if (a.y >= a.x && a.y >= a.z) { to.y += i32(sign(g.y)); } else if (a.x >= a.z) { to.x += i32(sign(g.x)); } else { to.z += i32(sign(g.z)); }
+  let i = node(c); let mine = -room[i].z;
+  if (before[i].w != AIR || mine <= 0) { return; }
+  let g = pull((vec3f(c) + 0.5) * world.size); var goal = 0f; var best = i; var part = 0f;
+  for (var k = 0u; k < 6u; k++) {
+    let a = k % 3u; let s = select(-1f, 1f, k > 2u); let q = i32(c[a]) + i32(s);
+    if (q < 0 || q >= i32(world.cells[a])) { continue; }
+    let j = select(i - stride()[a], i + stride()[a], k > 2u);
+    if (before[j].w != AIR || !cold(c, a, s)) { continue; }
+    // Крупная сосед притягивает мелкую: общая поверхность становится меньше. Тяжесть тащит вдоль стенки.
+    let other = -room[j].z; var want = 0f;
+    if (other > mine) { want = 0.06 * min((other - mine) / (mine + 0.001), 1f); }
+    want += clamp(g[a] * s * 0.008, 0f, 0.08);
+    if (want > part) { part = want; best = j; }
   }
-  if (any(to != q) && all(to >= vec3i(0)) && all(to < vec3i(world.cells))) {
-    let j = node(vec3u(to));
-    if (before[j].w != AIR) { return; }
-    let out = -room[i].z * 0.08; // за секунду проходит сантиметров десять
-    room[i].z += out; atomicAdd(&pile[j * 24u + 14u], i32(out * 1048576f));
+  if (part <= 0) { return; }
+  let out = mine * part;
+  room[i].z += out; atomicAdd(&pile[best * 24u + 14u], i32(out * 1048576f));
+}
+// Есть ли холодная стенка рядом и у соседней клетки: по воздуху роса не ползёт.
+fn cold(c: vec3u, a: u32, s: f32) -> bool {
+  var n = vec3i(c); n[a] += i32(s);
+  for (var k = 0u; k < 6u; k++) {
+    if (k % 3u == a) { continue; }
+    var w = n; w[k % 3u] += select(-1, 1, k > 2u);
+    if (any(w < vec3i(0)) || any(w >= vec3i(world.cells))) { return true; }
+    let j = node(vec3u(w)); if (before[j].w == SOLID && room[j].w == 0) { return true; }
   }
+  return false;
 }

@@ -40,6 +40,9 @@ fn owner(c: vec3u, i: u32) -> i32 {
   }
   return NONE;
 }
+// Сколько в клетке места для газа. Воды в ней нет – значит, не меньше половины, даже если соседние частицы «наползают»:
+// иначе запертый газ делился бы почти на ноль и взрывался.
+fn space(i: u32) -> f32 { return clamp(1 - flow[i].w, select(0f, 0.5, gassy(before[i].w)), 1f); }
 // Газ под неплотной крышкой: лишний выходит в щель, недостающий входит. GIVE до ready занято: касается ли объём крышки.
 fn vented(r: u32) -> bool { return world.gap > 0 && atomicLoad(&pile[r * 24u + GIVE]) > 0; }
 fn held(r: u32) -> f32 { return select(sum(r, AMOUNT), world.outside * sum(r, VOLUME), vented(r)); }

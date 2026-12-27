@@ -44,10 +44,11 @@ fn dew(c: vec3u, i: u32, unit: f32, toGas: f32) {
     let p = absolute(press[face]); let n = gas[face].x + gas[face].y;
     var out = leaving(t, p, gas[face].y / max(n, 0.000001)) * s * s * dt / unit;
     if (out > 0) { out = min(out, 0.5 * m * world.heatLiquid * max(t - boiling(p), 2f) / l); }
-    lost += max(out, -gas[face].y * 0.05);
+    // Осесть может только тот пар, что лежит в этой же клетке: иначе вода прибавилась бы, а пар не убавился.
+    lost += max(out, -0.9 * gas[i].y / toGas);
   }
   heat += stove * s * s * dt / unit;
-  lost = clamp(lost, -0.2 * m, 0.3 * m);
+  lost = clamp(lost, -min(0.2 * m, 0.9 * gas[i].y / toGas), 0.3 * m);
   gas[i].y = max(gas[i].y + lost * toGas, 0f);
   if (who == NONE) { room[i].y = (gas[i].x + gas[i].y) * t / ROOM; } else { room[i].y += lost * toGas * t / ROOM; }
   keep(i, GAIN, (heat - lost * l) / (m - lost)); keep(i, LOSS, lost / m);
