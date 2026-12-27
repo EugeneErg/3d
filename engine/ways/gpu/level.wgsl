@@ -15,5 +15,9 @@ fn level(c: vec3u) -> f32 {
   return sum / max(n, 1f);
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
-  if (all(c <= world.cells)) { gas[node(c)].w = level(c); }
+  if (any(c > world.cells)) { return; }
+  let i = node(c); let l = level(c); gas[i].w = l;
+  // Где вода, а где газ, решает та же наполненность, по которой мерится поверхность. Если спрашивать двумя способами,
+  // давление на границе врёт и вечно подталкивает воду. Частицы вне воды – брызги: летят свободно.
+  if (before[i].w == LIQUID || before[i].w == AIR) { before[i].w = select(AIR, LIQUID, l > 0.5); }
 }

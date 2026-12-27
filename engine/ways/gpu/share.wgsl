@@ -5,7 +5,7 @@
   let who = owner(c, i); let v = space(i);
   if (who == 0) {
     let n = world.outside * ROOM / world.outsideWarmth * v;
-    room[i].y = v * world.outside; gas[i] = vec4f(n * (1 - world.outsideVapour), n * world.outsideVapour, 0, 0);
+    room[i].y = v * world.outside; gas[i] = vec4f(n * (1 - world.outsideVapour), n * world.outsideVapour, 0, gas[i].w);
     if (me == AIR) { press[i] = 0; }
   }
   if (who > 0) {
@@ -14,8 +14,8 @@
     let all = sum(r, AMOUNT); let kept = held(r);
     let stay = min(kept / max(all, 0.000001), 1f); let fresh = max(kept - all, 0f) * ROOM / world.outsideWarmth;
     room[i].y = kept * part;
-    gas[i] = vec4f(sum(r, SUMOWN) * stay + fresh * (1 - world.outsideVapour), sum(r, SUMVAPOUR) * stay + fresh * world.outsideVapour, 0, 0);
-    gas[i] = vec4f(gas[i].xy * part, 0, 0);
+    gas[i] = vec4f(sum(r, SUMOWN) * stay + fresh * (1 - world.outsideVapour), sum(r, SUMVAPOUR) * stay + fresh * world.outsideVapour, 0, gas[i].w);
+    gas[i] = vec4f(gas[i].xy * part, 0, gas[i].w);
     if (me == AIR) { press[i] = sum(r, LAST) * 16 / max(sum(r, VOLUME), 0.001); }
   }
   if (me != LIQUID && who != NONE) { room[i].w = ROOM * room[i].y / max(gas[i].x + gas[i].y, 0.000001); }

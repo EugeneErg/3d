@@ -8,8 +8,10 @@
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
   let i = node(c); let st = stride(); let full = flow[i].w;
-  flow[i] = vec4f(0, 0, 0, full); press[i] = 0;
-  if (before[i].w != LIQUID) { return; }
+  flow[i] = vec4f(0, 0, 0, full);
+  // Начинаем с прошлого ответа, как и с давлением: с нуля решатель за отведённые проходы не доходит,
+  // и недосчитанный сдвиг поднимал воду против тяжести – энергия бралась из ниоткуда.
+  if (before[i].w != LIQUID) { press[i] = 0; return; }
   var inner = true;
   for (var a = 0u; a < 3u; a++) {
     if (gassy(before[i + st[a]].w) || (c[a] > 0u && gassy(before[i - st[a]].w))) { inner = false; }

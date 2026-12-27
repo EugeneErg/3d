@@ -64,7 +64,7 @@ export class Solver {
   count = 0;
   hand: Hand | null = null;
   private readonly world: GPUBuffer;
-  private readonly motion: GPUBuffer;
+  readonly motion: GPUBuffer;
   /** Теплота килограмма и масса каждой частицы. */
   readonly stuff: GPUBuffer;
   /** Две задачи одному решателю: какой быть скорости и куда раздвинуть частицы. */
@@ -179,7 +179,7 @@ export class Solver {
       pass.setBindGroup(0, this.stuffTask);
       run(p.scatter, crowd);
       pass.setBindGroup(0, this.gasTask);
-      run(p.settle, ...all);
+      run(p.settle, ...all); run(p.level, ...all);
       for (const pipe of p.gas) run(pipe, ...all);
       pass.setBindGroup(0, this.stuffTask);
       run(p.warm, crowd);
@@ -195,7 +195,7 @@ export class Solver {
       run(p.cool, crowd);
       if (this.spares) { run(p.trickle, ...all); run(p.drip, ...all); }
       pass.setBindGroup(0, this.gasTask);
-      run(p.level, ...all); run(p.edges, ...all);
+      run(p.edges, ...all);
       pass.setBindGroup(0, this.speedTask);
       run(p.inflow, ...all); run(p.ready[0]!, ...all);
       pass.setBindGroup(0, this.chartTask);

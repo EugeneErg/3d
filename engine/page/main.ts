@@ -238,8 +238,8 @@ async function start(): Promise<void> {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    async read(from: "place" | "room" | "stuff" | "bubbles" | "gases" = "place") {
-      const source = solver[from], size = from === "room" || from === "bubbles" || from === "gases" ? source.size : solver.count * 16, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    async read(from: "place" | "room" | "flow" | "motion" | "stuff" | "bubbles" | "gases" = "place") {
+      const source = solver[from], size = from === "place" || from === "stuff" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
     },
