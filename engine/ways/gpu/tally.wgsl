@@ -5,5 +5,6 @@
   room[i].y = sum(i, INFLUX); gas[i] = vec4f(sum(i, OWN), sum(i, VAPOUR), gas[i].zw);
   if (who <= 0) { return; }
   let r = u32(who - 1); let v = clamp(1 - flow[i].w, 0f, 1f);
+  if (me == AIR && c.y + 2u == world.cells.y) { atomicAdd(&pile[r * 24u + GIVE], 1); }
   add(r, VOLUME, v); addFair(r, AMOUNT, room[i].y); addFair(r, SUMOWN, gas[i].x); addFair(r, SUMVAPOUR, gas[i].y); add(r, LAST, press[i] * v / 16);
 }

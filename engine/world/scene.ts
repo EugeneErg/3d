@@ -8,9 +8,15 @@ export interface Scene {
   name: string;
   cells: Vec3; size: number; solid: Uint32Array<ArrayBuffer>;
   /** Ровная тяжесть и тела, которые притягивают. */
+  /** Сетка вместо открытого верха: пар проходит, жидкость нет. */
+  mesh: boolean;
   gravity: Vec3; pulls: Pull[]; sites: Site[];
   /** Что налито и какой оно температуры, К. Мощность горячих стенок, Вт/м². */
   substance: Substance; warmth: number; stove: number;
+  /** Температура холодных стенок и крышки, К. Ноль – стенки тепла не проводят. */
+  chill: number;
+  /** Крышка неплотная: давление под ней равно наружному. */
+  gap: boolean;
   /** Окружение: давление в атмосферах (0 – пустота), температура, доля пара того же вещества. */
   outside: number; outsideWarmth: number; outsideVapour: number;
   rest: number; topSpeed: number; sweeps: number; capacity: number;
@@ -29,7 +35,7 @@ export interface Site { at: Vec3; normal: Vec3; need: number; watts: number }
 const PER_CELL = 8;
 /** Что стоит в клетке: свободно, стенка, край мира. */
 const WALL = 1, OUTSIDE = 2;
-const PLAIN = { substance: WATER, warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[], sites: [] as Site[] };
+const PLAIN = { mesh: false, chill: 0, gap: false, substance: WATER, warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[], sites: [] as Site[] };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -122,14 +128,16 @@ export function maze(seed: number): Scene {
   };
 }
 
+/** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); холодной крышкой, тогда и стенки холодные. */
+export type Top = "open" | "mesh" | "lid";
 /** Кастрюля 30 × 30 см на горячей плите. Код не знает, что в ней. */
-export function pot(substance: Substance, outside: number, warmth: number, stove: number): Scene {
-  const size = 0.0125, inner = 24, high = 22, depth = 10;
+export function pot(substance: Substance, outside: number, warmth: number, stove: number, top: Top = "open"): Scene {
+  const size = 0.0125, inner = 24, high = 26, depth = 10;
   const cells: Vec3 = [inner, high, inner], side = inner * size;
   const m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1], solid = new Uint32Array(m[0] * m[1] * m[2]);
   for (let z = 0; z < inner; z++) for (let x = 0; x < inner; x++) {
     solid[x + m[0] * m[1] * z] = WALL;
-    solid[x + m[0] * (high - 1 + m[1] * z)] = OUTSIDE;
+    solid[x + m[0] * (high - 1 + m[1] * z)] = top === "lid" ? WALL : OUTSIDE;
   }
   const fill = block([0, size, 0], [side, (1 + depth) * size, side], size, [0, 0, 0], dice(5));
   // Ямки разные: одни просыпаются сразу, другие только на сильном огне. На дне по одной на 2,5 см, на стенках реже.
@@ -145,7 +153,7 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
     sites.push({ at, normal, need: need(), watts: 0 });
   }
   return {
-    ...PLAIN, sites, name: "Кастрюля", substance, warmth, stove, outside,
+    ...PLAIN, sites, name: "Кастрюля", mesh: top === "mesh", chill: top === "lid" ? PLAIN.outsideWarmth : 0, gap: top === "lid", substance, warmth, stove, outside,
     cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(side, side), { kind: "wall", min: [0, 0, 0], max: [side, size, side] }, ...frame([side, high * size, side])],
     look: [side / 2, 0.11, side / 2], distance: 0.72, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,

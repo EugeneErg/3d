@@ -2,6 +2,7 @@ import eye from "./eye.wgsl";
 import boxes from "./boxes.wgsl";
 import drops from "./drops.wgsl";
 import skin from "./skin.wgsl";
+import dew from "./dew.wgsl";
 import foam from "./foam.wgsl";
 import smooth from "./smooth.wgsl";
 import compose from "./compose.wgsl";
@@ -14,7 +15,7 @@ const DEPTH = "depth32float" as const;
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
 export class Painter {
-  private readonly pipes: Record<"boxes" | "front" | "thick" | "smooth" | "compose" | "foam", GPURenderPipeline>;
+  private readonly pipes: Record<"boxes" | "front" | "thick" | "smooth" | "compose" | "foam" | "dew", GPURenderPipeline>;
   private readonly eyes: GPUBuffer[];
   private readonly soft: GPUSampler;
   private sheets: Record<string, GPUTexture> = {};
@@ -23,6 +24,7 @@ export class Painter {
   private scene: Scene | null = null;
   private place: GPUBuffer | null = null;
   private bubbles: GPUBuffer | null = null;
+  private room: GPUBuffer | null = null;
   private skin: GPUBuffer | null = null;
   private readonly skinPipe: GPUComputePipeline;
   private readonly field: GPUBuffer;
@@ -44,14 +46,15 @@ export class Painter {
       attributes: [{ shaderLocation: 0, offset: 0, format: "float32x4" }, { shaderLocation: 1, offset: 16, format: "float32x4" }],
     };
     const one: GPUBlendComponent = { srcFactor: "one", dstFactor: "one", operation: "add" };
+    const blend: GPUBlendState = { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: one };
     this.pipes = {
       boxes: pipe(boxes, "fs", [{ format: "rgba8unorm" }, { format: "r32float" }], { depthStencil: depth }, [box]),
       front: pipe(drops, "front", [{ format: "r32float" }], { depthStencil: depth }),
       thick: pipe(drops, "thick", [{ format: "r16float", blend: { color: one, alpha: one } }]),
       smooth: pipe(smooth, "fs", [{ format: "r32float" }]),
       compose: pipe(compose, "fs", [{ format }]),
-      foam: pipe(foam, "fs", [{ format, blend: {
-        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: one } }]),
+      dew: pipe(dew, "fs", [{ format, blend }]),
+      foam: pipe(foam, "fs", [{ format, blend }]),
     };
     // Вдоль и поперёк: сглаживание проходит дважды, каждому направлению свои числа.
     this.eyes = [0, 1].map(() => gpu.createBuffer({ size: EYE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
@@ -66,7 +69,7 @@ export class Painter {
     this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.gpu.queue.writeBuffer(this.boxes, 0, data);
     this.boxCount = scene.boxes.length;
-    this.place = world.place; this.bubbles = world.bubbles; this.scene = scene;
+    this.place = world.place; this.bubbles = world.bubbles; this.room = world.room; this.scene = scene;
     const raw = new ArrayBuffer(16);
     new Uint32Array(raw).set(scene.cells); new Float32Array(raw)[3] = scene.size;
     this.gpu.queue.writeBuffer(this.field, 0, raw);
@@ -130,6 +133,9 @@ export class Painter {
     last.setPipeline(pipes.compose);
     last.setBindGroup(0, bind(pipes.compose, 0, view("a"), view("thick"), view("colour"), view("colourZ"), this.soft));
     last.draw(3);
+    if (this.scene!.chill > 0) {
+      last.setPipeline(pipes.dew); last.setBindGroup(0, bind(pipes.dew, 0, { buffer: this.room! })); last.draw(6, x * y * z);
+    }
     if (this.scene!.sites.length) {
       last.setPipeline(pipes.foam);
       last.setBindGroup(0, bind(pipes.foam, 0, { buffer: this.bubbles! }, view("colourZ"), view("a")));

@@ -21,11 +21,11 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
   before[i] = vec4f(u, kind);
   var v = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
-    var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
+    let x = (vec3f(c) + 0.5) * world.size; var y = x; y[a] -= world.size;
     // Тёплое и пузырчатое легче: тяжесть тянет его слабее.
     let one = gas[i].z; let two = gas[i - min(stride()[a], i)].z;
     let light = select(max(one, two), 0.5 * (one + two), one > 0 && two > 0);
-    v[a] = u[a] + pull(x)[a] * (1 - light) * world.dt;
+    v[a] = u[a] + (height(y) - height(x)) / world.size * (1 - light) * world.dt;
   }
   if (world.handRadius > 0) {
     for (var a = 0u; a < 3u; a++) {

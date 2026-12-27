@@ -2,7 +2,7 @@ import { Camera, along, dot, sub } from "../math/camera";
 import { Pipes, Solver } from "../ways/gpu/solver";
 import { Painter } from "../view/painter";
 import { SUBSTANCES } from "../matter/substances";
-import { calm, maze, pot, wave, type Scene, type Vec3 } from "../world/scene";
+import { calm, maze, pot, wave, type Scene, type Top, type Vec3 } from "../world/scene";
 
 const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
 /** Тяжесть для любой сцены: ровная или от тел, которые стоят в долях её размера. */
@@ -13,6 +13,7 @@ const PULLS: Record<string, { even: number; bodies: { x: number; strength: numbe
 };
 /** Сколько тепла идёт через дно, Вт/м². Домашняя конфорка – примерно средний. */
 const FIRES: Record<string, number> = { "Слабый огонь": 10_000, "Средний огонь": 25_000, "Сильный огонь": 80_000 };
+const TOPS: Record<string, Top> = { "Холодная крышка": "lid", "Сетка сверху": "mesh", "Верх открыт": "open" };
 const PIXELS = 1.4e6;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const say = (text: string) => { $("say").textContent = text; };
@@ -53,6 +54,8 @@ async function start(): Promise<void> {
     const { even, bodies } = PULLS[$<HTMLSelectElement>("pull").value]!;
     const at = (k: number, part: number) => scene.cells[k]! * scene.size * part;
     scene.gravity = [0, -even, 0];
+    // Без ровной тяжести вода улетела бы за край мира: закрываем верх сеткой.
+    if (which !== "pot" && which !== "void") scene.mesh = even === 0;
     scene.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)], strength: b.strength }));
   };
   const build = (scene: Scene, keepLook = false) => {
@@ -66,9 +69,10 @@ async function start(): Promise<void> {
     which = name;
     for (const n of ["wave", "calm", "pot", "void", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
     $("many").hidden = name !== "wave" && name !== "calm"; $("what").hidden = name !== "pot" && name !== "void";
-    $("fire").hidden = name !== "pot";
+    $("fire").hidden = name !== "pot"; $("top").hidden = name !== "pot" && name !== "void";
+    const top = TOPS[$<HTMLSelectElement>("top").value]!;
     const what = SUBSTANCES[$<HTMLSelectElement>("what").selectedIndex]!;
-    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 1.5, FIRES[$<HTMLSelectElement>("fire").value]!) : name === "void" ? pot(what, 0, 293, 0) : name === "calm" ? calm(many) : wave(many);
+    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 1.5, FIRES[$<HTMLSelectElement>("fire").value]!, top) : name === "void" ? pot(what, 0, 293, 0, top) : name === "calm" ? calm(many) : wave(many);
     weigh(scene); build(scene, keepLook);
   };
   const resize = () => {
@@ -167,7 +171,11 @@ async function start(): Promise<void> {
   const fire = $<HTMLSelectElement>("fire");
   for (const [name, watts] of Object.entries(FIRES)) fire.add(new Option(name, name, watts === 25_000, watts === 25_000));
   fire.onchange = () => open(which, true);
-  $("pot").onclick = () => open("pot"); $("void").onclick = () => open("void");
+  const top = $<HTMLSelectElement>("top");
+  for (const name of Object.keys(TOPS)) top.add(new Option(name));
+  top.onchange = () => open(which, true);
+  // В кастрюле крышка собирает пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
+  $("pot").onclick = () => { top.value = "Холодная крышка"; open("pot"); }; $("void").onclick = () => { top.value = "Сетка сверху"; open("void"); };
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
     const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar button,#bar select")];
@@ -236,7 +244,7 @@ async function start(): Promise<void> {
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
     },
     scene: () => solver.scene, build,
-    pull: (g: Vec3, pulls: Scene["pulls"] = []) => { solver.scene.gravity = g; solver.scene.pulls = pulls; },
+    pull: (g: Vec3, pulls: Scene["pulls"] = []) => { solver.scene.gravity = g; solver.scene.pulls = pulls; solver.scene.mesh = !g[1]; },
   } });
   requestAnimationFrame(loop);
 }

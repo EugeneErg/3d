@@ -40,3 +40,6 @@ fn owner(c: vec3u, i: u32) -> i32 {
   }
   return NONE;
 }
+// Газ под неплотной крышкой: лишний выходит в щель, недостающий входит. GIVE до ready занято: касается ли объём крышки.
+fn vented(r: u32) -> bool { return world.gap > 0 && atomicLoad(&pile[r * 24u + GIVE]) > 0; }
+fn held(r: u32) -> f32 { return select(sum(r, AMOUNT), world.outside * sum(r, VOLUME), vented(r)); }

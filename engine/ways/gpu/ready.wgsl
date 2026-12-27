@@ -7,8 +7,8 @@ override task = 0;
   let volume = max(sum(i, VOLUME), 0.001);
   if (task == 0) {
     // Давление помнит прошлый шаг и понемногу сходится к состоянию: место измерено по частицам и дрожит.
-    let state = (pressureOf(sum(i, AMOUNT), volume) - world.outside * ATMOSPHERE) / unitOf();
-    let q = mix(press[i], state, 0.02); let need = volumeOf(sum(i, AMOUNT), absolute(q));
+    let state = (pressureOf(held(i), volume) - world.outside * ATMOSPHERE) / unitOf();
+    let q = mix(press[i], state, select(0.02, 1f, vented(i))); let need = volumeOf(held(i), absolute(q));
     keep(i, LAST, q); keep(i, PRESS, q);
     keep(i, WANT, clamp(volume - need, -0.3 * volume, 0.3 * volume) * 0.25 * world.size / world.dt);
   } else { keep(i, PRESS, 0); }

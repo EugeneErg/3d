@@ -11,10 +11,15 @@
   if (who > 0) {
     let r = u32(who - 1);
     let part = v / max(sum(r, VOLUME), 0.001);
-    room[i].y = sum(r, AMOUNT) * part; gas[i] = vec4f(sum(r, SUMOWN) * part, sum(r, SUMVAPOUR) * part, 0, 0);
+    let all = sum(r, AMOUNT); let kept = held(r);
+    let stay = min(kept / max(all, 0.000001), 1f); let fresh = max(kept - all, 0f) * ROOM / world.outsideWarmth;
+    room[i].y = kept * part;
+    gas[i] = vec4f(sum(r, SUMOWN) * stay + fresh * (1 - world.outsideVapour), sum(r, SUMVAPOUR) * stay + fresh * world.outsideVapour, 0, 0);
+    gas[i] = vec4f(gas[i].xy * part, 0, 0);
     if (me == AIR) { press[i] = sum(r, LAST) * 16 / max(sum(r, VOLUME), 0.001); }
   }
   if (me != LIQUID && who != NONE) { room[i].w = ROOM * room[i].y / max(gas[i].x + gas[i].y, 0.000001); }
-  room[i].z = 0;
-  if (who == NONE && me == LIQUID) { room[i].z = volumeOf(room[i].y, absolute(press[i])); }
+  // Меньше нуля – роса на стенке этой клетки, в целых частицах. Её забирает change.
+  if (room[i].z > 0) { room[i].z = 0; }
+  if (who == NONE && me == LIQUID && room[i].z == 0) { room[i].z = volumeOf(room[i].y, absolute(press[i])); }
 }

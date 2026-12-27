@@ -1,19 +1,20 @@
-// Каждая грань: стенка, поверхность или середина жидкости. Здесь же – сколько прибывает в клетку.
+// Каждая грань: стенка, поверхность или середина жидкости. У поверхности ещё и натяжение.
+@group(0) @binding(2) var<storage, read_write> gas: array<vec4f>;    // w – сглаженная наполненность
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;   // лёгкость граней, приток
-// Наполненность вокруг клетки. По одной клетке мерить нельзя: в ней восемь случайных частиц, и уровень дрожит.
-fn level(c: vec3u) -> f32 {
-  var sum = 0f; var n = 0f;
-  for (var k = 0; k < 27; k++) {
-    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o;
-    if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
-    let j = node(vec3u(q));
-    if (before[j].w == SOLID) { continue; }
-    let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
-    sum += w * min(flow[j].w, 1f); n += w;
-  }
-  return sum / max(n, 1f);
+fn full(c: vec3i) -> f32 { return gas[node(vec3u(clamp(c, vec3i(0), vec3i(world.cells) - 1)))].w; }
+// Насколько поверхность выпукла, 1/м. У шара радиуса R это 2/R.
+fn bend(q: vec3u) -> f32 {
+  let c = vec3i(q); let x = vec3i(1, 0, 0); let y = vec3i(0, 1, 0); let z = vec3i(0, 0, 1); let m = full(c);
+  let a = vec3f(full(c + x), full(c + y), full(c + z)); let b = vec3f(full(c - x), full(c - y), full(c - z));
+  let g = (a - b) * 0.5; let two = a + b - 2 * m; let l = length(g);
+  if (l < 0.05) { return 0f; }
+  let xy = (full(c + x + y) - full(c + x - y) - full(c - x + y) + full(c - x - y)) * 0.25;
+  let yz = (full(c + y + z) - full(c + y - z) - full(c - y + z) + full(c - y - z)) * 0.25;
+  let zx = (full(c + z + x) - full(c + z - x) - full(c - z + x) + full(c - z - x)) * 0.25;
+  let inner = dot(g * g, two) + 2 * (g.x * g.y * xy + g.y * g.z * yz + g.z * g.x * zx);
+  return clamp((inner / (l * l) - (two.x + two.y + two.z)) / l, -1f, 1f) / world.size;
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
@@ -23,9 +24,14 @@ fn level(c: vec3u) -> f32 {
     if (me == SOLID || c[a] == 0u) { continue; }
     let j = i - st[a]; let other = before[j].w;
     if (other == SOLID) { continue; }
+    if (world.mesh > 0 && ((me == LIQUID && other == OUTSIDE) || (me == OUTSIDE && other == LIQUID))) { continue; }
     e[a] = 1f; var b = c; b[a] -= 1u;
-    if (me == LIQUID && other != LIQUID) { e[a] = 1 / surface(level(c), level(b)); }
-    if (me != LIQUID && other == LIQUID) { e[a] = 1 / surface(level(b), level(c)); }
+    if ((me == LIQUID) == (other == LIQUID)) { continue; }
+    let wet = me == LIQUID;
+    e[a] = 1 / surface(gas[select(j, i, wet)].w, gas[select(i, j, wet)].w);
+    // Выпуклую поверхность натяжение сжимает: внутри давление выше.
+    let extra = world.tension * 0.5 * (bend(c) + bend(b)) * world.dt / (world.density * world.size);
+    flow[i][a] += select(-e[a], e[a], wet) * extra;
   }
   ease[i] = vec4f(e, 0);
 }

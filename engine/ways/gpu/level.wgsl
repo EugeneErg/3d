@@ -1,0 +1,19 @@
+@group(0) @binding(2) var<storage, read_write> gas: array<vec4f>; // w – наполненность, сглаженная по соседям
+@group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
+// Наполненность вокруг клетки. По одной клетке мерить нельзя: в ней восемь случайных частиц, и уровень дрожит.
+fn level(c: vec3u) -> f32 {
+  var sum = 0f; var n = 0f;
+  for (var k = 0; k < 27; k++) {
+    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o;
+    if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
+    let j = node(vec3u(q));
+    if (before[j].w == SOLID) { continue; }
+    let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
+    sum += w * min(flow[j].w, 1f); n += w;
+  }
+  return sum / max(n, 1f);
+}
+@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
+  if (all(c <= world.cells)) { gas[node(c)].w = level(c); }
+}
