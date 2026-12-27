@@ -17,11 +17,12 @@
     let v = 0.5 * (flow[i].xyz + vec3f(flow[i + st.x].x, flow[i + st.y].y, flow[i + st.z].z)) + rise(pull((vec3f(c) + 0.5) * world.size));
     let way = v * world.dt / world.size; let all = abs(way.x) + abs(way.y) + abs(way.z);
     let part = way * min(1f, 0.9 / max(all, 0.0001));
-    let whole = f32(rest);
+    let whole = f32(rest); let most = max(abs(part.x), max(abs(part.y), abs(part.z)));
     for (var a = 0u; a < 3u; a++) {
       let j = beside(c, i, select(a, a + 3u, part[a] > 0));
       if (j == i || before[j].w == SOLID) { continue; }
-      let out = min(rest, i32(whole * abs(part[a])));
+      // Главное направление округляем вверх: иначе последние крупицы застряли бы навсегда.
+      let out = min(rest, i32(whole * abs(part[a]) + select(0f, 0.999, abs(part[a]) == most && most > 0)));
       atomicAdd(&pile[j * 8u + INFLUX], out); rest -= out;
     }
   }

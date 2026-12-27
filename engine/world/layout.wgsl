@@ -2,7 +2,7 @@
 struct World {
   cells: vec3u, count: u32,
   gravity: vec3f, dt: f32,
-  size: f32, rest: f32, keep: f32, handRadius: f32,
+  size: f32, rest: f32, idle: f32, handRadius: f32,
   hand: vec4f, handSpeed: vec4f,
   density: f32, outside: f32, spare: vec2f, // жидкость, кг/м³; сколько газа в клетке снаружи
   pulls: array<vec4f, 4>,                    // место и сила каждого притягивающего тела

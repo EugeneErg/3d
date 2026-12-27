@@ -13,6 +13,9 @@ import weigh from "./weigh.wgsl";
 import answer from "./answer.wgsl";
 import spread from "./spread.wgsl";
 import clean from "./clean.wgsl";
+import tiles from "./tiles.wgsl";
+import reset from "./reset.wgsl";
+import chart from "./chart.wgsl";
 import scatter from "./scatter.wgsl";
 import settle from "./settle.wgsl";
 import edges from "./edges.wgsl";
@@ -45,6 +48,11 @@ export class Solver {
   /** Две задачи одному решателю: какой быть скорости и куда раздвинуть частицы. */
   private readonly speedTask: GPUBindGroup;
   private readonly roomTask: GPUBindGroup;
+  /** То же, но вместо частиц подложен список плиток. */
+  private readonly chartTask: GPUBindGroup;
+  private readonly speedTiles: GPUBindGroup;
+  private readonly roomTiles: GPUBindGroup;
+  private readonly work: GPUBuffer;
   private readonly owned: GPUBuffer[] = [];
 
   constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly scene: Scene) {
@@ -72,11 +80,14 @@ export class Solver {
       taken.add(i! + (cells[0] + 1) * (j! + (cells[1] + 1) * k!));
     }
     gpu.queue.writeBuffer(walls, 0, new Float32Array(Array.from(solid, (k, i) => [k, k === 1 || taken.has(i) ? 0 : scene.outside, 0, 0]).flat()));
-    const task = (answer: GPUBuffer) => gpu.createBindGroup({
+    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8);
+    this.work = make(24, storage | GPUBufferUsage.INDIRECT);
+    const task = (answer: GPUBuffer, first = this.place, second = this.motion) => gpu.createBindGroup({
       layout: pipes.layout,
-      entries: [this.world, this.place, this.motion, pile, flow, before, ease, answer, walls].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [this.world, first, second, pile, flow, before, ease, answer, walls].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     this.speedTask = task(press); this.roomTask = task(squeeze);
+    this.chartTask = task(press, list, this.work); this.speedTiles = task(press, list); this.roomTiles = task(squeeze, list);
     this.add(start);
   }
 
@@ -100,14 +111,14 @@ export class Solver {
     const [x, y, z] = this.scene.cells;
     const crowd = Math.ceil(this.count / 64);
     const all: Vec3 = [Math.ceil((x + 1) / 4), Math.ceil((y + 1) / 4), Math.ceil((z + 1) / 4)];
-    const half: Vec3 = [Math.ceil((x + 1) / 8), Math.ceil(y / 4), Math.ceil(z / 4)];
     const pass = encoder.beginComputePass();
     const run = (pipe: GPUComputePipeline, ...n: number[]) => { pass.setPipeline(pipe); pass.dispatchWorkgroups(n[0]!, n[1], n[2]); };
     const p = this.pipes;
+    const listed = (pipe: GPUComputePipeline, shut: boolean) => { pass.setPipeline(pipe); pass.dispatchWorkgroupsIndirect(this.work, shut ? 12 : 0); };
     const solve = (sweeps: number, answer: GPUComputePipeline) => {
-      const reply = () => { run(p.weigh, ...all); run(answer, ...all); run(p.spread, ...all); };
+      const reply = () => { for (const pipe of [p.weigh, answer, p.spread]) listed(pipe, true); };
       for (let k = 0; k < sweeps; k++) {
-        for (const pipe of k < 2 ? p.gentle : p.relax) run(pipe, ...half);
+        for (const pipe of k < 2 ? p.gentle : p.relax) listed(pipe, false);
         if (k % REPLY === REPLY - 1) reply();
       }
       reply();
@@ -116,12 +127,18 @@ export class Solver {
       pass.setBindGroup(0, this.speedTask);
       run(p.scatter, crowd); run(p.settle, ...all);
       for (const pipe of p.gas) run(pipe, ...all);
-      run(p.edges, ...all); run(p.inflow, ...all); run(p.ready[0]!, ...all); run(p.spread, ...all);
-      solve(this.scene.sweeps, p.answer[0]!);
+      run(p.edges, ...all); run(p.inflow, ...all); run(p.ready[0]!, ...all);
+      pass.setBindGroup(0, this.chartTask);
+      run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
+      pass.setBindGroup(0, this.speedTiles);
+      listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!);
+      pass.setBindGroup(0, this.speedTask);
       run(p.push, ...all); run(p.gather, crowd);
       pass.setBindGroup(0, this.roomTask);
       run(p.crowd, ...all); run(p.ready[1]!, ...all);
+      pass.setBindGroup(0, this.roomTiles);
       solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!);
+      pass.setBindGroup(0, this.roomTask);
       run(p.push, ...all); run(p.shift, crowd); run(p.clean, ...all);
     }
     pass.end();
@@ -132,7 +149,7 @@ export class Solver {
   private tell(dt: number): void {
     const raw = new ArrayBuffer(WORLD_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw);
     u.set([...this.scene.cells, this.count]);
-    f.set([...this.scene.gravity, dt, this.scene.size, this.scene.rest, 0.95, this.hand?.radius ?? 0], 4);
+    f.set([...this.scene.gravity, dt, this.scene.size, this.scene.rest, 0, this.hand?.radius ?? 0], 4);
     f.set([this.scene.density, this.scene.outside], 20);
     this.scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); }
@@ -147,7 +164,7 @@ export class Pipes {
   /** Разметить объёмы газа, перенести пузыри, поделить газ. */
   readonly gas: GPUComputePipeline[];
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
-  readonly weigh; readonly spread; readonly clean;
+  readonly weigh; readonly spread; readonly clean; readonly reset; readonly chart;
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
 
@@ -168,9 +185,10 @@ export class Pipes {
     this.crowd = make("crowd", crowd); this.shift = make("shift", travel + shift);
     this.gas = Object.entries({ name, unite, flatten, bubble, tally, share }).map(([n, text]) => make(n, pockets + text));
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));
-    this.ready = both("ready", ready); this.answer = both("answer", answer);
-    this.weigh = make("weigh", pockets + weigh); this.spread = make("spread", pockets + spread); this.clean = make("clean", clean);
-    const pair = (haste: number) => [0, 1].map(colour => make("relax", relax, { colour, haste }));
+    this.ready = both("ready", ready); this.answer = both("answer", tiles + answer);
+    this.weigh = make("weigh", pockets + tiles + weigh); this.spread = make("spread", pockets + tiles + spread);
+    this.reset = make("reset", reset); this.chart = make("chart", pockets + tiles + chart); this.clean = make("clean", clean);
+    const pair = (haste: number) => [0, 1].map(colour => make("relax", tiles + relax, { colour, haste }));
     this.gentle = pair(1.2); this.relax = pair(1.86);
   }
 }

@@ -77,34 +77,36 @@ async function start(): Promise<void> {
     if (more) solver.add(more);
   };
 
-  // Замер: кадры по одному, следующий только когда видеокарта доделала прошлый.
+  // Замер в обычном ритме: видеокарте всегда есть что делать. Если ждать после каждого кадра, телефон сбавляет её скорость.
+  const IN_FLIGHT = 3;
   const time = async (n: number, each: (e: GPUCommandEncoder) => void) => {
-    await gpu.queue.onSubmittedWorkDone();
+    const queue: Promise<undefined>[] = [];
+    const go = () => { const e = gpu.createCommandEncoder(); each(e); gpu.queue.submit([e.finish()]); queue.push(gpu.queue.onSubmittedWorkDone()); };
+    const turn = async (count: number) => { for (let i = 0; i < count; i++) { go(); if (queue.length > IN_FLIGHT) await queue.shift(); } };
+    await turn(Math.ceil(n / 2));
     const t = performance.now();
-    for (let i = 0; i < n; i++) {
-      const e = gpu.createCommandEncoder(); each(e); gpu.queue.submit([e.finish()]);
-      await gpu.queue.onSubmittedWorkDone();
-    }
-    return (performance.now() - t) / n;
+    await turn(n);
+    const spent = performance.now() - t;
+    await Promise.all(queue);
+    return spent / n;
   };
   const measure = async () => {
     measuring = true; $("panel").hidden = true;
-    const table = [["Частиц", "Счёт, мс", "Картинка, мс", "Кадров/с"]], empty = await time(10, () => {});
+    const table = [["Частиц", "Счёт, мс", "С картинкой, мс", "Кадров/с"]];
     let best = 0;
     for (const n of SIZES) {
       say(`Замер: ${number(n)} частиц…`);
       build(wave(n), true);
-      await time(30, e => solver.frame(e));
-      const count = await time(40, e => solver.frame(e));
-      const paint = await time(15, e => painter.draw(e, camera, solver.count));
-      const rate = 1000 / (count + paint);
-      table.push([number(n), number(count, 1), number(paint, 1), rate > 60 ? "60" : number(rate)]);
+      const count = await time(60, e => solver.frame(e));
+      const whole = await time(60, e => { solver.frame(e); painter.draw(e, camera, solver.count); });
+      const rate = 1000 / whole;
+      table.push([number(n), number(count, 1), number(whole, 1), rate > 60 ? "60" : number(rate)]);
       if (rate >= 58) best = n;
       if (count > 120) break;
     }
     panel("Замер", [
       best ? `Плавно тянет ${number(best)} частиц.` : "Плавно (60 кадров) не тянет даже самое малое число.",
-      `В каждом числе есть ожидание ответа, около ${number(empty, 1)} мс. Окно ${canvas.width}×${canvas.height}.`,
+      `Окно ${canvas.width}×${canvas.height}.`,
       "Пришлите снимок этого экрана.",
     ], table);
     measuring = false;
@@ -162,21 +164,17 @@ async function start(): Promise<void> {
   addEventListener("resize", resize);
   resize(); open("wave");
 
-  let busy = false, load = 0, beat = 0, shown = 0, was = performance.now();
+  let flying = 0, beat = 0, shown = 0, was = performance.now();
   const loop = () => {
     requestAnimationFrame(loop);
-    if (busy || measuring || document.hidden) return;
-    busy = true;
+    if (flying > 1 || measuring || document.hidden) return;
     const t = performance.now(), e = gpu.createCommandEncoder();
     live(); solver.frame(e); painter.draw(e, camera, solver.count);
     if (solver.hand && last && t - last.t > 60) solver.hand = null;
-    gpu.queue.submit([e.finish()]);
-    gpu.queue.onSubmittedWorkDone().then(() => {
-      busy = false;
-      const now = performance.now();
-      load += (now - t - load) * 0.1; beat += (now - was - beat) * 0.1; was = now;
-      if (!measuring && now - shown > 400) { shown = now; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с · кадр ${number(load, 1)} мс`); }
-    });
+    gpu.queue.submit([e.finish()]); flying++;
+    beat += (Math.min(t - was, 500) - beat) * 0.1; was = t;
+    gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
+    if (t - shown > 400) { shown = t; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с`); }
   };
   // Для проверок: шагать и читать места частиц.
   Object.assign(globalThis, { bench: { calm, wave,

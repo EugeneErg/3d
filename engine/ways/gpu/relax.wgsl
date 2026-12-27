@@ -3,8 +3,8 @@
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
 @group(0) @binding(7) var<storage, read_write> press: array<f32>;
 override colour = 0u; override haste = 1.86;
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let c = vec3u(id.x * 2u + ((id.y + id.z + colour) & 1u), id.yz);
+@compute @workgroup_size(4, 4, 4) fn main(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) id: vec3u) {
+  let c = tileAt(w.x) + vec3u(id.x * 2u + ((id.y + id.z + colour) & 1u), id.yz);
   if (any(c >= world.cells)) { return; }
   let i = node(c);
   if (before[i].w != LIQUID) { return; }

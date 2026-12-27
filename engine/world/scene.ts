@@ -76,10 +76,10 @@ function tank(name: string, particles: number, column: Vec3): Scene {
   };
 }
 
-/** Стоячий лабиринт 8 × 8 ходов. Льётся в отверстие слева сверху, выход справа сверху в открытый лоток. */
+/** Стоячий лабиринт 8 × 8 ходов. Кран в левом верхнем ходе, выход один: справа сверху в открытый лоток. */
 export function maze(seed: number): Scene {
-  const N = 8, P = 4, size = 0.05, tray = 7, roof = 6, exit = N - 2;
-  const cells: Vec3 = [N * P + 1 + tray, N * P + 1 + roof, 5];
+  const N = 8, P = 4, size = 0.05, tray = 7, exit = N - 2;
+  const cells: Vec3 = [N * P + 1 + tray, N * P + 1, 5];
   const open = Array.from({ length: cells[1] }, () => new Uint8Array(cells[0]));
   const random = dice(seed);
   const dig = (x0: number, x1: number, y0: number, y1: number) => { for (let y = y0; y < y1; y++) open[y]!.fill(1, x0, x1); };
@@ -97,18 +97,16 @@ export function maze(seed: number): Scene {
   }
   dig(N * P, N * P + 1, exit * P + 1, exit * P + P);
   dig(N * P + 1, cells[0], 1, cells[1]);
-  dig(0, cells[0], N * P + 1, cells[1]);
-  dig(1, P, N * P, N * P + 1);
   const deep = cells[2] * size, m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1];
   const solid = new Uint32Array(m[0] * m[1] * m[2]);
   const boxes: Box[] = [floor(cells[0] * size, deep)];
   for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
-    const kind = y === cells[1] - 1 ? OUTSIDE : open[y]![x] ? 0 : WALL;
+    const kind = !open[y]![x] ? WALL : y === cells[1] - 1 ? OUTSIDE : 0;
     for (let z = 0; z < cells[2]; z++) solid[x + m[0] * (y + m[1] * z)] = kind;
     if (kind !== WALL) continue;
     boxes.push({ kind: "wall", min: [x * size, y * size, 0], max: [(x + 1) * size, (y + 1) * size, deep] });
   }
-  const top = (N * P + 3) * size, capacity = 15000;
+  const top = (N * P - 0.05) * size, capacity = 15000;
   return {
     ...WATER, name: "Лабиринт", cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,

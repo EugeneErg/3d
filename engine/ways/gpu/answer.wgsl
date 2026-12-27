@@ -1,5 +1,6 @@
 override task = 0;
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
+@compute @workgroup_size(8, 4, 4) fn main(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) id: vec3u) {
+  let c = tileAt(tileCount() + w.x) + id;
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;
   if (me != AIR || label(i) != i32(i) + 1) { return; }
