@@ -5,11 +5,12 @@ import { SUBSTANCES } from "../matter/substances";
 import { calm, maze, pot, wave, type Scene, type Top, type Vec3 } from "../world/scene";
 
 const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
-/** Тяжесть для любой сцены: ровная или от тел, которые стоят в долях её размера. */
-const PULLS: Record<string, { even: number; bodies: { x: number; strength: number }[] }> = {
+/** Тяжесть для любой сцены: ровная или от тел. Тело стоит в долях размера сцены (x) и собирает свою долю жидкости (share);
+ * сила такая, чтобы на поверхности собранного шара тянуло как на Земле, – в баке и в кастрюле одинаково. */
+const PULLS: Record<string, { even: number; bodies: { x: number; share: number }[] }> = {
   "Земля": { even: 9.81, bodies: [] }, "Луна": { even: 1.62, bodies: [] }, "Невесомость": { even: 0, bodies: [] },
-  "К центру": { even: 0, bodies: [{ x: 0.5, strength: 1 }] },
-  "Две точки": { even: 0, bodies: [{ x: 0.25, strength: 0.6 }, { x: 0.75, strength: 0.6 }] },
+  "К центру": { even: 0, bodies: [{ x: 0.5, share: 1 }] },
+  "Две точки": { even: 0, bodies: [{ x: 0.25, share: 0.5 }, { x: 0.75, share: 0.5 }] },
 };
 /** Сколько тепла идёт через дно, Вт/м². Домашняя конфорка – примерно средний. */
 const FIRES: Record<string, number> = { "Слабый огонь": 10_000, "Средний огонь": 25_000, "Сильный огонь": 80_000 };
@@ -56,7 +57,8 @@ async function start(): Promise<void> {
     scene.gravity = [0, -even, 0];
     // Без ровной тяжести вода улетела бы за край мира: закрываем верх сеткой.
     if (which !== "pot" && which !== "void") scene.mesh = even === 0;
-    scene.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)], strength: b.strength }));
+    const volume = scene.capacity / scene.rest * scene.size ** 3, radius = (share: number) => Math.cbrt(3 * volume * share / (4 * Math.PI));
+    scene.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)], strength: 9.81 * radius(b.share) ** 2 }));
   };
   const build = (scene: Scene, keepLook = false) => {
     solver?.free();

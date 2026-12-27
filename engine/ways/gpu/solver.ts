@@ -111,7 +111,7 @@ export class Solver {
     this.windy = scene.outside > 0 && (scene.stove > 0 || Math.abs(scene.warmth - scene.outsideWarmth) > 1);
     this.steps = Math.ceil(scene.topSpeed / 60 / (2.5 * size));
     const whole = substance.density * size ** 3, full = gasHeat(substance, substance.boils) + 2e5, all = whole / scene.rest * this.capacity;
-    this.units = { whole, joule: whole * full / 2 ** 29, sumKg: all / 2 ** 30, sumJoule: all * full / 2 ** 30 };
+    this.units = { whole, joule: whole * full / 2 ** 27, sumKg: all / 2 ** 30, sumJoule: all * full / 2 ** 30 };
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = (bytes: number, usage: number = storage) => {
       const b = gpu.createBuffer({ size: bytes, usage });

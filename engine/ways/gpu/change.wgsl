@@ -76,8 +76,14 @@ fn wall(c: vec3u, i: u32) {
   }
   // Горячее точки кипения жидкость надолго не бывает: лишнее тепло делает пар, где бы она ни была. В холодной пар гаснет.
   // Пузырь растёт и гаснет не мгновенно, а примерно за двадцатую секунды.
-  let ts = boiling(MAIN, room[i].y); let over = (t - ts) * m * world.kind[MAIN].heatLiquid / latent(MAIN, ts) * min(dt / 0.05, 1f);
-  var gas = cells[i].body; let boils = clamp(over, -0.9 * max(gas.kg[MAIN], 0f), 0.3 * m);
+  let ts = boiling(MAIN, room[i].y); var over = (t - ts) * m * world.kind[MAIN].heatLiquid / latent(MAIN, ts) * min(dt / 0.05, 1f);
+  var gas = cells[i].body;
+  // Холодный пузырь с воздухом гаснет не весь: пара в нём остаётся столько, сколько вода держит при своей температуре.
+  if (over < 0) {
+    let y = min(vapour(MAIN, t) / max(room[i].y, 1f), 0.99); let have = max(gas.kg[MAIN], 0f); let molar = world.kind[MAIN].molar;
+    let fits = (molesOf(&gas) * molar - have) * y / (1 - y); over = clamp((fits - have) * min(dt / 0.05, 1f), over, -over);
+  }
+  let boils = clamp(over, -0.9 * max(gas.kg[MAIN], 0f), 0.3 * m);
   let made = carry(i, DENSE, i, BODY, MAIN, boils);
   if (made != 0) { heatOver(i, DENSE, i, BODY, made * gasHeat(MAIN, select(gasWarmth(&gas, 0f), ts, made > 0))); }
   if (face == i) { return; }

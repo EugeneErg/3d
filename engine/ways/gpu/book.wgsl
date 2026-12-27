@@ -3,7 +3,8 @@
 const PAGE = 52u;
 const HELD = 0u; const DENSE = 9u; const BODY = 18u; const FILM = 27u; const GRAIN = 36u; const PUSH = 45u; const TOUCHED = 51u;
 const COARSE = 32; // сосчитанное и ушедшее наружу меряем крупнее, чем переводы: там больше диапазон
-fn kgUnit() -> f32 { return world.whole / 536870912f; }
+// Одно число вмещает 16 полных клеток. Меньше нельзя: в пустоте пар из всего столба выходит через одну клетку за один шаг.
+fn kgUnit() -> f32 { return world.whole / 134217728f; }
 fn outsideNode() -> u32 { return node(world.cells); }
 fn unitFor(slot: u32) -> f32 { return select(kgUnit(), world.joule, slot == HEAT); }
 // Малое округляем случайно, чтобы оно не терялось раз за разом в одну сторону.
