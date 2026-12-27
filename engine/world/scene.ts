@@ -43,15 +43,19 @@ function frame(size: Vec3): Box[] {
 const floor = (x: number, z: number): Box => ({ kind: "floor", min: [x / 2 - 4, -0.06, z / 2 - 4], max: [x / 2 + 4, -0.012, z / 2 + 4] });
 
 /** Бак 1,8 × 1,1 × 0,8 м: столб жидкости рушится. */
-export function wave(particles: number): Scene {
-  const tank: Vec3 = [1.8, 1.1, 0.8], column: Vec3 = [0.62, 0.8, 0.8];
+export const wave = (particles: number): Scene => tank("Волна", particles, [0.62, 0.8, 0.8]);
+/** Тот же бак, жидкость налита ровно и должна остаться неподвижной. */
+export const calm = (particles: number): Scene => tank("Покой", particles, [1.8, 0.4, 0.8]);
+
+function tank(name: string, particles: number, column: Vec3): Scene {
+  const room: Vec3 = [1.8, 1.1, 0.8];
   const size = Math.cbrt(PER_CELL * column[0] * column[1] * column[2] / particles);
-  const cells = tank.map(t => Math.round(t / size)) as Vec3;
+  const cells = room.map(t => Math.round(t / size)) as Vec3;
   const box = cells.map(c => c * size) as Vec3;
   const random = dice(5);
-  const fill = block([0, 0, 0], [column[0], column[1], box[2]], size, [0, 0, 0], random);
+  const fill = block([0, 0, 0], [Math.min(box[0], column[0] + size / 2), column[1], box[2]], size, [0, 0, 0], random);
   return {
-    name: "Волна", cells, size, solid: new Uint32Array((cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1)),
+    name, cells, size, solid: new Uint32Array((cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1)),
     gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, cells[0] / 53)),
     capacity: fill.length / 6, boxes: [floor(box[0], box[2]), ...frame(box)],
     look: [box[0] / 2, 0.36, box[2] / 2], distance: 2.9, turn: 0.55, tilt: 0.36,

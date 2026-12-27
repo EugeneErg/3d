@@ -7,6 +7,9 @@ import inflow from "./inflow.wgsl";
 import relax from "./relax.wgsl";
 import push from "./push.wgsl";
 import gather from "./gather.wgsl";
+import travel from "./travel.wgsl";
+import crowd from "./crowd.wgsl";
+import shift from "./shift.wgsl";
 import type { Scene, Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number }
@@ -22,7 +25,9 @@ export class Solver {
   hand: Hand | null = null;
   private readonly world: GPUBuffer;
   private readonly motion: GPUBuffer;
-  private readonly bind: GPUBindGroup;
+  /** Две задачи одному решателю: какой быть скорости и куда раздвинуть частицы. */
+  private readonly speedTask: GPUBindGroup;
+  private readonly roomTask: GPUBindGroup;
   private readonly owned: GPUBuffer[] = [];
 
   constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly scene: Scene) {
@@ -41,10 +46,13 @@ export class Solver {
     this.place = make(this.capacity * 16);
     this.motion = make(this.capacity * 48);
     const pile = make(nodes * 32), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
-    const press = make(nodes * 4), walls = make(nodes * 4);
+    const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 4);
     gpu.queue.writeBuffer(walls, 0, solid);
-    const all = [this.world, this.place, this.motion, pile, flow, before, ease, press, walls];
-    this.bind = gpu.createBindGroup({ layout: pipes.layout, entries: all.map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    const task = (answer: GPUBuffer) => gpu.createBindGroup({
+      layout: pipes.layout,
+      entries: [this.world, this.place, this.motion, pile, flow, before, ease, answer, walls].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
+    this.speedTask = task(press); this.roomTask = task(squeeze);
     this.add(scene.start());
   }
 
@@ -70,15 +78,17 @@ export class Solver {
     const all: Vec3 = [Math.ceil((x + 1) / 4), Math.ceil((y + 1) / 4), Math.ceil((z + 1) / 4)];
     const half: Vec3 = [Math.ceil((x + 1) / 8), Math.ceil(y / 4), Math.ceil(z / 4)];
     const pass = encoder.beginComputePass();
-    pass.setBindGroup(0, this.bind);
     const run = (pipe: GPUComputePipeline, ...n: number[]) => { pass.setPipeline(pipe); pass.dispatchWorkgroups(n[0]!, n[1], n[2]); };
     const p = this.pipes;
+    const solve = (sweeps: number) => { for (let k = 0; k < sweeps; k++) for (const pipe of k < 2 ? p.gentle : p.relax) run(pipe, ...half); };
     for (let s = 0; s < this.steps; s++) {
+      pass.setBindGroup(0, this.speedTask);
       run(p.scatter, crowd);
       run(p.settle, ...all); run(p.edges, ...all); run(p.inflow, ...all);
-      for (let k = 0; k < this.scene.sweeps; k++) for (const pipe of k < 2 ? p.gentle : p.relax) run(pipe, ...half);
-      run(p.push, ...all);
-      run(p.gather, crowd);
+      solve(this.scene.sweeps);
+      run(p.push, ...all); run(p.gather, crowd);
+      pass.setBindGroup(0, this.roomTask);
+      run(p.crowd, ...all); solve(Math.ceil(this.scene.sweeps / 2)); run(p.push, ...all); run(p.shift, crowd);
     }
     pass.end();
   }
@@ -97,7 +107,7 @@ export class Solver {
 /** Готовые программы видеокарты. Собираются один раз на все сцены. */
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
-  readonly scatter; readonly settle; readonly edges; readonly inflow; readonly push; readonly gather;
+  readonly scatter; readonly settle; readonly edges; readonly inflow; readonly push; readonly gather; readonly crowd; readonly shift;
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
 
@@ -114,7 +124,8 @@ export class Pipes {
     });
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
     this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
-    this.push = make("push", push); this.gather = make("gather", gather);
+    this.push = make("push", push); this.gather = make("gather", travel + gather);
+    this.crowd = make("crowd", crowd); this.shift = make("shift", travel + shift);
     const pair = (haste: number) => [0, 1].map(colour => make("relax", relax, { colour, haste }));
     this.gentle = pair(1.2); this.relax = pair(1.86);
   }

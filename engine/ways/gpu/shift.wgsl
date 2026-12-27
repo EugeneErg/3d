@@ -1,0 +1,12 @@
+@group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let p = id.x;
+  if (p >= world.count) { return; }
+  let x = place[p].xyz; var way = vec3f(0);
+  for (var c = 0u; c < 3u; c++) {
+    let s = spot(x, c);
+    for (var k = 0u; k < 8u; k++) { let o = corner(k); way[c] += share(o, s.part) * flow[node(s.base + o)][c]; }
+  }
+  way *= world.dt; way *= min(1f, 0.25 * world.size / max(length(way), 0.000001));
+  place[p] = vec4f(travel(x, way).at, place[p].w);
+}

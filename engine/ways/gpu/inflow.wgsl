@@ -6,12 +6,11 @@
   if (any(c >= world.cells)) { return; }
   let i = node(c); let st = stride();
   if (before[i].w != LIQUID) { press[i] = 0; return; }
-  var d = 0f; var inner = true;
+  var d = 0f;
   for (var a = 0u; a < 3u; a++) {
     let up = i + st[a];
     if (ease[up][a] > 0) { d += flow[up][a]; }
     if (ease[i][a] > 0) { d -= flow[i][a]; }
-    inner = inner && before[up].w == LIQUID && c[a] > 0u && before[i - min(st[a], i)].w == LIQUID;
   }
-  ease[i].w = d - crowding(flow[i].w, inner, world.size, world.dt);
+  ease[i].w = d;
 }

@@ -10,10 +10,9 @@ fn surface(inside: f32, outside: f32) -> f32 {
   return clamp(t, 0.35, 1f);
 }
 
-// Жидкость не сжимается: лишнее расходится, недостача внутри стягивается.
-fn crowding(fullness: f32, inner: bool, size: f32, dt: f32) -> f32 {
-  let c = fullness - 1;
-  if (c > 0) { return min(c, 0.5) * size / dt * 0.12; }
-  if (inner) { return max(c, -0.3) * size / dt * 0.05; }
-  return 0f;
+// Жидкость не сжимается: какую долю клетки надо освободить (плюс) или занять (минус).
+// У поверхности клетка полна не до краёв, и это не пустота.
+fn crowding(fullness: f32, inner: bool) -> f32 {
+  let c = clamp(fullness - 1, -0.3, 0.5) * 0.25;
+  return select(max(c, 0f), c, inner);
 }

@@ -1,7 +1,7 @@
 import { Camera, along, dot, sub } from "../math/camera";
 import { Pipes, Solver } from "../ways/gpu/solver";
 import { Painter } from "../view/painter";
-import { maze, wave, type Scene, type Vec3 } from "../world/scene";
+import { calm, maze, wave, type Scene, type Vec3 } from "../world/scene";
 
 const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
 const PIXELS = 1.4e6;
@@ -38,7 +38,7 @@ async function start(): Promise<void> {
   const pipes = new Pipes(gpu), painter = new Painter(gpu, context, format);
   const camera = new Camera([0, 0, 0], 3, 0, 0);
 
-  let which: "wave" | "maze" = "wave", many = 60_000, solver!: Solver, frames = 0, measuring = false;
+  let which: "wave" | "calm" | "maze" = "wave", many = 120_000, solver!: Solver, frames = 0, measuring = false;
 
   const build = (scene: Scene, keepLook = false) => {
     solver?.free();
@@ -49,9 +49,9 @@ async function start(): Promise<void> {
   };
   const open = (name: typeof which, keepLook = false) => {
     which = name;
-    for (const n of ["wave", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
+    for (const n of ["wave", "calm", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
     $("many").hidden = name === "maze";
-    build(name === "wave" ? wave(many) : maze(7), keepLook);
+    build(name === "maze" ? maze(7) : name === "calm" ? calm(many) : wave(many), keepLook);
   };
   const resize = () => {
     const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS / (w * h)));
@@ -135,8 +135,8 @@ async function start(): Promise<void> {
 
   const list = $<HTMLSelectElement>("many");
   for (const n of SIZES) list.add(new Option(`${number(n / 1000)} тыс.`, String(n), n === many, n === many));
-  list.onchange = () => { many = Number(list.value); open("wave", true); };
-  $("wave").onclick = () => open("wave"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
+  list.onchange = () => { many = Number(list.value); open(which, true); };
+  $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
     const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar button,#bar select")];
     all.forEach(b => { b.disabled = true; });

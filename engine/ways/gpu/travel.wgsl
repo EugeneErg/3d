@@ -1,0 +1,18 @@
+// Частица едет и упирается в стенки. Одно место на всех, кто её двигает.
+@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;
+@group(0) @binding(8) var<storage, read_write> solid: array<u32>;
+struct Trip { at: vec3f, hit: vec3u }
+fn travel(start: vec3f, way: vec3f) -> Trip {
+  var t = Trip(start, vec3u(0));
+  let top = vec3f(world.cells) * world.size; let gap = world.size * 0.02;
+  let parts = min(1u + u32(length(way) / world.size * 2), 8u);
+  let hop = way / f32(parts);
+  for (var c = 0u; c < 3u; c++) {
+    for (var k = 0u; k < parts; k++) {
+      let was = t.at[c]; t.at[c] += hop[c];
+      let out = t.at[c] < gap || t.at[c] > top[c] - gap;
+      if (out || solid[node(cellOf(t.at))] != 0u) { t.at[c] = clamp(was, gap, top[c] - gap); t.hit[c] = 1u; break; }
+    }
+  }
+  return t;
+}
