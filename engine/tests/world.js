@@ -6,7 +6,7 @@ const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.d
 const look = async () => {
   const p = await b.read(), v = await b.read("motion"); let e = 0, h = 0, n = 0, top = 0;
   for (let i = 0; i < p.length / 4; i++) { if (p[i * 4 + 1] < -9) continue; const q = v[i * 12] ** 2 + v[i * 12 + 4] ** 2 + v[i * 12 + 8] ** 2; e += q; h += 9.81 * p[i * 4 + 1]; n++; top = Math.max(top, q); }
-  return { rms: 1000 * Math.sqrt(e / n), max: Math.sqrt(top), energy: (e / 2 + h) / n, n };
+  return { rms: 1000 * Math.sqrt(e / n), max: Math.sqrt(top), all: p.length / 4, energy: (e / 2 + h) / n, n };
 };
 const total = a => a.given.map((g, k) => a.homes.reduce((s, h) => s + h[k], 0) - g);
 const swipe = async (at, speed, radius) => { for (let k = 0; k < 20; k++) { b.hand({ at: at(k / 20), speed, radius, way: [-.49, -.35, -.8], force: 25000 }); await b.run(1); } b.hand(null); };
@@ -39,8 +39,7 @@ await check("к центру", async () => {
   for (const top of ["Холодная крышка", "Верх открыт"]) { vessel("pot", top, "1", "К центру"); const f = total(await b.audit()); let worst = 0; for (let k = 0; k < 4; k++) { await b.run(90); worst = Math.max(worst, (await look()).max); } const g = total(await b.audit()); say(`${top}, м/с`, worst.toFixed(1), worst < 4, "< 4"); say(`${top}, пропало, мг`, ((g[0] - f[0]) * 1e6).toFixed(0), Math.abs(g[0] - f[0]) < 5e-5, "± 50"); }
 });
 await check("кипение", async () => {
-  ["Вода", "Спирт", "Ртуть", "Выдуманное"].forEach(() => 0);
-  for (let w = 0; w < 4; w++) { b.build(b.pot(b.SUBSTANCES[w], 1, b.SUBSTANCES[w].boils - 1.5, 80000, "open")); const f = await b.audit(), t0 = total(f); await b.run(600); const a = await b.audit(), t = total(a), v = await look(), kg = f.homes[0][0];
+  for (const w of ["Вода", "Спирт", "Ртуть", "Выдуманное"].map(n => b.SUBSTANCES.findIndex(s => s.name === n))) { b.build(b.pot(b.SUBSTANCES[w], 1, b.SUBSTANCES[w].boils - 1.5, 80000, "open")); const f = await b.audit(), t0 = total(f); await b.run(600); const a = await b.audit(), t = total(a), v = await look(), kg = f.homes[0][0];
     say(`${b.SUBSTANCES[w].name}: пропало, доля`, ((t[0] - t0[0]) / kg).toExponential(1), Math.abs(t[0] - t0[0]) / kg < 1e-5, "< 1e-5"); say(`${b.SUBSTANCES[w].name}: пропало тепла, Дж`, (t[8] - t0[8]).toFixed(0), Math.abs(t[8] - t0[8]) < 60, "± 60 из 72 тысяч"); say(`${b.SUBSTANCES[w].name}: м/с`, v.max.toFixed(1), v.max < 5, "< 5"); }
 });
 await check("смесь", async () => {
@@ -61,6 +60,33 @@ await check("лабиринт", async () => {
   set("pull", "Земля"); b.open("maze"); b.stop(); await b.run(1500); const f = await b.read("flow"); let big = 0, all = 0; for (let i = 3; i < f.length; i += 4) { all += f[i]; if (f[i] > 2) big += f[i]; } const v = await look();
   say("частиц", v.n, v.n === 15000, "15000"); say("сжато, доля", (big / all).toFixed(3), big / all < .06, "< 0,06");
   const p = await b.read(), s = b.scene(); let tray = 0; for (let i = 0; i < p.length; i += 4) if (p[i] > 33 * s.size) tray++; say("дошло до лотка", tray, tray > 3000, "> 3000");
+});
+// Точный ответ для плиты и слоя над ней: то же уравнение тепла, но в одной черте и в сорок раз мельче.
+const layer = (s, cold, warm, deep, time) => {
+  const M = 125, B = 50, dx = .001, dt = .25 * dx * dx / (237 / 2700 / 900), e = new Float64Array(M), base = new Float64Array(B).fill(cold), T = new Float64Array(M), n = Math.round(deep / dx), rho = s.density;
+  const heat = t => t > s.melts ? s.fusion + s.heatLiquid * (t - s.melts) : s.heatSolid * (t - s.melts); e.fill(heat(warm));
+  for (let t = 0; t < time; t += dt) {
+    for (let i = 0; i < n; i++) T[i] = e[i] < 0 ? s.melts + e[i] / s.heatSolid : e[i] > s.fusion ? s.melts + (e[i] - s.fusion) / s.heatLiquid : s.melts;
+    const k = i => { const f = Math.min(1, Math.max(0, 1 - e[i] / s.fusion)); return s.conductsSolid * f + s.conducts * (1 - f); }; const q = 2 * (T[0] - base[B - 1]) / (dx / k(0) + dx / 237); let below = q;
+    for (let i = 0; i < n; i++) { const up = i + 1 < n ? 2 * (T[i + 1] - T[i]) / (dx / k(i) + dx / k(i + 1)) : 0; e[i] += (up - below) * dt / (rho * dx); below = up; }
+    let low = 0; for (let i = 0; i < B; i++) { const up = i + 1 < B ? 237 * (base[i + 1] - base[i]) / dx : q; base[i] += (up - low) * dt / (2700 * 900 * dx); low = up; }
+  }
+  return e.slice(0, n).reduce((a, h) => a + (heat(warm) - h) * rho * dx, 0);
+};
+await check("застывание", async () => {
+  for (const s of ["Вода", "Свинец"].map(n => b.SUBSTANCES.find(q => q.name === n))) {
+    for (const c of ["melt", "freeze", "dip", "pour", "drop"]) {
+      const scene = b.forge(s, c); b.build(scene); const f = await b.audit(), z = total(f); await b.run(c === "freeze" || c === "drop" ? 900 : 450); const a = await b.audit(), t = total(a), v = await look(), name = `${s.name}, ${c}`;
+      say(`${name}: осталось частиц, доля, и самая быстрая, м/с`, `${(v.n / v.all).toFixed(4)} ${v.max.toFixed(2)}`, v.max < 2 && v.n > .98 * v.all, "> 0,98 и < 2");
+      say(`${name}: пропало, мг и Дж`, `${((t[0] - z[0]) * 1e6).toFixed(0)} ${(t[8] - z[8]).toFixed(1)}`, Math.abs(t[0] - z[0]) < 2e-5 && Math.abs(t[8] - z[8]) < 30, "± 20 и ± 30");
+      if (c === "freeze") { const cold = s.melts > 390 ? 293.15 : 100, area = (20 * scene.size) ** 2, need = layer(s, cold, scene.warmth, 12 * scene.size, 15) * area, got = f.homes[0][8] - a.homes[0][8]; say(`${name}: отдано плите за 15 с, кДж`, `${(got / 1e3).toFixed(1)} из ${(need / 1e3).toFixed(1)}`, Math.abs(got / need - 1) < .15, "± 15 %"); }
+      if (c === "drop" && s.packs < s.density) {
+        const p = await b.read(), k = await b.read("clump"), m = scene.cells.map(q => q + 1), h = scene.size; let y = 0, n = 0;
+        for (let i = 0; i < p.length; i += 4) { const [x, q, w] = [0, 1, 2].map(j => Math.floor(p[i + j] / h)); if (q >= 0 && k[(x + m[0] * (q + m[1] * w)) * 24 + 1] > 4) { y += p[i + 1]; n++; } }
+        const level = h * (1 + (p.length / 4) / scene.rest / 400 - (1 - s.packs / s.density) * n / scene.rest / 400), out = y / n + 3 * h - level; say(`${name}: торчит из воды, доля`, (out / (6 * h)).toFixed(3), Math.abs(out / (6 * h) - (1 - s.packs / s.density)) < .05, (1 - s.packs / s.density).toFixed(3) + " ± 0,05");
+      }
+    }
+  }
 });
 await check("время", async () => { b.build(b.wave(120000)); const t = performance.now(); await b.run(300); const ms = (performance.now() - t) / 300; b.build(b.pot(b.SUBSTANCES[0], 1, 371.5, 80000, "open")); await b.run(60); const u = performance.now(); await b.run(300); say("волна и кипение, мс на кадр", ms.toFixed(1) + " " + ((performance.now() - u) / 300).toFixed(1), true, "смотреть"); });
 return { out };

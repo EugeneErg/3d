@@ -9,5 +9,6 @@
   m.heat = held(i, HEAT);
   // Частиц в клетке может и не оказаться: тогда она помнит прежнюю температуру.
   if (massOf(&m) > 0.01 * world.whole / world.rest) { seen[i].x = denseWarmth(&m); }
-  seen[i].z = clamp(blend(&m, seen[i].x).swells + room[i].z, 0.000001, 0.8);
+  // Насколько клетка легче налитого: твёрдое всплывает или тонет, тёплое и пузырчатое поднимается. Ноль занят: им отмечено, что плотного нет.
+  let b = blend(&m, seen[i].x); let z = clamp(1 - b.density / world.density + b.swells + room[i].z, -0.8, 0.8); seen[i].z = select(z, 0.000001, abs(z) < 0.000001);
 }

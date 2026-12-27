@@ -10,6 +10,7 @@ fn stream(x: vec3f) -> vec3f {
   }
   return v;
 }
+@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || place[p].y < -500) { return; }
@@ -26,6 +27,8 @@ fn stream(x: vec3f) -> vec3f {
     v[c] = mix(motion[p * 3u + c].x + own[c], now, deep);
     motion[p * 3u + c] = vec4f(v[c], slope / world.size * deep);
   }
+  // Твёрдое едет целым куском: его повезёт carry. Здесь оно только узнало, куда его толкает вода.
+  var m = mixes[p]; if (stands(&m)) { return; }
   // Едем со скоростью середины пути, а не начала: иначе в каждом повороте частицу относило бы наружу.
   let way = mix(v, stream(travel(x, v * 0.5 * world.dt).at), deep);
   let t = travel(x, way * world.dt);

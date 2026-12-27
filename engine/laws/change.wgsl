@@ -70,6 +70,8 @@ fn simmer(x: ptr<function, array<f32, 8>>, p: f32) -> Boil {
 // Теплоотдача между жидкостью и твёрдой стенкой, Вт/(м²·К). Слой у стенки тоньше клетки, поэтому формулы из опыта:
 // жидкость сама ходит вдоль стенки – Nu = 0,15 Ra^(1/3); кипит – Rohsenow, 1952, предел – Zuber, 1959.
 fn contact(wall: f32, t: f32, p: f32, g: f32, m: Blend, swells: f32, b: Boil) -> f32 {
+  // Твёрдое у стенки не ходит и не кипит: тепло идёт сквозь полклетки.
+  if (m.firm > PACKED) { return 2 * m.conducts / world.size; }
   let d = abs(wall - t); let mu = m.viscosity; let cp = m.heat;
   let free = 0.15 * m.conducts * pow(g * swells * d * m.density * m.density * cp / (mu * m.conducts), 0.33333);
   let h = max(2 * m.conducts / world.size, free); let ts = b.at;

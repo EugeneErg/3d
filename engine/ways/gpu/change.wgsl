@@ -1,6 +1,6 @@
 // Обмен между соседями и превращение. Пишет только в книгу.
 fn solid(j: u32) -> bool { return before[j].w == SOLID && room[j].x == 1; }
-fn poured(j: u32) -> Mix { var m: Mix; for (var k = 0u; k < world.kinds; k++) { m.kg[k] = held(j, k); } return m; }
+fn poured(j: u32) -> Mix { var m: Mix; for (var k = 0u; k < world.kinds; k++) { m.kg[k] = held(j, k); } m.heat = held(j, HEAT); return m; }
 fn wet(j: u32) -> bool { if (before[j].w != LIQUID) { return false; } var m = poured(j); return massOf(&m) > 0.01 * world.whole / world.rest; }
 fn heatOver(i: u32, a: u32, j: u32, b: u32, q: f32) { carry(i, a, j, b, HEAT, q); }
 // Проводимость твёрдой клетки: смесь по массам.
@@ -77,7 +77,11 @@ fn wall(c: vec3u, i: u32) {
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k);
     if (j == i) { continue; }
-    if (k > 2u && wet(j)) { heatOver(i, DENSE, j, DENSE, has.conducts * s * (t - seen[j].x) * dt); }
+    if (k > 2u && wet(j)) {
+      // Две половины клеток подряд: у границы твёрдого и жидкого проводимости разные.
+      var m2 = poured(j); let his = blend(&m2, seen[j].x).conducts;
+      heatOver(i, DENSE, j, DENSE, 2 * has.conducts * his / (has.conducts + his) * s * (t - seen[j].x) * dt);
+    }
     if (solid(j)) {
       let g = length(pull((vec3f(c) + 0.5) * s));
       heatOver(j, BODY, i, DENSE, through(contact(seen[j].x, t, p, g, has, swells, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt);
@@ -88,7 +92,8 @@ fn wall(c: vec3u, i: u32) {
   // Пузырь растёт и гаснет не мгновенно, а примерно за двадцатую секунды.
   let deep = room[i].y; let b = simmer(&x, deep); let ts = b.at; let over = (t - ts) * m * has.heat / b.heat * min(dt / 0.05, 1f);
   var gas = cells[i].body; var fog = cells[i].grain;
-  if (over > 0) {
+  if (over > 0 && has.firm > PACKED) {} // в твёрдом пузырю не вырасти
+  else if (over > 0) {
     // Пузырь раздвигает воду, а у неё есть вес: быстрее скорости Рэлея (1917) он не растёт. В пустоте предел – именно это.
     var full = 0f; for (var k = 0u; k < world.kinds; k++) { if (x[k] > 0) { full += x[k] * vapour(k, t); } }
     let grows = sqrt(0.667 * max(full - deep, 0f) / has.density); let most = min(over, s * s * grows * dt * full * b.molar / (MOLAR_GAS * t));

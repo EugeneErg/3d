@@ -46,13 +46,28 @@ fn breath(v: f32) -> Mix {
   for (var k = 0u; k < world.kinds; k++) { m.kg[k] = n * aired(k) * world.kind[k].molar; m.heat += m.kg[k] * gasHeat(k, world.outsideWarmth); }
   return m;
 }
-// Свойства плотной смеси. Теплоёмкость, проводимость и расширение – по массе, вязкость – по логарифму (Аррениус, 1887).
-struct Blend { density: f32, conducts: f32, heat: f32, swells: f32, viscosity: f32 }
+// Какая доля вещества k уже выстроилась в твёрдое. У точки плавления температура стоит, а доля меняется: её говорит тепло.
+fn settled(m: ptr<function, Mix>, k: u32, t: f32) -> f32 {
+  let w = world.kind[k]; let kg = (*m).kg[k];
+  if (kg <= 0) { return 0f; }
+  if (t < w.melts - 0.01) { return 1f; } if (t > w.melts + 0.01) { return 0f; }
+  var h = (*m).heat; for (var n = 0u; n < world.kinds; n++) { if (n != k) { h -= (*m).kg[n] * denseHeat(n, t); } }
+  return clamp(1 - h / (kg * w.fusion), 0f, 1f);
+}
+// Доля твёрдого во всей смеси, по массе.
+fn firm(m: ptr<function, Mix>, t: f32) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += (*m).kg[k] * settled(m, k, t); } return s / max(massOf(m), 1e-30); }
+// Плотная укладка крупинок: дальше они упираются друг в друга и каша держит форму (Кригер и Догерти, 1959).
+const PACKED = 0.6;
+fn stands(m: ptr<function, Mix>) -> bool { return massOf(m) > 0 && firm(m, denseWarmth(m)) > PACKED; }
+// Свойства плотной смеси, твёрдого и жидкого вместе. Теплоёмкость, проводимость и расширение – по массе, вязкость – по логарифму (Аррениус, 1887).
+struct Blend { density: f32, conducts: f32, heat: f32, swells: f32, viscosity: f32, firm: f32 }
 fn blend(m: ptr<function, Mix>, t: f32) -> Blend {
-  let all = max(massOf(m), 1e-30); var b = Blend(all / max(bulkOf(m), 1e-30), 0, 0, 0, 0);
+  let all = max(massOf(m), 1e-30); var b = Blend(0, 0, 0, 0, 0, 0); var bulk = 0f;
   for (var k = 0u; k < world.kinds; k++) {
     let x = max((*m).kg[k], 0f) / all; if (x <= 0) { continue; }
-    let w = world.kind[k]; b.conducts += x * w.conducts; b.heat += x * w.heatLiquid; b.swells += x * w.swells * (t - w.melts); b.viscosity += x * log(viscosityAt(k, t));
+    let w = world.kind[k]; let f = settled(m, k, t); b.firm += x * f; bulk += x * mix(1 / w.density, 1 / w.packs, f);
+    b.conducts += x * mix(w.conducts, w.conductsSolid, f); b.heat += x * mix(w.heatLiquid, w.heatSolid, f);
+    b.swells += x * w.swells * max(t - w.melts, 0f); b.viscosity += x * log(viscosityAt(k, max(t, w.melts)));
   }
-  b.viscosity = exp(b.viscosity); return b;
+  b.density = 1 / max(bulk, 1e-30); b.viscosity = exp(b.viscosity) * pow(max(1 - b.firm / PACKED, 0.001), -1.5); return b;
 }

@@ -17,6 +17,8 @@ export interface Scene {
   kinds: Substance[];
   /** Из чего клетки стенок (номер вещества) и какой они толщины, м. */
   made: Uint8Array; thick: number[];
+  /** Температура каждой стенки в начале, К. */
+  heats: Float32Array;
   /** Крышка неплотная: давление под ней равно наружному. */
   gap: boolean;
   /** Окружение: давление в атмосферах (0 – пустота), температура, доли молекул каждого вещества в воздухе. */
@@ -29,8 +31,11 @@ export interface Scene {
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
   start(): Float32Array;
   /** Что доливается в этом кадре. */
-  pour(frame: number): Float32Array | null;
+  pour(frame: number): Drops | null;
 }
+
+/** Порция того же, что налито: места и скорости по шесть чисел и своя температура, К. */
+export interface Drops { drops: Float32Array; warmth: number }
 
 /** strength – масса, умноженная на постоянную тяготения, м³/с². */
 export interface Pull { at: Vec3; strength: number }
@@ -45,6 +50,8 @@ const WALL = 1, OUTSIDE = 2;
 const PANE = 2, BASE = 3;
 /** Сколько в воздухе комнаты паров воды, доля молекул: влажность около 50 % при 20 °C. */
 const HUMID = 0.012;
+/** Комнатная температура, К. */
+const ROOM = 293;
 const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, dusk: 0 };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
@@ -66,7 +73,7 @@ function dice(seed: number): () => number {
 /** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, и на around клеток вокруг – воздух комнаты. */
 function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1], around = 0) {
   const cells: Vec3 = [inner[0] + 2 + 2 * around, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2 + 2 * around];
-  const m = cells.map(c => c + 1) as Vec3, solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length);
+  const m = cells.map(c => c + 1) as Vec3, solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length), heats = new Float32Array(solid.length).fill(ROOM);
   for (let z = 0; z < cells[2]; z++) for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
     // Сколько клеток до внутреннего места вбок: 0 – внутри, 1 – стенка, больше – комната.
     const i = x + m[0] * (y + m[1] * z), off = Math.max(around + 1 - x, x - around - inner[0], around + 1 - z, z - around - inner[2], 0);
@@ -81,15 +88,15 @@ function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", b
   const boxes = [
     pane([-t, 0, -t], [0, y, z + t]), pane([x, 0, -t], [x + t, y, z + t]), pane([0, 0, -t], [x, y, 0]), pane([0, 0, z], [x, y, z + t]),
     pane([-t, -t, -t], [x + t, 0, z + t], base === PANE ? "glass" : "metal"), ...(top === "lid" ? [pane([-t, y, -t], [x + t, y + t, z + t])] : []),
-    ...rim([x, y, z], t).map(e => pane(e.min, e.max, "edge")),
+    ...rim([x, y, z], t, base === PANE).map(e => pane(e.min, e.max, "edge")),
   ];
-  return { cells, solid, made, boxes };
+  return { cells, solid, made, heats, boxes };
 }
 /** Торцы стекла: по ним глаз видит сосуд. */
-function rim(size: Vec3, t: number): Box[] {
+function rim(size: Vec3, t: number, under: boolean): Box[] {
   const [x, y, z] = size, e = Math.min(t, 0.006), out: Box[] = [];
   for (const a of [-e, x]) for (const b of [-e, z]) out.push({ kind: "edge", min: [a, 0, b], max: [a + e, y, b + e] });
-  for (const h of [-e, y]) {
+  for (const h of under ? [-e, y] : [y]) {
     for (const b of [-e, z]) out.push({ kind: "edge", min: [-e, h, b], max: [x + e, h + e, b + e] });
     for (const a of [-e, x]) out.push({ kind: "edge", min: [a, h, -e], max: [a + e, h + e, z + e] });
   }
@@ -107,11 +114,11 @@ function tank(name: string, particles: number, column: Vec3): Scene {
   const room: Vec3 = [1.8, 1.1, 0.8];
   const size = Math.cbrt(PER_CELL * column[0] * column[1] * column[2] / particles);
   const inner = room.map(t => Math.round(t / size)) as Vec3, box = inner.map(c => c * size) as Vec3;
-  const thick = 0.01, { cells, solid, made, boxes } = vessel(inner, size, thick, "open");
+  const thick = 0.01, { cells, solid, made, heats, boxes } = vessel(inner, size, thick, "open");
   const random = dice(5);
   const fill = block([size, size, size], [size + Math.min(box[0], column[0] + size / 2), size + column[1], size + box[2]], size, [0, 0, 0], random);
   return {
-    ...PLAIN, name, cells, size, solid, made, thick: [0, 0, thick, 0],
+    ...PLAIN, name, cells, size, solid, made, heats, thick: [0, 0, thick, 0],
     gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, inner[0] / 53)),
     capacity: fill.length / 6, boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
     look: [box[0] / 2 + size, 0.36 + size, box[2] / 2 + size], distance: 2.9, turn: 0.55, tilt: 0.36,
@@ -141,7 +148,7 @@ export function maze(seed: number): Scene {
   dig(N * P, N * P + 1, exit * P + 1, exit * P + P);
   dig(N * P + 1, cells[0], 1, cells[1]);
   const deep = (cells[2] - 1) * size, near = size, m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1];
-  const solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length);
+  const solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length), heats = new Float32Array(solid.length).fill(ROOM);
   const boxes: Box[] = [floor(cells[0] * size, deep), ...[near - 0.006, deep].map((z): Box => ({ kind: "glass", min: [0, 0, z], max: [cells[0] * size, cells[1] * size, z + 0.006] }))];
   for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
     const kind = !open[y]![x] ? WALL : y === cells[1] - 1 ? OUTSIDE : 0;
@@ -154,10 +161,10 @@ export function maze(seed: number): Scene {
   }
   const top = (N * P - 0.05) * size, capacity = 15000;
   return {
-    ...PLAIN, name: "Лабиринт", cells, size, solid, made, thick: [0, 0, size, 0], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
+    ...PLAIN, name: "Лабиринт", cells, size, solid, made, heats, thick: [0, 0, size, 0], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
-    pour: f => f % 6 ? null : block([1.05 * size, top - 2 * size, near + 0.05 * size], [3.95 * size, top, deep - 0.05 * size], size, [0, -1, 0], random),
+    pour: f => f % 6 ? null : { drops: block([1.05 * size, top - 2 * size, near + 0.05 * size], [3.95 * size, top, deep - 0.05 * size], size, [0, -1, 0], random), warmth: ROOM },
   };
 }
 
@@ -168,12 +175,51 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
   // Без крышки ведём воздух ещё на четверть метра выше края: там и виден пар.
   const size = 0.0125, wide = 24, depth = 10, shut = top === "lid", brim = shut ? 24 : 18, high = shut ? 24 : 40, side = wide * size, thick = 0.004;
   const around = shut ? 0 : 7, edge = (around + 1) * size;
-  const { cells, solid, made, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim, around);
+  const { cells, solid, made, heats, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim, around);
+  // Дно греется плитой вместе с жидкостью; остальные стенки – комнатные.
+  heats.forEach((_, i) => { if (!stove || made[i] === BASE) heats[i] = warmth; });
   const fill = block([edge, size, edge], [edge + side, (1 + depth) * size, edge + side], size, [0, 0, 0], dice(5));
   return {
     ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0], warmth, stove, outside,
-    cells, size, solid, made, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
+    cells, size, solid, made, heats, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
     dusk: 1, look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
   };
+}
+
+export type Case = "melt" | "freeze" | "dip" | "pour" | "drop";
+/** Одни и те же опыты с любым веществом. Все температуры – от его точки плавления, вещество код не знает. */
+export function forge(substance: Substance, what: Case): Scene {
+  const size = 0.005, wide = 20, brim = 16, high = 24, ROD = 4, around = 4, edge = (around + 1) * size, side = wide * size, thick = 0.004, melts = substance.melts;
+  const { cells, solid, made, heats, boxes } = vessel([wide, high, wide], size, thick, "open", BASE, brim, around);
+  // Чуть горячее плавления; холодный металл – комнатный, а если вещество плавится холоднее комнаты – остуженный жидким азотом до 100 К. Холоднее нельзя: на нём сжижался бы сам воздух.
+  const warm = melts * 1.005, cold = melts > 1.3 * ROOM ? ROOM : 100, hot = melts * 1.15, frozen = melts * 0.95;
+  const m = cells.map(c => c + 1) as Vec3, at = (x: number, y: number, z: number) => x + m[0] * (y + m[1] * z), box = (min: Vec3, max: Vec3, body: (i: number) => void) => {
+    for (let z = min[2]; z < max[2]; z++) for (let y = min[1]; y < max[1]; y++) for (let x = min[0]; x < max[0]; x++) body(at(x, y, z)); };
+  const mid = around + 1 + wide / 2, melt = what === "melt", dip = what === "dip", drop = what === "drop", chilled = what === "freeze" || what === "pour";
+  heats.forEach((_, i) => { heats[i] = made[i] === BASE ? chilled ? cold : melt ? melts : drop ? hot : warm : made[i] === PANE ? drop ? hot : melt || what === "pour" ? ROOM : warm : ROOM; });
+  if (dip) {
+    const min: Vec3 = [mid - 3, 5, mid - 3], max: Vec3 = [mid + 3, 20, mid + 3];
+    box(min, max, i => { solid[i] = WALL; made[i] = ROD; heats[i] = cold; });
+    boxes.push({ kind: "metal", min: min.map(v => v * size) as Vec3, max: max.map(v => v * size) as Vec3 });
+  }
+  const random = dice(5), cells3 = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0]) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, random);
+  const pool = cells3([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]);
+  const lump = melt ? cells3([mid - 7, 1, mid - 7], [mid + 7, 6, mid + 7]) : drop ? cells3([mid - 4, 15, mid - 4], [mid + 4, 21, mid + 4]) : null;
+  // В брусок жидкость не наливаем.
+  const dry = dip ? filter(pool, p => !(Math.abs(p[0] / size - mid) < 3 && Math.abs(p[2] / size - mid) < 3 && p[1] / size > 5)) : pool;
+  const fill = melt ? lump! : what === "pour" ? new Float32Array(0) : dry, poured = 12000;
+  return {
+    ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM, ALUMINIUM], pours: [1, 0, 0, 0, 0], air: substance.name === WATER.name ? [...PLAIN.air, 0] : [0, 1, 0, 0, 0],
+    // Холодная плита толстая: ей есть куда забрать тепло.
+    thick: [0, 0, thick, chilled ? 0.05 : 0.005, size], warmth: melt ? frozen : drop ? hot : warm, stove: melt ? 250_000 : 0,
+    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.length : 0)) / 6 + (what === "pour" ? poured : 0),
+    boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], dusk: 0, look: [mid * size, 0.045, mid * size], distance: 0.27, turn: 0.5, tilt: 0.42, start: () => fill,
+    pour: f => drop && f === 30 ? { drops: lump!, warmth: melts * 0.7 } : what === "pour" && f % 5 === 0 ? { drops: cells3([mid - 1.5, 21, mid - 1.5], [mid + 1.5, 22, mid + 1.5], [0, -0.6, 0]), warmth: warm } : null,
+  };
+}
+function filter(data: Float32Array, keep: (p: Vec3) => boolean): Float32Array {
+  const out: number[] = [];
+  for (let i = 0; i < data.length; i += 6) if (keep([data[i]!, data[i + 1]!, data[i + 2]!])) out.push(...data.subarray(i, i + 6));
+  return new Float32Array(out);
 }

@@ -12,7 +12,7 @@ import type { Camera } from "../math/camera";
 import { densityOf, type Scene } from "../world/scene";
 
 const KIND = { wall: 0, edge: 1, floor: 2, glass: 3, metal: 4 } as const;
-const EYE_BYTES = 96;
+const EYE_BYTES = 128;
 const DEPTH = "depth32float" as const;
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
@@ -34,6 +34,8 @@ export class Painter {
   private hazeBind: GPUBindGroup | null = null;
   private haze: GPUTexture | null = null;
   private radius = 0.02;
+  /** Как налитое гасит свет, металл ли оно, и его цвет. */
+  private look: number[] = [];
   private w = 0; private h = 0;
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, format: GPUTextureFormat) {
@@ -68,7 +70,7 @@ export class Painter {
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
   }
 
-  show(scene: Scene, world: { place: GPUBuffer; seen: GPUBuffer; room: GPUBuffer; store: GPUBuffer }): void {
+  show(scene: Scene, world: { place: GPUBuffer; seen: GPUBuffer; room: GPUBuffer; store: GPUBuffer; clump: GPUBuffer }): void {
     const data = new Float32Array(scene.boxes.flatMap(b => [...b.min, KIND[b.kind], ...b.max, b.kind === "glass" ? GLASS.bends : 0]));
     this.boxes?.destroy();
     this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
@@ -82,7 +84,7 @@ export class Painter {
     this.skin = this.gpu.createTexture({ size: scene.cells, dimension: "3d", format: "rgba16float", usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
     this.skinBind = this.gpu.createBindGroup({
       layout: this.skinPipe.getBindGroupLayout(0),
-      entries: [{ buffer: this.field }, { buffer: world.seen }, { buffer: world.room }, this.skin.createView()].map((resource, binding) => ({ binding, resource })),
+      entries: [{ buffer: this.field }, { buffer: world.seen }, { buffer: world.room }, this.skin.createView(), { buffer: world.clump }].map((resource, binding) => ({ binding, resource })),
     });
     this.haze?.destroy();
     this.haze = this.gpu.createTexture({ size: scene.cells, dimension: "3d", format: "rgba16float", usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
@@ -90,6 +92,8 @@ export class Painter {
       layout: this.hazePipe.getBindGroupLayout(0),
       entries: [{ buffer: this.field }, { buffer: world.store }, { buffer: world.room }, this.haze.createView()].map((resource, binding) => ({ binding, resource })),
     });
+    const of = (f: (m: Scene["kinds"][number]) => number) => scene.kinds.reduce((s, m, k) => s + scene.pours[k]! * f(m), 0), metal = of(m => m.dims) > 1e5;
+    this.look = [...(metal ? [1e4, 1e4, 1e4] : [2.3, 0.55, 0.32]), metal ? 1 : 0, ...[0, 1, 2].map(c => of(m => m.tint[c]!)), 0];
     this.radius = scene.size * 0.31; // восемь частиц занимают клетку
   }
 
@@ -109,7 +113,7 @@ export class Painter {
   draw(encoder: GPUCommandEncoder, camera: Camera, count: number, target = this.canvas.getCurrentTexture()): void {
     const s = this.sheets, view = (n: string) => s[n]!.createView();
     this.gpu.queue.writeBuffer(this.eye, 0, new Float32Array([
-      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, this.scene!.dusk, this.w, this.h, 0, 0, ...this.scene!.cells, this.scene!.size]));
+      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, this.scene!.dusk, this.w, this.h, 0, 0, ...this.scene!.cells, this.scene!.size, ...this.look]));
     const bind = (pipe: GPURenderPipeline, ...rest: GPUBindingResource[]) => this.gpu.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
       entries: [{ buffer: this.eye }, ...rest].map((resource, binding) => ({ binding, resource })),

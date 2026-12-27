@@ -22,10 +22,14 @@ fn behind(uv: vec2f) -> vec3f {
   var through = uv - bend;
   let hit = textureLoad(sceneZ, vec2i(through * eye.screen), 0).x;
   if (hit > 0 && hit < z) { through = uv; }
-  let clear = exp(-vec3f(2.3, 0.55, 0.32) * thick);
+  let clear = exp(-eye.dims * thick); let firm = max(textureLoad(facing, c, 0).w, 0f); // у металла доля застывшего сверху, у прозрачного – сколько его на пути луча, м
   let inside = behind(through) * clear + vec3f(0.03, 0.23, 0.31) * (1 - clear);
   let f = 0.02 + 0.98 * pow(1 - max(-dot(d, n), 0f), 5f);
-  let r = reflect(d, n);
+  let r = reflect(d, n); let lit = eye.tint.rgb * (0.45 + 0.55 * max(dot(n, normalize(vec3f(-0.35, 0.85, 0.40))), 0f)) * mix(1f, 0.6, eye.dusk);
+  // Металл света не пропускает: жидкий – зеркало, застывший – матовый.
+  if (eye.metal > 0) { return vec4f(mix(eye.tint.rgb * sky(r), lit, 0.75 * min(firm, 1f)), 1); }
   let shine = pow(max(dot(r, normalize(vec3f(-0.35, 0.85, 0.40))), 0f), 300f) * 1.5;
-  return vec4f(mix(inside, sky(r), f) + shine, 1);
+  // Кристаллики рассеивают свет: чем толще застывшее, тем белее.
+  let body = mix(inside, lit, 0.85 * (1 - exp(-firm * 200)));
+  return vec4f(mix(body, sky(r), f) + shine, 1);
 }

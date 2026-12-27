@@ -1,0 +1,26 @@
+import clump from "./clump.wgsl";
+import sort from "./sort.wgsl";
+import label from "./label.wgsl";
+import heft from "./heft.wgsl";
+import bulk from "./bulk.wgsl";
+import probe from "./probe.wgsl";
+import carry from "./carry.wgsl";
+import travel from "./travel.wgsl";
+
+/** Чисел на клетку: номер куска, счёт частиц и суммы корня. */
+export const CLUMP = 24;
+const shelf = "@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(8) var<storage, read_write> room: array<vec4f>;\n";
+type Make = (name: string, code: string, constants?: Record<string, number>) => GPUComputePipeline;
+type Run = (pipe: GPUComputePipeline, ...n: number[]) => void;
+
+/** Куски: то, что держит форму, едет целиком. Что именно держит форму, решает закон (laws/matter), здесь – только движение. */
+export class Clumps {
+  private readonly steps: { pipe: GPUComputePipeline; cells: boolean }[];
+  constructor(make: Make) {
+    const cells = (name: string, code: string, task?: number) => ({ pipe: make(name, shelf + clump + code, task === undefined ? undefined : { task }), cells: true });
+    const parts = (name: string, code: string, base = shelf) => ({ pipe: make(name, base + clump + code), cells: false });
+    this.steps = [cells("label", label, 0), parts("sort", sort), cells("label", label, 1), cells("label", label, 2), cells("label", label, 3),
+      parts("heft", heft), cells("bulk", bulk), parts("probe", probe, travel), parts("carry", carry, travel)];
+  }
+  move(run: Run, all: readonly number[], crowd: number): void { for (const { pipe, cells } of this.steps) run(pipe, ...(cells ? all : [crowd])); }
+}

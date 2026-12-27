@@ -15,6 +15,7 @@ fn share6(k: f32) -> f32 { return min(k, 1f / 6); }
     var e = vec3i(0); e[a] = 1;
     if (kind(q) != LIQUID || kind(q - e) != LIQUID) { continue; }
     var m: Mix; for (var k = 0u; k < world.kinds; k++) { m.kg[k] = held(i, k); }
+    m.heat = held(i, HEAT);
     if (massOf(&m) <= 0) { continue; } // вода здесь только по соседям: тереться нечему
     let all = blend(&m, seen[i].x); let own = all.viscosity / max(all.density, 1f); let u = before[i][a];
     

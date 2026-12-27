@@ -24,7 +24,7 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
     let x = (vec3f(c) + 0.5) * world.size; var y = x; y[a] -= world.size;
     // Тёплое и пузырчатое легче: тяжесть тянет его слабее.
     let one = seen[i].z; let two = seen[i - min(stride()[a], i)].z;
-    let light = select(max(one, two), 0.5 * (one + two), one > 0 && two > 0);
+    let light = select(one + two, 0.5 * (one + two), one != 0 && two != 0);
     v[a] = u[a] + (height(y) - height(x)) / world.size * (1 - light) * world.dt;
   }
   if (world.handRadius > 0) {
