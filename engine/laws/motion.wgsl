@@ -27,3 +27,9 @@ fn crowding(fullness: f32, inner: bool) -> f32 {
 
 // Мелкие пузыри в жидкости (меньше клетки) идут против тяжести. Davies и Taylor, поперечник 1 см. Без тяжести стоят.
 fn rise(g: vec3f) -> vec3f { let a = length(g); return -g / max(a, 0.000001) * 0.707 * sqrt(a * 0.01); }
+// Пузырь поперечником d (Clift, Grace, Weber, 1978). Без тяжести стоит на месте.
+fn ascent(g: f32, d: f32) -> f32 {
+  if (g < 0.001) { return 0f; }
+  let free = sqrt(2.14 * world.tension / (world.density * d) + 0.505 * g * d);
+  return min(free, g * d * d / 0.00001); // совсем мелкий всплывает медленно, по Стоксу
+}

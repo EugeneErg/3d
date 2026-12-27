@@ -8,7 +8,7 @@ export interface Scene {
   name: string;
   cells: Vec3; size: number; solid: Uint32Array<ArrayBuffer>;
   /** Ровная тяжесть и тела, которые притягивают. */
-  gravity: Vec3; pulls: Pull[];
+  gravity: Vec3; pulls: Pull[]; sites: Site[];
   /** Что налито и какой оно температуры, К. Мощность горячих стенок, Вт/м². */
   substance: Substance; warmth: number; stove: number;
   /** Окружение: давление в атмосферах (0 – пустота), температура, доля пара того же вещества. */
@@ -23,10 +23,13 @@ export interface Scene {
 /** strength – масса, умноженная на постоянную тяготения, м³/с². */
 export interface Pull { at: Vec3; strength: number }
 
+/** Ямка на стенке: need – перегрев, при котором в ней рождается пузырь, К; watts – тепло стенки вокруг неё. */
+export interface Site { at: Vec3; normal: Vec3; need: number; watts: number }
+
 const PER_CELL = 8;
 /** Что стоит в клетке: свободно, стенка, край мира. */
 const WALL = 1, OUTSIDE = 2;
-const PLAIN = { substance: WATER, warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[] };
+const PLAIN = { substance: WATER, warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[], sites: [] as Site[] };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -129,8 +132,20 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
     solid[x + m[0] * (high - 1 + m[1] * z)] = OUTSIDE;
   }
   const fill = block([0, size, 0], [side, (1 + depth) * size, side], size, [0, 0, 0], dice(5));
+  // Ямки разные: одни просыпаются сразу, другие только на сильном огне. На дне по одной на 2,5 см, на стенках реже.
+  const random = dice(11), sites: Site[] = [], need = () => 3 + 9 * random();
+  const patch = 2 * size, spot = (k: number) => (k + 0.15 + 0.7 * random()) * patch;
+  for (let j = 0; j < inner / 2; j++) for (let i = 0; i < inner / 2; i++) {
+    sites.push({ at: [spot(i), size, spot(j)], normal: [0, 1, 0], need: need(), watts: stove * patch * patch });
+  }
+  for (let k = 0; k < 64; k++) {
+    const u = random() * side, y = size * (1.5 + depth * 0.8 * random()), face = k % 4;
+    const at: Vec3 = face === 0 ? [0, y, u] : face === 1 ? [side, y, u] : face === 2 ? [u, y, 0] : [u, y, side];
+    const normal: Vec3 = face === 0 ? [1, 0, 0] : face === 1 ? [-1, 0, 0] : face === 2 ? [0, 0, 1] : [0, 0, -1];
+    sites.push({ at, normal, need: need(), watts: 0 });
+  }
   return {
-    ...PLAIN, name: "Кастрюля", substance, warmth, stove, outside,
+    ...PLAIN, sites, name: "Кастрюля", substance, warmth, stove, outside,
     cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(side, side), { kind: "wall", min: [0, 0, 0], max: [side, size, side] }, ...frame([side, high * size, side])],
     look: [side / 2, 0.11, side / 2], distance: 0.72, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,

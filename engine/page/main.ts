@@ -11,6 +11,8 @@ const PULLS: Record<string, { even: number; bodies: { x: number; strength: numbe
   "К центру": { even: 0, bodies: [{ x: 0.5, strength: 1 }] },
   "Две точки": { even: 0, bodies: [{ x: 0.25, strength: 0.6 }, { x: 0.75, strength: 0.6 }] },
 };
+/** Сколько тепла идёт через дно, Вт/м². Домашняя конфорка – примерно средний. */
+const FIRES: Record<string, number> = { "Слабый огонь": 10_000, "Средний огонь": 25_000, "Сильный огонь": 80_000 };
 const PIXELS = 1.4e6;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const say = (text: string) => { $("say").textContent = text; };
@@ -64,8 +66,9 @@ async function start(): Promise<void> {
     which = name;
     for (const n of ["wave", "calm", "pot", "void", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
     $("many").hidden = name !== "wave" && name !== "calm"; $("what").hidden = name !== "pot" && name !== "void";
+    $("fire").hidden = name !== "pot";
     const what = SUBSTANCES[$<HTMLSelectElement>("what").selectedIndex]!;
-    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 3, 80_000) : name === "void" ? pot(what, 0, 293, 0) : name === "calm" ? calm(many) : wave(many);
+    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 1.5, FIRES[$<HTMLSelectElement>("fire").value]!) : name === "void" ? pot(what, 0, 293, 0) : name === "calm" ? calm(many) : wave(many);
     weigh(scene); build(scene, keepLook);
   };
   const resize = () => {
@@ -159,6 +162,9 @@ async function start(): Promise<void> {
   const what = $<HTMLSelectElement>("what");
   for (const { name } of SUBSTANCES) what.add(new Option(name));
   what.onchange = () => open(which, true);
+  const fire = $<HTMLSelectElement>("fire");
+  for (const [name, watts] of Object.entries(FIRES)) fire.add(new Option(name, name, watts === 25_000, watts === 25_000));
+  fire.onchange = () => open(which, true);
   $("pot").onclick = () => open("pot"); $("void").onclick = () => open("void");
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
@@ -222,8 +228,8 @@ async function start(): Promise<void> {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    async read(from: "place" | "room" | "stuff" = "place") {
-      const source = solver[from], size = from === "room" ? source.size : solver.count * 16, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    async read(from: "place" | "room" | "stuff" | "bubbles" = "place") {
+      const source = solver[from], size = from === "room" || from === "bubbles" ? source.size : solver.count * 16, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
     },

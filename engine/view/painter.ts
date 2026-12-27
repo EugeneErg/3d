@@ -2,6 +2,7 @@ import eye from "./eye.wgsl";
 import boxes from "./boxes.wgsl";
 import drops from "./drops.wgsl";
 import skin from "./skin.wgsl";
+import foam from "./foam.wgsl";
 import smooth from "./smooth.wgsl";
 import compose from "./compose.wgsl";
 import type { Camera } from "../math/camera";
@@ -13,7 +14,7 @@ const DEPTH = "depth32float" as const;
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
 export class Painter {
-  private readonly pipes: Record<"boxes" | "front" | "thick" | "smooth" | "compose", GPURenderPipeline>;
+  private readonly pipes: Record<"boxes" | "front" | "thick" | "smooth" | "compose" | "foam", GPURenderPipeline>;
   private readonly eyes: GPUBuffer[];
   private readonly soft: GPUSampler;
   private sheets: Record<string, GPUTexture> = {};
@@ -21,6 +22,7 @@ export class Painter {
   private boxCount = 0;
   private scene: Scene | null = null;
   private place: GPUBuffer | null = null;
+  private bubbles: GPUBuffer | null = null;
   private skin: GPUBuffer | null = null;
   private readonly skinPipe: GPUComputePipeline;
   private readonly field: GPUBuffer;
@@ -45,9 +47,11 @@ export class Painter {
     this.pipes = {
       boxes: pipe(boxes, "fs", [{ format: "rgba8unorm" }, { format: "r32float" }], { depthStencil: depth }, [box]),
       front: pipe(drops, "front", [{ format: "r32float" }], { depthStencil: depth }),
-      thick: pipe(drops, "thick", [{ format: "rg16float", blend: { color: one, alpha: one } }]),
+      thick: pipe(drops, "thick", [{ format: "r16float", blend: { color: one, alpha: one } }]),
       smooth: pipe(smooth, "fs", [{ format: "r32float" }]),
       compose: pipe(compose, "fs", [{ format }]),
+      foam: pipe(foam, "fs", [{ format, blend: {
+        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: one } }]),
     };
     // Вдоль и поперёк: сглаживание проходит дважды, каждому направлению свои числа.
     this.eyes = [0, 1].map(() => gpu.createBuffer({ size: EYE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
@@ -56,18 +60,18 @@ export class Painter {
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
   }
 
-  show(scene: Scene, world: { place: GPUBuffer; flow: GPUBuffer; room: GPUBuffer }): void {
+  show(scene: Scene, world: { place: GPUBuffer; bubbles: GPUBuffer; flow: GPUBuffer; room: GPUBuffer }): void {
     const data = new Float32Array(scene.boxes.flatMap(b => [...b.min, KIND[b.kind], ...b.max, 0]));
     this.boxes?.destroy();
     this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.gpu.queue.writeBuffer(this.boxes, 0, data);
     this.boxCount = scene.boxes.length;
-    this.place = world.place; this.scene = scene;
+    this.place = world.place; this.bubbles = world.bubbles; this.scene = scene;
     const raw = new ArrayBuffer(16);
     new Uint32Array(raw).set(scene.cells); new Float32Array(raw)[3] = scene.size;
     this.gpu.queue.writeBuffer(this.field, 0, raw);
     this.skin?.destroy();
-    this.skin = this.gpu.createBuffer({ size: scene.cells[0] * scene.cells[1] * scene.cells[2] * 8, usage: GPUBufferUsage.STORAGE });
+    this.skin = this.gpu.createBuffer({ size: scene.cells[0] * scene.cells[1] * scene.cells[2] * 4, usage: GPUBufferUsage.STORAGE });
     this.skinBind = this.gpu.createBindGroup({
       layout: this.skinPipe.getBindGroupLayout(0),
       entries: [this.field, world.flow, world.room, this.skin].map((buffer, binding) => ({ binding, resource: { buffer } })),
@@ -84,7 +88,7 @@ export class Painter {
     });
     this.sheets = {
       colour: make("rgba8unorm"), colourZ: make("r32float"), depth: make(DEPTH),
-      a: make("r32float"), b: make("r32float"), thick: make("rg16float", 0.5),
+      a: make("r32float"), b: make("r32float"), thick: make("r16float", 0.5),
     };
   }
 
@@ -125,6 +129,12 @@ export class Painter {
     });
     last.setPipeline(pipes.compose);
     last.setBindGroup(0, bind(pipes.compose, 0, view("a"), view("thick"), view("colour"), view("colourZ"), this.soft));
-    last.draw(3); last.end();
+    last.draw(3);
+    if (this.scene!.sites.length) {
+      last.setPipeline(pipes.foam);
+      last.setBindGroup(0, bind(pipes.foam, 0, { buffer: this.bubbles! }, view("colourZ"), view("a")));
+      last.draw(6, this.bubbles!.size / 48);
+    }
+    last.end();
   }
 }

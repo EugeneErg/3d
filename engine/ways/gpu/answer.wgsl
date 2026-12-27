@@ -4,8 +4,8 @@ override task = 0;
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;
   if (me != AIR || label(i) != i32(i) + 1) { return; }
-  let push = f32(atomicExchange(&pile[i * 16u + INFLUX], 0)) / FINE;
-  let give = f32(atomicExchange(&pile[i * 16u + GIVE], 0)) / FINE;
+  let push = f32(atomicExchange(&pile[i * 24u + INFLUX], 0)) / FINE;
+  let give = f32(atomicExchange(&pile[i * 24u + GIVE], 0)) / FINE;
   let q = kept(i, PRESS); var soft = 0f; var more = 0f;
   if (task == 0) {
     // Место меняется на долю dp/p: закон Бойля.

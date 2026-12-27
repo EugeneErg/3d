@@ -1,5 +1,5 @@
 // Газ внутри жидкости едет вместе с ней и всплывает. Остальной пока лежит на месте: его поделит share.
-fn move3(j: u32, a: vec3i) { atomicAdd(&pile[j * 16u + INFLUX], a.x); atomicAdd(&pile[j * 16u + OWN], a.y); atomicAdd(&pile[j * 16u + VAPOUR], a.z); }
+fn move3(j: u32, a: vec3i) { atomicAdd(&pile[j * 24u + INFLUX], a.x); atomicAdd(&pile[j * 24u + OWN], a.y); atomicAdd(&pile[j * 24u + VAPOUR], a.z); }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;

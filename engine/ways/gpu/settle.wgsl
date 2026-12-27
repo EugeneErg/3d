@@ -11,11 +11,11 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
   let i = node(c);
   var u = vec3f(0); var has = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
-    let m = take(i * 16u + a); let w = take(i * 16u + 3u + a);
+    let m = take(i * 24u + a); let w = take(i * 24u + 3u + a);
     if (w > 0.0001) { u[a] = m / w; has[a] = 1f; }
   }
-  let full = take(i * 16u + 6u) / world.rest;
-  let marks = atomicExchange(&pile[i * 16u + 7u], 0);
+  let full = take(i * 24u + 6u) / world.rest;
+  let marks = atomicExchange(&pile[i * 24u + 7u], 0);
   var kind = select(AIR, LIQUID, marks > 0);
   if (any(c == world.cells) || room[i].x == 1) { kind = SOLID; } else if (room[i].x == 2) { kind = OUTSIDE; }
   before[i] = vec4f(u, kind);

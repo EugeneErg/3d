@@ -15,7 +15,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
     let row = motion[p * 3u + c];
     let s = spot(x, c);
     for (var k = 0u; k < 8u; k++) {
-      let o = corner(k); let w = mass * share(o, s.part); let i = node(s.base + o) * 16u;
+      let o = corner(k); let w = mass * share(o, s.part); let i = node(s.base + o) * 24u;
       put(i + c, w * (row.x + world.size * dot(row.yzw, vec3f(o) - s.part)));
       put(i + 3u + c, w);
     }
@@ -24,7 +24,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   let s = spot(x, 3u);
   for (var k = 0u; k < 8u; k++) {
     let o = corner(k); let i = node(s.base + o);
-    put(select(i, own, room[i].x != 0) * 16u + 6u, mass * share(o, s.part));
+    put(select(i, own, room[i].x != 0) * 24u + 6u, mass * share(o, s.part));
   }
-  if (mass > 0.1) { atomicAdd(&pile[own * 16u + 7u], 1); }
+  if (mass > 0.1) { atomicAdd(&pile[own * 24u + 7u], 1); }
 }

@@ -35,6 +35,7 @@ fn leaving(t: f32, p: f32, own: f32) -> f32 {
   if (here > p) { rate += 0.04 * (here - p) * sqrt(world.molar / (6.283 * GAS * t)); }
   return rate;
 }
-// Теплоотдача от жидкости к пузырю 3 мм, Вт/(м²·К): всплывающий пузырь, Nu = 22.
-const BUBBLE = 0.003;
-fn film() -> f32 { return 22 * world.conducts / BUBBLE; }
+// Теплоотдача между жидкостью и пузырём поперечником d, Вт/(м²·К). Nu = 22 у трёхмиллиметрового, растёт как корень из Re.
+fn film(d: f32) -> f32 { return 22 * world.conducts / 0.003 * pow(0.003 / max(d, 0.0003), 0.25); }
+// Поперечник, при котором пузырь отрывается от стенки: всплытие пересиливает натяжение (Fritz, 1935).
+fn parting(g: f32) -> f32 { return 0.0208 * world.wets * sqrt(world.tension / (world.density * max(g, 0.0001))); }

@@ -11,7 +11,7 @@
       p = root(p); q = root(q);
       if (p == q) { break; }
       let hi = max(p, q); let lo = min(p, q);
-      let was = atomicMin(&pile[u32(hi - 1) * 16u + LABEL], lo);
+      let was = atomicMin(&pile[u32(hi - 1) * 24u + LABEL], lo);
       if (was == hi) { break; }
       p = lo; q = was;
     }

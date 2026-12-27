@@ -11,16 +11,16 @@ const LABEL = 0u; const VOLUME = 1u; const AMOUNT = 2u; const LAST = 3u; const I
 const OWN = 8u; const VAPOUR = 9u; const SUMOWN = 10u; const SUMVAPOUR = 11u; const MASS = 12u; const HEAT = 13u; const GAIN = 14u; const LOSS = 15u;
 @group(0) @binding(2) var<storage, read_write> gas: array<vec4f>;
 const FINE = 8192f; const NONE = -1;
-fn add(i: u32, slot: u32, v: f32) { atomicAdd(&pile[i * 16u + slot], i32(round(v * FINE))); }
+fn add(i: u32, slot: u32, v: f32) { atomicAdd(&pile[i * 24u + slot], i32(round(v * FINE))); }
 // Малое округляем случайно, чтобы оно не терялось раз за разом в одну сторону.
 fn addFair(i: u32, slot: u32, v: f32) {
   let r = f32((bitcast<u32>(v) * 2654435761u + i * 40503u) >> 16u) / 65536f;
-  atomicAdd(&pile[i * 16u + slot], i32(floor(v * FINE + r)));
+  atomicAdd(&pile[i * 24u + slot], i32(floor(v * FINE + r)));
 }
-fn sum(i: u32, slot: u32) -> f32 { return f32(atomicLoad(&pile[i * 16u + slot])) / FINE; }
-fn keep(i: u32, slot: u32, v: f32) { atomicStore(&pile[i * 16u + slot], bitcast<i32>(v)); }
-fn kept(i: u32, slot: u32) -> f32 { return bitcast<f32>(atomicLoad(&pile[i * 16u + slot])); }
-fn label(i: u32) -> i32 { return atomicLoad(&pile[i * 16u + LABEL]); }
+fn sum(i: u32, slot: u32) -> f32 { return f32(atomicLoad(&pile[i * 24u + slot])) / FINE; }
+fn keep(i: u32, slot: u32, v: f32) { atomicStore(&pile[i * 24u + slot], bitcast<i32>(v)); }
+fn kept(i: u32, slot: u32) -> f32 { return bitcast<f32>(atomicLoad(&pile[i * 24u + slot])); }
+fn label(i: u32) -> i32 { return atomicLoad(&pile[i * 24u + LABEL]); }
 fn root(start: i32) -> i32 {
   var v = start;
   for (var k = 0; k < 4096 && v > 0; k++) { let n = label(u32(v - 1)); if (n == v) { break; } v = n; }

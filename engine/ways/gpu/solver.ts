@@ -6,6 +6,13 @@ import warm from "./warm.wgsl";
 import mean from "./mean.wgsl";
 import trade from "./change.wgsl";
 import cool from "./cool.wgsl";
+import bubbles from "./bubbles.wgsl";
+import grow from "./grow.wgsl";
+import meet from "./meet.wgsl";
+import merge from "./merge.wgsl";
+import gain from "./gain.wgsl";
+import stamp from "./stamp.wgsl";
+import bank from "./bank.wgsl";
 import pockets from "./pockets.wgsl";
 import name from "./name.wgsl";
 import unite from "./unite.wgsl";
@@ -35,9 +42,11 @@ import type { Scene, Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number }
 
-const WORLD_BYTES = 208;
+const WORLD_BYTES = 224;
 /** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
 const REPLY = 4;
+/** Сколько пузырей ведём сразу. То же число в bubbles.wgsl. */
+export const MANY = 1536;
 
 /** Ведёт сцену по закону движения целиком на видеокарте. */
 export class Solver {
@@ -60,6 +69,9 @@ export class Solver {
   /** Частицы с их теплом; газ вместо скоростей частиц. */
   private readonly stuffTask: GPUBindGroup;
   private readonly gasTask: GPUBindGroup;
+  private readonly bubbleTask: GPUBindGroup;
+  readonly bubbles: GPUBuffer;
+  private time = 0;
   /** То же, но вместо частиц подложен список плиток. */
   private readonly chartTask: GPUBindGroup;
   private readonly speedTiles: GPUBindGroup;
@@ -84,7 +96,7 @@ export class Solver {
     this.motion = make(this.capacity * 48);
     this.stuff = make(this.capacity * 16);
     const gases = make(nodes * 16);
-    const pile = make(nodes * 64), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
+    const pile = make(nodes * 96), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 16);
     this.room = walls; this.flow = flow;
     // Газ лежит там, где нет ни стенки, ни жидкости.
@@ -107,6 +119,11 @@ export class Solver {
     });
     this.speedTask = task(press); this.roomTask = task(squeeze);
     this.stuffTask = task(press, this.place, this.motion, this.stuff); this.gasTask = task(press, this.place, gases);
+    // Ямки на стенках, где рождаются пузыри.
+    const pits = make(Math.max(1, scene.sites.length) * 32), tray = make((MANY + 1) * 32);
+    gpu.queue.writeBuffer(pits, 0, new Float32Array(scene.sites.flatMap(p => [...p.at, p.need, ...p.normal, p.watts])));
+    this.bubbles = make(MANY * 48);
+    this.bubbleTask = task(press, this.bubbles, tray, pits);
     this.chartTask = task(press, list, this.work); this.speedTiles = task(press, list); this.roomTiles = task(squeeze, list);
     this.add(start);
   }
@@ -156,6 +173,12 @@ export class Solver {
       run(p.warm, crowd);
       pass.setBindGroup(0, this.gasTask);
       run(p.mean, ...all); run(p.trade, ...all);
+      if (this.scene.sites.length) {
+        pass.setBindGroup(0, this.bubbleTask);
+        for (const pipe of p.bubble) run(pipe, MANY / 64);
+        pass.setBindGroup(0, this.gasTask);
+        run(p.bank, ...all);
+      }
       pass.setBindGroup(0, this.stuffTask);
       run(p.cool, crowd);
       pass.setBindGroup(0, this.speedTask);
@@ -185,7 +208,8 @@ export class Solver {
     f.set([this.scene.substance.density, this.scene.outside], 20);
     this.scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
     const m = this.scene.substance;
-    f.set([m.melts, m.boils, m.fusion, m.vaporization, m.heatSolid, m.heatLiquid, m.heatGas, m.conducts, m.molar, m.swells, this.scene.outsideWarmth, this.scene.outsideVapour], 40);
+    f.set([m.melts, m.boils, m.fusion, m.vaporization, m.heatSolid, m.heatLiquid, m.heatGas, m.conducts, m.molar, m.swells, this.scene.outsideWarmth, this.scene.outsideVapour, m.tension, m.wets, this.time], 40);
+    u[55] = this.scene.sites.length;
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); }
     this.gpu.queue.writeBuffer(this.world, 0, raw);
   }
@@ -199,7 +223,9 @@ export class Pipes {
   readonly gas: GPUComputePipeline[];
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
   readonly weigh; readonly spread; readonly clean; readonly reset; readonly chart;
-  readonly warm; readonly mean; readonly trade; readonly cool;
+  readonly warm; readonly mean; readonly trade; readonly cool; readonly bank;
+  /** Пузыри: вырасти, встретиться, слиться, занять место. */
+  readonly bubble: GPUComputePipeline[];
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
 
@@ -221,6 +247,8 @@ export class Pipes {
     this.gas = Object.entries({ name, unite, flatten, bubble, tally, share }).map(([n, text]) => make(n, pockets + text));
     this.warm = make("warm", warm); this.cool = make("cool", cool);
     this.mean = make("mean", pockets + mean); this.trade = make("trade", pockets + trade);
+    this.bank = make("bank", pockets + bank);
+    this.bubble = Object.entries({ grow, meet, merge, gain, stamp }).map(([n, text]) => make(n, bubbles + text));
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));
     this.ready = both("ready", ready); this.answer = both("answer", tiles + answer);
     this.weigh = make("weigh", pockets + tiles + weigh); this.spread = make("spread", pockets + tiles + spread);
