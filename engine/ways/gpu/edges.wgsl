@@ -1,9 +1,9 @@
 // Каждая грань: стенка, поверхность или середина жидкости. У поверхности ещё и натяжение.
-@group(0) @binding(2) var<storage, read_write> gas: array<vec4f>;    // w – сглаженная наполненность
+@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;    // w – сглаженная наполненность
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;   // лёгкость граней, приток
-fn full(c: vec3i) -> f32 { return gas[node(vec3u(clamp(c, vec3i(0), vec3i(world.cells) - 1)))].w; }
+fn full(c: vec3i) -> f32 { return seen[node(vec3u(clamp(c, vec3i(0), vec3i(world.cells) - 1)))].w; }
 // Насколько поверхность выпукла, 1/м. У шара радиуса R это 2/R.
 fn bend(q: vec3u) -> f32 {
   let c = vec3i(q); let x = vec3i(1, 0, 0); let y = vec3i(0, 1, 0); let z = vec3i(0, 0, 1); let m = full(c);
@@ -28,7 +28,7 @@ fn bend(q: vec3u) -> f32 {
     e[a] = 1f; var b = c; b[a] -= 1u;
     if ((me == LIQUID) == (other == LIQUID)) { continue; }
     let wet = me == LIQUID;
-    e[a] = 1 / surface(gas[select(j, i, wet)].w, gas[select(i, j, wet)].w);
+    e[a] = 1 / surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w);
     // Выпуклую поверхность натяжение сжимает: внутри давление выше.
     let extra = world.tension * 0.5 * (bend(c) + bend(b)) * world.dt / (world.density * world.size);
     flow[i][a] += select(-e[a], e[a], wet) * extra;

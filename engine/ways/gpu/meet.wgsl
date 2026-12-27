@@ -9,5 +9,5 @@
       if (bubbles[j].alive > 0 && distance(bubbles[j].at, b.at) < 0.9 * (bubbles[j].r + b.r)) { who = j; break; }
     }
   }
-  atomicStore(&tray[8u + n * 8u + 7u], i32(who));
+  atomicStore(&tray[16u + n * 16u + 15u], i32(who));
 }

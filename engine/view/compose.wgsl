@@ -5,13 +5,6 @@
 @group(0) @binding(5) var soft: sampler;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return sheet(i); }
 
-fn sky(d: vec3f) -> vec3f {
-  let h = clamp(d.y * 0.5 + 0.5, 0f, 1f);
-  let up = mix(vec3f(0.86, 0.91, 0.94), vec3f(0.30, 0.50, 0.70), smoothstep(0.5, 0.95, h));
-  let base = mix(vec3f(0.88, 0.90, 0.91), up, smoothstep(0.44, 0.54, h));
-  let lamp = smoothstep(0.86, 0.93, dot(d, normalize(vec3f(-0.35, 0.85, 0.40))));
-  return base + lamp * 0.9;
-}
 fn behind(uv: vec2f) -> vec3f {
   let c = textureSampleLevel(scene, soft, uv, 0);
   return mix(sky(normalize(ray(uv))), c.rgb, c.a);

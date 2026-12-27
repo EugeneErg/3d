@@ -1,5 +1,5 @@
 // Из накопленного – скорость на гранях, наполненность и вид клетки. Заодно накопитель обнуляется.
-@group(0) @binding(2) var<storage, read_write> gas: array<vec4f>; // чужой газ, свой пар, лёгкость
+@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>; // чужой газ, свой пар, лёгкость
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;   // скорость, наполненность
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>; // скорость до шага, вид клетки
@@ -23,7 +23,7 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
   for (var a = 0u; a < 3u; a++) {
     let x = (vec3f(c) + 0.5) * world.size; var y = x; y[a] -= world.size;
     // Тёплое и пузырчатое легче: тяжесть тянет его слабее.
-    let one = gas[i].z; let two = gas[i - min(stride()[a], i)].z;
+    let one = seen[i].z; let two = seen[i - min(stride()[a], i)].z;
     let light = select(max(one, two), 0.5 * (one + two), one > 0 && two > 0);
     v[a] = u[a] + (height(y) - height(x)) / world.size * (1 - light) * world.dt;
   }

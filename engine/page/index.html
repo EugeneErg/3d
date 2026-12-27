@@ -12,7 +12,7 @@ button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}but
 :focus-visible{outline:3px solid #f08a3c;outline-offset:2px}
 #say{position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;right:12px;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 0 6px #fff}
 #panel{position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 24px));height:fit-content;max-height:90%;overflow:auto;padding:18px;background:#fff;border-radius:14px}
-#panel table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#panel td,#panel th{text-align:right;padding:6px 4px;border-top:1px solid #0002}#panel :is(td,th):first-child{text-align:left}
+#panel table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#panel td,#panel th{text-align:right;padding:6px 4px;border-top:1px solid #0002}#panel :is(td,th):first-child{text-align:left}#panel table{font-size:12px}#panel :is(td,th){padding:6px 2px}
 #panel p{margin:10px 0}h1{font-size:20px;margin:0 0 8px}
 </style></head><body>
 <canvas id="view" aria-label="Жидкость в баке"></canvas>
@@ -24,7 +24,7 @@ button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}but
 <select id="fire" aria-label="Огонь" hidden></select>
 <select id="top" aria-label="Верх" hidden></select>
 <select id="pull" aria-label="Тяжесть"></select>
-<button id="again">Заново</button><button id="measure">Замер</button>
+<button id="again">Заново</button><button id="measure">Замер</button><button id="book">Учёт</button>
 </div>
 <div id="panel" hidden></div>
 <!--app-->

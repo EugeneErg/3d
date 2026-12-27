@@ -1,16 +1,23 @@
 // Роса на стенках и под крышкой: по капле на клетку, размер – сколько набралось.
-@group(0) @binding(1) var<storage, read> room: array<vec4f>;
+struct Mix { kg: array<f32, 8>, heat: f32, spare: array<f32, 3> }
+struct Cell { body: Mix, film: Mix, grain: Mix }
+@group(0) @binding(1) var<storage, read> cells: array<Cell>;
+@group(0) @binding(2) var<storage, read> room: array<vec4f>;
+fn hard(c: vec3i) -> bool { let m = vec3i(eye.cells); if (any(c < vec3i(0)) || any(c >= m)) { return false; } return room[c.x + (m.x + 1) * (c.y + (m.y + 1) * c.z)].x == 1; }
 struct Out { @builtin(position) at: vec4f, @location(0) q: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> Out {
   let q = array<vec2f, 6>(vec2f(-1,-1), vec2f(1,-1), vec2f(1,1), vec2f(-1,-1), vec2f(1,1), vec2f(-1,1))[i];
   let m = vec3u(eye.cells); let c = vec3u(n % m.x, (n / m.x) % m.y, n / (m.x * m.y));
-  let dew = max(-room[c.x + (m.x + 1u) * (c.y + (m.y + 1u) * c.z)].z, 0f);
+  let dew = max(cells[c.x + (m.x + 1u) * (c.y + (m.y + 1u) * c.z)].film.kg[0], 0f) / eye.spare;
   if (dew < 0.0005) { return Out(vec4f(0, 0, 2, 1), q); }
   let r = eye.size * 0.5 * pow(dew * 0.2387, 0.33333) * 1.6;
   let h = fract(sin(vec3f(f32(n), f32(n) + 7, f32(n) + 13) * 12.9898) * 43758.5453);
-  var x = (vec3f(c) + 0.2 + 0.6 * h) * eye.size; let top = eye.cells * eye.size;
-  if (c.y + 2u == m.y) { x.y = (f32(c.y) + 1) * eye.size - r * 0.6; }
-  else { if (c.x == 0u) { x.x = 0; } if (c.x + 1u == m.x) { x.x = top.x; } if (c.z == 0u) { x.z = 0; } if (c.z + 1u == m.z) { x.z = top.z; } }
+  // Капля сидит на той стенке, что рядом с клеткой.
+  var x = (vec3f(c) + 0.2 + 0.6 * h) * eye.size;
+  for (var k = 0u; k < 6u; k++) {
+    let a = k % 3u; var o = vec3i(c); o[a] += select(-1, 1, k > 2u);
+    if (hard(o)) { x[a] = select(f32(c[a]) * eye.size + r * 0.4, f32(c[a] + 1u) * eye.size - r * 0.4, k > 2u); break; }
+  }
   let s = seen(x);
   return Out(onScreen(vec3f(s.xy + q * r, s.z)), q);
 }

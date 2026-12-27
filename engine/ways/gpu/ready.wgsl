@@ -7,12 +7,12 @@ override task = 0;
   let volume = max(sum(i, VOLUME), 0.001);
   if (task == 0) {
     // Давление помнит прошлый шаг и понемногу сходится к состоянию: место измерено по частицам и дрожит.
-    let state = (pressureOf(held(i), volume) - world.outside * ATMOSPHERE) / unitOf();
+    let state = (pressureOf(held_(i), volume) - world.outside * ATMOSPHERE) / unitOf();
     // Состоянию верим только у больших объёмов: у маленького кармана место меряется грубо, и поправка толкала бы воду.
     // Место прыгает целыми клетками, поэтому за шаг верим состоянию не больше чем вдвое.
     let was = absolute(press[i]); let base = world.outside * ATMOSPHERE;
     let sane = clamp(state, (0.5 * was - base) / unitOf(), (2 * was + 100 - base) / unitOf());
-    let q = mix(press[i], sane, select(0.02 * smoothstep(100f, 600f, volume), 1f, vented(i))); let need = volumeOf(held(i), absolute(q));
+    let q = mix(press[i], sane, select(0.02 * smoothstep(100f, 600f, volume), 1f, vented(i))); let need = volumeOf(held_(i), absolute(q));
     keep(i, LAST, q); keep(i, PRESS, q);
     keep(i, WANT, clamp(volume - need, -0.3 * volume, 0.3 * volume) * 0.25 * world.size / world.dt);
   } else { keep(i, PRESS, 0); }

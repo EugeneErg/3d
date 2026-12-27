@@ -1,4 +1,4 @@
-@group(0) @binding(2) var<storage, read_write> gas: array<vec4f>; // w – наполненность, сглаженная по соседям
+@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>; // w – наполненность, сглаженная по соседям
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 // Наполненность вокруг клетки. По одной клетке мерить нельзя: в ней восемь случайных частиц, и уровень дрожит.
@@ -16,7 +16,7 @@ fn level(c: vec3u) -> f32 {
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
-  let i = node(c); let l = level(c); gas[i].w = l;
+  let i = node(c); let l = level(c); seen[i].w = l;
   // Где вода, а где газ, решает та же наполненность, по которой мерится поверхность. Если спрашивать двумя способами,
   // давление на границе врёт и вечно подталкивает воду. Частицы вне воды – брызги: летят свободно.
   if (before[i].w == LIQUID || before[i].w == AIR) { before[i].w = select(AIR, LIQUID, l > 0.5); }

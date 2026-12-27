@@ -2,7 +2,7 @@
 @group(0) @binding(1) var<storage, read_write> place: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> motion: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
-@group(0) @binding(6) var<storage, read_write> stuff: array<vec4f>; // теплота килограмма, масса
+@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>;
 const ONE = 65536f;
 fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
@@ -10,7 +10,10 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || place[p].y < -500) { return; }
-  let x = place[p].xyz; let mass = stuff[p].y;
+  var m = mixes[p]; if (massOf(&m) <= 0) { return; }
+  let x = place[p].xyz; let one = world.whole / world.rest;
+  // Движение взвешиваем массой, наполненность – объёмом: у смеси они не пропорциональны.
+  let mass = massOf(&m) / one; let bulk = bulkOf(&m) * world.density / one;
   for (var c = 0u; c < 3u; c++) {
     let row = motion[p * 3u + c];
     let s = spot(x, c);
@@ -24,7 +27,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   let s = spot(x, 3u);
   for (var k = 0u; k < 8u; k++) {
     let o = corner(k); let i = node(s.base + o);
-    put(select(i, own, room[i].x != 0) * 24u + 6u, mass * share(o, s.part));
+    put(select(i, own, room[i].x != 0) * 24u + 6u, bulk * share(o, s.part));
   }
-  if (mass > 0.1) { atomicAdd(&pile[own * 24u + 7u], 1); }
+  if (bulk > 0.1) { atomicAdd(&pile[own * 24u + 7u], 1); }
 }

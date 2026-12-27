@@ -5,7 +5,7 @@ struct Out { @builtin(position) at: vec4f, @location(0) n: vec3f, @location(1) z
   var u = vec3f(0); u[axis] = side; u[(axis + 1u) % 3u] = q.x; u[(axis + 2u) % 3u] = q.y;
   var n = vec3f(0); n[axis] = side * 2 - 1;
   let p = mix(lo.xyz, hi.xyz, u); let s = seen(p);
-  return Out(onScreen(s), n, s.z, p, u32(lo.w));
+  return Out(select(onScreen(s), vec4f(0, 0, 2, 1), lo.w == 3), n, s.z, p, u32(lo.w));
 }
 struct Pix { @location(0) colour: vec4f, @location(1) z: f32 }
 @fragment fn fs(o: Out) -> Pix {
@@ -13,6 +13,8 @@ struct Pix { @location(0) colour: vec4f, @location(1) z: f32 }
   var c = vec3f(0.62, 0.66, 0.70);
   let w = fwidth(o.p.xz * 4);
   if (o.kind == 0u) { c = vec3f(0.90, 0.60, 0.36); }
+  if (o.kind == 1u) { c = vec3f(0.52, 0.68, 0.66); }
+  if (o.kind == 4u) { c = vec3f(0.80, 0.81, 0.83); }
   if (o.kind == 2u) {
     let t = abs(fract(o.p.xz * 4) - 0.5);
     let line = 1 - min(smoothstep(0f, w.x + 0.012, 0.5 - t.x), smoothstep(0f, w.y + 0.012, 0.5 - t.y));

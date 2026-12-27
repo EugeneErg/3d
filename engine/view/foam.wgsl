@@ -1,5 +1,5 @@
 // Пузыри поверх жидкости. Крупные сплющены.
-struct Bubble { at: vec3f, alive: f32, v: vec3f, age: f32, own: f32, vapour: f32, r: f32, into: f32 }
+struct Bubble { at: vec3f, alive: f32, v: vec3f, age: f32, r: f32, into: f32, warm: f32, amount: f32, gas: array<f32, 12> }
 @group(0) @binding(1) var<storage, read> bubbles: array<Bubble>;
 @group(0) @binding(2) var sceneZ: texture_2d<f32>;
 @group(0) @binding(3) var deep: texture_2d<f32>;

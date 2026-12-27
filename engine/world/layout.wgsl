@@ -1,20 +1,31 @@
-// Общий вид мира для всех шагов: размеры и что где лежит.
+// Общий вид мира для всех шагов: размеры, вещества и что где лежит.
+const KINDS = 8u; const HEAT = 8u;
+// Паспорт вещества. Кривые, фазы и давление пара считаются из него.
+struct Kind {
+  density: f32, molar: f32, melts: f32, boils: f32,
+  fusion: f32, vaporization: f32, heatSolid: f32, heatLiquid: f32,
+  heatGas: f32, conductsSolid: f32, conducts: f32, conductsGas: f32,
+  swells: f32, viscosity: f32, loosens: f32, dims: f32,
+}
 struct World {
   cells: vec3u, count: u32,
   gravity: vec3f, dt: f32,
   size: f32, rest: f32, mesh: f32, handRadius: f32,
   hand: vec4f, handSpeed: vec4f,
-  density: f32, outside: f32, spare: vec2f, // жидкость, кг/м³; сколько газа в клетке снаружи
+  density: f32, outside: f32, whole: f32, kinds: u32, // первая жидкость, кг/м³; давление снаружи, атм; кг жидкости в полной клетке; сколько веществ
   pulls: array<vec4f, 4>,                    // место и сила каждого притягивающего тела
-  // Паспорт вещества.
-  melts: f32, boils: f32, fusion: f32, vaporization: f32,
-  heatSolid: f32, heatLiquid: f32, heatGas: f32, conducts: f32,
-  molar: f32, swells: f32, outsideWarmth: f32, outsideVapour: f32, // последнее – доля его пара в окружении
   tension: f32, wets: f32, time: f32, sites: u32,
-  chill: f32, spares: u32, gap: f32, blank: f32, // температура холодных стенок (0 – стенки не проводят тепло); запасных частиц; щель под крышкой
+  outsideWarmth: f32, outsideVapour: f32, spares: u32, gap: f32, // воздух снаружи; запасных частиц; щель под крышкой
+  joule: f32, sumKg: f32, sumJoule: f32, blank: f32, // единицы книги и сверки
+  kind: array<Kind, 8>,
+  pairs: array<vec4f, 64>, // угол смачивания, натяжение, растворимость, диффузия
 }
 const AIR = 0f; const LIQUID = 1f; const SOLID = 2f; const OUTSIDE = 3f;
+// Какие места в списке веществ заняты всегда: налитая жидкость и воздух.
+const MAIN = 0u; const BREATH = 1u;
 @group(0) @binding(0) var<uniform> world: World;
+// room: x – что стоит (1 стенка, 2 край мира), y – подведённая мощность, Вт/м², z – место под пузырями, w – толщина стенки, м.
+// seen: x – температура, y – количество газа (объём при одной атмосфере и 300 К, с учётом тепла), z – насколько легче, w – наполненность. Только считается, не хранится.
 
 // Узлов на один больше, чем клеток: грани клетки лежат в узлах i и i+1.
 fn node(c: vec3u) -> u32 { let m = world.cells + 1u; return c.x + m.x * (c.y + m.y * c.z); }

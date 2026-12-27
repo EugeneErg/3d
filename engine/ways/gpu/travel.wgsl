@@ -12,7 +12,11 @@ fn travel(start: vec3f, way: vec3f) -> Trip {
       let was = t.at[c]; t.at[c] += hop[c];
       let out = t.at[c] < gap || t.at[c] > top[c] - gap;
       let wall = room[node(cellOf(t.at))].x;
-      if (out || wall == 1 || (wall == 2 && world.mesh > 0)) { t.at[c] = clamp(was, gap, top[c] - gap); t.hit[c] = 1u; break; }
+      if (out || wall == 1 || (wall == 2 && world.mesh > 0)) {
+        // Останавливается у самой грани клетки, а не там, где застал шаг.
+        let edge = select(floor(was / world.size) * world.size + gap, (floor(was / world.size) + 1) * world.size - gap, hop[c] > 0);
+        t.at[c] = clamp(edge, gap, top[c] - gap); t.hit[c] = 1u; break;
+      }
     }
   }
   return t;

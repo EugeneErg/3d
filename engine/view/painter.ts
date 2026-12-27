@@ -2,20 +2,22 @@ import eye from "./eye.wgsl";
 import boxes from "./boxes.wgsl";
 import drops from "./drops.wgsl";
 import skin from "./skin.wgsl";
+import glass from "./glass.wgsl";
 import dew from "./dew.wgsl";
 import foam from "./foam.wgsl";
 import smooth from "./smooth.wgsl";
 import compose from "./compose.wgsl";
+import { GLASS } from "../matter/substances";
 import type { Camera } from "../math/camera";
 import type { Scene } from "../world/scene";
 
-const KIND = { wall: 0, edge: 1, floor: 2 } as const;
+const KIND = { wall: 0, edge: 1, floor: 2, glass: 3, metal: 4 } as const;
 const EYE_BYTES = 96;
 const DEPTH = "depth32float" as const;
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
 export class Painter {
-  private readonly pipes: Record<"boxes" | "front" | "thick" | "smooth" | "compose" | "foam" | "dew", GPURenderPipeline>;
+  private readonly pipes: Record<"boxes" | "front" | "thick" | "smooth" | "compose" | "foam" | "dew" | "glass", GPURenderPipeline>;
   private readonly eyes: GPUBuffer[];
   private readonly soft: GPUSampler;
   private sheets: Record<string, GPUTexture> = {};
@@ -25,6 +27,7 @@ export class Painter {
   private place: GPUBuffer | null = null;
   private bubbles: GPUBuffer | null = null;
   private room: GPUBuffer | null = null;
+  private store: GPUBuffer | null = null;
   private skin: GPUBuffer | null = null;
   private readonly skinPipe: GPUComputePipeline;
   private readonly field: GPUBuffer;
@@ -53,6 +56,7 @@ export class Painter {
       thick: pipe(drops, "thick", [{ format: "r16float", blend: { color: one, alpha: one } }]),
       smooth: pipe(smooth, "fs", [{ format: "r32float" }]),
       compose: pipe(compose, "fs", [{ format }]),
+      glass: pipe(glass, "fs", [{ format, blend }], {}, [box]),
       dew: pipe(dew, "fs", [{ format, blend }]),
       foam: pipe(foam, "fs", [{ format, blend }]),
     };
@@ -63,13 +67,13 @@ export class Painter {
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
   }
 
-  show(scene: Scene, world: { place: GPUBuffer; bubbles: GPUBuffer; flow: GPUBuffer; room: GPUBuffer }): void {
-    const data = new Float32Array(scene.boxes.flatMap(b => [...b.min, KIND[b.kind], ...b.max, 0]));
+  show(scene: Scene, world: { place: GPUBuffer; bubbles: GPUBuffer; flow: GPUBuffer; room: GPUBuffer; store: GPUBuffer }): void {
+    const data = new Float32Array(scene.boxes.flatMap(b => [...b.min, KIND[b.kind], ...b.max, b.kind === "glass" ? GLASS.bends : 0]));
     this.boxes?.destroy();
     this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     this.gpu.queue.writeBuffer(this.boxes, 0, data);
     this.boxCount = scene.boxes.length;
-    this.place = world.place; this.bubbles = world.bubbles; this.room = world.room; this.scene = scene;
+    this.place = world.place; this.bubbles = world.bubbles; this.room = world.room; this.store = world.store; this.scene = scene;
     const raw = new ArrayBuffer(16);
     new Uint32Array(raw).set(scene.cells); new Float32Array(raw)[3] = scene.size;
     this.gpu.queue.writeBuffer(this.field, 0, raw);
@@ -98,7 +102,7 @@ export class Painter {
   draw(encoder: GPUCommandEncoder, camera: Camera, count: number, target = this.canvas.getCurrentTexture()): void {
     const s = this.sheets, view = (n: string) => s[n]!.createView();
     [[1, 0], [0, 1]].forEach((way, i) => this.gpu.queue.writeBuffer(this.eyes[i]!, 0, new Float32Array([
-      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, 0, this.w, this.h, ...way, ...this.scene!.cells, this.scene!.size])));
+      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, this.scene!.substance.density * this.scene!.size ** 3 / this.scene!.rest, this.w, this.h, ...way, ...this.scene!.cells, this.scene!.size])));
     const bind = (pipe: GPURenderPipeline, eyeAt: number, ...rest: GPUBindingResource[]) => this.gpu.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
       entries: [{ buffer: this.eyes[eyeAt]! }, ...rest].map((resource, binding) => ({ binding, resource })),
@@ -133,14 +137,15 @@ export class Painter {
     last.setPipeline(pipes.compose);
     last.setBindGroup(0, bind(pipes.compose, 0, view("a"), view("thick"), view("colour"), view("colourZ"), this.soft));
     last.draw(3);
-    if (this.scene!.chill > 0) {
-      last.setPipeline(pipes.dew); last.setBindGroup(0, bind(pipes.dew, 0, { buffer: this.room! })); last.draw(6, x * y * z);
+    if (this.scene!.sites.length) {
+      last.setPipeline(pipes.dew); last.setBindGroup(0, bind(pipes.dew, 0, { buffer: this.store! }, { buffer: this.room! })); last.draw(6, x * y * z);
     }
     if (this.scene!.sites.length) {
       last.setPipeline(pipes.foam);
       last.setBindGroup(0, bind(pipes.foam, 0, { buffer: this.bubbles! }, view("colourZ"), view("a")));
-      last.draw(6, this.bubbles!.size / 48);
+      last.draw(6, this.bubbles!.size / 96);
     }
+    last.setPipeline(pipes.glass); last.setBindGroup(0, bind(pipes.glass, 0, view("colourZ"), view("a"))); last.setVertexBuffer(0, this.boxes); last.draw(36, this.boxCount);
     last.end();
   }
 }

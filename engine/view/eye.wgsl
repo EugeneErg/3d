@@ -18,3 +18,10 @@ fn ray(uv: vec2f) -> vec3f {
   return eye.ahead + eye.right * q.x * eye.lens * eye.aspect + eye.up * q.y * eye.lens;
 }
 fn sheet(i: u32) -> vec4f { return vec4f(f32(i & 1u) * 4 - 1, f32(i >> 1u) * 4 - 1, 0, 1); }
+fn sky(d: vec3f) -> vec3f {
+  let h = clamp(d.y * 0.5 + 0.5, 0f, 1f);
+  let up = mix(vec3f(0.86, 0.91, 0.94), vec3f(0.30, 0.50, 0.70), smoothstep(0.5, 0.95, h));
+  let base = mix(vec3f(0.88, 0.90, 0.91), up, smoothstep(0.44, 0.54, h));
+  let lamp = smoothstep(0.86, 0.93, dot(d, normalize(vec3f(-0.35, 0.85, 0.40))));
+  return base + lamp * 0.9;
+}

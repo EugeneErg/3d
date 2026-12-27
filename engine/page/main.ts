@@ -1,5 +1,5 @@
 import { Camera, along, dot, sub } from "../math/camera";
-import { Pipes, Solver } from "../ways/gpu/solver";
+import { Pipes, Solver, type Audit } from "../ways/gpu/solver";
 import { Painter } from "../view/painter";
 import { SUBSTANCES } from "../matter/substances";
 import { calm, maze, pot, wave, type Scene, type Top, type Vec3 } from "../world/scene";
@@ -30,7 +30,7 @@ function panel(title: string, rows: string[], table?: string[][]): void {
   }
   rows.forEach(r => add("p", r));
   const close = add("button", "Закрыть") as HTMLButtonElement;
-  close.onclick = () => { box.hidden = true; };
+  close.onclick = () => { box.hidden = true; box.dispatchEvent(new Event("close")); };
   box.hidden = false;
 }
 
@@ -198,22 +198,29 @@ async function start(): Promise<void> {
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     if (t - shown > 400) { shown = t; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с${state}`); }
   };
-  // Раз в секунду – средняя температура и сколько осталось.
-  let state = "", asking = false;
+  // Раз в секунду – сверка книги: средняя температура, сколько осталось и не пропало ли что-нибудь.
+  let state = "", asking = false, whose: Solver | null = null, first: number[] = [], book = false;
+  const HOMES = ["Жидкость", "Пузыри", "Газ", "Стенки", "Плёнка", "Снаружи"];
+  const sum = (a: Audit) => a.given.map((g, k) => a.homes.reduce((s, h) => s + h[k]!, 0) - g);
   const ask = async () => {
-    if (asking || measuring || document.hidden || (which !== "pot" && which !== "void")) { if (which !== "pot" && which !== "void") state = ""; return; }
+    if (asking || measuring || document.hidden) return;
     asking = true;
-    const { scene, count, stuff } = solver, size = count * 16, m = scene.substance;
-    const out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder();
-    e.copyBufferToBuffer(stuff, 0, out, 0, size); gpu.queue.submit([e.finish()]);
-    await out.mapAsync(GPUMapMode.READ);
-    const a = new Float32Array(out.getMappedRange());
-    let mass = 0, heat = 0;
-    for (let i = 0; i < a.length; i += 4) { mass += a[i + 1]!; heat += a[i]! * a[i + 1]!; }
-    out.destroy(); asking = false;
-    const h = heat / mass, t = h < 0 ? m.melts + h / m.heatSolid : h < m.fusion ? m.melts : m.melts + (h - m.fusion) / m.heatLiquid;
-    state = ` · ${number(t - 273.15, 1)} °C · осталось ${number(mass * m.density * scene.size ** 3 / scene.rest, 2)} кг`;
+    const { scene } = solver, from = solver, m = scene.substance, a = await solver.audit(), now = sum(a);
+    asking = false;
+    if (from !== solver) return;
+    if (whose !== solver) { whose = solver; first = now; }
+    const kg = a.homes[0]![0]!, h = a.homes[0]![8]! / kg, t = h < 0 ? m.melts + h / m.heatSolid : h < m.fusion ? m.melts : m.melts + (h - m.fusion) / m.heatLiquid;
+    state = which === "pot" || which === "void" ? ` · ${number(t - 273.15, 1)} °C · ${number(kg, 2)} кг` : "";
+    if (!book) return;
+    const grams = (v: number) => number(v * 1000, Math.abs(v) < 0.1 ? 3 : 1), kilo = (v: number) => number(v / 1000, 1);
+    panel("Книга учёта", [
+      "Сумма по всем местам вместе с ушедшим наружу. «Пропало» должно быть около нуля.",
+    ], [["", ...scene.kinds.map(k => `${k.name}, г`), "Тепло, кДж"],
+      ...HOMES.map((n, i) => [n, ...scene.kinds.map((_, k) => grams(a.homes[i]![k]!)), kilo(a.homes[i]![8]!)]),
+      ["Пропало", ...scene.kinds.map((_, k) => grams(first[k]! - now[k]!)), kilo(first[8]! - now[8]!)]]);
   };
+  $("panel").addEventListener("close", () => { book = false; });
+  $("book").onclick = () => { book = !book; if (book) ask().catch(e => say(String(e))); else $("panel").hidden = true; };
   setInterval(() => { ask().catch(() => { asking = false; }); }, 1000);
   // Для проверок: шагать и читать места частиц.
   Object.assign(globalThis, { bench: { hand: (h: Solver["hand"]) => { solver.hand = h; }, calm, wave, pot, SUBSTANCES,
@@ -238,12 +245,12 @@ async function start(): Promise<void> {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    async read(from: "place" | "room" | "flow" | "motion" | "stuff" | "bubbles" | "gases" = "place") {
-      const source = solver[from], size = from === "place" || from === "stuff" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "bubbles" = "place") {
+      const source = solver[from], size = from === "place" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
     },
-    scene: () => solver.scene, build,
+    audit: () => solver.audit(), scene: () => solver.scene, build,
     pull: (g: Vec3, pulls: Scene["pulls"] = []) => { solver.scene.gravity = g; solver.scene.pulls = pulls; solver.scene.mesh = !g[1]; },
   } });
   requestAnimationFrame(loop);

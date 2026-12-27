@@ -11,7 +11,7 @@
       let i = node(vec3u(c));
       if (before[i].w != LIQUID) { continue; }
       let w = clamp(b.r / s + 0.5 - distance((vec3f(c) + 0.5) * s, b.at) / s, 0f, 1f) + select(0f, 0.001, all(c == mid));
-      if (turn == 0) { sum += w; } else { atomicAdd(&pile[i * 24u + 16u], i32(whole * w / sum * 65536f)); }
+      if (turn == 0) { sum += w; } else { atomicAdd(&book[i * PAGE + SPACE], i32(whole * w / sum * 65536f)); }
     } } }
     if (sum <= 0) { return; }
   }
