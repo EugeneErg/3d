@@ -10,7 +10,7 @@ fn part(i: u32, j: u32, f: f32) {
   let i = node(c);
   if (before[i].w != LIQUID) { return; }
   // Туман, который накрыла вода, – уже вода.
-  if (cells[i].grain.kg[MAIN] > 0) { gone = soak(i, i); }
+  var fog = cells[i].grain; if (massOf(&fog) > 0) { gone = soak(i, i); }
   var m = cells[i].body; let whole = molesOf(&m) * MOLAR_GAS * 300 / (ATMOSPHERE * world.size * world.size * world.size);
   if (whole <= 0) { return; }
   let up = host(c, i);

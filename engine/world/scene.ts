@@ -11,16 +11,16 @@ export interface Scene {
   /** Сетка вместо открытого верха: пар проходит, жидкость нет. */
   mesh: boolean;
   gravity: Vec3; pulls: Pull[];
-  /** Что налито и какой оно температуры, К. Мощность горячих стенок, Вт/м². */
-  substance: Substance; warmth: number; stove: number;
-  /** Все вещества сцены по порядку. Первые два места всегда заняты: налитая жидкость и воздух. */
+  /** Что налито (доли по массе, по местам в kinds) и какой оно температуры, К. Мощность горячих стенок, Вт/м². */
+  pours: number[]; warmth: number; stove: number;
+  /** Все вещества сцены. Порядок любой: ядро не знает, какое из них главное. */
   kinds: Substance[];
   /** Из чего клетки стенок (номер вещества) и какой они толщины, м. */
   made: Uint8Array; thick: number[];
   /** Крышка неплотная: давление под ней равно наружному. */
   gap: boolean;
-  /** Окружение: давление в атмосферах (0 – пустота), температура, доля пара того же вещества. */
-  outside: number; outsideWarmth: number; outsideVapour: number;
+  /** Окружение: давление в атмосферах (0 – пустота), температура, доли молекул каждого вещества в воздухе. */
+  outside: number; outsideWarmth: number; air: number[];
   /** Пылинок в кубометре, на них садится туман. Измерено в паровых струях: 6·10⁹ в отфильтрованном воздухе, 10¹² с дымом (Fourcade и др., 2026, arXiv 2609.14787). Берём кухню. */
   dust: number;
   rest: number; topSpeed: number; sweeps: number; capacity: number;
@@ -35,12 +35,17 @@ export interface Scene {
 /** strength – масса, умноженная на постоянную тяготения, м³/с². */
 export interface Pull { at: Vec3; strength: number }
 
+/** Плотность налитого, кг/м³: объёмы складываются. */
+export const densityOf = (s: Pick<Scene, "kinds" | "pours">) => 1 / s.kinds.reduce((v, m, k) => v + s.pours[k]! / m.density, 0);
+
 const PER_CELL = 8;
 /** Что стоит в клетке: свободно, стенка, край мира. */
 const WALL = 1, OUTSIDE = 2;
 /** Номера веществ, из которых сосуды. */
 const PANE = 2, BASE = 3;
-const PLAIN = { mesh: false, gap: false, substance: WATER, kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[], dust: 5e10, dusk: 0 };
+/** Сколько в воздухе комнаты паров воды, доля молекул: влажность около 50 % при 20 °C. */
+const HUMID = 0.012;
+const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, dusk: 0 };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -166,7 +171,7 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
   const { cells, solid, made, boxes } = vessel([wide, high, wide], size, thick, shut ? "lid" : "open", BASE, brim, around);
   const fill = block([edge, size, edge], [edge + side, (1 + depth) * size, edge + side], size, [0, 0, 0], dice(5));
   return {
-    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, substance, kinds: [substance, AIR, GLASS, ALUMINIUM], warmth, stove, outside,
+    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0], warmth, stove, outside,
     cells, size, solid, made, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
     dusk: 1, look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,

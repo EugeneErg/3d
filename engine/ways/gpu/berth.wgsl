@@ -11,9 +11,9 @@
     var d = c; if (k < 3u) { d[k] -= 1u; } else { d[k - 3u] += 1u; }
     if (host(d, j) == i) { v += space(j); }
   }
-  var m = cells[i].body; let s3 = world.size * world.size * world.size;
+  var m = cells[i].body; var fog = cells[i].grain; let s3 = world.size * world.size * world.size;
   // Плотность при одной атмосфере. В клетке, откуда вода только что ушла, газа ещё нет: считаем, что туда войдёт воздух.
-  let own = (massOf(&m) + max(cells[i].grain.kg[MAIN], 0f)) / max(seen[i].y * s3, 1e-20);
+  let own = (massOf(&m) + max(massOf(&fog), 0f)) / max(seen[i].y * s3, 1e-20);
   lift[i].y = select(calm(), clamp(own, 0.05, 50f), seen[i].y > 0.02);
   lift[i].z = v;
 }

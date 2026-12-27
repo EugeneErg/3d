@@ -1,6 +1,7 @@
 // Обмен между соседями и превращение. Пишет только в книгу.
 fn solid(j: u32) -> bool { return before[j].w == SOLID && room[j].x == 1; }
-fn wet(j: u32) -> bool { return before[j].w == LIQUID && held(j, MAIN) > 0.01 * world.whole / world.rest; }
+fn poured(j: u32) -> Mix { var m: Mix; for (var k = 0u; k < world.kinds; k++) { m.kg[k] = held(j, k); } return m; }
+fn wet(j: u32) -> bool { if (before[j].w != LIQUID) { return false; } var m = poured(j); return massOf(&m) > 0.01 * world.whole / world.rest; }
 fn heatOver(i: u32, a: u32, j: u32, b: u32, q: f32) { carry(i, a, j, b, HEAT, q); }
 // Проводимость твёрдой клетки: смесь по массам.
 fn conductsOf(i: u32) -> f32 {
@@ -22,19 +23,26 @@ fn touch(i: u32, t: f32, g: f32) -> vec2f {
 fn gasAt(c: vec3u, i: u32) {
   var m = cells[i].body; let n = molesOf(&m); let area = world.size * world.size;
   if (n <= 0 || label(i) < 0) { return; }
-  let own = max(m.kg[MAIN], 0f) / world.kind[MAIN].molar / n; let p = absolute(press[i]); let g = length(pull((vec3f(c) + 0.5) * world.size));
+  let p = absolute(press[i]); let g = length(pull((vec3f(c) + 0.5) * world.size));
+  var film = cells[i].film; let some = massOf(&film) > 0; let part = shares(&film);
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k);
     if (j == i || !solid(j)) { continue; }
     let t = seen[j].x; let by = touch(i, t, g);
     heatOver(j, BODY, i, BODY, by.x * (t - seen[i].x) * area * world.dt);
-    let out = clamp(leaving(MAIN, t, p, own, 1f, by.y) * area * world.dt, -0.03 * max(m.kg[MAIN], 0f), max(cells[i].film.kg[MAIN], 0f) / 6);
-    let kg = carry(i, FILM, i, BODY, MAIN, out);
-    if (kg == 0) { continue; }
-    // Пар уносит всё своё тепло. Плёнка отдаёт столько, сколько в ней было, остальное – стенка.
-    let steam = kg * gasHeat(MAIN, select(seen[i].x, t, kg > 0));
-    let water = kg * denseHeat(MAIN, max(t, world.kind[MAIN].melts));
-    heatOver(i, FILM, i, BODY, water); heatOver(j, BODY, i, BODY, steam - water);
+    for (var q = 0u; q < world.kinds; q++) {
+      let has = max(m.kg[q], 0f); let lies = max(film.kg[q], 0f);
+      if (has + lies <= 0) { continue; }
+      // В готовой плёнке вещество держит его доля, первая капля – чистая.
+      let own = has / world.kind[q].molar / n; let holds = select(1f, part[q], some && part[q] > 0);
+      let out = clamp(leaving(q, t, p, own, holds, by.y) * area * world.dt, -0.03 * has, lies / 6);
+      let kg = carry(i, FILM, i, BODY, q, out);
+      if (kg == 0) { continue; }
+      // Пар уносит всё своё тепло. Плёнка отдаёт столько, сколько в ней было, остальное – стенка.
+      let steam = kg * gasHeat(q, select(seen[i].x, t, kg > 0));
+      let water = kg * denseHeat(q, max(t, world.kind[q].melts));
+      heatOver(i, FILM, i, BODY, water); heatOver(j, BODY, i, BODY, steam - water);
+    }
   }
 }
 fn wall(c: vec3u, i: u32) {
@@ -57,9 +65,11 @@ fn wall(c: vec3u, i: u32) {
   if (me == AIR) { gasAt(c, i); return; }
   if (solid(i)) { wall(c, i); return; }
   if (!wet(i)) { return; }
-  let t = seen[i].x; let p = absolute(press[i]); let m = held(i, MAIN);
+  let t = seen[i].x; let p = absolute(press[i]); var mix_ = poured(i); let m = massOf(&mix_);
+  var x = shares(&mix_); let has = blend(&mix_, t); let swells = blend(&mix_, t + 1).swells - has.swells;
   // Жидкость накрыла плёнку: та вливается в неё со своим теплом.
-  if (cells[i].film.kg[MAIN] > 0) {
+  var film = cells[i].film;
+  if (massOf(&film) > 0) {
     for (var k = 0u; k < world.kinds; k++) { if (cells[i].film.kg[k] != 0) { carry(i, FILM, i, DENSE, k, cells[i].film.kg[k]); } }
     heatOver(i, FILM, i, DENSE, cells[i].film.heat);
   }
@@ -67,30 +77,38 @@ fn wall(c: vec3u, i: u32) {
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k);
     if (j == i) { continue; }
-    if (k > 2u && wet(j)) { heatOver(i, DENSE, j, DENSE, world.kind[MAIN].conducts * s * (t - seen[j].x) * dt); }
+    if (k > 2u && wet(j)) { heatOver(i, DENSE, j, DENSE, has.conducts * s * (t - seen[j].x) * dt); }
     if (solid(j)) {
       let g = length(pull((vec3f(c) + 0.5) * s));
-      heatOver(j, BODY, i, DENSE, through(contact(seen[j].x, t, p, g), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt);
+      heatOver(j, BODY, i, DENSE, through(contact(seen[j].x, t, p, g, has, swells, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt);
     }
     if (gassy(before[j].w) && face == i) { face = j; }
   }
   // Горячее точки кипения жидкость надолго не бывает: лишнее тепло делает пар, где бы она ни была. В холодной пар гаснет.
   // Пузырь растёт и гаснет не мгновенно, а примерно за двадцатую секунды.
-  let ts = boiling(MAIN, room[i].y); var over = (t - ts) * m * world.kind[MAIN].heatLiquid / latent(MAIN, ts) * min(dt / 0.05, 1f);
-  var gas = cells[i].body;
-  // Холодный пузырь с воздухом гаснет не весь: пара в нём остаётся столько, сколько вода держит при своей температуре.
-  if (over < 0) {
-    let y = min(vapour(MAIN, t) / max(room[i].y, 1f), 0.99); let have = max(gas.kg[MAIN], 0f); let molar = world.kind[MAIN].molar;
-    let fits = (molesOf(&gas) * molar - have) * y / (1 - y); over = clamp((fits - have) * min(dt / 0.05, 1f), over, -over);
-  }
-  else {
+  let deep = room[i].y; let b = simmer(&x, deep); let ts = b.at; let over = (t - ts) * m * has.heat / b.heat * min(dt / 0.05, 1f);
+  var gas = cells[i].body; var fog = cells[i].grain;
+  if (over > 0) {
     // Пузырь раздвигает воду, а у неё есть вес: быстрее скорости Рэлея (1917) он не растёт. В пустоте предел – именно это.
-    let full = vapour(MAIN, t); let grows = sqrt(0.667 * max(full - room[i].y, 0f) / world.kind[MAIN].density);
-    over = min(over, s * s * grows * dt * full * world.kind[MAIN].molar / (MOLAR_GAS * t));
+    var full = 0f; for (var k = 0u; k < world.kinds; k++) { if (x[k] > 0) { full += x[k] * vapour(k, t); } }
+    let grows = sqrt(0.667 * max(full - deep, 0f) / has.density); let most = min(over, s * s * grows * dt * full * b.molar / (MOLAR_GAS * t));
+    for (var k = 0u; k < world.kinds; k++) {
+      let made = carry(i, DENSE, i, BODY, k, min(most * b.vapour[k], 0.3 * mix_.kg[k]));
+      if (made != 0) { heatOver(i, DENSE, i, BODY, made * gasHeat(k, ts)); }
+    }
+  } else if (massOf(&gas) > 0) {
+    // Холодный пузырь с воздухом гаснет не весь: пара в нём остаётся столько, сколько вода держит при своей температуре.
+    let warm = gasWarmth(&gas, &fog); let n = molesOf(&gas);
+    for (var k = 0u; k < world.kinds; k++) {
+      let have = max(gas.kg[k], 0f); let molar = world.kind[k].molar; let y = select(1f, x[k], x[k] > 0) * vapour(k, t) / max(deep, 1f);
+      if (y >= 1 || (have <= 0 && x[k] <= 0)) { continue; } // при таком тепле это вещество всё газ: воздух в воде не гаснет
+      // Чего в воде нет, то из неё и не выйдет: может только осесть.
+      let fits = (n - have / molar) * molar * y / (1 - y); var out = clamp((fits - have) * min(dt / 0.05, 1f), over, -over);
+      out = clamp(out, -0.9 * have, 0.3 * max(mix_.kg[k], 0f));
+      let made = carry(i, DENSE, i, BODY, k, out);
+      if (made != 0) { heatOver(i, DENSE, i, BODY, made * gasHeat(k, select(warm, ts, made > 0))); }
+    }
   }
-  let boils = clamp(over, -0.9 * max(gas.kg[MAIN], 0f), 0.3 * m);
-  let made = carry(i, DENSE, i, BODY, MAIN, boils);
-  if (made != 0) { heatOver(i, DENSE, i, BODY, made * gasHeat(MAIN, select(gasWarmth(&gas, 0f), ts, made > 0))); }
   if (face == i) { return; }
   // С поверхности: каждое вещество в долю своих молекул.
   var air = cells[face].body; let n = max(molesOf(&air), 1e-30); let above = absolute(press[face]); var all = 0f;

@@ -2,6 +2,7 @@ import { Camera, along, dot, sub } from "../math/camera";
 import { Pipes, Solver, type Audit } from "../ways/gpu/solver";
 import { Painter } from "../view/painter";
 import { SUBSTANCES } from "../matter/substances";
+import { warmthOf } from "../ways/gpu/solver";
 import { calm, maze, pot, wave, type Scene, type Top, type Vec3 } from "../world/scene";
 
 const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
@@ -208,11 +209,11 @@ async function start(): Promise<void> {
   const ask = async () => {
     if (asking || measuring || document.hidden) return;
     asking = true;
-    const { scene } = solver, from = solver, m = scene.substance, a = await solver.audit(), now = sum(a);
+    const { scene } = solver, from = solver, a = await solver.audit(), now = sum(a);
     asking = false;
     if (from !== solver) return;
     if (whose !== solver) { whose = solver; first = now; }
-    const kg = a.homes[0]![0]!, h = a.homes[0]![8]! / kg, t = h < 0 ? m.melts + h / m.heatSolid : h < m.fusion ? m.melts : m.melts + (h - m.fusion) / m.heatLiquid;
+    const kg = scene.kinds.reduce((s, _, k) => s + a.homes[0]![k]!, 0), t = warmthOf(scene.kinds, a.homes[0]!);
     state = which === "pot" || which === "void" ? ` · ${number(t - 273.15, 1)} °C · ${number(kg, 2)} кг` : "";
     if (!book) return;
     const grams = (v: number) => number(v * 1000, Math.abs(v) < 0.1 ? 3 : 1), kilo = (v: number) => number(v / 1000, 1);

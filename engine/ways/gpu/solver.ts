@@ -57,16 +57,22 @@ import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import audit from "./audit.wgsl";
 import type { Substance } from "../../matter/substances";
-import type { Scene, Vec3 } from "../../world/scene";
+import { densityOf, type Scene, type Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number; /** Куда вытянута, единичный вектор. */ way: Vec3; /** Ньютоны на кубометр: тяжёлое сдвинуть труднее. */ force: number }
 
-const WORLD_BYTES = 224 + 8 * 80 + 64 * 16;
+const WORLD_BYTES = 224 + 32 + 8 * 80 + 64 * 16;
 /** Числа одной смеси: восемь веществ, тепло и запас до шестнадцати байт. */
 const MIX = 12, CELL = MIX * 3, HEAT = 8, PAGE = 52, HOMES = 5;
 /** Теплота килограмма от общего нуля – твёрдого при плавлении. То же, что в laws/matter.wgsl. */
 export const denseHeat = (m: Substance, t: number) => t < m.melts ? m.heatSolid * (t - m.melts) : m.fusion + m.heatLiquid * (t - m.melts);
 export const gasHeat = (m: Substance, t: number) => m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils);
+/** Температура смеси, у которой kg[k] – массы, а последнее, восьмое, число – тепло. То же, что denseWarmth. */
+export function warmthOf(kinds: Substance[], mix: number[]): number {
+  let lo = 1, hi = 6000;
+  for (let n = 0; n < 40; n++) { const t = (lo + hi) / 2; if (kinds.reduce((s, m, k) => s + mix[k]! * denseHeat(m, t), 0) > mix[HEAT]!) hi = t; else lo = t; }
+  return lo;
+}
 /** Сверка: по каждому веществу и теплу – сколько его в жидкости, газе, стенках, плёнке, тумане и снаружи. */
 export interface Audit { homes: number[][]; given: number[] }
 /** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
@@ -99,20 +105,20 @@ export class Solver {
   private readonly sums: GPUBuffer;
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
-  private readonly units: { joule: number; sumKg: number; sumJoule: number; whole: number };
+  private readonly units: { density: number; joule: number; sumKg: number; sumJoule: number; whole: number };
   private time = 0;
   private readonly work: GPUBuffer;
   private readonly owned: GPUBuffer[] = [];
 
   constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly scene: Scene) {
-    const { cells, size, solid, kinds, substance } = scene;
+    const { cells, size, solid, kinds, pours } = scene, poured = kinds.filter((_, k) => pours[k]! > 0);
     const nodes = (cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1);
     this.capacity = scene.capacity;
     // Частица не должна проскакивать больше двух с половиной клеток за шаг.
     this.windy = scene.outside > 0 && (scene.stove > 0 || Math.abs(scene.warmth - scene.outsideWarmth) > 1);
     this.steps = Math.ceil(scene.topSpeed / 60 / (2.5 * size));
-    const whole = substance.density * size ** 3, full = gasHeat(substance, substance.boils) + 2e5, all = whole / scene.rest * this.capacity;
-    this.units = { whole, joule: whole * full / 2 ** 27, sumKg: all / 2 ** 30, sumJoule: all * full / 2 ** 30 };
+    const density = densityOf(scene), whole = density * size ** 3, full = Math.max(...poured.map(m => gasHeat(m, m.boils))) + 2e5, all = whole / scene.rest * this.capacity;
+    this.units = { density, whole, joule: whole * full / 2 ** 27, sumKg: all / 2 ** 30, sumJoule: all * full / 2 ** 30 };
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = (bytes: number, usage: number = storage) => {
       const b = gpu.createBuffer({ size: bytes, usage });
@@ -134,7 +140,7 @@ export class Solver {
       taken.add(i! + (cells[0] + 1) * (j! + (cells[1] + 1) * k!));
     }
     const places = new Float32Array(nodes * 4), body = new Float32Array(nodes * CELL), feel = new Float32Array(nodes * 4);
-    const moles = scene.outside * 101325 * size ** 3 / (8.314 * scene.outsideWarmth), air = [scene.outsideVapour, 1 - scene.outsideVapour];
+    const moles = scene.outside * 101325 * size ** 3 / (8.314 * scene.outsideWarmth);
     solid.forEach((k, i) => {
       const inside = i % (cells[0] + 1) < cells[0] && Math.floor(i / (cells[0] + 1)) % (cells[1] + 1) < cells[1] && i < (cells[0] + 1) * (cells[1] + 1) * cells[2];
       places[i * 4] = k;
@@ -146,7 +152,7 @@ export class Solver {
         places[i * 4 + 1] = base ? scene.stove : 0; places[i * 4 + 3] = thick; feel[i * 4] = t;
         body[i * CELL + n] = kg; body[i * CELL + HEAT] = kg * denseHeat(m, t);
       } else if (!taken.has(i)) {
-        [0, 1].forEach(n => { const kg = moles * air[n]! * kinds[n]!.molar; body[i * CELL + n] = kg; body[i * CELL + HEAT]! += kg * gasHeat(kinds[n]!, scene.outsideWarmth); });
+        scene.air.forEach((part, n) => { const kg = moles * part * kinds[n]!.molar; body[i * CELL + n] = kg; body[i * CELL + HEAT]! += kg * gasHeat(kinds[n]!, scene.outsideWarmth); });
         feel[i * 4] = scene.outsideWarmth;
       } else feel[i * 4] = scene.warmth;
     });
@@ -179,15 +185,15 @@ export class Solver {
     const n = Math.min(data.length / 6, this.capacity - this.count);
     if (n <= 0) return;
     const place = new Float32Array(n * 4), motion = new Float32Array(n * 12), mixes = new Float32Array(n * MIX);
-    const s = this.scene.substance, kg = this.units.whole / this.scene.rest, heat = kg * denseHeat(s, this.scene.warmth);
+    const { kinds, pours, warmth } = this.scene, kg = this.units.whole / this.scene.rest, heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
       for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * 12 + c * 4] = data[p * 6 + 3 + c]!; }
-      mixes[p * MIX] = kg; mixes[p * MIX + HEAT] = heat;
+      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat;
     }
     this.gpu.queue.writeBuffer(this.place, this.count * 16, place);
     this.gpu.queue.writeBuffer(this.motion, this.count * 48, motion);
     this.gpu.queue.writeBuffer(this.mixes, this.count * MIX * 4, mixes);
-    this.count += n; this.given[0]! += kg * n; this.given[HEAT]! += heat * n;
+    this.count += n; pours.forEach((part, k) => { this.given[k]! += kg * part * n; }); this.given[HEAT]! += heat * n;
   }
 
   /** Сверка книги: что где лежит, кг и Дж. Последняя строка – снаружи. */
@@ -266,15 +272,15 @@ export class Solver {
     const raw = new ArrayBuffer(WORLD_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw);
     u.set([...this.scene.cells, this.count]);
     f.set([...this.scene.gravity, dt, this.scene.size, this.scene.rest, this.scene.mesh ? 1 : 0, this.hand?.radius ?? 0], 4);
-    const { scene, units } = this, m = scene.substance;
-    f.set([m.density, scene.outside, units.whole], 20); u[23] = scene.kinds.length;
+    const { scene, units } = this, of = (f: (m: Substance) => number) => scene.kinds.reduce((s, m, k) => s + (scene.pours[k] ? scene.pours[k]! * f(m) : 0), 0);
+    f.set([units.density, scene.outside, units.whole], 20); u[23] = scene.kinds.length;
     scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
-    f.set([m.tension, m.wets, this.time], 40); 
-    f.set([scene.outsideWarmth, scene.outsideVapour], 44); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
+    f.set([of(m => m.tension), of(m => m.wets), this.time], 40); 
+    f[44] = scene.outsideWarmth; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
     f.set([units.joule, units.sumKg, units.sumJoule], 48);
     scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, k.dims, k.volatile ?? 1], 56 + i * 20));
     this.time += 1 / 60;
-    if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); f.set([...this.hand.way, this.hand.force / this.scene.substance.density], 52); }
+    if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); f.set([...this.hand.way, this.hand.force / units.density], 52); }
     this.gpu.queue.writeBuffer(this.world, 0, raw);
   }
 }
@@ -311,7 +317,7 @@ export class Pipes {
     const board = pockets + line(1), cell = board + cells, grain = line(3);
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
-    this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", swirl); this.drag = make("drag", drag); this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
+    this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", swirl); this.drag = make("drag", line(1) + drag); this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
     this.push = make("push", push); this.extend = make("extend", extend); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + gather);
     this.crowd = make("crowd", crowd); this.shift = make("shift", travel + inside + shift);
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);

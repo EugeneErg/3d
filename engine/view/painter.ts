@@ -9,7 +9,7 @@ import water from "./water.wgsl";
 import compose from "./compose.wgsl";
 import { GLASS } from "../matter/substances";
 import type { Camera } from "../math/camera";
-import type { Scene } from "../world/scene";
+import { densityOf, type Scene } from "../world/scene";
 
 const KIND = { wall: 0, edge: 1, floor: 2, glass: 3, metal: 4 } as const;
 const EYE_BYTES = 96;
@@ -76,7 +76,7 @@ export class Painter {
     this.boxCount = scene.boxes.length;
     this.place = world.place; this.scene = scene;
     const raw = new ArrayBuffer(32);
-    new Uint32Array(raw).set(scene.cells); new Float32Array(raw).set([scene.size, scene.dust, scene.substance.density], 3);
+    new Uint32Array(raw).set(scene.cells); new Float32Array(raw).set([scene.size, scene.dust, densityOf(scene)], 3);
     this.gpu.queue.writeBuffer(this.field, 0, raw);
     this.skin?.destroy();
     this.skin = this.gpu.createTexture({ size: scene.cells, dimension: "3d", format: "rgba16float", usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });

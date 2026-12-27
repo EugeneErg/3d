@@ -10,14 +10,18 @@ fn molesOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < worl
 // Сколько места занимает плотное, м³.
 fn bulkOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += (*m).kg[k] / world.kind[k].density; } return s; }
 // Температура газа вместе с висящими в нём каплями: теплоёмкости складываются.
-fn gasWarmth(m: ptr<function, Mix>, fog: f32) -> f32 {
-  let w = world.kind[MAIN]; let f = max(fog, 0f);
-  var h = (*m).heat - f * denseHeat(MAIN, w.melts + 1) + f * w.heatLiquid * (w.melts + 1); var c = f * w.heatLiquid;
-  for (var k = 0u; k < world.kinds; k++) { let q = max((*m).kg[k], 0f); h -= q * gasHeat(k, 0f); c += q * world.kind[k].heatGas; }
+fn gasWarmth(m: ptr<function, Mix>, fog: ptr<function, Mix>) -> f32 {
+  var h = (*m).heat; var c = 0f;
+  for (var k = 0u; k < world.kinds; k++) {
+    let w = world.kind[k]; let q = max((*m).kg[k], 0f); let f = max((*fog).kg[k], 0f);
+    h -= q * gasHeat(k, 0f) + f * (w.fusion - w.heatLiquid * w.melts); c += q * w.heatGas + f * w.heatLiquid;
+  }
   return select(world.outsideWarmth, clamp(h / max(c, 1e-20), 1f, 4000f), c > 1e-5 * world.whole);
 }
+// Доля молекул вещества k в воздухе снаружи.
+fn aired(k: u32) -> f32 { return world.air[k / 4u][k % 4u]; }
 // Плотность спокойного воздуха снаружи при одной атмосфере, кг/м³.
-fn calm() -> f32 { return 101325 / (MOLAR_GAS * world.outsideWarmth) * mix(world.kind[BREATH].molar, world.kind[MAIN].molar, world.outsideVapour); }
+fn calm() -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += aired(k) * world.kind[k].molar; } return ATMOSPHERE / (MOLAR_GAS * world.outsideWarmth) * s; }
 // Температура плотного. У чистого – сразу; у смеси каждое вещество плавится при своей, поэтому ищем делением пополам.
 fn denseWarmth(m: ptr<function, Mix>) -> f32 {
   var n = 0u; var one = 0u; let all = massOf(m);
@@ -38,8 +42,17 @@ fn denseWarmth(m: ptr<function, Mix>) -> f32 {
 }
 // Воздух снаружи в месте v (доля клетки).
 fn breath(v: f32) -> Mix {
-  var m: Mix; let n = world.outside * 101325 * world.size * world.size * world.size * v / (MOLAR_GAS * world.outsideWarmth);
-  m.kg[MAIN] = n * world.outsideVapour * world.kind[MAIN].molar; m.kg[BREATH] = n * (1 - world.outsideVapour) * world.kind[BREATH].molar;
-  m.heat = m.kg[MAIN] * gasHeat(MAIN, world.outsideWarmth) + m.kg[BREATH] * gasHeat(BREATH, world.outsideWarmth);
+  var m: Mix; let n = world.outside * ATMOSPHERE * world.size * world.size * world.size * v / (MOLAR_GAS * world.outsideWarmth);
+  for (var k = 0u; k < world.kinds; k++) { m.kg[k] = n * aired(k) * world.kind[k].molar; m.heat += m.kg[k] * gasHeat(k, world.outsideWarmth); }
   return m;
+}
+// Свойства плотной смеси. Теплоёмкость, проводимость и расширение – по массе, вязкость – по логарифму (Аррениус, 1887).
+struct Blend { density: f32, conducts: f32, heat: f32, swells: f32, viscosity: f32 }
+fn blend(m: ptr<function, Mix>, t: f32) -> Blend {
+  let all = max(massOf(m), 1e-30); var b = Blend(all / max(bulkOf(m), 1e-30), 0, 0, 0, 0);
+  for (var k = 0u; k < world.kinds; k++) {
+    let x = max((*m).kg[k], 0f) / all; if (x <= 0) { continue; }
+    let w = world.kind[k]; b.conducts += x * w.conducts; b.heat += x * w.heatLiquid; b.swells += x * w.swells * (t - w.melts); b.viscosity += x * log(viscosityAt(k, t));
+  }
+  b.viscosity = exp(b.viscosity); return b;
 }

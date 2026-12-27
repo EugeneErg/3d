@@ -5,5 +5,5 @@
   if (before[i].w == SOLID) { return; }
   let who = owner(c, i);
   if (who <= 0) { return; }
-  var m = cells[i].body; add(u32(who - 1), GROWN, amountOf(&m, gasWarmth(&m, cells[i].grain.kg[MAIN])));
+  var m = cells[i].body; var fog = cells[i].grain; add(u32(who - 1), GROWN, amountOf(&m, gasWarmth(&m, &fog)));
 }

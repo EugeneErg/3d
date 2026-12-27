@@ -1,7 +1,7 @@
 // Лишний пар становится туманом, туман в сухом воздухе исчезает. Тепло клетки при этом не меняется: у капель и пара оно общее.
-fn holds(t: f32, others: f32, p: f32) -> f32 {
-  let part = vapour(MAIN, t) / max(p, 1f);
-  return select(part / (1 - part) * others * world.kind[MAIN].molar, 1e9, part >= 0.999);
+fn holds(k: u32, t: f32, others: f32, p: f32) -> f32 {
+  let part = vapour(k, t) / max(p, 1f);
+  return select(part / (1 - part) * others * world.kind[k].molar, 1e9, part >= 0.999);
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
@@ -11,33 +11,41 @@ fn holds(t: f32, others: f32, p: f32) -> f32 {
     let m = breath(1f);
     for (var k = 0u; k < world.kinds; k++) { let d = cells[i].body.kg[k] - m.kg[k]; if (d != 0) { leave(i, BODY, k, d); } }
     leave(i, BODY, HEAT, cells[i].body.heat - m.heat);
-    if (cells[i].grain.kg[MAIN] != 0) { leave(i, GRAIN, MAIN, cells[i].grain.kg[MAIN]); }
+    for (var k = 0u; k < world.kinds; k++) { if (cells[i].grain.kg[k] != 0) { leave(i, GRAIN, k, cells[i].grain.kg[k]); } }
     return;
   }
   if (me != AIR) { return; }
-  var m = cells[i].body; let steam = max(m.kg[MAIN], 0f); let fog = max(cells[i].grain.kg[MAIN], 0f);
-  if (steam + fog <= 0) { return; }
-  let p = absolute(press[i]); let others = max(molesOf(&m) - steam / world.kind[MAIN].molar, 0f);
-  let now = gasWarmth(&m, fog); let spare = steam - holds(now, others, p);
-  if (spare > 0 || fog > 0) {
+  var m = cells[i].body; var g = cells[i].grain; let p = absolute(press[i]); let n = molesOf(&m);
+  if (n <= 0 && massOf(&g) <= 0) { return; }
+  for (var k = 0u; k < world.kinds; k++) {
+    let steam = max(m.kg[k], 0f); let fog = max(g.kg[k], 0f);
+    if (steam + fog <= 0) { continue; }
+    let others = max(molesOf(&m) - steam / world.kind[k].molar, 0f); let spare = steam - holds(k, gasWarmth(&m, &g), others, p);
+    if (spare <= 0 && fog <= 0) { continue; }
     // Сгущаясь, пар греет воздух, и тот удерживает больше. Ищем равновесие делением пополам.
-    var lo = select(-fog, 0f, spare > 0); var hi = select(0f, steam, spare > 0);
-    for (var n = 0; n < 16; n++) {
-      let d = 0.5 * (lo + hi); var q = m; q.kg[MAIN] = steam - d;
-      if (steam - d > holds(gasWarmth(&q, fog + d), others, p)) { lo = d; } else { hi = d; }
+    var lo = select(-fog, 0f, spare > 0); var hi = select(0f, steam, spare > 0); var q = m; var r = g;
+    for (var a = 0; a < 16; a++) {
+      let d = 0.5 * (lo + hi); q.kg[k] = steam - d; r.kg[k] = fog + d;
+      if (steam - d > holds(k, gasWarmth(&q, &r), others, p)) { lo = d; } else { hi = d; }
     }
-    carry(i, BODY, i, GRAIN, MAIN, 0.5 * (lo + hi));
+    let got = carry(i, BODY, i, GRAIN, k, 0.5 * (lo + hi)); m.kg[k] -= got; g.kg[k] += got;
   }
-  // Капля падает по Стоксу. Её размер – сколько воды пришлось на каждую пылинку.
-  if (fog <= 0) { return; }
-  let s = world.size; let g = pull((vec3f(c) + 0.5) * s);
-  let r = pow(fog / (s * s * s * world.dust * 4.19 * world.kind[MAIN].density), 0.33333);
-  let fall = 0.2222 * world.kind[MAIN].density * r * r / 1.8e-5; // вязкость воздуха, Па·с
+  // Капля падает по Стоксу. Её размер – сколько плотного пришлось на каждую пылинку. Падает то, что висело до этого шага.
+  g = cells[i].grain; let all = massOf(&g);
+  if (all <= 0) { return; }
+  m = cells[i].body; let now = gasWarmth(&m, &g); let s = world.size; let way = pull((vec3f(c) + 0.5) * s); let density = all / bulkOf(&g);
+  let r = pow(all / (s * s * s * world.dust * 4.19 * density), 0.33333);
+  let fall = 0.2222 * density * r * r / max(thins(&m, now), 1e-6);
   for (var a = 0u; a < 3u; a++) {
-    let j = beside(c, i, select(a, a + 3u, g[a] > 0)); let kg = fog * min(abs(g[a]) * fall * world.dt / s, 0.3);
-    if (j == i || kg <= 0) { continue; }
-    if (gassy(before[j].w)) { let q = carry(i, GRAIN, j, GRAIN, MAIN, kg); carry(i, BODY, j, BODY, HEAT, q * denseHeat(MAIN, now)); }
-    else { let to = select(i, j, before[j].w == LIQUID && held(j, MAIN) > 0); let home = select(FILM, DENSE, to == j);
-      let q = carry(i, GRAIN, to, home, MAIN, kg); carry(i, BODY, to, home, HEAT, q * denseHeat(MAIN, now)); }
+    let j = beside(c, i, select(a, a + 3u, way[a] > 0)); let part = min(abs(way[a]) * fall * world.dt / s, 0.3);
+    if (j == i || part <= 0) { continue; }
+    let air = gassy(before[j].w); var lies = false;
+    if (!air && before[j].w == LIQUID) { for (var k = 0u; k < world.kinds; k++) { lies = lies || held(j, k) > 0; } }
+    for (var k = 0u; k < world.kinds; k++) {
+      let kg = max(g.kg[k], 0f) * part;
+      if (kg <= 0) { continue; }
+      if (air) { let q = carry(i, GRAIN, j, GRAIN, k, kg); carry(i, BODY, j, BODY, HEAT, q * denseHeat(k, now)); }
+      else { let to = select(i, j, lies); let home = select(FILM, DENSE, lies); let q = carry(i, GRAIN, to, home, k, kg); carry(i, BODY, to, home, HEAT, q * denseHeat(k, now)); }
+    }
   }
 }

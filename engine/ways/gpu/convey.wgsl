@@ -5,10 +5,11 @@
 @group(0) @binding(7) var<storage, read_write> lift: array<vec4f>;
 const FOG = 9u;
 override parts = 1f;
+fn foggy(i: u32) -> f32 { var m = cells[i].grain; return massOf(&m); }
 // Сколько вещества k (или тепла, или тумана) в кубическом размере клетки.
 fn thick(i: u32, k: u32) -> f32 {
   var v = cells[i].body.heat;
-  if (k < HEAT) { v = cells[i].body.kg[k]; } if (k == FOG) { v = cells[i].grain.kg[MAIN]; }
+  if (k < HEAT) { v = cells[i].body.kg[k]; } if (k == FOG) { v = foggy(i); }
   return v / max(lift[i].z, 0.25);
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
@@ -23,7 +24,7 @@ fn thick(i: u32, k: u32) -> f32 {
       if (u < 0) { m = breath(1f); f = u; }
       for (var k = 0u; k < world.kinds; k++) { if (m.kg[k] != 0) { leave(j, BODY, k, m.kg[k] * f); } }
       leave(j, BODY, HEAT, m.heat * f);
-      if (u > 0 && cells[j].grain.kg[MAIN] > 0) { leave(j, GRAIN, MAIN, cells[j].grain.kg[MAIN] * f); }
+      if (u > 0) { for (var k = 0u; k < world.kinds; k++) { if (cells[j].grain.kg[k] > 0) { leave(j, GRAIN, k, cells[j].grain.kg[k] * f); } } }
       continue;
     }
     let goes = u > 0; let src = select(i, j, goes); let dst = select(j, i, goes);
@@ -52,7 +53,7 @@ fn thick(i: u32, k: u32) -> f32 {
       if (k < HEAT && k >= world.kinds) { continue; }
       let x = thick(src, k); let v = (x + slope * (thick(dst, k) - x)) * f;
       if (v <= 0) { continue; }
-      if (k == FOG) { carry(src, GRAIN, dst, GRAIN, MAIN, v); } else { carry(src, BODY, dst, BODY, k, v); }
+      if (k == FOG) { let all = foggy(src); for (var q = 0u; q < world.kinds; q++) { let kg = cells[src].grain.kg[q]; if (kg > 0) { carry(src, GRAIN, dst, GRAIN, q, v * kg / all); } } } else { carry(src, BODY, dst, BODY, k, v); }
     }
   }
 }

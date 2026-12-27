@@ -3,8 +3,8 @@
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;
   if (me == SOLID) { return; }
-  let who = owner(c, i); var m = cells[i].body;
-  let t = gasWarmth(&m, cells[i].grain.kg[MAIN]); let amount = amountOf(&m, t);
+  let who = owner(c, i); var m = cells[i].body; var fog = cells[i].grain;
+  let t = gasWarmth(&m, &fog); let amount = amountOf(&m, t);
   if (me != LIQUID) { seen[i].x = t; seen[i].z = 0; }
   seen[i].y = amount;
   if (me == LIQUID) {

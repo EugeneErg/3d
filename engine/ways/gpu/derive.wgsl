@@ -9,5 +9,5 @@
   m.heat = held(i, HEAT);
   // Частиц в клетке может и не оказаться: тогда она помнит прежнюю температуру.
   if (massOf(&m) > 0.01 * world.whole / world.rest) { seen[i].x = denseWarmth(&m); }
-  seen[i].z = clamp(world.kind[MAIN].swells * (seen[i].x - world.kind[MAIN].melts) + room[i].z, 0.000001, 0.8);
+  seen[i].z = clamp(blend(&m, seen[i].x).swells + room[i].z, 0.000001, 0.8);
 }
