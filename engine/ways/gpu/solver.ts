@@ -1,6 +1,11 @@
 import layout from "../../world/layout.wgsl";
 import laws from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
+import change from "../../laws/change.wgsl";
+import warm from "./warm.wgsl";
+import mean from "./mean.wgsl";
+import trade from "./change.wgsl";
+import cool from "./cool.wgsl";
 import pockets from "./pockets.wgsl";
 import name from "./name.wgsl";
 import unite from "./unite.wgsl";
@@ -30,7 +35,7 @@ import type { Scene, Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number }
 
-const WORLD_BYTES = 160;
+const WORLD_BYTES = 208;
 /** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
 const REPLY = 4;
 
@@ -47,9 +52,14 @@ export class Solver {
   hand: Hand | null = null;
   private readonly world: GPUBuffer;
   private readonly motion: GPUBuffer;
+  /** Теплота килограмма и масса каждой частицы. */
+  readonly stuff: GPUBuffer;
   /** Две задачи одному решателю: какой быть скорости и куда раздвинуть частицы. */
   private readonly speedTask: GPUBindGroup;
   private readonly roomTask: GPUBindGroup;
+  /** Частицы с их теплом; газ вместо скоростей частиц. */
+  private readonly stuffTask: GPUBindGroup;
+  private readonly gasTask: GPUBindGroup;
   /** То же, но вместо частиц подложен список плиток. */
   private readonly chartTask: GPUBindGroup;
   private readonly speedTiles: GPUBindGroup;
@@ -72,7 +82,9 @@ export class Solver {
     this.world = make(WORLD_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.place = make(this.capacity * 16);
     this.motion = make(this.capacity * 48);
-    const pile = make(nodes * 32), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
+    this.stuff = make(this.capacity * 16);
+    const gases = make(nodes * 16);
+    const pile = make(nodes * 64), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 16);
     this.room = walls; this.flow = flow;
     // Газ лежит там, где нет ни стенки, ни жидкости.
@@ -82,13 +94,19 @@ export class Solver {
       taken.add(i! + (cells[0] + 1) * (j! + (cells[1] + 1) * k!));
     }
     gpu.queue.writeBuffer(walls, 0, new Float32Array(Array.from(solid, (k, i) => [k, k === 1 || taken.has(i) ? 0 : scene.outside, 0, 0]).flat()));
+    const thin = scene.outside * 300 / scene.outsideWarmth;
+    gpu.queue.writeBuffer(gases, 0, new Float32Array(Array.from(solid, (k, i) =>
+      k === 1 || taken.has(i) ? [0, 0, 0, 0] : [thin * (1 - scene.outsideVapour), thin * scene.outsideVapour, 0, 0]).flat()));
+    if (scene.stove) gpu.queue.writeBuffer(walls, 0, new Float32Array(Array.from(solid, (k, i) =>
+      [k, k === 1 || taken.has(i) ? 0 : scene.outside, 0, k === 1 ? scene.stove : 0]).flat()));
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8);
     this.work = make(24, storage | GPUBufferUsage.INDIRECT);
-    const task = (answer: GPUBuffer, first = this.place, second = this.motion) => gpu.createBindGroup({
+    const task = (answer: GPUBuffer, first = this.place, second = this.motion, sixth = ease) => gpu.createBindGroup({
       layout: pipes.layout,
-      entries: [this.world, first, second, pile, flow, before, ease, answer, walls].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      entries: [this.world, first, second, pile, flow, before, sixth, answer, walls].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     this.speedTask = task(press); this.roomTask = task(squeeze);
+    this.stuffTask = task(press, this.place, this.motion, this.stuff); this.gasTask = task(press, this.place, gases);
     this.chartTask = task(press, list, this.work); this.speedTiles = task(press, list); this.roomTiles = task(squeeze, list);
     this.add(start);
   }
@@ -104,6 +122,9 @@ export class Solver {
     }
     this.gpu.queue.writeBuffer(this.place, this.count * 16, place);
     this.gpu.queue.writeBuffer(this.motion, this.count * 48, motion);
+    const s = this.scene.substance, t = this.scene.warmth;
+    const heat = t < s.melts ? (t - s.melts) * s.heatSolid : s.fusion + (t - s.melts) * s.heatLiquid;
+    this.gpu.queue.writeBuffer(this.stuff, this.count * 16, new Float32Array(Array.from({ length: n * 4 }, (_, i) => [heat, 1, 0, 0][i % 4]!)));
     this.count += n;
   }
 
@@ -126,9 +147,18 @@ export class Solver {
       reply();
     };
     for (let s = 0; s < this.steps; s++) {
-      pass.setBindGroup(0, this.speedTask);
-      run(p.scatter, crowd); run(p.settle, ...all);
+      pass.setBindGroup(0, this.stuffTask);
+      run(p.scatter, crowd);
+      pass.setBindGroup(0, this.gasTask);
+      run(p.settle, ...all);
       for (const pipe of p.gas) run(pipe, ...all);
+      pass.setBindGroup(0, this.stuffTask);
+      run(p.warm, crowd);
+      pass.setBindGroup(0, this.gasTask);
+      run(p.mean, ...all); run(p.trade, ...all);
+      pass.setBindGroup(0, this.stuffTask);
+      run(p.cool, crowd);
+      pass.setBindGroup(0, this.speedTask);
       run(p.edges, ...all); run(p.inflow, ...all); run(p.ready[0]!, ...all);
       pass.setBindGroup(0, this.chartTask);
       run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
@@ -152,8 +182,10 @@ export class Solver {
     const raw = new ArrayBuffer(WORLD_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw);
     u.set([...this.scene.cells, this.count]);
     f.set([...this.scene.gravity, dt, this.scene.size, this.scene.rest, 0, this.hand?.radius ?? 0], 4);
-    f.set([this.scene.density, this.scene.outside], 20);
+    f.set([this.scene.substance.density, this.scene.outside], 20);
     this.scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
+    const m = this.scene.substance;
+    f.set([m.melts, m.boils, m.fusion, m.vaporization, m.heatSolid, m.heatLiquid, m.heatGas, m.conducts, m.molar, m.swells, this.scene.outsideWarmth, this.scene.outsideVapour], 40);
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); }
     this.gpu.queue.writeBuffer(this.world, 0, raw);
   }
@@ -167,6 +199,7 @@ export class Pipes {
   readonly gas: GPUComputePipeline[];
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
   readonly weigh; readonly spread; readonly clean; readonly reset; readonly chart;
+  readonly warm; readonly mean; readonly trade; readonly cool;
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
 
@@ -179,13 +212,15 @@ export class Pipes {
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (label: string, text: string, constants?: Record<string, number>) => gpu.createComputePipeline({
       label, layout: layoutAll,
-      compute: { module: gpu.createShaderModule({ label, code: layout + laws + gas + text }), entryPoint: "main", constants },
+      compute: { module: gpu.createShaderModule({ label, code: layout + laws + gas + change + text }), entryPoint: "main", constants },
     });
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
     this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
     this.push = make("push", push); this.gather = make("gather", travel + gather);
     this.crowd = make("crowd", crowd); this.shift = make("shift", travel + shift);
     this.gas = Object.entries({ name, unite, flatten, bubble, tally, share }).map(([n, text]) => make(n, pockets + text));
+    this.warm = make("warm", warm); this.cool = make("cool", cool);
+    this.mean = make("mean", pockets + mean); this.trade = make("trade", pockets + trade);
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));
     this.ready = both("ready", ready); this.answer = both("answer", tiles + answer);
     this.weigh = make("weigh", pockets + tiles + weigh); this.spread = make("spread", pockets + tiles + spread);

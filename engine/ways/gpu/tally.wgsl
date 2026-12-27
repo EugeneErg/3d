@@ -2,8 +2,8 @@
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;
   let who = owner(c, i);
-  room[i].y = sum(i, INFLUX);
+  room[i].y = sum(i, INFLUX); gas[i] = vec4f(sum(i, OWN), sum(i, VAPOUR), gas[i].zw);
   if (who <= 0) { return; }
   let r = u32(who - 1); let v = clamp(1 - flow[i].w, 0f, 1f);
-  add(r, VOLUME, v); add(r, AMOUNT, room[i].y); add(r, LAST, press[i] * v / 16);
+  add(r, VOLUME, v); addFair(r, AMOUNT, room[i].y); addFair(r, SUMOWN, gas[i].x); addFair(r, SUMVAPOUR, gas[i].y); add(r, LAST, press[i] * v / 16);
 }

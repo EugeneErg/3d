@@ -3,7 +3,7 @@ struct Field { cells: vec3u, size: f32 }
 @group(0) @binding(0) var<uniform> field: Field;
 @group(0) @binding(1) var<storage, read> flow: array<vec4f>;
 @group(0) @binding(2) var<storage, read> room: array<vec4f>;
-@group(0) @binding(3) var<storage, read_write> skin: array<f32>;
+@group(0) @binding(3) var<storage, read_write> skin: array<vec2f>; // наполненность; сколько в клетке пузырей
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= field.cells)) { return; }
   let m = field.cells + 1u; var sum = 0f; var n = 0f;
@@ -15,5 +15,5 @@ struct Field { cells: vec3u, size: f32 }
     let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
     sum += w * min(flow[j].w, 1f); n += w;
   }
-  skin[c.x + field.cells.x * (c.y + field.cells.y * c.z)] = sum / max(n, 1f);
+  skin[c.x + field.cells.x * (c.y + field.cells.y * c.z)] = vec2f(sum / max(n, 1f), room[c.x + m.x * (c.y + m.y * c.z)].z);
 }

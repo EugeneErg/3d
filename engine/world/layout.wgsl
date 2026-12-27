@@ -6,6 +6,10 @@ struct World {
   hand: vec4f, handSpeed: vec4f,
   density: f32, outside: f32, spare: vec2f, // жидкость, кг/м³; сколько газа в клетке снаружи
   pulls: array<vec4f, 4>,                    // место и сила каждого притягивающего тела
+  // Паспорт вещества.
+  melts: f32, boils: f32, fusion: f32, vaporization: f32,
+  heatSolid: f32, heatLiquid: f32, heatGas: f32, conducts: f32,
+  molar: f32, swells: f32, outsideWarmth: f32, outsideVapour: f32, // последнее – доля его пара в окружении
 }
 const AIR = 0f; const LIQUID = 1f; const SOLID = 2f; const OUTSIDE = 3f;
 @group(0) @binding(0) var<uniform> world: World;

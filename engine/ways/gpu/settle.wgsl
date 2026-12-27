@@ -1,4 +1,5 @@
 // Из накопленного – скорость на гранях, наполненность и вид клетки. Заодно накопитель обнуляется.
+@group(0) @binding(2) var<storage, read_write> gas: array<vec4f>; // чужой газ, свой пар, лёгкость
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;   // скорость, наполненность
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>; // скорость до шага, вид клетки
@@ -10,18 +11,21 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
   let i = node(c);
   var u = vec3f(0); var has = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
-    let m = take(i * 8u + a); let w = take(i * 8u + 3u + a);
+    let m = take(i * 16u + a); let w = take(i * 16u + 3u + a);
     if (w > 0.0001) { u[a] = m / w; has[a] = 1f; }
   }
-  let full = take(i * 8u + 6u) / world.rest;
-  let marks = atomicExchange(&pile[i * 8u + 7u], 0);
+  let full = take(i * 16u + 6u) / world.rest;
+  let marks = atomicExchange(&pile[i * 16u + 7u], 0);
   var kind = select(AIR, LIQUID, marks > 0);
   if (any(c == world.cells) || room[i].x == 1) { kind = SOLID; } else if (room[i].x == 2) { kind = OUTSIDE; }
   before[i] = vec4f(u, kind);
   var v = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
     var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
-    v[a] = u[a] + pull(x)[a] * world.dt;
+    // Тёплое и пузырчатое легче: тяжесть тянет его слабее.
+    let one = gas[i].z; let two = gas[i - min(stride()[a], i)].z;
+    let light = select(max(one, two), 0.5 * (one + two), one > 0 && two > 0);
+    v[a] = u[a] + pull(x)[a] * (1 - light) * world.dt;
   }
   if (world.handRadius > 0) {
     for (var a = 0u; a < 3u; a++) {

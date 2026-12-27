@@ -1,3 +1,5 @@
+import { WATER, type Substance } from "../matter/substances";
+
 export type Vec3 = [number, number, number];
 export interface Box { min: Vec3; max: Vec3; kind: "wall" | "edge" | "floor" }
 
@@ -7,8 +9,10 @@ export interface Scene {
   cells: Vec3; size: number; solid: Uint32Array<ArrayBuffer>;
   /** Ровная тяжесть и тела, которые притягивают. */
   gravity: Vec3; pulls: Pull[];
-  /** Плотность жидкости и сколько газа снаружи: 1 – обычный воздух, 0 – пустота. */
-  density: number; outside: number;
+  /** Что налито и какой оно температуры, К. Мощность горячих стенок, Вт/м². */
+  substance: Substance; warmth: number; stove: number;
+  /** Окружение: давление в атмосферах (0 – пустота), температура, доля пара того же вещества. */
+  outside: number; outsideWarmth: number; outsideVapour: number;
   rest: number; topSpeed: number; sweeps: number; capacity: number;
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
   start(): Float32Array;
@@ -22,7 +26,7 @@ export interface Pull { at: Vec3; strength: number }
 const PER_CELL = 8;
 /** Что стоит в клетке: свободно, стенка, край мира. */
 const WALL = 1, OUTSIDE = 2;
-const WATER = { density: 1000, outside: 1, pulls: [] as Pull[] };
+const PLAIN = { substance: WATER, warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, outsideVapour: 0.012, pulls: [] as Pull[] };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -68,7 +72,7 @@ function tank(name: string, particles: number, column: Vec3): Scene {
   const solid = new Uint32Array((cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1));
   for (let z = 0; z < cells[2]; z++) for (let x = 0; x < cells[0]; x++) solid[x + (cells[0] + 1) * (cells[1] - 1 + (cells[1] + 1) * z)] = OUTSIDE;
   return {
-    ...WATER, name, cells, size, solid,
+    ...PLAIN, name, cells, size, solid,
     gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, cells[0] / 53)),
     capacity: fill.length / 6, boxes: [floor(box[0], box[2]), ...frame(box)],
     look: [box[0] / 2, 0.36, box[2] / 2], distance: 2.9, turn: 0.55, tilt: 0.36,
@@ -108,9 +112,27 @@ export function maze(seed: number): Scene {
   }
   const top = (N * P - 0.05) * size, capacity = 15000;
   return {
-    ...WATER, name: "Лабиринт", cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
+    ...PLAIN, name: "Лабиринт", cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
     pour: f => f % 6 ? null : block([1.05 * size, top - 2 * size, 0.05 * size], [3.95 * size, top, deep - 0.05 * size], size, [0, -1, 0], random),
+  };
+}
+
+/** Кастрюля 30 × 30 см на горячей плите. Код не знает, что в ней. */
+export function pot(substance: Substance, outside: number, warmth: number, stove: number): Scene {
+  const size = 0.0125, inner = 24, high = 22, depth = 10;
+  const cells: Vec3 = [inner, high, inner], side = inner * size;
+  const m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1], solid = new Uint32Array(m[0] * m[1] * m[2]);
+  for (let z = 0; z < inner; z++) for (let x = 0; x < inner; x++) {
+    solid[x + m[0] * m[1] * z] = WALL;
+    solid[x + m[0] * (high - 1 + m[1] * z)] = OUTSIDE;
+  }
+  const fill = block([0, size, 0], [side, (1 + depth) * size, side], size, [0, 0, 0], dice(5));
+  return {
+    ...PLAIN, name: "Кастрюля", substance, warmth, stove, outside,
+    cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
+    boxes: [floor(side, side), { kind: "wall", min: [0, 0, 0], max: [side, size, side] }, ...frame([side, high * size, side])],
+    look: [side / 2, 0.11, side / 2], distance: 0.72, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
   };
 }

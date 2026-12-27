@@ -3,12 +3,18 @@
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w;
   let who = owner(c, i); let v = clamp(1 - flow[i].w, 0f, 1f);
-  if (who == 0) { room[i].y = v * world.outside; if (me == AIR) { press[i] = 0; } }
+  if (who == 0) {
+    let n = world.outside * ROOM / world.outsideWarmth * v;
+    room[i].y = v * world.outside; gas[i] = vec4f(n * (1 - world.outsideVapour), n * world.outsideVapour, 0, 0);
+    if (me == AIR) { press[i] = 0; }
+  }
   if (who > 0) {
     let r = u32(who - 1);
-    room[i].y = sum(r, AMOUNT) * v / max(sum(r, VOLUME), 0.001);
+    let part = v / max(sum(r, VOLUME), 0.001);
+    room[i].y = sum(r, AMOUNT) * part; gas[i] = vec4f(sum(r, SUMOWN) * part, sum(r, SUMVAPOUR) * part, 0, 0);
     if (me == AIR) { press[i] = sum(r, LAST) * 16 / max(sum(r, VOLUME), 0.001); }
   }
+  if (me != LIQUID && who != NONE) { room[i].w = ROOM * room[i].y / max(gas[i].x + gas[i].y, 0.000001); }
   room[i].z = 0;
   if (who == NONE && me == LIQUID) { room[i].z = volumeOf(room[i].y, absolute(press[i])); }
 }

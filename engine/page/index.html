@@ -2,7 +2,7 @@
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Жидкость на видеокарте</title>
-<meta name="claude:search" content="Первая часть нового ядра: жидкость целиком считается на видеокарте. Три сцены: волна в баке, спокойная жидкость и стоячий лабиринт с воздушными пробками. Тяжесть можно ослабить, выключить или направить к одной или двум точкам. Человек толкает жидкость пальцем, поворачивает сцену, меняет число частиц и запускает замер скорости.">
+<meta name="claude:search" content="Первая часть нового ядра: жидкость целиком считается на видеокарте. Сцены: волна в баке, спокойная жидкость, кипение на плите, кипение в вакууме, четыре вещества на выбор и стоячий лабиринт с воздушными пробками. Тяжесть можно ослабить, выключить или направить к одной или двум точкам. Человек толкает жидкость пальцем, поворачивает сцену, меняет число частиц и запускает замер скорости.">
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#cddde8;color:#10222e;font:16px/1.4 -apple-system,system-ui,sans-serif}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
@@ -18,8 +18,9 @@ button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}but
 <canvas id="view" aria-label="Жидкость в баке"></canvas>
 <div id="say" role="status">Запускаю видеокарту…</div>
 <div id="bar">
-<button id="wave" aria-pressed="true">Волна</button><button id="calm" aria-pressed="false">Покой</button><button id="maze" aria-pressed="false">Лабиринт</button>
+<button id="wave" aria-pressed="true">Волна</button><button id="calm" aria-pressed="false">Покой</button><button id="pot" aria-pressed="false">Кипение</button><button id="void" aria-pressed="false">Вакуум</button><button id="maze" aria-pressed="false">Лабиринт</button>
 <select id="many" aria-label="Число частиц"></select>
+<select id="what" aria-label="Вещество" hidden></select>
 <select id="pull" aria-label="Тяжесть"></select>
 <button id="again">Заново</button><button id="measure">Замер</button>
 </div>

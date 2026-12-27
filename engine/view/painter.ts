@@ -45,7 +45,7 @@ export class Painter {
     this.pipes = {
       boxes: pipe(boxes, "fs", [{ format: "rgba8unorm" }, { format: "r32float" }], { depthStencil: depth }, [box]),
       front: pipe(drops, "front", [{ format: "r32float" }], { depthStencil: depth }),
-      thick: pipe(drops, "thick", [{ format: "r16float", blend: { color: one, alpha: one } }]),
+      thick: pipe(drops, "thick", [{ format: "rg16float", blend: { color: one, alpha: one } }]),
       smooth: pipe(smooth, "fs", [{ format: "r32float" }]),
       compose: pipe(compose, "fs", [{ format }]),
     };
@@ -67,7 +67,7 @@ export class Painter {
     new Uint32Array(raw).set(scene.cells); new Float32Array(raw)[3] = scene.size;
     this.gpu.queue.writeBuffer(this.field, 0, raw);
     this.skin?.destroy();
-    this.skin = this.gpu.createBuffer({ size: scene.cells[0] * scene.cells[1] * scene.cells[2] * 4, usage: GPUBufferUsage.STORAGE });
+    this.skin = this.gpu.createBuffer({ size: scene.cells[0] * scene.cells[1] * scene.cells[2] * 8, usage: GPUBufferUsage.STORAGE });
     this.skinBind = this.gpu.createBindGroup({
       layout: this.skinPipe.getBindGroupLayout(0),
       entries: [this.field, world.flow, world.room, this.skin].map((buffer, binding) => ({ binding, resource: { buffer } })),
@@ -84,7 +84,7 @@ export class Painter {
     });
     this.sheets = {
       colour: make("rgba8unorm"), colourZ: make("r32float"), depth: make(DEPTH),
-      a: make("r32float"), b: make("r32float"), thick: make("r16float", 0.5),
+      a: make("r32float"), b: make("r32float"), thick: make("rg16float", 0.5),
     };
   }
 

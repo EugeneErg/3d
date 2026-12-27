@@ -1,7 +1,8 @@
 import { Camera, along, dot, sub } from "../math/camera";
 import { Pipes, Solver } from "../ways/gpu/solver";
 import { Painter } from "../view/painter";
-import { calm, maze, wave, type Scene, type Vec3 } from "../world/scene";
+import { SUBSTANCES } from "../matter/substances";
+import { calm, maze, pot, wave, type Scene, type Vec3 } from "../world/scene";
 
 const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
 /** Тяжесть для любой сцены: ровная или от тел, которые стоят в долях её размера. */
@@ -44,7 +45,7 @@ async function start(): Promise<void> {
   const pipes = new Pipes(gpu), painter = new Painter(gpu, context, format);
   const camera = new Camera([0, 0, 0], 3, 0, 0);
 
-  let which: "wave" | "calm" | "maze" = "wave", many = 120_000, solver!: Solver, frames = 0, measuring = false;
+  let which: "wave" | "calm" | "maze" | "pot" | "void" = "wave", many = 120_000, solver!: Solver, frames = 0, measuring = false;
 
   const weigh = (scene: Scene) => {
     const { even, bodies } = PULLS[$<HTMLSelectElement>("pull").value]!;
@@ -61,9 +62,10 @@ async function start(): Promise<void> {
   };
   const open = (name: typeof which, keepLook = false) => {
     which = name;
-    for (const n of ["wave", "calm", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
-    $("many").hidden = name === "maze";
-    const scene = name === "maze" ? maze(7) : name === "calm" ? calm(many) : wave(many);
+    for (const n of ["wave", "calm", "pot", "void", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
+    $("many").hidden = name !== "wave" && name !== "calm"; $("what").hidden = name !== "pot" && name !== "void";
+    const what = SUBSTANCES[$<HTMLSelectElement>("what").selectedIndex]!;
+    const scene = name === "maze" ? maze(7) : name === "pot" ? pot(what, 1, what.boils - 3, 80_000) : name === "void" ? pot(what, 0, 293, 0) : name === "calm" ? calm(many) : wave(many);
     weigh(scene); build(scene, keepLook);
   };
   const resize = () => {
@@ -154,6 +156,10 @@ async function start(): Promise<void> {
   for (const name of Object.keys(PULLS)) pull.add(new Option(name));
   pull.onchange = () => weigh(solver.scene);
   list.onchange = () => { many = Number(list.value); open(which, true); };
+  const what = $<HTMLSelectElement>("what");
+  for (const { name } of SUBSTANCES) what.add(new Option(name));
+  what.onchange = () => open(which, true);
+  $("pot").onclick = () => open("pot"); $("void").onclick = () => open("void");
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
     const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar button,#bar select")];
@@ -174,10 +180,27 @@ async function start(): Promise<void> {
     gpu.queue.submit([e.finish()]); flying++;
     beat += (Math.min(t - was, 500) - beat) * 0.1; was = t;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
-    if (t - shown > 400) { shown = t; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с`); }
+    if (t - shown > 400) { shown = t; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с${state}`); }
   };
+  // Раз в секунду – средняя температура и сколько осталось.
+  let state = "", asking = false;
+  const ask = async () => {
+    if (asking || measuring || document.hidden || (which !== "pot" && which !== "void")) { if (which !== "pot" && which !== "void") state = ""; return; }
+    asking = true;
+    const { scene, count, stuff } = solver, size = count * 16, m = scene.substance;
+    const out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder();
+    e.copyBufferToBuffer(stuff, 0, out, 0, size); gpu.queue.submit([e.finish()]);
+    await out.mapAsync(GPUMapMode.READ);
+    const a = new Float32Array(out.getMappedRange());
+    let mass = 0, heat = 0;
+    for (let i = 0; i < a.length; i += 4) { mass += a[i + 1]!; heat += a[i]! * a[i + 1]!; }
+    out.destroy(); asking = false;
+    const h = heat / mass, t = h < 0 ? m.melts + h / m.heatSolid : h < m.fusion ? m.melts : m.melts + (h - m.fusion) / m.heatLiquid;
+    state = ` · ${number(t - 273.15, 1)} °C · осталось ${number(mass * m.density * scene.size ** 3 / scene.rest, 2)} кг`;
+  };
+  setInterval(() => { ask().catch(() => { asking = false; }); }, 1000);
   // Для проверок: шагать и читать места частиц.
-  Object.assign(globalThis, { bench: { calm, wave,
+  Object.assign(globalThis, { bench: { calm, wave, pot, SUBSTANCES,
     stop: () => { measuring = true; }, open,
     many: (n: number) => { many = n; },
     async run(n: number) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
@@ -199,8 +222,8 @@ async function start(): Promise<void> {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    async read(from: "place" | "room" = "place") {
-      const source = solver[from], size = from === "place" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    async read(from: "place" | "room" | "stuff" = "place") {
+      const source = solver[from], size = from === "room" ? source.size : solver.count * 16, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
     },
