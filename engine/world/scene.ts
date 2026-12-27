@@ -1,0 +1,98 @@
+export type Vec3 = [number, number, number];
+export interface Box { min: Vec3; max: Vec3; kind: "wall" | "edge" | "floor" }
+
+/** Что дано с самого начала: место, стенки, жидкость. Как считать, сцена не знает. */
+export interface Scene {
+  name: string;
+  cells: Vec3; size: number; solid: Uint32Array<ArrayBuffer>;
+  gravity: Vec3; rest: number; topSpeed: number; sweeps: number; capacity: number;
+  boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
+  start(): Float32Array;
+  /** Что доливается в этом кадре. */
+  pour(frame: number): Float32Array | null;
+}
+
+const PER_CELL = 8;
+
+/** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
+function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
+  const s = size / 2, n = max.map((m, a) => Math.floor((m - min[a]!) / s + 0.01));
+  const out = new Float32Array(n[0]! * n[1]! * n[2]! * 6);
+  let o = 0;
+  for (let k = 0; k < n[2]!; k++) for (let j = 0; j < n[1]!; j++) for (let i = 0; i < n[0]!; i++) {
+    [i, j, k].forEach((q, a) => { out[o + a] = min[a]! + (q + 0.25 + 0.5 * random()) * s; out[o + 3 + a] = speed[a]!; });
+    o += 6;
+  }
+  return out;
+}
+
+function dice(seed: number): () => number {
+  return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+}
+
+function frame(size: Vec3): Box[] {
+  const t = 0.006, [x, y, z] = size, out: Box[] = [];
+  for (const a of [0, x]) for (const b of [0, z]) out.push({ kind: "edge", min: [a - t, 0, b - t], max: [a + t, y, b + t] });
+  for (const h of [0, y]) {
+    for (const b of [0, z]) out.push({ kind: "edge", min: [0, h - t, b - t], max: [x, h + t, b + t] });
+    for (const a of [0, x]) out.push({ kind: "edge", min: [a - t, h - t, 0], max: [a + t, h + t, z] });
+  }
+  return out;
+}
+
+const floor = (x: number, z: number): Box => ({ kind: "floor", min: [x / 2 - 4, -0.06, z / 2 - 4], max: [x / 2 + 4, -0.012, z / 2 + 4] });
+
+/** Бак 1,8 × 1,1 × 0,8 м: столб жидкости рушится. */
+export function wave(particles: number): Scene {
+  const tank: Vec3 = [1.8, 1.1, 0.8], column: Vec3 = [0.62, 0.8, 0.8];
+  const size = Math.cbrt(PER_CELL * column[0] * column[1] * column[2] / particles);
+  const cells = tank.map(t => Math.round(t / size)) as Vec3;
+  const box = cells.map(c => c * size) as Vec3;
+  const random = dice(5);
+  const fill = block([0, 0, 0], [column[0], column[1], box[2]], size, [0, 0, 0], random);
+  return {
+    name: "Волна", cells, size, solid: new Uint32Array((cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1)),
+    gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, cells[0] / 53)),
+    capacity: fill.length / 6, boxes: [floor(box[0], box[2]), ...frame(box)],
+    look: [box[0] / 2, 0.36, box[2] / 2], distance: 2.9, turn: 0.55, tilt: 0.36,
+    start: () => fill, pour: () => null,
+  };
+}
+
+/** Стоячий лабиринт 8 × 8 ходов. Льётся слева сверху, выход справа сверху. */
+export function maze(seed: number): Scene {
+  const N = 8, P = 4, size = 0.05, tray = 7, exit = N - 2;
+  const cells: Vec3 = [N * P + 1 + tray, N * P + 1, 5];
+  const open = Array.from({ length: cells[1] }, () => new Uint8Array(cells[0]));
+  const random = dice(seed);
+  const dig = (x0: number, x1: number, y0: number, y1: number) => { for (let y = y0; y < y1; y++) open[y]!.fill(1, x0, x1); };
+  for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) dig(a * P + 1, a * P + P, b * P + 1, b * P + P);
+  const seen = new Set([(N - 1) * N]), way: [number, number][] = [[0, N - 1]];
+  while (way.length) {
+    const [a, b] = way.at(-1)!;
+    const next = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => [a + x, b + y] as [number, number])
+      .filter(([x, y]) => x >= 0 && y >= 0 && x < N && y < N && !seen.has(x + y * N));
+    if (!next.length) { way.pop(); continue; }
+    const [c, d] = next[Math.floor(random() * next.length)]!;
+    seen.add(c + d * N); way.push([c, d]);
+    if (a !== c) dig(Math.max(a, c) * P, Math.max(a, c) * P + 1, b * P + 1, b * P + P);
+    else dig(a * P + 1, a * P + P, Math.max(b, d) * P, Math.max(b, d) * P + 1);
+  }
+  dig(N * P, N * P + 1, exit * P + 1, exit * P + P);
+  dig(N * P + 1, cells[0], 1, cells[1]);
+  const deep = cells[2] * size, m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1];
+  const solid = new Uint32Array(m[0] * m[1] * m[2]);
+  const boxes: Box[] = [floor(cells[0] * size, deep)];
+  for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
+    if (open[y]![x]) continue;
+    for (let z = 0; z < cells[2]; z++) solid[x + m[0] * (y + m[1] * z)] = 1;
+    boxes.push({ kind: "wall", min: [x * size, y * size, 0], max: [(x + 1) * size, (y + 1) * size, deep] });
+  }
+  const top = (N * P - 1) * size, capacity = 27000;
+  return {
+    name: "Лабиринт", cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
+    look: [cells[0] * size / 2, cells[1] * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
+    start: () => new Float32Array(0),
+    pour: f => f % 6 ? null : block([1.05 * size, top - 2 * size, 0.05 * size], [3.95 * size, top, deep - 0.05 * size], size, [0, -1, 0], random),
+  };
+}

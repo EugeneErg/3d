@@ -1,0 +1,198 @@
+import { Camera, along, dot, sub } from "../math/camera";
+import { Pipes, Solver } from "../ways/gpu/solver";
+import { Painter } from "../view/painter";
+import { maze, wave, type Scene, type Vec3 } from "../world/scene";
+
+const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
+const PIXELS = 1.4e6;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const say = (text: string) => { $("say").textContent = text; };
+const number = (n: number, digits = 0) => n.toLocaleString("ru", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+function panel(title: string, rows: string[], table?: string[][]): void {
+  const box = $("panel");
+  box.replaceChildren();
+  const add = (tag: string, text: string, to: HTMLElement = box) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
+  add("h1", title);
+  if (table) {
+    const t = add("table", "");
+    table.forEach((row, i) => { const r = add("tr", "", t); row.forEach(c => add(i ? "td" : "th", c, r)); });
+  }
+  rows.forEach(r => add("p", r));
+  const close = add("button", "Закрыть") as HTMLButtonElement;
+  close.onclick = () => { box.hidden = true; };
+  box.hidden = false;
+}
+
+async function start(): Promise<void> {
+  if (!navigator.gpu) throw new Error("Браузер не даёт странице видеокарту (WebGPU). На iPhone нужна iOS 26 или новее.");
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) throw new Error("WebGPU есть, но видеокарта не нашлась.");
+  const gpu = await adapter.requestDevice();
+  gpu.lost.then(l => say(`Видеокарта отключилась: ${l.message || l.reason}. Обновите страницу.`));
+  gpu.onuncapturederror = e => say(`Ошибка видеокарты: ${e.error.message.slice(0, 240)}`);
+
+  const canvas = $<HTMLCanvasElement>("view"), context = canvas.getContext("webgpu")!;
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device: gpu, format, alphaMode: "opaque" });
+  const pipes = new Pipes(gpu), painter = new Painter(gpu, context, format);
+  const camera = new Camera([0, 0, 0], 3, 0, 0);
+
+  let which: "wave" | "maze" = "wave", many = 60_000, solver!: Solver, frames = 0, measuring = false;
+
+  const build = (scene: Scene, keepLook = false) => {
+    solver?.free();
+    solver = new Solver(gpu, pipes, scene);
+    painter.show(scene, solver.place);
+    frames = 0;
+    if (!keepLook) { camera.look = scene.look; camera.distance = scene.distance; camera.turn = scene.turn; camera.tilt = scene.tilt; }
+  };
+  const open = (name: typeof which, keepLook = false) => {
+    which = name;
+    for (const n of ["wave", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
+    $("many").hidden = name === "maze";
+    build(name === "wave" ? wave(many) : maze(7), keepLook);
+  };
+  const resize = () => {
+    const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS / (w * h)));
+    canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
+    camera.aspect = w / h;
+    painter.size(canvas.width, canvas.height);
+  };
+  const live = () => {
+    const more = solver.scene.pour(frames++);
+    if (more) solver.add(more);
+  };
+
+  // Замер: кадры по одному, следующий только когда видеокарта доделала прошлый.
+  const time = async (n: number, each: (e: GPUCommandEncoder) => void) => {
+    await gpu.queue.onSubmittedWorkDone();
+    const t = performance.now();
+    for (let i = 0; i < n; i++) {
+      const e = gpu.createCommandEncoder(); each(e); gpu.queue.submit([e.finish()]);
+      await gpu.queue.onSubmittedWorkDone();
+    }
+    return (performance.now() - t) / n;
+  };
+  const measure = async () => {
+    measuring = true; $("panel").hidden = true;
+    const table = [["Частиц", "Счёт, мс", "Картинка, мс", "Кадров/с"]], empty = await time(10, () => {});
+    let best = 0;
+    for (const n of SIZES) {
+      say(`Замер: ${number(n)} частиц…`);
+      build(wave(n), true);
+      await time(30, e => solver.frame(e));
+      const count = await time(40, e => solver.frame(e));
+      const paint = await time(15, e => painter.draw(e, camera, solver.count));
+      const rate = 1000 / (count + paint);
+      table.push([number(n), number(count, 1), number(paint, 1), rate > 60 ? "60" : number(rate)]);
+      if (rate >= 58) best = n;
+      if (count > 120) break;
+    }
+    panel("Замер", [
+      best ? `Плавно тянет ${number(best)} частиц.` : "Плавно (60 кадров) не тянет даже самое малое число.",
+      `В каждом числе есть ожидание ответа, около ${number(empty, 1)} мс. Окно ${canvas.width}×${canvas.height}.`,
+      "Пришлите снимок этого экрана.",
+    ], table);
+    measuring = false;
+    open(which, true);
+  };
+
+  // Один палец толкает жидкость, два поворачивают и приближают.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let last: { at: Vec3; t: number } | null = null;
+  const touch = (e: PointerEvent): Vec3 => {
+    const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+    return along(camera.eye, d, dot(sub(camera.look, camera.eye), camera.forward) / dot(d, camera.forward));
+  };
+  const release = () => { last = null; solver.hand = null; };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); };
+  canvas.onpointerup = canvas.onpointercancel = e => { fingers.delete(e.pointerId); release(); };
+  canvas.onpointermove = e => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    const dx = e.clientX - f.x, dy = e.clientY - f.y, turning = fingers.size > 1 || e.buttons === 2 || e.shiftKey;
+    if (turning) {
+      const other = [...fingers.entries()].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) {
+        const was = Math.hypot(f.x - other.x, f.y - other.y), now = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (was > 20 && now > 20) camera.distance = Math.min(8, Math.max(0.8, camera.distance * was / now));
+      }
+      camera.turn -= dx * 0.005; camera.tilt = Math.min(1.5, Math.max(-0.02, camera.tilt + dy * 0.004));
+      release();
+    } else {
+      const at = touch(e), t = performance.now();
+      if (last && t > last.t) {
+        const v = sub(at, last.at).map(d => Math.max(-4, Math.min(4, d / Math.max(0.008, (t - last!.t) / 1000)))) as Vec3;
+        solver.hand = { at, speed: v, radius: 0.16 };
+      }
+      last = { at, t };
+    }
+    f.x = e.clientX; f.y = e.clientY;
+  };
+  canvas.oncontextmenu = e => e.preventDefault();
+  canvas.addEventListener("wheel", e => { camera.distance = Math.min(8, Math.max(0.8, camera.distance * Math.exp(e.deltaY * 0.001))); }, { passive: true });
+
+  const list = $<HTMLSelectElement>("many");
+  for (const n of SIZES) list.add(new Option(`${number(n / 1000)} тыс.`, String(n), n === many, n === many));
+  list.onchange = () => { many = Number(list.value); open("wave", true); };
+  $("wave").onclick = () => open("wave"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
+  $("measure").onclick = async () => {
+    const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar button,#bar select")];
+    all.forEach(b => { b.disabled = true; });
+    try { await measure(); } catch (e) { measuring = false; say(String(e)); }
+    all.forEach(b => { b.disabled = false; });
+  };
+  addEventListener("resize", resize);
+  resize(); open("wave");
+
+  let busy = false, load = 0, beat = 0, shown = 0, was = performance.now();
+  const loop = () => {
+    requestAnimationFrame(loop);
+    if (busy || measuring || document.hidden) return;
+    busy = true;
+    const t = performance.now(), e = gpu.createCommandEncoder();
+    live(); solver.frame(e); painter.draw(e, camera, solver.count);
+    if (solver.hand && last && t - last.t > 60) solver.hand = null;
+    gpu.queue.submit([e.finish()]);
+    gpu.queue.onSubmittedWorkDone().then(() => {
+      busy = false;
+      const now = performance.now();
+      load += (now - t - load) * 0.1; beat += (now - was - beat) * 0.1; was = now;
+      if (!measuring && now - shown > 400) { shown = now; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с · кадр ${number(load, 1)} мс`); }
+    });
+  };
+  // Для проверок: шагать и читать места частиц.
+  Object.assign(globalThis, { bench: {
+    stop: () => { measuring = true; }, open,
+    many: (n: number) => { many = n; },
+    async run(n: number) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
+    async draw() {
+      const { width, height } = canvas, row = Math.ceil(width * 4 / 256) * 256;
+      const sheet = gpu.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+      const out = gpu.createBuffer({ size: row * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const e = gpu.createCommandEncoder();
+      painter.draw(e, camera, solver.count, sheet);
+      e.copyTextureToBuffer({ texture: sheet }, { buffer: out, bytesPerRow: row }, [width, height]);
+      gpu.queue.submit([e.finish()]); await out.mapAsync(GPUMapMode.READ);
+      const raw = new Uint8Array(out.getMappedRange()), flat = document.createElement("canvas");
+      flat.width = width; flat.height = height;
+      const pen = flat.getContext("2d")!, image = pen.createImageData(width, height), swap = format === "bgra8unorm";
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = y * row + x * 4, o = (y * width + x) * 4;
+        image.data[o] = raw[i + (swap ? 2 : 0)]!; image.data[o + 1] = raw[i + 1]!; image.data[o + 2] = raw[i + (swap ? 0 : 2)]!; image.data[o + 3] = 255;
+      }
+      pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
+      return flat.toDataURL("image/png");
+    },
+    async read() {
+      const size = solver.count * 16, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(solver.place, 0, out, 0, size); gpu.queue.submit([e.finish()]);
+      await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
+    },
+    scene: () => solver.scene,
+  } });
+  requestAnimationFrame(loop);
+}
+
+start().catch(e => { say(""); panel("Не запустилось", [e instanceof Error ? e.message : String(e), navigator.userAgent, "Пришлите снимок этого экрана."]); });

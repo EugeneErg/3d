@@ -1,0 +1,30 @@
+// Из накопленного – скорость на гранях, наполненность и вид клетки. Заодно накопитель обнуляется.
+@group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
+@group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;   // скорость, наполненность
+@group(0) @binding(5) var<storage, read_write> before: array<vec4f>; // скорость до шага, вид клетки
+@group(0) @binding(8) var<storage, read_write> solid: array<u32>;
+fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
+
+@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
+  if (any(c > world.cells)) { return; }
+  let i = node(c);
+  var u = vec3f(0); var has = vec3f(0);
+  for (var a = 0u; a < 3u; a++) {
+    let m = take(i * 8u + a); let w = take(i * 8u + 3u + a);
+    if (w > 0.0001) { u[a] = m / w; has[a] = 1f; }
+  }
+  let full = take(i * 8u + 6u) / world.rest;
+  let marks = atomicExchange(&pile[i * 8u + 7u], 0);
+  var kind = select(AIR, LIQUID, marks > 0);
+  if (any(c == world.cells) || solid[i] != 0u) { kind = SOLID; }
+  before[i] = vec4f(u, kind);
+  var v = fall(u, world.gravity, world.dt);
+  if (world.handRadius > 0) {
+    for (var a = 0u; a < 3u; a++) {
+      var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
+      let d = length(x - world.hand.xyz) / world.handRadius;
+      if (d < 1) { v[a] = mix(v[a], world.handSpeed[a], (1 - d * d) * 0.8); }
+    }
+  }
+  flow[i] = vec4f(v * has, full);
+}
