@@ -5,14 +5,24 @@ export interface Box { min: Vec3; max: Vec3; kind: "wall" | "edge" | "floor" }
 export interface Scene {
   name: string;
   cells: Vec3; size: number; solid: Uint32Array<ArrayBuffer>;
-  gravity: Vec3; rest: number; topSpeed: number; sweeps: number; capacity: number;
+  /** Ровная тяжесть и тела, которые притягивают. */
+  gravity: Vec3; pulls: Pull[];
+  /** Плотность жидкости и сколько газа снаружи: 1 – обычный воздух, 0 – пустота. */
+  density: number; outside: number;
+  rest: number; topSpeed: number; sweeps: number; capacity: number;
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
   start(): Float32Array;
   /** Что доливается в этом кадре. */
   pour(frame: number): Float32Array | null;
 }
 
+/** strength – масса, умноженная на постоянную тяготения, м³/с². */
+export interface Pull { at: Vec3; strength: number }
+
 const PER_CELL = 8;
+/** Что стоит в клетке: свободно, стенка, край мира. */
+const WALL = 1, OUTSIDE = 2;
+const WATER = { density: 1000, outside: 1, pulls: [] as Pull[] };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -54,8 +64,11 @@ function tank(name: string, particles: number, column: Vec3): Scene {
   const box = cells.map(c => c * size) as Vec3;
   const random = dice(5);
   const fill = block([0, 0, 0], [Math.min(box[0], column[0] + size / 2), column[1], box[2]], size, [0, 0, 0], random);
+  // Сверху бак открыт.
+  const solid = new Uint32Array((cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1));
+  for (let z = 0; z < cells[2]; z++) for (let x = 0; x < cells[0]; x++) solid[x + (cells[0] + 1) * (cells[1] - 1 + (cells[1] + 1) * z)] = OUTSIDE;
   return {
-    name, cells, size, solid: new Uint32Array((cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1)),
+    ...WATER, name, cells, size, solid,
     gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, cells[0] / 53)),
     capacity: fill.length / 6, boxes: [floor(box[0], box[2]), ...frame(box)],
     look: [box[0] / 2, 0.36, box[2] / 2], distance: 2.9, turn: 0.55, tilt: 0.36,
@@ -63,10 +76,10 @@ function tank(name: string, particles: number, column: Vec3): Scene {
   };
 }
 
-/** Стоячий лабиринт 8 × 8 ходов. Льётся слева сверху, выход справа сверху. */
+/** Стоячий лабиринт 8 × 8 ходов. Льётся в отверстие слева сверху, выход справа сверху в открытый лоток. */
 export function maze(seed: number): Scene {
-  const N = 8, P = 4, size = 0.05, tray = 7, exit = N - 2;
-  const cells: Vec3 = [N * P + 1 + tray, N * P + 1, 5];
+  const N = 8, P = 4, size = 0.05, tray = 7, roof = 6, exit = N - 2;
+  const cells: Vec3 = [N * P + 1 + tray, N * P + 1 + roof, 5];
   const open = Array.from({ length: cells[1] }, () => new Uint8Array(cells[0]));
   const random = dice(seed);
   const dig = (x0: number, x1: number, y0: number, y1: number) => { for (let y = y0; y < y1; y++) open[y]!.fill(1, x0, x1); };
@@ -84,18 +97,21 @@ export function maze(seed: number): Scene {
   }
   dig(N * P, N * P + 1, exit * P + 1, exit * P + P);
   dig(N * P + 1, cells[0], 1, cells[1]);
+  dig(0, cells[0], N * P + 1, cells[1]);
+  dig(1, P, N * P, N * P + 1);
   const deep = cells[2] * size, m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1];
   const solid = new Uint32Array(m[0] * m[1] * m[2]);
   const boxes: Box[] = [floor(cells[0] * size, deep)];
   for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
-    if (open[y]![x]) continue;
-    for (let z = 0; z < cells[2]; z++) solid[x + m[0] * (y + m[1] * z)] = 1;
+    const kind = y === cells[1] - 1 ? OUTSIDE : open[y]![x] ? 0 : WALL;
+    for (let z = 0; z < cells[2]; z++) solid[x + m[0] * (y + m[1] * z)] = kind;
+    if (kind !== WALL) continue;
     boxes.push({ kind: "wall", min: [x * size, y * size, 0], max: [(x + 1) * size, (y + 1) * size, deep] });
   }
-  const top = (N * P - 1) * size, capacity = 27000;
+  const top = (N * P + 3) * size, capacity = 15000;
   return {
-    name: "Лабиринт", cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
-    look: [cells[0] * size / 2, cells[1] * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
+    ...WATER, name: "Лабиринт", cells, size, solid, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
+    look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
     pour: f => f % 6 ? null : block([1.05 * size, top - 2 * size, 0.05 * size], [3.95 * size, top, deep - 0.05 * size], size, [0, -1, 0], random),
   };

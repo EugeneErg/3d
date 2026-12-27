@@ -1,5 +1,18 @@
 import layout from "../../world/layout.wgsl";
 import laws from "../../laws/motion.wgsl";
+import gas from "../../laws/gas.wgsl";
+import pockets from "./pockets.wgsl";
+import name from "./name.wgsl";
+import unite from "./unite.wgsl";
+import flatten from "./flatten.wgsl";
+import bubble from "./bubble.wgsl";
+import tally from "./tally.wgsl";
+import share from "./share.wgsl";
+import ready from "./ready.wgsl";
+import weigh from "./weigh.wgsl";
+import answer from "./answer.wgsl";
+import spread from "./spread.wgsl";
+import clean from "./clean.wgsl";
 import scatter from "./scatter.wgsl";
 import settle from "./settle.wgsl";
 import edges from "./edges.wgsl";
@@ -14,11 +27,15 @@ import type { Scene, Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number }
 
-const WORLD_BYTES = 80;
+const WORLD_BYTES = 160;
+/** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
+const REPLY = 4;
 
 /** Ведёт сцену по закону движения целиком на видеокарте. */
 export class Solver {
   readonly place: GPUBuffer;
+  /** Стенка, количество газа, место под пузырями – на клетку. */
+  readonly room: GPUBuffer;
   readonly capacity: number;
   readonly steps: number;
   count = 0;
@@ -46,14 +63,21 @@ export class Solver {
     this.place = make(this.capacity * 16);
     this.motion = make(this.capacity * 48);
     const pile = make(nodes * 32), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
-    const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 4);
-    gpu.queue.writeBuffer(walls, 0, solid);
+    const press = make(nodes * 4), squeeze = make(nodes * 4), walls = make(nodes * 16);
+    this.room = walls;
+    // Газ лежит там, где нет ни стенки, ни жидкости.
+    const start = scene.start(), taken = new Set<number>();
+    for (let p = 0; p < start.length; p += 6) {
+      const [i, j, k] = [0, 1, 2].map(a => Math.min(cells[a]! - 1, Math.floor(start[p + a]! / size)));
+      taken.add(i! + (cells[0] + 1) * (j! + (cells[1] + 1) * k!));
+    }
+    gpu.queue.writeBuffer(walls, 0, new Float32Array(Array.from(solid, (k, i) => [k, k === 1 || taken.has(i) ? 0 : scene.outside, 0, 0]).flat()));
     const task = (answer: GPUBuffer) => gpu.createBindGroup({
       layout: pipes.layout,
       entries: [this.world, this.place, this.motion, pile, flow, before, ease, answer, walls].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
     this.speedTask = task(press); this.roomTask = task(squeeze);
-    this.add(scene.start());
+    this.add(start);
   }
 
   /** Добавляет частицы: по шесть чисел, место и скорость. */
@@ -80,15 +104,25 @@ export class Solver {
     const pass = encoder.beginComputePass();
     const run = (pipe: GPUComputePipeline, ...n: number[]) => { pass.setPipeline(pipe); pass.dispatchWorkgroups(n[0]!, n[1], n[2]); };
     const p = this.pipes;
-    const solve = (sweeps: number) => { for (let k = 0; k < sweeps; k++) for (const pipe of k < 2 ? p.gentle : p.relax) run(pipe, ...half); };
+    const solve = (sweeps: number, answer: GPUComputePipeline) => {
+      const reply = () => { run(p.weigh, ...all); run(answer, ...all); run(p.spread, ...all); };
+      for (let k = 0; k < sweeps; k++) {
+        for (const pipe of k < 2 ? p.gentle : p.relax) run(pipe, ...half);
+        if (k % REPLY === REPLY - 1) reply();
+      }
+      reply();
+    };
     for (let s = 0; s < this.steps; s++) {
       pass.setBindGroup(0, this.speedTask);
-      run(p.scatter, crowd);
-      run(p.settle, ...all); run(p.edges, ...all); run(p.inflow, ...all);
-      solve(this.scene.sweeps);
+      run(p.scatter, crowd); run(p.settle, ...all);
+      for (const pipe of p.gas) run(pipe, ...all);
+      run(p.edges, ...all); run(p.inflow, ...all); run(p.ready[0]!, ...all); run(p.spread, ...all);
+      solve(this.scene.sweeps, p.answer[0]!);
       run(p.push, ...all); run(p.gather, crowd);
       pass.setBindGroup(0, this.roomTask);
-      run(p.crowd, ...all); solve(Math.ceil(this.scene.sweeps / 2)); run(p.push, ...all); run(p.shift, crowd);
+      run(p.crowd, ...all); run(p.ready[1]!, ...all);
+      solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!);
+      run(p.push, ...all); run(p.shift, crowd); run(p.clean, ...all);
     }
     pass.end();
   }
@@ -99,6 +133,8 @@ export class Solver {
     const raw = new ArrayBuffer(WORLD_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw);
     u.set([...this.scene.cells, this.count]);
     f.set([...this.scene.gravity, dt, this.scene.size, this.scene.rest, 0.95, this.hand?.radius ?? 0], 4);
+    f.set([this.scene.density, this.scene.outside], 20);
+    this.scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); }
     this.gpu.queue.writeBuffer(this.world, 0, raw);
   }
@@ -108,6 +144,10 @@ export class Solver {
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
   readonly scatter; readonly settle; readonly edges; readonly inflow; readonly push; readonly gather; readonly crowd; readonly shift;
+  /** Разметить объёмы газа, перенести пузыри, поделить газ. */
+  readonly gas: GPUComputePipeline[];
+  readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
+  readonly weigh; readonly spread; readonly clean;
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
 
@@ -120,12 +160,16 @@ export class Pipes {
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (label: string, text: string, constants?: Record<string, number>) => gpu.createComputePipeline({
       label, layout: layoutAll,
-      compute: { module: gpu.createShaderModule({ label, code: layout + laws + text }), entryPoint: "main", constants },
+      compute: { module: gpu.createShaderModule({ label, code: layout + laws + gas + text }), entryPoint: "main", constants },
     });
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
     this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
     this.push = make("push", push); this.gather = make("gather", travel + gather);
     this.crowd = make("crowd", crowd); this.shift = make("shift", travel + shift);
+    this.gas = Object.entries({ name, unite, flatten, bubble, tally, share }).map(([n, text]) => make(n, pockets + text));
+    const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));
+    this.ready = both("ready", ready); this.answer = both("answer", answer);
+    this.weigh = make("weigh", pockets + weigh); this.spread = make("spread", pockets + spread); this.clean = make("clean", clean);
     const pair = (haste: number) => [0, 1].map(colour => make("relax", relax, { colour, haste }));
     this.gentle = pair(1.2); this.relax = pair(1.86);
   }

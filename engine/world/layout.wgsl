@@ -4,13 +4,16 @@ struct World {
   gravity: vec3f, dt: f32,
   size: f32, rest: f32, keep: f32, handRadius: f32,
   hand: vec4f, handSpeed: vec4f,
+  density: f32, outside: f32, spare: vec2f, // жидкость, кг/м³; сколько газа в клетке снаружи
+  pulls: array<vec4f, 4>,                    // место и сила каждого притягивающего тела
 }
-const AIR = 0f; const LIQUID = 1f; const SOLID = 2f;
+const AIR = 0f; const LIQUID = 1f; const SOLID = 2f; const OUTSIDE = 3f;
 @group(0) @binding(0) var<uniform> world: World;
 
 // Узлов на один больше, чем клеток: грани клетки лежат в узлах i и i+1.
 fn node(c: vec3u) -> u32 { let m = world.cells + 1u; return c.x + m.x * (c.y + m.y * c.z); }
 fn stride() -> vec3u { let m = world.cells + 1u; return vec3u(1u, m.x, m.x * m.y); }
+fn gassy(kind: f32) -> bool { return kind == AIR || kind == OUTSIDE; }
 fn cellOf(x: vec3f) -> vec3u { return vec3u(clamp(x / world.size, vec3f(0), vec3f(world.cells) - 0.001)); }
 
 // Место точки между узлами. axis 0..2 – сетка этой составляющей скорости, 3 – центры клеток.

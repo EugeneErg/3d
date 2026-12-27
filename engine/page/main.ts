@@ -4,6 +4,12 @@ import { Painter } from "../view/painter";
 import { calm, maze, wave, type Scene, type Vec3 } from "../world/scene";
 
 const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
+/** Тяжесть для любой сцены: ровная или от тел, которые стоят в долях её размера. */
+const PULLS: Record<string, { even: number; bodies: { x: number; strength: number }[] }> = {
+  "Земля": { even: 9.81, bodies: [] }, "Луна": { even: 1.62, bodies: [] }, "Невесомость": { even: 0, bodies: [] },
+  "К центру": { even: 0, bodies: [{ x: 0.5, strength: 1 }] },
+  "Две точки": { even: 0, bodies: [{ x: 0.25, strength: 0.6 }, { x: 0.75, strength: 0.6 }] },
+};
 const PIXELS = 1.4e6;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const say = (text: string) => { $("say").textContent = text; };
@@ -40,6 +46,12 @@ async function start(): Promise<void> {
 
   let which: "wave" | "calm" | "maze" = "wave", many = 120_000, solver!: Solver, frames = 0, measuring = false;
 
+  const weigh = (scene: Scene) => {
+    const { even, bodies } = PULLS[$<HTMLSelectElement>("pull").value]!;
+    const at = (k: number, part: number) => scene.cells[k]! * scene.size * part;
+    scene.gravity = [0, -even, 0];
+    scene.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)], strength: b.strength }));
+  };
   const build = (scene: Scene, keepLook = false) => {
     solver?.free();
     solver = new Solver(gpu, pipes, scene);
@@ -51,7 +63,8 @@ async function start(): Promise<void> {
     which = name;
     for (const n of ["wave", "calm", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
     $("many").hidden = name === "maze";
-    build(name === "maze" ? maze(7) : name === "calm" ? calm(many) : wave(many), keepLook);
+    const scene = name === "maze" ? maze(7) : name === "calm" ? calm(many) : wave(many);
+    weigh(scene); build(scene, keepLook);
   };
   const resize = () => {
     const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS / (w * h)));
@@ -135,6 +148,9 @@ async function start(): Promise<void> {
 
   const list = $<HTMLSelectElement>("many");
   for (const n of SIZES) list.add(new Option(`${number(n / 1000)} тыс.`, String(n), n === many, n === many));
+  const pull = $<HTMLSelectElement>("pull");
+  for (const name of Object.keys(PULLS)) pull.add(new Option(name));
+  pull.onchange = () => weigh(solver.scene);
   list.onchange = () => { many = Number(list.value); open(which, true); };
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
@@ -163,7 +179,7 @@ async function start(): Promise<void> {
     });
   };
   // Для проверок: шагать и читать места частиц.
-  Object.assign(globalThis, { bench: {
+  Object.assign(globalThis, { bench: { calm, wave,
     stop: () => { measuring = true; }, open,
     many: (n: number) => { many = n; },
     async run(n: number) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
@@ -185,12 +201,13 @@ async function start(): Promise<void> {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    async read() {
-      const size = solver.count * 16, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-      const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(solver.place, 0, out, 0, size); gpu.queue.submit([e.finish()]);
+    async read(from: "place" | "room" = "place") {
+      const source = solver[from], size = from === "place" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new Float32Array(out.getMappedRange())); out.destroy(); return a;
     },
-    scene: () => solver.scene,
+    scene: () => solver.scene, build,
+    pull: (g: Vec3, pulls: Scene["pulls"] = []) => { solver.scene.gravity = g; solver.scene.pulls = pulls; },
   } });
   requestAnimationFrame(loop);
 }

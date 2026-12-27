@@ -2,7 +2,7 @@
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;   // скорость, наполненность
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>; // скорость до шага, вид клетки
-@group(0) @binding(8) var<storage, read_write> solid: array<u32>;
+@group(0) @binding(8) var<storage, read_write> room: array<vec4f>;
 fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
 
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
@@ -16,9 +16,13 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
   let full = take(i * 8u + 6u) / world.rest;
   let marks = atomicExchange(&pile[i * 8u + 7u], 0);
   var kind = select(AIR, LIQUID, marks > 0);
-  if (any(c == world.cells) || solid[i] != 0u) { kind = SOLID; }
+  if (any(c == world.cells) || room[i].x == 1) { kind = SOLID; } else if (room[i].x == 2) { kind = OUTSIDE; }
   before[i] = vec4f(u, kind);
-  var v = fall(u, world.gravity, world.dt);
+  var v = vec3f(0);
+  for (var a = 0u; a < 3u; a++) {
+    var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
+    v[a] = u[a] + pull(x)[a] * world.dt;
+  }
   if (world.handRadius > 0) {
     for (var a = 0u; a < 3u; a++) {
       var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;

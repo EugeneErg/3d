@@ -1,6 +1,14 @@
 // Закон движения. Чистые функции: ни сетки, ни порядка обхода здесь нет.
 
-fn fall(v: vec3f, g: vec3f, dt: f32) -> vec3f { return v + g * dt; }
+// Куда и как сильно тянет в этой точке. Единственное место, где живёт тяжесть: «низа» у мира нет.
+fn pull(x: vec3f) -> vec3f {
+  var g = world.gravity;
+  for (var k = 0; k < 4; k++) {
+    let d = world.pulls[k].xyz - x;
+    g += world.pulls[k].w * d / pow(dot(d, d) + 0.0025, 1.5);
+  }
+  return g;
+}
 
 // Где между центрами двух клеток проходит поверхность: там давление равно наружному.
 fn surface(inside: f32, outside: f32) -> f32 {
@@ -16,3 +24,6 @@ fn crowding(fullness: f32, inner: bool) -> f32 {
   let c = clamp(fullness - 1, -0.3, 0.5) * 0.25;
   return select(max(c, 0f), c, inner);
 }
+
+// Мелкие пузыри в жидкости (меньше клетки) идут против тяжести. Davies и Taylor, поперечник 1 см. Без тяжести стоят.
+fn rise(g: vec3f) -> vec3f { let a = length(g); return -g / max(a, 0.000001) * 0.707 * sqrt(a * 0.01); }

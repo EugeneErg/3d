@@ -2,7 +2,7 @@
 @group(0) @binding(1) var<storage, read_write> place: array<vec4f>;
 @group(0) @binding(2) var<storage, read_write> motion: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> pile: array<atomic<i32>>;
-@group(0) @binding(8) var<storage, read_write> solid: array<u32>;
+@group(0) @binding(8) var<storage, read_write> room: array<vec4f>;
 const ONE = 65536f;
 fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
 
@@ -23,7 +23,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   let s = spot(x, 3u);
   for (var k = 0u; k < 8u; k++) {
     let o = corner(k); let i = node(s.base + o);
-    put(select(i, own, solid[i] != 0u) * 8u + 6u, share(o, s.part));
+    put(select(i, own, room[i].x != 0) * 8u + 6u, share(o, s.part));
   }
   atomicAdd(&pile[own * 8u + 7u], 1);
 }

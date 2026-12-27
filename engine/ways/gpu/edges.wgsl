@@ -11,10 +11,8 @@
     let j = i - st[a]; let other = before[j].w;
     if (other == SOLID) { continue; }
     e[a] = 1f;
-    if (me != other) {
-      if (me == LIQUID) { e[a] = 1 / surface(flow[i].w, flow[j].w); }
-      else { e[a] = 1 / surface(flow[j].w, flow[i].w); }
-    }
+    if (me == LIQUID && other != LIQUID) { e[a] = 1 / surface(flow[i].w, flow[j].w); }
+    if (me != LIQUID && other == LIQUID) { e[a] = 1 / surface(flow[j].w, flow[i].w); }
   }
   ease[i] = vec4f(e, 0);
 }
