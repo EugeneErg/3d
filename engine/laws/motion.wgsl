@@ -21,7 +21,7 @@ fn surface(inside: f32, outside: f32) -> f32 {
 // Жидкость не сжимается: какую долю клетки надо освободить (плюс) или занять (минус).
 // У поверхности клетка полна не до краёв, и это не пустота.
 fn crowding(fullness: f32, inner: bool) -> f32 {
-  let c = clamp(fullness - 1, -0.3, 0.5) * 0.25;
+  let c = clamp(fullness - 1, -0.3, 4) * 0.25;
   return select(max(c, 0f), c, inner);
 }
 

@@ -7,6 +7,18 @@ fn release(b: Bubble) {
   }
 }
 fn topOf(b: Bubble, up: vec3f) -> vec3f { return clamp(b.at + up * b.r * 0.7, vec3f(0.0001), vec3f(world.cells) * world.size - 0.0001); }
+// Пузырь есть, только пока вокруг жидкость. Коснулся воздуха любым боком – это уже не пузырь.
+fn bare(b: Bubble) -> bool {
+  if (kindAt(b.at) != LIQUID) { return true; }
+  for (var k = 0u; k < 14u; k++) {
+    var way = vec3f(0);
+    if (k < 6u) { way[k % 3u] = select(-1f, 1f, k > 2u); }
+    else { way = (vec3f(vec3u(k & 1u, (k >> 1u) & 1u, (k >> 2u) & 1u)) * 2 - 1) * 0.577; }
+    let kind = kindAt(b.at + way * max(b.r * 0.85, 0.0001));
+    if (gassy(kind)) { return true; }
+  }
+  return false;
+}
 // Газ достаётся клетке, в которой пузырь лопнул.
 fn burst(b: Bubble, x: vec3f) {
   let j = node(cellOf(x)) * 24u; let cell = world.size * world.size * world.size;
@@ -35,18 +47,17 @@ fn burst(b: Bubble, x: vec3f) {
     b.into += length(b.v) * world.dt; // насколько уже отошёл от стенки
     b.at = site.at + site.n * b.r + up * b.into;
     let head = topOf(b, up);
-    if (gassy(kindAt(head))) { burst(b, head); b.alive = 0; b.into = 0; bubbles[n] = b; return; }
+    if (bare(b)) { burst(b, head); b.alive = 0; b.into = 0; bubbles[n] = b; return; }
     if (b.into > 0.4 * b.r) { b.into = 0; b.age = 0; release(b); b.alive = 0; }
     bubbles[n] = b;
     return;
   }
   if (b.alive == 0) { return; }
   let s = world.size; let top = vec3f(world.cells) * s;
-  if (kindAt(b.at) != LIQUID) { b.age += 1; } // выскочил наружу
   let i = node(cellOf(b.at)); let g = pull(b.at); let force = length(g); let up = -g / max(force, 0.000001);
   let p = absolute(press[i]); let t = room[i].w;
-  let head = topOf(b, up); let over = kindAt(head);
-  if (gassy(over) || b.age > 100) {
+  let head = topOf(b, up);
+  if (bare(b)) {
     burst(b, head);
     bubbles[n].alive = 0; return;
   }

@@ -23,7 +23,9 @@ fn inside(b: Bubble, t: f32) -> f32 { return (b.own + b.vapour) * t / ROOM * ATM
 // Размер не меняется мгновенно: воде надо раздвинуться (Рэлей, 1917).
 fn resize(b: Bubble, t: f32, p: f32) -> f32 {
   let goal = sizeOf(b, t, p); let hop = sqrt(0.667 * abs(inside(b, t) - p) / world.density) * world.dt;
-  return clamp(goal, b.r - hop, b.r + hop);
+  // Сквозь стенки не растёт: шире половины сосуда ему некуда.
+  let room = vec3f(world.cells) * world.size; let most = 0.45 * min(room.x, min(room.y, room.z));
+  return clamp(goal, b.r - hop, min(b.r + hop, max(most, TINY)));
 }
 fn kindAt(x: vec3f) -> f32 {
   if (any(x < vec3f(0)) || any(x >= vec3f(world.cells) * world.size)) { return SOLID; }

@@ -142,9 +142,11 @@ async function start(): Promise<void> {
       release();
     } else {
       const at = touch(e), t = performance.now();
+      // Рука по размеру сосуда: в кастрюле – ложка, а не весло.
+      const wide = Math.min(...solver.scene.cells) * solver.scene.size, fast = Math.min(4, wide * 6);
       if (last && t > last.t) {
-        const v = sub(at, last.at).map(d => Math.max(-4, Math.min(4, d / Math.max(0.008, (t - last!.t) / 1000)))) as Vec3;
-        solver.hand = { at, speed: v, radius: 0.16 };
+        const v = sub(at, last.at).map(d => Math.max(-fast, Math.min(fast, d / Math.max(0.008, (t - last!.t) / 1000)))) as Vec3;
+        solver.hand = { at, speed: v, radius: wide * 0.2 };
       }
       last = { at, t };
     }
@@ -206,7 +208,7 @@ async function start(): Promise<void> {
   };
   setInterval(() => { ask().catch(() => { asking = false; }); }, 1000);
   // Для проверок: шагать и читать места частиц.
-  Object.assign(globalThis, { bench: { calm, wave, pot, SUBSTANCES,
+  Object.assign(globalThis, { bench: { hand: (h: Solver["hand"]) => { solver.hand = h; }, calm, wave, pot, SUBSTANCES,
     stop: () => { measuring = true; }, open,
     many: (n: number) => { many = n; },
     async run(n: number) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
