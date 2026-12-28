@@ -13,5 +13,7 @@
   motion[p * 3u] = vec4f(u.x, 0, -s.z, s.y); motion[p * 3u + 1u] = vec4f(u.y, s.z, 0, -s.x); motion[p * 3u + 2u] = vec4f(u.z, -s.y, s.x, 0);
   mixes[p].apart = select(-f32(who), f32(who), weightOf(who) > 0); // с минусом – мельче клетки: свой кусок помнит, но едет с жидкостью
   shape[p] = vec4f(turned(shape[p].xyz, w), shape[p].w);
-  place[p] = vec4f(settleAt(travel(x, to - x).at), length(u));
+  // За край мира тело уходит целиком – когда ушла его середина. До тех пор его край может торчать наружу.
+  let gone = room[node(cellOf((o + at + v + back) * world.size))].x == 2;
+  place[p] = vec4f(select(travel(x, to - x).at, vec3f(0, GONE, 0), gone), length(u));
 }

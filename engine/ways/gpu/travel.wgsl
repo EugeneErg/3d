@@ -13,8 +13,7 @@ fn travel(start: vec3f, way: vec3f) -> Trip {
   for (var c = 0u; c < 3u; c++) {
     for (var k = 0u; k < parts; k++) {
       let was = t.at[c]; t.at[c] += hop[c];
-      let out = t.at[c] < gap || t.at[c] > top[c] - gap;
-      let to = node(cellOf(t.at)); let wall = room[to].x; let piece_ = shut(to);
+      let to = node(cellOf(t.at)); let wall = room[to].x; let piece_ = shut(to); let out = wall != 2 && (t.at[c] < gap || t.at[c] > top[c] - gap); // за открытым краем мира стенки нет
       if (out || wall == 1 || (wall == 2 && world.mesh > 0) || piece_) {
         // Останавливается у самой грани клетки, а не там, где застал шаг.
         let edge = select(floor(was / world.size) * world.size + gap, (floor(was / world.size) + 1) * world.size - gap, hop[c] > 0);
