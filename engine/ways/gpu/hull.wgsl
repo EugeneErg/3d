@@ -11,6 +11,7 @@ fn vector(r: u32, k: u32) -> vec3f { return vec3f(bitcast<f32>(atomicLoad(&clump
 fn origin(r: u32) -> vec3f { let m = world.cells + 1u; return vec3f(f32(r % m.x), f32((r / m.x) % m.y), f32(r / (m.x * m.y))); }
 // Плотность куска, чья это клетка. Ноль – ничья.
 fn weightAt(i: u32) -> f32 {
+  if (world.warm == 0) { return 0f; } // застывать нечему
   let who = number(i); if (who <= 0) { return 0f; }
   let r = u32(who - 1); let w = bitcast<f32>(atomicLoad(&clump[slot(r, WEIGHT)]));
   return select(w, HEAVY, w > 0 && atomicLoad(&clump[slot(r, FIRM)]) != 0);

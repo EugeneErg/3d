@@ -16,7 +16,7 @@ fn touch(i: u32, t: f32, g: f32) -> vec2f {
   let density = all * absolute(press[i]) / ATMOSPHERE / max(seen[i].y * world.size * world.size * world.size, 1e-20);
   if (seen[i].y < 0.001 || c <= 0) { return vec2f(0); } // газа здесь почти нет
   // За шаг газ клетки не отдаст и не примет больше, чем ему нужно, чтобы сравняться с поверхностью.
-  let h = min(rubs(t, seen[i].x, density, c, k, g), 0.15 * all * c / (world.size * world.size * world.dt));
+  let h = min(rubs(t, seen[i].x, density, c, k, g), 0.15 * all * c / (world.size * world.size * world.lapse));
   return vec2f(h, h / max(density * c, 0.0001));
 }
 // Газ у стенок: греет их или остужает. Стенка холоднее – пар оседает плёнкой, теплее – плёнка сохнет.
@@ -29,13 +29,13 @@ fn gasAt(c: vec3u, i: u32) {
     let j = beside(c, i, k);
     if (j == i || !solid(j)) { continue; }
     let t = seen[j].x; let by = touch(i, t, g);
-    heatOver(j, BODY, i, BODY, by.x * (t - seen[i].x) * area * world.dt);
+    heatOver(j, BODY, i, BODY, by.x * (t - seen[i].x) * area * world.lapse);
     for (var q = 0u; q < world.kinds; q++) {
       let has = max(m.kg[q], 0f); let lies = max(film.kg[q], 0f);
       if (has + lies <= 0) { continue; }
       // В готовой плёнке вещество держит его доля, первая капля – чистая.
       let own = has / world.kind[q].molar / n; let holds = select(1f, part[q], some && part[q] > 0);
-      let out = clamp(leaving(q, t, p, own, holds, by.y) * area * world.dt, -0.03 * has, lies / 6);
+      let out = clamp(leaving(q, t, p, own, holds, by.y) * area * world.lapse, -0.03 * has, lies / 6);
       let kg = carry(i, FILM, i, BODY, q, out);
       if (kg == 0) { continue; }
       // Пар уносит всё своё тепло. Плёнка отдаёт столько, сколько в ней было, остальное – стенка.
@@ -47,15 +47,15 @@ fn gasAt(c: vec3u, i: u32) {
 }
 fn wall(c: vec3u, i: u32) {
   let s = world.size; let mine = conductsOf(i); let thick = room[i].w;
-  if (room[i].y > 0) { leave(i, BODY, HEAT, -room[i].y * s * s * world.dt); }
+  if (room[i].y > 0) { leave(i, BODY, HEAT, -room[i].y * s * s * world.lapse); }
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k); let border = j == i || (k > 2u && c[k - 3u] + 1u >= world.cells[k - 3u]);
     // Снаружи воздух комнаты и излучение вместе: около 10 Вт/(м²·К), из опыта. В пустоте этого нет.
-    if (border) { leave(i, BODY, HEAT, select(0f, 10f, world.outside > 0) * (seen[i].x - world.outsideWarmth) * s * s * world.dt); }
+    if (border) { leave(i, BODY, HEAT, select(0f, 10f, world.outside > 0) * (seen[i].x - world.outsideWarmth) * s * s * world.lapse); }
     else if (k > 2u && solid(j)) {
       // Вдоль стенки тепло идёт сквозь её толщину, а не сквозь всю клетку.
       let w = 2 / (1 / (mine * thick) + 1 / (conductsOf(j) * room[j].w));
-      heatOver(i, BODY, j, BODY, w * (seen[i].x - seen[j].x) * world.dt);
+      heatOver(i, BODY, j, BODY, w * (seen[i].x - seen[j].x) * world.lapse);
     }
   }
 }
@@ -66,20 +66,20 @@ fn edge(c: vec3u, i: u32) {
   if (world.warm == 0 || !sticksOut(i)) { return; }
   let s = world.size; var m = poured(i); let t = denseWarmth(&m); let has = blend(&m, t); let part = min(bulkOf(&m, t) / (s * s * s), 1f);
   // Больше доли своей теплоёмкости за шаг через одну грань не пройдёт.
-  let most = massOf(&m) * has.heat / (8 * world.dt);
+  let most = massOf(&m) * has.heat / (8 * world.lapse);
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k); if (j == i) { continue; }
     var h = 0f; var u = 0f; let wall = solid(j);
     if (wall) { u = seen[j].x; h = through(2 * has.conducts / s, conductsOf(j), room[j].w); }
     else if (wet(j) || (k > 2u && sticksOut(j))) { var m2 = poured(j); u = denseWarmth(&m2); h = 2 / s / (1 / has.conducts + 1 / blend(&m2, u).conducts); }
     if (h == 0) { continue; }
-    let n = fair(min(h * s * s * part, most) * (u - t) * world.dt / world.joule, i + j); enters(i, k, true, n);
+    let n = fair(min(h * s * s * part, most) * (u - t) * world.lapse / world.joule, i + j); enters(i, k, true, n);
     if (wall) { post(j, BODY, HEAT, -n); } else { enters(j, (k + 3u) % 6u, true, -n); }
   }
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
-  let i = node(c); let me = before[i].w; let s = world.size; let dt = world.dt;
+  let i = node(c); let me = before[i].w; let s = world.size; let dt = world.lapse;
   if (me == AIR) { gasAt(c, i); edge(c, i); return; }
   if (solid(i)) { wall(c, i); return; }
   if (!wet(i)) { return; }

@@ -36,6 +36,7 @@ fn bend(q: vec3u) -> f32 {
   for (var a = 0u; a < 3u; a++) {
     if (me == SOLID || c[a] == 0u) { continue; }
     let j = i - st[a]; let other = before[j].w;
+    if (seen[i].w == 0 && seen[j].w == 0) { continue; } // до вещества далеко: скорость здесь никому не нужна
     if (other == SOLID) { continue; }
     if (world.mesh > 0 && ((me == LIQUID && other == OUTSIDE) || (me == OUTSIDE && other == LIQUID))) { continue; }
     // Тяжёлому то же давление даёт меньше скорости. Отсюда плавает и тонет всё само: тяжесть на всех одна.

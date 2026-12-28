@@ -34,8 +34,8 @@ fn gone(i: u32, k: u32) -> f32 { let h = held(i, k); return select(0f, clamp(-du
     let holds = f32(atomicLoad(&book[i * PAGE + HOLDS])) / RESISTS;
     if (holds > 0) {
       let mean = f32(atomicLoad(&book[i * PAGE + WARM])) / WARMS / many;
-      m.heat += mine * min(3 * world.size * many / holds * world.dt, SAFE * least(i) / many) * (mean - t);
+      m.heat += mine * min(3 * world.size * many / holds * world.lapse, SAFE * least(i) / many) * (mean - t);
     }
   }
-  mixes[p] = m;
+  m.part = shareOf(&m, denseWarmth(&m)); mixes[p] = m;
 }

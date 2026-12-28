@@ -14,9 +14,8 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
     let m = take(i * PILE + SHED + a); let w = take(i * PILE + LOAD + a);
     if (w > 0.0001) { u[a] = m / w; has[a] = 1f; }
   }
-  let full = take(i * PILE + FULL) / world.rest;
   let marks = atomicExchange(&pile[i * PILE + MARKS], 0);
-  let mass = take(i * PILE + LIQUIDS); let bulk = take(i * PILE + ROOMS); let dense = select(0f, mass / bulk, bulk > 0.0001);
+  let mass = take(i * PILE + LIQUIDS); let bulk = take(i * PILE + ROOMS); let full = (bulk + take(i * PILE + FIRMS)) / world.rest; let dense = select(0f, mass / bulk, bulk > 0.0001);
   var kind = select(AIR, LIQUID, marks > 0);
   if (any(c == world.cells) || room[i].x == 1) { kind = SOLID; } else if (room[i].x == 2) { kind = OUTSIDE; }
   before[i] = vec4f(u, kind); seen[i].z = dense; if (room[i].x == 0) { room[i].w = bulk / world.rest; }

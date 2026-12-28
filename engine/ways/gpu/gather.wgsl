@@ -41,7 +41,7 @@ fn pushed(x: vec3f, c: u32, density: f32) -> f32 {
   if (p >= world.count || place[p].y < -500) { return; }
   // Твёрдое едет целым куском: его повезёт carry. Здесь оно только узнало, как его толкнули.
   var m = mixes[p];
-  if (stands(&m)) {
+  if (world.warm > 0 && stands(&m)) {
     let x = place[p].xyz; let g = pull(x) * world.dt; let density = massOf(&m) / (bulkOf(&m, denseWarmth(&m)) * world.density);
     for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + pushed(x, c, density), m.apart > 0); }
     return;

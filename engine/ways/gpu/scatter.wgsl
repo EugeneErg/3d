@@ -13,7 +13,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   var m = mixes[p]; if (massOf(&m) <= 0) { return; }
   let x = place[p].xyz; let one = world.whole / world.rest;
   // Движение взвешиваем массой, наполненность – объёмом: у смеси они не пропорциональны.
-  let mass = massOf(&m) / one; let bulk = bulkOf(&m, denseWarmth(&m)) * world.density / one; let flows = m.apart == 0;
+  let mass = massOf(&m) / one; let bulk = m.part; let flows = m.apart == 0;
   // Кусок свою скорость сетке не отдаёт: иначе он тащил бы за собой слой жидкости толщиной в клетку.
   for (var c = 0u; c < 3u && flows; c++) {
     let row = motion[p * 3u + c];
@@ -29,7 +29,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   for (var k = 0u; k < 8u; k++) {
     let o = corner(k); let i = node(s.base + o);
     let j = select(i, own, room[i].x != 0) * PILE; let w = share(o, s.part);
-    put(j + FULL, bulk * w); if (flows) { put(j + LIQUIDS, mass * w); put(j + ROOMS, bulk * w); }
+    if (flows) { put(j + LIQUIDS, mass * w); put(j + ROOMS, bulk * w); } else { put(j + FIRMS, bulk * w); }
   }
   if (bulk > 0.1) { atomicAdd(&pile[own * PILE + MARKS], 1); }
 }

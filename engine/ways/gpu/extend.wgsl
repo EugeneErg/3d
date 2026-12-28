@@ -12,14 +12,11 @@ fn sure(i: u32, a: u32) -> bool { let j = i - min(stride()[a], i); return !(piec
   for (var a = 0u; a < 3u; a++) {
     if (ease[i][a] <= 0 || sure(i, a)) { continue; }
     var sum = 0f; var n = 0f;
-    // Ближние соседи; если их нет – те, что наискосок.
-    for (var ring = 1; ring <= 2 && n == 0; ring++) {
-      for (var k = 0; k < 27; k++) {
-        let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o;
-        if (abs(o.x) + abs(o.y) + abs(o.z) != ring || any(q < vec3i(0)) || any(q > m)) { continue; }
-        let j = node(vec3u(q));
-        if (sure(j, a)) { sum += flow[j][a]; n += 1; }
-      }
+    // Ближние шесть соседей; если их нет – двенадцать наискосок.
+    for (var k = 0u; k < 18u && !(k == 6u && n > 0); k++) {
+      var q = vec3i(c); let b = k % 3u; let up = select(-1, 1, (k / 3u) % 2u == 1u); q[b] += up; if (k >= 6u) { q[(b + 1u) % 3u] += select(-1, 1, k >= 12u); }
+      if (any(q < vec3i(0)) || any(q > m)) { continue; }
+      let j = node(vec3u(q)); if (sure(j, a)) { sum += flow[j][a]; n += 1; }
     }
     if (n > 0) { flow[i][a] = sum / n; }
   }

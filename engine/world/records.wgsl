@@ -1,7 +1,7 @@
 // Сколько чисел в каждой записи и где в ней что. Единственное место: отсюда берут и ядро, и картинка, и страница (records.ts).
-const MIX = 12u; const FORM = 9u;                      // смесь частицы: восемь веществ, тепло; FORM – держит ли форму
+const MIX = 12u; const FORM = 9u; const PART = 11u;                 // смесь частицы: восемь веществ, тепло; FORM – держит ли форму
 const PILE = 24u;                                      // накопитель на клетку: сначала от частиц (SHED…), потом объёмам газа (pockets)
-const SHED = 0u; const LOAD = 3u; const FULL = 6u; const MARKS = 7u; const LIQUIDS = 8u; const ROOMS = 9u; // толчок и масса на гранях, наполненность, сколько частиц, масса и объём текучего
+const SHED = 0u; const LOAD = 3u; const FIRMS = 6u; const MARKS = 7u; const LIQUIDS = 8u; const ROOMS = 9u; // толчок и масса на гранях, объём кусков, сколько частиц, масса и объём текучего
 const WIDTH = 24u; const NAME = 0u; const COUNT = 1u;  // кусок на клетку: его номер и сколько здесь частиц, держащих форму
 const PAGE = 72u; const PARTS = 4096f;                                      // страница книги на клетку; PARTS – дробность доли частицы в ней
 const CELL = 36u;                                      // три смеси клетки: тело, плёнка, крупинки

@@ -3,7 +3,7 @@ import laws from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
 import change from "../../laws/change.wgsl";
 import records from "../../world/records.wgsl";
-import { CELL, FORM as GROWN, MIX, PAGE, PILE, WIDTH } from "../../world/records";
+import { CELL, FORM as GROWN, MIX, PAGE, PART, PILE, WIDTH } from "../../world/records";
 import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
 import cells from "./cells.wgsl";
@@ -42,7 +42,6 @@ import ready from "./ready.wgsl";
 import weigh from "./weigh.wgsl";
 import answer from "./answer.wgsl";
 import spread from "./spread.wgsl";
-import clean from "./clean.wgsl";
 import tiles from "./tiles.wgsl";
 import reset from "./reset.wgsl";
 import chart from "./chart.wgsl";
@@ -86,6 +85,8 @@ const REPLY = 4;
 const ARM = 0.15;
 /** На сколько частей делится перенос газа за шаг: он бывает быстрее клетки за шаг. */
 const PARTS = 4;
+/** Раз во сколько кадров считать обмен там, где нет ни тёплого, ни холодного. */
+const LULL = 8;
 /** Ведёт сцену по закону движения целиком на видеокарте. */
 export class Solver {
   readonly place: GPUBuffer;
@@ -124,6 +125,10 @@ export class Solver {
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
   private readonly units: { density: number; joule: number; sumKg: number; sumJoule: number; whole: number };
+  /** Обмен: сколько времени не считан, за сколько считаем сейчас, сколько кадров ждал. */
+  private due = 0; private lapse = 0; private idle = 0;
+  /** Что стирается перед каждым шагом. */
+  private readonly boards: GPUBuffer[];
   private time = 0;
   private readonly work: GPUBuffer;
   private readonly owned: GPUBuffer[] = [];
@@ -154,7 +159,7 @@ export class Solver {
     this.store = make(nodes * CELL * 4); this.seen = make(nodes * 16);
     const book = make(nodes * PAGE * 4), pile = make(nodes * PILE * 4), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), room = make(nodes * 16);
-    this.room = room; this.flow = flow; const clump = this.clump = make(nodes * WIDTH * 4);
+    this.boards = [book, pile]; this.room = room; this.flow = flow; const clump = this.clump = make(nodes * WIDTH * 4);
     // Чем сцена заполнена с самого начала: газ там, где нет ни стенки, ни жидкости; стенки – своим веществом.
     const start = scene.start(), taken = new Set<number>();
     for (const drops of [start, ...scene.puts.map(d => d.drops)]) for (let p = 0; p < drops.length; p += 6) {
@@ -222,7 +227,7 @@ export class Solver {
     const heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
       for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * ROWS + c * 4] = data[p * 6 + 3 + c]!; }
-      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat; mixes[p * MIX + GROWN] = firm ? 1 : 0;
+      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat; mixes[p * MIX + GROWN] = firm ? 1 : 0; mixes[p * MIX + PART] = 1;
     }
     this.gpu.queue.writeBuffer(this.place, this.count * 16, place);
     this.gpu.queue.writeBuffer(this.motion, this.count * ROWS * 4, motion);
@@ -254,11 +259,13 @@ export class Solver {
       const { at, to } = this.hold, way = to.map((v, a) => v - at[a]!), step = Math.min(1, ARM * span / Math.max(Math.hypot(...way), 1e-9));
       this.hold.at = at.map((v, a) => v + way[a]! * step) as Vec3;
     }
+    // Обмен идёт каждый шаг, а где всё одной температуры – раз в восемь кадров за всё прошедшее время: испарение там медленное, ответ тот же.
+    this.due += span; this.lapse = this.warm ? span / steps : ++this.idle % LULL === 0 ? this.due : 0; if (this.lapse) this.due = 0;
     this.tell(span / steps, span);
     const [x, y, z] = this.scene.cells;
     const crowd = Math.ceil(this.count / 64);
     const all: Vec3 = [Math.ceil((x + 1) / 4), Math.ceil((y + 1) / 4), Math.ceil((z + 1) / 4)];
-    const pass = encoder.beginComputePass();
+    let pass = encoder.beginComputePass();
     const run = (pipe: GPUComputePipeline, ...n: number[]) => { pass.setPipeline(pipe); pass.dispatchWorkgroups(n[0]!, n[1], n[2]); };
     const p = this.pipes;
     const listed = (pipe: GPUComputePipeline, shut: boolean) => { pass.setPipeline(pipe); pass.dispatchWorkgroupsIndirect(this.work, shut ? 12 : 0); };
@@ -272,16 +279,19 @@ export class Solver {
     };
     const { tasks } = this, use = (t: GPUBindGroup) => pass.setBindGroup(0, t), enter = () => { use(tasks.cells); run(p.enter, ...all); };
     for (let s = 0; s < steps; s++) {
+      // Книга и накопитель к началу шага пусты. Стирает их видеокарта сама: это вчетверо быстрее программы.
+      pass.end(); for (const board of this.boards) encoder.clearBuffer(board); pass = encoder.beginComputePass();
       // Перенос: частицы и газ на сетку.
       use(tasks.spread); run(p.scatter, crowd);
       use(tasks.gas); run(p.settle, ...all); for (const q of p.level) run(q, ...all); for (const q of [p.name, p.unite, p.flatten]) run(q, ...all);
+      // Частицы считаются до первой книги: в ней же уходит наружу то, что вылилось за край.
+      use(tasks.count); run(p.count, crowd);
       use(tasks.cells); for (const q of [p.give, p.enter, p.tally, p.even]) run(q, ...all);
       if (!this.windy) for (const q of [p.pool, p.still, p.enter]) run(q, ...all);
       // Обмен и превращение: пишут в книгу.
-      use(tasks.count); run(p.count, crowd);
-      use(tasks.cells); run(p.derive, ...all); run(p.trade, ...all);
+      use(tasks.cells); run(p.derive, ...all); const trades = s === 0 && this.lapse > 0 || this.warm; if (trades) run(p.trade, ...all);
       // Книга.
-      enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } run(p.grown, ...all); use(tasks.count); run(p.take, crowd);
+      if (trades) enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } run(p.grown, ...all); if (trades) { use(tasks.count); run(p.take, crowd); }
       // Движение.
       if (this.freezes) { use(tasks.brace); run(p.clumps.mould, ...all); }
       use(tasks.gas); run(p.swirl, ...all); use(tasks.rub); run(p.drag, ...all); run(p.edges, ...all);
@@ -290,7 +300,7 @@ export class Solver {
       use(tasks.gas); run(p.ready[0]!, ...all);
       use(tasks.chart); run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
       use(tasks.speedTiles); listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!);
-      use(tasks.speed); run(p.push, ...all); run(p.extend[0]!, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
+      use(tasks.speed); run(p.push, ...all); run(p.extend[this.freezes ? 0 : 1]!, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
       if (this.freezes) { use(tasks.clumps); p.clumps.move(run, all, crowd); }
       // Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной.
       if (this.windy) {
@@ -303,7 +313,6 @@ export class Solver {
       use(tasks.room); run(p.crowd, ...all); use(tasks.need); run(p.ready[1]!, ...all);
       use(tasks.roomTiles); solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!);
       use(tasks.room); run(p.push, ...all); run(p.extend[1]!, ...all); run(p.slide, ...all); use(tasks.nudge); run(p.shift, crowd);
-      use(tasks.gas); run(p.clean, ...all);
     }
     pass.end();
   }
@@ -319,7 +328,7 @@ export class Solver {
     scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
     f.set([of(m => m.tension), of(m => m.wets), this.time, this.warm ? 1 : 0], 40);
     if (this.hold) f.set([...this.hold.at, this.hold.who + 1], 224);
-    f[44] = scene.outsideWarmth; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
+    f[44] = scene.outsideWarmth; f[45] = this.lapse; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
     f.set([units.joule, units.sumKg, units.sumJoule], 48);
     scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, 0, k.volatile ?? 1, k.packs, k.grips], 56 + i * 20));
     this.time += span;
@@ -337,7 +346,7 @@ export class Pipes {
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
   readonly berth; readonly drift; readonly gust; readonly strain; readonly slack: GPUComputePipeline[]; readonly blow; readonly outrun; readonly convey; readonly cloud;
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
-  readonly weigh; readonly spread; readonly clean; readonly reset; readonly chart;
+  readonly weigh; readonly spread; readonly reset; readonly chart;
   /** Обмен пишет в книгу, книга применяет к клеткам (enter) и частицам (take). */
   readonly count; readonly derive; readonly trade; readonly enter; readonly take;
   readonly audit: GPUComputePipeline[];
@@ -377,7 +386,7 @@ export class Pipes {
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));
     this.ready = both("ready", ready); this.answer = both("answer", tiles + answer);
     this.weigh = make("weigh", pockets + tiles + weigh); this.spread = make("spread", pockets + tiles + spread);
-    this.reset = make("reset", reset); this.chart = make("chart", pockets + tiles + chart); this.clean = make("clean", line(1) + clean);
+    this.reset = make("reset", reset); this.chart = make("chart", pockets + tiles + chart);
     const pair = (haste: number) => [0, 1].map(colour => make("relax", tiles + relax, { colour, haste }));
     this.gentle = pair(1.2); this.relax = pair(1.86);
   }
