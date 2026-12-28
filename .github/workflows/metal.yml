@@ -2,7 +2,7 @@ name: metal
 on: { push: { branches: [safari] } }
 jobs:
   metal:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
