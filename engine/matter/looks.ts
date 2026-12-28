@@ -6,8 +6,8 @@ export type Look = { tint: Vec3; shines: number } | { bends: number; absorbs: Ve
 
 /** Металл гасит свет за миллионную долю метра, просто непрозрачное – за миллиметр. */
 export const metallic = (m: Substance) => m.absorbs[0] > 1e6, opaque = (m: Substance) => m.absorbs[0] > 1e3;
-/** Какая доля отражения у шершавого металла зеркальная. То же число в view/look.wgsl. */
-const SHINES = 0.35;
+/** Какая доля отражения у шершавого металла зеркальная. Число на глаз: должно следовать из шероховатости. */
+export const SHINES = 0.35;
 /** Вид стенки из этого вещества. */
 export const lookOf = (m: Substance): Look => opaque(m) ? { tint: m.tint, shines: metallic(m) ? SHINES : 0 } : { bends: m.bends, absorbs: m.absorbs };
 

@@ -1,10 +1,10 @@
 // Сторож: в законах, счёте, мире и картинке не бывает числа без записи, откуда оно. Список – engine/laws/numbers.json.
-// Вид: «природа» – постоянная; «опыт» – измеренная формула; «вывод» – следует из формулы; «способ» – свойство счёта, на ответ не влияет; «описание» – так устроена комната, камера или рука, а не закон; «на глаз» – долг, его надо убрать.
+// Вид: «природа» – постоянная; «опыт» – измеренная формула; «вывод» – следует из формулы; «способ» – свойство счёта, на ответ не влияет; «описание» – так устроена комната, камера или рука, а не закон; «костыль» – меняет ответ, а источника нет, его надо убрать; «на глаз» – источника нет, а влияет ли, не проверено (проверять: scripts/vary.mjs).
 import { readFile, readdir } from "node:fs/promises";
-const KINDS = ["природа", "опыт", "вывод", "способ", "описание", "на глаз"], PLAIN = new Set(["0.5", "0.25", "1.5", "0.33333", "27", "24"]);
+const KINDS = ["природа", "опыт", "вывод", "способ", "описание", "костыль", "на глаз"], PLAIN = new Set(["0.5", "0.25", "1.5", "0.33333", "27", "24"]);
 const list = JSON.parse(await readFile("engine/laws/numbers.json", "utf8")), bad = [], used = new Set();
 // Описания: вещества, свет и сцены сами состоят из чисел, а records – раскладка памяти. Это данные, а не законы.
-const DATA = new Set(["matter/substances.ts", "matter/lights.ts", "matter/looks.ts", "world/recipes.ts", "world/trials.ts", "world/maze.ts", "world/records.ts", "world/records.wgsl"]);
+const DATA = new Set(["matter/substances.ts", "matter/lights.ts", "world/recipes.ts", "world/trials.ts", "world/maze.ts", "world/records.ts", "world/records.wgsl"]);
 for (const dir of ["engine/math", "engine/matter", "engine/laws", "engine/world", "engine/ways/gpu", "engine/view"]) for (const file of (await readdir(dir)).filter(f => /\.(wgsl|ts)$/.test(f))) {
   const key = `${dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
   if (DATA.has(key)) continue;
@@ -23,5 +23,7 @@ for (const dir of ["engine/math", "engine/matter", "engine/laws", "engine/world"
 }
 for (const [file, notes] of Object.entries(list)) for (const n of Object.keys(notes)) if (!used.has(`${file} ${n}`)) bad.push(`${file} – числа ${n} в коде уже нет, уберите из списка`);
 if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
-const debts = Object.entries(list).flatMap(([f, notes]) => Object.entries(notes).filter(([, w]) => w.startsWith("на глаз")).map(([n, w]) => `  ${f} ${n} – ${w.slice(9)}`));
-if (process.argv.includes("--debts")) console.log(`Чисел на глаз: ${debts.length}\n${debts.join("\n")}`);
+if (process.argv.includes("--debts")) for (const kind of ["костыль", "на глаз"]) {
+  const found = Object.entries(list).flatMap(([f, notes]) => Object.entries(notes).filter(([, w]) => w.startsWith(kind + ":")).map(([n, w]) => `  ${f} ${n} – ${w.slice(kind.length + 2)}`));
+  console.log(`${kind}: ${found.length}\n${found.join("\n")}`);
+}

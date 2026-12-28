@@ -3,6 +3,7 @@ import shade from "./shade.wgsl";
 import world from "./world.wgsl";
 import { build } from "../device/build";
 import { BURNS } from "../laws/light";
+import { SHINES } from "../matter/looks";
 import type { Camera } from "../math/camera";
 import { densityOf } from "../world/world";
 import { Easel } from "./easel";
@@ -62,6 +63,6 @@ export class Painter {
     queue.writeBuffer(easel.field, 24, new Uint32Array([count])); queue.writeBuffer(easel.field, 32, new Float32Array(shines.slice(0, 8)));
     queue.writeBuffer(easel.eye, 0, new Float32Array([
       ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, bars!.solids, ...camera.forward, bars!.all, width, height, tones.hazes, this.model.windy ? 1 : 0, ...scene.cells, scene.size,
-      ...tones.poured, ...BURNS, tones.firm, ...burn, 0, ...tones.kinds, ...shines, this.glare.beat]));
+      ...tones.poured, ...BURNS, tones.firm, ...burn, SHINES, ...tones.kinds, ...shines, this.glare.beat]));
   }
 }
