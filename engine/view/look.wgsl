@@ -11,7 +11,7 @@
       let in_ = e.x - e.n * 0.3 * eye.size; let wet = grains(in_).x <= 0; let what_ = select(lookOf(in_), vec4f(eye.tint.rgb, 2), wet); let matt = light(e.x, e.n) / PI;
       c = what_.rgb * select(matt, select(mix(matt, glance(near, r), 0.35), glance(near, r), wet), what_.w > 1);
       // Раскалённое светится само; сколько поверхность не отражает, столько и излучает (Кирхгоф).
-      if (!wet) { c += (1 - what_.rgb) * eye.burn / (exp(eye.waves / max(warmOf(in_), 1f)) - 1); }
+      if (!wet) { c += (1 - what_.rgb) * eye.burn / (exp(min(eye.waves / max(warmOf(in_), 1f), vec3f(80))) - 1); }
     } else { c = solid(e.which, e.x, e.d, e.n); if (e.which >= 0 && bars[e.which].high.w > 0) { c = mix(c, bars[e.which].tint.rgb * glance(near, r), bars[e.which].high.w); } }
     c += sky(eye.at, d, e.first);
   }
