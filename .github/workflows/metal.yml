@@ -1,0 +1,9 @@
+name: metal
+on: { push: { branches: [safari] } }
+jobs:
+  metal:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift m/run.swift
