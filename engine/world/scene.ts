@@ -8,7 +8,7 @@ export interface Box { min: Vec3; max: Vec3; look: Look }
 export interface View { boxes: Box[]; floor: number; look: Vec3; distance: number; turn: number; tilt: number }
 
 /** Воздействие снаружи: бросить кусок, лить струю, поменять воздух в комнате (температура, К). Больше в мир вмешаться нечем. */
-export type Tool = { title: string } & ({ kind: "throw"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "pour"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "air"; warmth: number });
+export type Tool = { title: string } & ({ kind: "throw"; stuff: Substance; radius: number; warmth: number; speed: number; /** Летит прямо от глаза, а не падает из-под верха. */ straight?: boolean } | { kind: "pour"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "air"; warmth: number });
 /** Для зрителя: как зовётся, что сказать, чем вмешаться и докуда достаёт рука (внутренность сосуда, м). */
 export interface Play {
   name: string; hint: string; tools: Tool[]; reach: { low: Vec3; high: Vec3 };

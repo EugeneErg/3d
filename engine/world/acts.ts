@@ -10,10 +10,16 @@ type Of<K extends Tool["kind"]> = Extract<Tool, { kind: K }>;
 export type Throw = Of<"throw">; export type Pour = Of<"pour">;
 const clamp = (v: Vec3, scene: Place, off: number) => v.map((q, a) => Math.min(scene.reach.high[a]! - off, Math.max(scene.reach.low[a]! + off, q))) as Vec3;
 
-/** Шар, брошенный от глаза eye к точке to. Начинает он под самым верхом, там, где луч взгляда входит в сосуд. */
+/** Где луч из from к to входит во внутренность сосуда: доля пути. */
+function enters(from: Vec3, to: Vec3, low: Vec3, high: Vec3): number {
+  const gates = from.map((v, a) => { const d = to[a]! - v; return Math.abs(d) < 1e-9 ? 0 : ((d > 0 ? low[a]! : high[a]!) - v) / d; });
+  return Math.min(1, Math.max(0, ...gates));
+}
+/** Шар, брошенный от глаза eye к точке to. Прямой бросок начинается там, где луч взгляда входит в сосуд, обычный – под самым верхом. */
 export function thrown(tool: Throw, scene: Place, eye: Vec3, to: Vec3): Drops {
-  const off = tool.radius + scene.size, high = scene.reach.high[1]! - off, t = eye[1] > to[1] ? Math.min(1, Math.max(0, (eye[1] - high) / (eye[1] - to[1]))) : 0;
-  const from = clamp([eye[0] + (to[0] - eye[0]) * t, high, eye[2] + (to[2] - eye[2]) * t], scene, off), aim = clamp(to, scene, off);
+  const off = tool.radius + scene.size, low = scene.reach.low.map(v => v + off) as Vec3, high = scene.reach.high.map(v => v - off) as Vec3, aim = clamp(to, scene, off);
+  const t = tool.straight ? enters(eye, aim, low, high) : eye[1] > to[1] ? Math.min(1, Math.max(0, (eye[1] - high[1]) / (eye[1] - to[1]))) : 0;
+  const start = eye.map((v, a) => v + (aim[a]! - v) * t) as Vec3, from = clamp(tool.straight ? start : [start[0], high[1], start[2]], scene, off);
   const way = aim.map((v, a) => v - from[a]!), far = Math.max(Math.hypot(...way), 1e-6);
   return { ...ball(from, tool.radius, scene.size, way.map(v => v / far * tool.speed) as Vec3), warmth: tool.warmth, made: scene.kinds.indexOf(tool.stuff) };
 }
