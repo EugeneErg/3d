@@ -14,7 +14,7 @@ export function glowOf(light: Light): Vec3 {
 }
 
 /** Что доходит до сцены: яркость источника, свет над воздухом и свет неба. Глаз привыкает: белый лист посреди сцены он видит белым. */
-export function arrives(light: Light, away: number, up: number): { glow: Vec3; above: Vec3; dome: Vec3; walls: Vec3 } {
+export function arrives(light: Light, away: number, up: number): { glow: Vec3; above: Vec3; dome: Vec3; walls: Vec3; burn: Vec3 } {
   const glow = glowOf(light), size = light.radius / away, sent = glow.map(g => Math.PI * g * size * size) as Vec3;
   const through = SKY.map(s => light.around === "sky" ? Math.exp(-s / up) : 1);
   // Половина того, что воздух отнял у солнца, приходит с неба, половина уходит в космос.
@@ -23,6 +23,8 @@ export function arrives(light: Light, away: number, up: number): { glow: Vec3; a
   const dome = sent.map((e, c) => around === "sky" ? 0.5 * e * up * (1 - through[c]!) : e * room), sheet = sent.map((e, c) => (e * up * through[c]! + dome[c]!) * 0.8 / Math.PI);
   // К цвету света глаз привыкает на три четверти, к силе – полностью. Белый лист ложится на 0,75 от предела.
   const eye = sheet.map(l => 1.39 / (l ** 0.75 * sheet[1]! ** 0.25));
-  return { glow: glow.map((g, c) => g * through[c]! * eye[c]!) as Vec3, above: sent.map((e, c) => around === "sky" ? e * eye[c]! : 0) as Vec3, dome: dome.map((d, c) => d * eye[c]!) as Vec3, walls: dome.map((d, c) => around === "sky" ? 0 : d * eye[c]! / Math.PI) as Vec3 };
+  return { glow: glow.map((g, c) => g * through[c]! * eye[c]!) as Vec3, above: sent.map((e, c) => around === "sky" ? e * eye[c]! : 0) as Vec3, dome: dome.map((d, c) => d * eye[c]!) as Vec3, walls: dome.map((d, c) => around === "sky" ? 0 : d * eye[c]! / Math.PI) as Vec3, burn: WAVES.map((w, c) => 1.191e8 / w ** 5 * eye[c]!) as Vec3 };
 }
+/** Постоянная Планка на длину волны, К: 14388 мкм·К. */
+export const BURNS = WAVES.map(w => 14388 / w) as Vec3;
 export { FLOOR, SKY };

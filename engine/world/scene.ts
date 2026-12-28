@@ -1,4 +1,6 @@
 import { AIR, ALUMINIUM, DYED, GLASS, WATER, type Substance } from "../matter/substances";
+import { block, brick as solidBrick, dice, nearest, tap } from "./shapes";
+import { BASE, floor, OUTSIDE, PANE, ROOM, vessel, WALL } from "./vessel";
 
 export type Vec3 = [number, number, number];
 export interface Box { min: Vec3; max: Vec3; kind: "wall" | "edge" | "floor" | "glass" | "metal" }
@@ -19,6 +21,10 @@ export interface Scene {
   made: Uint8Array; thick: number[];
   /** Температура каждой стенки в начале, К. */
   heats: Float32Array;
+  /** Во сколько раз тепло идёт быстрее, чем в жизни: нагрев и таяние спешат, движение и испарение – нет. Об этом написано на экране. */
+  hurry: number;
+  /** Чем можно вмешаться, докуда достаёт рука (внутренность сосуда, м) и что сказать зрителю. */
+  tools: Tool[]; reach: { low: Vec3; high: Vec3 }; hint: string;
   /** Крышка неплотная: давление под ней равно наружному. */
   gap: boolean;
   /** Окружение: давление в атмосферах (0 – пустота), температура, доли молекул каждого вещества в воздухе. */
@@ -36,6 +42,9 @@ export interface Scene {
   pour(frame: number, gravity: Vec3): Drops | null;
 }
 
+/** Воздействие снаружи: бросить кусок, лить струю, поменять воздух в комнате (температура, К). Больше в мир вмешаться нечем. */
+export type Tool = { title: string } & ({ kind: "throw"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "pour"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "air"; warmth: number });
+
 /** Порция вещества: места и скорости по шесть чисел и своя температура, К. */
 export interface Drops { drops: Float32Array; warmth: number; /** Номер вещества, если это не то, что налито. */ made?: number; /** Грани положенного твёрдого, см. ways/gpu/face. */ faces?: Float32Array<ArrayBuffer> }
 
@@ -48,95 +57,10 @@ export interface Pull { at: Vec3; strength: number }
 /** Плотность налитого, кг/м³: объёмы складываются. */
 export const densityOf = (s: Pick<Scene, "kinds" | "pours">) => 1 / s.kinds.reduce((v, m, k) => v + s.pours[k]! / m.density, 0);
 
-const PER_CELL = 8;
-/** Что стоит в клетке: свободно, стенка, край мира. */
-const WALL = 1, OUTSIDE = 2;
-/** Номера веществ, из которых сосуды. */
-const PANE = 2, BASE = 3;
+export const PER_CELL = 8;
 /** Воздух комнаты: из каждого вещества его доля, какая в нём обычно бывает. */
-const airOf = (kinds: Substance[]) => { const all = kinds.reduce((s, m) => s + (m.aired ?? 0), 0); return kinds.map(m => (m.aired ?? 0) / all); };
-/** Комнатная температура, К. */
-const ROOM = 293;
-const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: airOf([WATER, AIR, GLASS, ALUMINIUM]), pulls: [] as Pull[], dust: 5e10, stiff: false, puts: [] as Drops[], grip: null as Grip | null };
-
-/** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
-function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
-  const s = size / 2, n = max.map((m, a) => Math.floor((m - min[a]!) / s + 0.01));
-  const out = new Float32Array(n[0]! * n[1]! * n[2]! * 6);
-  let o = 0;
-  for (let k = 0; k < n[2]!; k++) for (let j = 0; j < n[1]!; j++) for (let i = 0; i < n[0]!; i++) {
-    [i, j, k].forEach((q, a) => { out[o + a] = min[a]! + (q + 0.25 + 0.5 * random()) * s; out[o + 3 + a] = speed[a]!; });
-    o += 6;
-  }
-  return out;
-}
-
-/**
- * Кран: круглая струя вниз. Каждая частица выходит в свой миг внутри кадра, поэтому, падая, струя вытягивается, а не рвётся на слои.
- * Место по кругу и миг – ровные последовательности (золотое сечение), чтобы струя была одинаковой по всей длине.
- */
-function tap(at: Vec3, radius: number, speed: number, size: number): (frame: number, gravity: Vec3) => Float32Array {
-  const each = Math.PI * radius ** 2 * speed / 60 / (size / 2) ** 3;
-  return (frame, gravity) => {
-    const from = Math.floor(frame * each), n = Math.floor((frame + 1) * each) - from, out = new Float32Array(n * 6);
-    for (let k = 0; k < n; k++) {
-      const turn = (from + k) * 2.39996, r = radius * Math.sqrt((from + k) * 0.7549 % 1);
-      // Вышла на since секунд раньше конца кадра и уже успела упасть: иначе весь кадр летел бы с одной скоростью и отрывался от соседних.
-      const since = (k + 0.5) / n / 60, x = [r * Math.cos(turn), 0, r * Math.sin(turn)], v = [0, -speed, 0];
-      out.set([...x.map((q, a) => at[a]! + q + v[a]! * since + gravity[a]! * since * since / 2), ...v.map((q, a) => q + gravity[a]! * since)], k * 6);
-    }
-    return out;
-  };
-}
-
-/** Грани прямоугольного куска: у частиц верхнего слоя – ближайшая сторона. Двойка – единица плюс доля застывшего. */
-function sides(drops: Float32Array, min: Vec3, max: Vec3, size: number): Float32Array<ArrayBuffer> {
-  const out = new Float32Array(drops.length / 6 * 4);
-  for (let p = 0; p < drops.length / 6; p++) {
-    const x = [0, 1, 2].map(a => drops[p * 6 + a]!), far = [...x.map((v, a) => v - min[a]!), ...x.map((v, a) => max[a]! - v)], k = far.indexOf(Math.min(...far));
-    if (far[k]! < size / 2) { out[p * 4 + k % 3] = k < 3 ? -2 : 2; out[p * 4 + 3] = far[k]!; }
-  }
-  return out;
-}
-
-function dice(seed: number): () => number {
-  return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
-}
-
-/** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, и на around клеток вокруг – воздух комнаты. */
-function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1], around = 0) {
-  const cells: Vec3 = [inner[0] + 2 + 2 * around, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2 + 2 * around];
-  const m = cells.map(c => c + 1) as Vec3, solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length), heats = new Float32Array(solid.length).fill(ROOM);
-  for (let z = 0; z < cells[2]; z++) for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
-    // Сколько клеток до внутреннего места вбок: 0 – внутри, 1 – стенка, больше – комната.
-    const i = x + m[0] * (y + m[1] * z), off = Math.max(around + 1 - x, x - around - inner[0], around + 1 - z, z - around - inner[2], 0);
-    const rim = !x || !z || x === cells[0] - 1 || z === cells[2] - 1;
-    if ((rim && (off > 1 || y > brim)) || (off > 1 && !y)) solid[i] = OUTSIDE;
-    else if ((off === 1 && y <= brim) || (off <= 1 && (!y || (top === "lid" && y === cells[1] - 1)))) { solid[i] = WALL; made[i] = !y ? base : PANE; }
-    else if (y === cells[1] - 1) solid[i] = OUTSIDE;
-  }
-  // Рисуем стекло его настоящей толщины, прижатым к внутреннему месту.
-  const a = size * (around + 1), b = size, [x, , z] = inner.map(c => c * size) as Vec3, y = brim * size, t = Math.max(thick, 0.002);
-  const pane = (min: Vec3, max: Vec3, kind: Box["kind"] = "glass"): Box => ({ kind, min: [min[0] + a, min[1] + b, min[2] + a], max: [max[0] + a, max[1] + b, max[2] + a] });
-  const boxes = [
-    pane([-t, 0, -t], [0, y, z + t]), pane([x, 0, -t], [x + t, y, z + t]), pane([0, 0, -t], [x, y, 0]), pane([0, 0, z], [x, y, z + t]),
-    pane([-t, -t, -t], [x + t, 0, z + t], base === PANE ? "glass" : "metal"), ...(top === "lid" ? [pane([-t, y, -t], [x + t, y + t, z + t])] : []),
-    ...rim([x, y, z], t, base === PANE).map(e => pane(e.min, e.max, "edge")),
-  ];
-  return { cells, solid, made, heats, boxes };
-}
-/** Торцы стекла: по ним глаз видит сосуд. */
-function rim(size: Vec3, t: number, under: boolean): Box[] {
-  const [x, y, z] = size, e = Math.min(t, 0.006), out: Box[] = [];
-  for (const a of [-e, x]) for (const b of [-e, z]) out.push({ kind: "edge", min: [a, 0, b], max: [a + e, y, b + e] });
-  for (const h of under ? [-e, y] : [y]) {
-    for (const b of [-e, z]) out.push({ kind: "edge", min: [-e, h, b], max: [x + e, h + e, b + e] });
-    for (const a of [-e, x]) out.push({ kind: "edge", min: [a, h, -e], max: [a + e, h + e, z + e] });
-  }
-  return out;
-}
-
-const floor = (x: number, z: number): Box => ({ kind: "floor", min: [x / 2 - 4, -0.06, z / 2 - 4], max: [x / 2 + 4, -0.012, z / 2 + 4] });
+export const airOf = (kinds: Substance[]) => { const all = kinds.reduce((s, m) => s + (m.aired ?? 0), 0); return kinds.map(m => (m.aired ?? 0) / all); };
+export const PLAIN = { hurry: 1, tools: [] as Tool[], reach: { low: [0, 0, 0] as Vec3, high: [0, 0, 0] as Vec3 }, hint: "", mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: airOf([WATER, AIR, GLASS, ALUMINIUM]), pulls: [] as Pull[], dust: 5e10, stiff: false, puts: [] as Drops[], grip: null as Grip | null };
 
 /** Бак 1,8 × 1,1 × 0,8 м: столб жидкости рушится. */
 export const wave = (particles: number): Scene => tank("Волна", particles, [0.62, 0.8, 0.8]);
@@ -228,13 +152,6 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
   };
 }
 
-/** Номер частицы, ближайшей к точке. */
-function nearest(drops: Float32Array, to: Vec3): number {
-  let best = 0, least = Infinity;
-  for (let p = 0; p < drops.length / 6; p++) { const d = Math.hypot(...to.map((v, a) => v - drops[p * 6 + a]!)); if (d < least) { least = d; best = p; } }
-  return best;
-}
-
 export type Case = "melt" | "freeze" | "dip" | "pour" | "drop";
 /** Одни и те же опыты с любым веществом. Все температуры – от его точки плавления, вещество код не знает. */
 export function forge(substance: Substance, what: Case): Scene {
@@ -247,7 +164,7 @@ export function forge(substance: Substance, what: Case): Scene {
   const plate = Math.min(melts + 80, 0.5 * (melts + substance.boils)), mid = around + 1 + wide / 2;
   heats.forEach((_, i) => { heats[i] = made[i] === BASE ? chilled ? cold : melt ? plate : drop ? hot : warm : made[i] === PANE ? drop ? hot : melt || what === "pour" ? ROOM : warm : ROOM; });
   // У жидкости частицы лежат как попало, у твёрдого – рядами.
-  const random = dice(5), brick = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0], place = random) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, place), rows = (min: Vec3, max: Vec3) => { const drops = brick(min, max, [0, 0, 0], () => 0.5); return { drops, faces: sides(drops, min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size) }; };
+  const random = dice(5), brick = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0], place = random) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, place), rows = (min: Vec3, max: Vec3) => solidBrick(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size);
   const lump = melt ? rows([mid - 6, 1, mid - 6], [mid + 6, 7, mid + 6]) : drop ? rows([mid - 4, 15, mid - 4], [mid + 4, 21, mid + 4]) : null;
   const fill = melt ? lump!.drops : what === "pour" ? new Float32Array(0) : brick([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]), poured = 12000;
   // Холодный брусок – такое же вещество из частиц, как и всё остальное; его держат и ведут. Сначала он висит над жидкостью.

@@ -5,7 +5,7 @@ struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: прел�
 @group(0) @binding(3) var crust: texture_3d<f32>;
 @group(0) @binding(4) var haze: texture_3d<f32>;
 @group(0) @binding(5) var soft: sampler;
-const VOID = 0u; const FLOWS = 1u; const HARD = 2u;
+const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёрдое прозрачное и непрозрачное
 fn grains(x: vec3f) -> vec4f { return textureSampleLevel(crust, soft, x / (eye.cells * eye.size), 0); }
 // Две близкие поверхности жидкости сливаются в одну, без щели между ними (сглаженный максимум, Quilez).
 fn joined(a: f32, b: f32) -> f32 { let h = max(1 - abs(a - b), 0f); return max(a, b) + h * h * 0.25; }
@@ -15,8 +15,20 @@ fn within(x: vec3f) -> vec2f {
   // Почти полная клетка пустот не имеет: щели между застывшими частицами заполнены жидким.
   let g = grains(x); return vec2f(max(joined(min(big, 0.5 - s.z), g.y), s.x - 0.75), g.x);
 }
-fn what(w: vec2f) -> u32 { return select(select(VOID, FLOWS, w.x > 0), HARD, w.y > 0); }
-fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.other.w, m == HARD); }
+// Насколько непрозрачно твёрдое в этой точке, доля, и какого непрозрачного там больше: сталь подо льдом видна сквозь лёд. Номера веществ не усредняются, поэтому узлы читаем по одному.
+fn darkAt(x: vec3f) -> vec2f {
+  let n = vec3i(textureDimensions(crust)); let g = x / (eye.cells * eye.size) * vec3f(n) - 0.5; let b = floor(g); let f = g - b; var sum = 0f; var all = 0f; var most = vec2f(0);
+  for (var k = 0; k < 8; k++) {
+    let o = vec3i(k & 1, (k >> 1) & 1, k >> 2); let q = textureLoad(crust, clamp(vec3i(b) + o, vec3i(0), n - 1), 0); if (q.x <= -1) { continue; }
+    let w3 = mix(1 - f, f, vec3f(o)); let w = w3.x * w3.y * w3.z; all += w; if (eye.kinds[u32(q.z)].w > 0) { sum += w; if (w > most.x) { most = vec2f(w, q.z); } }
+  }
+  return vec2f(sum / max(all, 1e-6), most.y);
+}
+fn what(x: vec3f) -> u32 { let w = within(x); if (w.y > 0) { if (eye.dark > 0 && darkAt(x).x > 0.5) { return DARK; } return HARD; } return select(VOID, FLOWS, w.x > 0); }
+fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.firm, m == HARD); }
+// Как выглядит непрозрачное и какой оно температуры.
+fn lookOf(x: vec3f) -> vec4f { return eye.kinds[u32(darkAt(x).y)]; }
+fn warmOf(x: vec3f) -> f32 { let n = vec3f(textureDimensions(crust)); return textureLoad(crust, vec3i(clamp(x / (eye.cells * eye.size) * n, vec3f(0), n - 1)), 0).w; }
 
 // Где луч входит в брусок и где выходит; y < x – мимо.
 fn span(low: vec3f, high: vec3f, p: vec3f, d: vec3f) -> vec2f { let a = (low - p) / d; let b = (high - p) / d; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
@@ -46,14 +58,14 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     else if ((here.w == 1 && m == VOID) || (here.w == 2 && m == FLOWS)) { fresh = true; }
     else {
       // На входе в клетку из стенки или снаружи – граница по грани клетки.
-      if (m == VOID && !fresh) { let w = what(within(p + d * t)); if (w != VOID) { hit = t; flat = true; into = w; break; } }
+      if (m == VOID && !fresh) { let w = what(p + d * t); if (w != VOID) { hit = t; flat = true; into = w; break; } }
       let half = 0.5 * (leave - t);
       for (var part = 0; part < 2 && hit > 1e8; part++) {
-        let from_ = t + half * f32(part); let w = what(within(p + d * (from_ + half)));
+        let from_ = t + half * f32(part); let w = what(p + d * (from_ + half));
         if (w != m) {
           var dry = from_; var wet = from_ + half;
-          for (var s = 0; s < 8; s++) { let mid = 0.5 * (dry + wet); if (what(within(p + d * mid)) == m) { dry = mid; } else { wet = mid; } }
-          hit = wet; into = what(within(p + d * wet));
+          for (var s = 0; s < 8; s++) { let mid = 0.5 * (dry + wet); if (what(p + d * mid) == m) { dry = mid; } else { wet = mid; } }
+          hit = wet; into = what(p + d * wet);
         }
       }
       fresh = true;
@@ -71,8 +83,9 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   if (flat) { g[axis] = -sign(d[axis]); }
   else {
     // Поверхность смотрит туда, где вещества меньше.
-    let hard = m == HARD || into == HARD; let h = eye.size * select(1f, 0.5, hard); let w = select(0u, 1u, hard);
-    for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = h; g[q] = within(out.x - e)[w] - within(out.x + e)[w]; }
+    let hard = m == HARD || into >= HARD; let buried = m == HARD && into == DARK; // buried – граница непрозрачного внутри прозрачного
+    let h = eye.size * select(1f, 0.5, hard); let w = select(0u, 1u, hard);
+    for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = h; if (buried) { g[q] = darkAt(out.x - e).x - darkAt(out.x + e).x; } else { g[q] = within(out.x - e)[w] - within(out.x + e)[w]; } }
     g = normalize(g + vec3f(0, 1e-6, 0));
   }
   out.n = select(g, -g, dot(g, d) > 0); return out;
@@ -105,7 +118,7 @@ fn travel(from_: vec3f, dir: vec3f, bent: bool, turns: i32) -> End {
     // Вещество лежит прямо на дне: воздуха между ними нет.
     if (h.into == 9u || wall.t - h.t < 0.001) { if (first == 0) { first = gone; } return End(select(p + d * wall.t, p, wall.which == -2), d, wall.n, wall.which, first); }
     if (first == 0) { first = gone; }
-    let one = bending(m); let two = bending(h.into); let dark = h.into != VOID && (eye.metal > 0 || (h.into == HARD && grains(h.x - h.n * 0.3 * eye.size).z > 0.5));
+    let one = bending(m); let two = bending(h.into); let dark = h.into != VOID && (eye.metal > 0 || h.into == DARK);
     if (dark) { return End(h.x, d, h.n, -3, first); }
     var go = d;
     if (bent) {

@@ -29,8 +29,8 @@ export function touch(stage: Stage): (now: number) => void {
     return t > 0 && Math.hypot(...sub(to, along([0, 0, 0], d, t))) < Math.max(painter.lamp!.light.radius * 1.3, t * camera.lens * 50 / innerHeight);
   };
   let carried: Vec3 | null = null;
-  const release = () => { last = null; stage.solver.hand = null; grabbed = null; carried = null; };
-  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); if (fingers.size !== 1 || e.button !== 0) return; if (lights(e)) carried = sub(painter.lamp!.at!, beside(e, painter.lamp!.at!)); else if (hits(e)) grabbed = sub(stage.solver.hold!.at, beside(e, stage.solver.hold!.at)); };
+  const release = () => { stage.lead(null); last = null; stage.solver.hand = null; grabbed = null; carried = null; };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); if (fingers.size !== 1 || e.button !== 0) return; if (stage.tool) stage.use(deep(e)); else if (lights(e)) carried = sub(painter.lamp!.at!, beside(e, painter.lamp!.at!)); else if (hits(e)) grabbed = sub(stage.solver.hold!.at, beside(e, stage.solver.hold!.at)); };
   canvas.onpointerup = canvas.onpointercancel = e => { fingers.delete(e.pointerId); release(); };
   canvas.onpointermove = e => {
     const f = fingers.get(e.pointerId);
@@ -44,7 +44,8 @@ export function touch(stage: Stage): (now: number) => void {
       }
       camera.turn -= dx * 0.005; camera.tilt = Math.min(1.5, Math.max(-0.02, camera.tilt + dy * 0.004));
       release();
-    } else if (carried && painter.lamp?.at) {
+    } else if (stage.tool) stage.lead(deep(e));
+    else if (carried && painter.lamp?.at) {
       const { lamp } = painter, to = along(beside(e, lamp.at!), carried, 1); lamp.at = [to[0], Math.max(to[1], lamp.light.radius), to[2]];
     } else if (grabbed && stage.solver.hold) {
       const { hold } = stage.solver, to = along(beside(e, hold.at), grabbed, 1);

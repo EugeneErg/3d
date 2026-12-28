@@ -17,5 +17,5 @@ override colour = 0u; override haste = 1.86;
   let n = dot(lo.xyz, vec3f(press[back.x], press[back.y], press[back.z]))
         + dot(hi, vec3f(press[i + st.x], press[i + st.y], press[i + st.z]));
   // Несжимаема жидкость. Где один кусок, там раздвигать нечего – он и так жёсткий, – и давление просто продолжается от соседей: вокруг сухого куска его нет.
-  press[i] += haste * ((n - select(lo.w, 0f, room[i].w == DRY || sum < 0.001)) / sum - press[i]);
+  press[i] += haste * ((n - select(lo.w, 0f, room[i].w <= DRY || sum < 0.001)) / sum - press[i]);
 }

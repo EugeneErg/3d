@@ -1,5 +1,5 @@
 // Сколько света гасит туман в каждой клетке и сколько его туда доходит от источника. Физику только читает.
-struct Field { cells: vec3u, size: f32, dust: f32, density: f32, spare: vec2f, main: array<vec4f, 2>, to: vec3f, near: f32, middle: vec3f } // куда от середины до источника и единица на расстояние
+struct Field { cells: vec3u, size: f32, dust: f32, density: f32, spare: vec2f, to: vec3f, near: f32, middle: vec3f } // куда от середины до источника и единица на расстояние
 struct Mix { kg: array<f32, 8>, heat: f32, spare: array<f32, 3> }
 struct Cell { body: Mix, film: Mix, grain: Mix }
 @group(0) @binding(0) var<uniform> field: Field;

@@ -4,6 +4,7 @@ import { Ledger } from "./ledger";
 import { measure } from "./measure";
 import { Menu } from "./menu";
 import { Stage } from "./stage";
+import { tools } from "./tools";
 import { touch } from "./touch";
 import { $, number, panel, say } from "./ui";
 
@@ -23,12 +24,12 @@ async function start(): Promise<void> {
   const stage = new Stage(gpu, canvas, context, format), detail = new Detail(stage), menu = new Menu(stage), ledger = new Ledger(stage), idle = touch(stage);
   $("book").onclick = () => { menu.show(false); ledger.toggle(); };
   $("measure").onclick = async () => {
-    const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar :is(button,input),#menu :is(button,select)")];
+    const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar :is(button,input),#tools button,#menu :is(button,select)")];
     all.forEach(b => { b.disabled = true; }); menu.show(false);
     try { await measure(stage, menu); } catch (e) { say(String(e)); }
     all.forEach(b => { b.disabled = false; });
   };
-  menu.open("wave");
+  tools(stage); menu.open("wave");
   Object.assign(globalThis, { bench: bench(stage, menu) });
 
   let flying = 0, shown = 0;
@@ -40,7 +41,7 @@ async function start(): Promise<void> {
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);
-    if (t - shown > 400) { shown = t; say(`${number(stage.solver.count)} частиц · ${number(1000 / detail.beat)} кадров/с${ledger.note}`); }
+    if (t - shown > 400) { shown = t; say(`${number(stage.solver.count)} частиц · ${number(1000 / detail.beat)} кадров/с${stage.solver.count >= stage.solver.capacity && stage.tool ? " · больше не поместится" : ""}${ledger.note}`); }
   };
   requestAnimationFrame(loop);
 }

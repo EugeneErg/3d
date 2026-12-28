@@ -7,7 +7,7 @@ fn note(home: u32, m: ptr<function, Mix>, seed: u32) {
   for (var k = 0u; k < world.kinds; k++) { atomicAdd(&sums[home * 9u + k], luck((*m).kg[k] / world.sumKg, seed + k)); }
   atomicAdd(&sums[home * 9u + HEAT], luck((*m).heat / world.sumJoule, seed));
 }
-fn luck(v: f32, seed: u32) -> i32 { return i32(floor(v + f32(((bitcast<u32>(v) ^ (seed * 40503u)) * 2654435761u) >> 16u) / 65536f)); }
+fn luck(v: f32, seed: u32) -> i32 { return i32(floor(v + chance(v, seed))); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) n: vec3u) {
   let i = id.x + id.y * n.x * 64u; var m: Mix;
   if (who == 0u) { if (i < world.count) { m = mixes[i]; note(0u, &m, i); } return; }

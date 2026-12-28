@@ -17,13 +17,15 @@ button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid #1022
 button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #f08a3c;outline-offset:2px}
 #head{position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;right:12px;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 0 6px #fff}
-#version{font-size:12px}
+#version{font-size:12px}#hint{margin-top:4px;font-size:14px;max-width:34em}
+#tools{position:fixed;inset:auto 0 calc(62px + env(safe-area-inset-bottom)) 0;padding:6px 12px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}#tools button{flex:none;font-size:14px;min-height:40px;padding:0 12px}#tools button[aria-pressed=true]{background:#0b5f8a}#tools button:first-child{margin-left:auto}#tools button:last-child{margin-right:auto}
 #panel{position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 24px));height:fit-content;max-height:90%;overflow:auto;padding:18px;background:#fff;border-radius:14px}
 #panel table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#panel td,#panel th{text-align:right;padding:6px 4px;border-top:1px solid #0002}#panel :is(td,th):first-child{text-align:left}#panel table{font-size:12px}#panel :is(td,th){padding:6px 2px}
 #panel p{margin:10px 0}h1{font-size:20px;margin:0 0 8px}
 </style></head><body>
 <canvas id="view" aria-label="Жидкость в баке"></canvas>
-<div id="head"><div id="say" role="status">Запускаю видеокарту…</div><div id="version"><!--version--></div></div>
+<div id="head"><div id="say" role="status">Запускаю видеокарту…</div><div id="version"><!--version--></div><div id="hint"></div></div>
+<div id="tools" role="group" aria-label="Что делает палец" hidden></div>
 <div id="bar">
 <button id="more" aria-expanded="false" aria-controls="menu">Меню</button>
 <label aria-label="Скорость времени"><input id="speed" type="range" min="0" step="1"><output id="pace">×1</output></label>
@@ -31,7 +33,7 @@ button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}but
 </div>
 <div id="menu" hidden>
 <header><h1 id="title">Волна</h1><button id="shut">Закрыть</button></header>
-<div class="row"><button id="wave" aria-pressed="true">Волна</button><button id="calm" aria-pressed="false">Покой</button><button id="pot" aria-pressed="false">Кипение</button><button id="void" aria-pressed="false">Вакуум</button><button id="forge" aria-pressed="false">Застывание</button><button id="maze" aria-pressed="false">Лабиринт</button></div>
+<div class="row" id="scenes"></div>
 <label>Свет<select id="light"></select></label>
 <label>Тяжесть<select id="pull"></select></label>
 <label>Частиц<select id="many"></select></label>

@@ -22,22 +22,24 @@ fn mark(x: vec3f, reach: vec3f) {
   let f = f32(field.fine); let lo = vec3i(max(floor((x - reach - 1) / f), vec3f(0))); let hi = vec3i(min(floor((x + reach + 1) / f), vec3f(field.cells) - 1));
   for (var z = lo.z; z <= hi.z; z++) { for (var y = lo.y; y <= hi.y; y++) { for (var u = lo.x; u <= hi.x; u++) { atomicOr(&near[yard(vec3u(vec3i(u, y, z)))], 1); } } }
 }
-fn lay(x: vec3f, alien: f32) {
+fn lay(x: vec3f, warm: f32) {
   let c = vec3i(floor(x)); mark(x, vec3f(2));
   for (var k = 0; k < 27; k++) {
     let q = c + vec3i(k % 3, (k / 3) % 3, k / 9) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(many()))) { continue; }
     let to = x - vec3f(q) - 0.5; let near_ = 1 - dot(to, to) / 2.25; if (near_ <= 0) { continue; }
     let w = near_ * near_ * near_; let i = spot(vec3u(q)) + FIRM;
-    put(i, w); for (var a = 0u; a < 3u; a++) { put(i + 1u + a, w * to[a]); } put(i + 4u, w * alien);
+    put(i, w); for (var a = 0u; a < 3u; a++) { put(i + 1u + a, w * to[a]); } put(i + 4u, w * warm);
   }
 }
 // Чей узел: того куска, чья частица к нему ближе. Чужая грань его не режет, иначе касающиеся куски выедали бы друг друга.
 fn whose(p: u32) -> i32 { return i32(abs(mixes[p * MIX + KIN])) % i32(BODIES); }
-fn claim(x: vec3f, who: i32) {
+// Из чего частица: чего в ней больше.
+fn made(p: u32) -> i32 { var n = 0u; for (var k = 1u; k < 8u; k++) { if (mixes[p * MIX + k] > mixes[p * MIX + n]) { n = k; } } return i32(n); }
+fn claim(x: vec3f, who: i32, kind: i32) {
   let c = vec3i(floor(x));
   for (var k = 0; k < 27; k++) {
     let q = c + vec3i(k % 3, (k / 3) % 3, k / 9) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(many()))) { continue; }
-    let to = x - vec3f(q) - 0.5; let near_ = 1 - dot(to, to) / 2.25; if (near_ <= 0) { continue; } atomicMax(&heap[spot(vec3u(q)) + FIRM + OWNS], i32(near_ * ONE) * i32(BODIES) + who);
+    let to = x - vec3f(q) - 0.5; let near_ = 1 - dot(to, to) / 2.25; if (near_ <= 0) { continue; } atomicMax(&heap[spot(vec3u(q)) + FIRM + OWNS], (i32(near_ * ONE) * 8 + kind) * i32(BODIES) + who);
   }
 }
 // Узлам вокруг: насколько они снаружи этой грани. Из острых верна та, за которую узел вышел дальше: так сходятся рёбра. Талые усредняются: таяние заглаживает.
@@ -96,10 +98,8 @@ fn thread(x: vec3f) {
   let p = id.x; if (p >= field.count || place[p].y < -500) { return; }
   let x = place[p].xyz; let firm = mixes[p * MIX + FORM] > 0;
   if (!firm) { if (drop(x) > 0) { if (task == 0) { note(x); } else { thread(x); } } return; }
-  if (!freezes) { return; } if (task == 0) { claim(x / field.size * f32(field.fine), whose(p)); return; }
-  var kilos = 0f; var main_ = 0f; for (var k = 0u; k < 8u; k++) { let kg = mixes[p * MIX + k]; kilos += kg; main_ += kg * field.main[k / 4u][k % 4u]; }
-  if (kilos <= 0) { return; }
-  let g = x / field.size * f32(field.fine); let alien = 1 - main_ / kilos; lay(g, alien);
+  if (!freezes) { return; } if (task == 0) { claim(x / field.size * f32(field.fine), whose(p), made(p)); return; }
+  let g = x / field.size * f32(field.fine); let c1 = min(vec3u(x / field.size), field.cells - 1u); let m1 = field.cells + 1u; let warm = seen[c1.x + m1.x * (c1.y + m1.y * c1.z)].x; lay(g, warm);
   let f = shape[p]; let l = length(f.xyz); let m = vec3i(field.cells) + 1; let fine = f32(field.fine);
   if (l > 0) {
     let n = f.xyz / l; let far = f.w / field.size * fine; let c = vec3i(floor((g + n * (far + 0.3)) / fine));
@@ -111,6 +111,6 @@ fn thread(x: vec3f) {
   let own = vec3i(floor(x / field.size));
   for (var a = 0u; a < 3u; a++) { for (var s = 0; s < 2; s++) {
     var q = own; q[a] += s * 2 - 1; if (any(q < vec3i(0)) || any(q >= vec3i(field.cells)) || room[q.x + m.x * (q.y + m.y * q.z)].x != 1) { continue; }
-    let face = f32(own[a] + s) * fine; if (abs(g[a] - face) > 1.5) { continue; } var twin = g; twin[a] = 2 * face - g[a]; lay(twin, alien);
+    let face = f32(own[a] + s) * fine; if (abs(g[a] - face) > 1.5) { continue; } var twin = g; twin[a] = 2 * face - g[a]; lay(twin, warm);
   } }
 }

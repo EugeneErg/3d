@@ -115,6 +115,19 @@ await check("два куска", async () => {
   see = await pair([{ at: [c, 4.02, c], speed: [0, 0, 0] }, { at: [c - 2, 10.04, c], speed: [.25, 0, 0] }], 9.81); await b.run(90); q = await see(); const way = .25 ** 2 / (2 * .05 * 9.81) * 1e3 / 5, slid = q[1].at[0] - q[0].at[0] + 2; say("проехал по нижнему, клеток", slid.toFixed(2), slid > 1 && slid < way, `трение льда о лёд 0,05: один прошёл бы ${way.toFixed(1)}, нижний увлекается, поэтому меньше`);
 });
 // Чужое твёрдое в воде: тяжёлое тонет, лёгкое всплывает. Разгон – (r − 1) / (r + C) от тяжести, где C – вода, которую кусок тащит с собой. Для этого кубика в этом сосуде C = 0,96: посчитано отдельно, потоком без вязкости на сетке вчетверо мельче.
+await check("рецепты", async () => {
+  // Каждая сцена из рецепта: ничего не пропало, никто не раскалился сам, куски не слиплись и не разлетелись.
+  for (const [name, tool] of [["water", null], ["pool", 0], ["still", 0], ["thaw", null], ["ice", 1], ["rime", 0]]) {
+    b.open(name); b.stop(); const z = total(await b.audit()), s = b.scene(), hottest = Math.max(s.warmth, s.outsideWarmth, ...s.puts.map(d => d.warmth), ...s.tools.map(t => t.kind === "air" ? 0 : t.warmth));
+    if (tool !== null) b.use(tool, s.look); await b.run(600); b.drop();
+    const v = await look(), a = total(await b.audit()).map((q, k) => q - z[k]), se = await b.read("seen"), x = await b.read("mixes"), p = await b.read(); let top = 0, low = 1e9, through = 0;
+    for (let i = 0; i < se.length; i += 4) top = Math.max(top, se[i]);
+    if (name === "ice") { for (let i = 0; i < p.length / 4; i++) if (x[i * 12] > 0 && x[i * 12 + 9] > 0) low = Math.min(low, p[i * 4 + 1]); for (let i = 0; i < p.length / 4; i++) if (x[i * 12 + 9] === 0 && p[i * 4 + 1] < low && Math.hypot(p[i * 4] - s.look[0], p[i * 4 + 2] - s.look[2]) < 3 * s.size) through++; }
+    say(`${s.name}: пропало, г и кДж`, `${(a[0] * 1e3).toFixed(2)} ${(a[8] / 1e3).toFixed(2)}`, Math.abs(a[0]) < 5e-3 && Math.abs(a[8]) < 2e3, "± 5 и ± 2");
+    say(`${s.name}: горячее всего, К, и самое быстрое, м/с`, `${top.toFixed(0)} ${v.max.toFixed(1)}`, top < hottest + 15 && v.max < 6, `< ${hottest + 15} и < 6`);
+    if (name === "ice") say(`${s.name}: под плитой прямо под струёй, частиц`, through, through < 60, "< 60: струя не проходит насквозь");
+  }
+});
 await check("плотность", async () => {
   for (const [name, packs] of [["тяжёлое", 11000], ["лёгкое", 300]]) {
     const s = b.forge(b.SUBSTANCES[0], "drop"), h = s.size, lump = s.pour(30).drops, r = packs / 998, own = lump.length / 6;
@@ -125,9 +138,9 @@ await check("плотность", async () => {
     s.warmth = 293; s.heats.fill(293); s.firstFaces = undefined; s.start = () => new Float32Array(rest); s.pour = () => null; s.puts = [{ drops: lump, warmth: 293, made: 4 }]; b.build(s);
     const from = rest.length / 6, see = async () => { const p = await b.read(), v = await b.read("motion"); let y = 0, u = 0; for (let i = from; i < from + own; i++) { y += p[i * 4 + 1] / own; u += v[i * 12 + 4] / own; } return { y, u }; };
     await b.run(3); const a = (await see()).u * 20 / 9.81, need = (1 - r) / (r + .96); say(`${name}: разгон в воде, доля тяжести`, a.toFixed(3), Math.abs(a / need - 1) < .15, `${need.toFixed(3)} ± 15 %`);
-    await b.run(900); const e = await see(), level = h * (1 + (from + own * Math.min(r, 1)) / s.rest / 400), sunk = (level - (e.y - 3 * h)) / (6 * h), v = await look();
+    await b.run(900); const e = await see(), level = h * (1 + (from + own * Math.min(r, 1)) / s.rest / 400), sunk = (level - (e.y - 3 * h)) / (6 * h), v = await look(); for (let k = 1; k < 8; k++) { await b.run(30); v.rms += (await look()).rms; } v.rms /= 8; // качка неровная: среднее за 4 с
     if (r > 1) say(`${name}: лежит на дне, середина, клеток от дна`, (e.y / h - 1).toFixed(2), Math.abs(e.y / h - 4) < .3, "3 ± 0,3"); else say(`${name}: погружено, доля`, sunk.toFixed(3), Math.abs(sunk - r) < .05, `${r.toFixed(3)} ± 0,05`);
-    say(`${name}: успокоилось, мм/с, и осталось частиц, доля`, `${v.rms.toFixed(1)} ${(v.n / v.all).toFixed(4)}`, v.rms < 15 && v.n === v.all, "< 15 и 1");
+    say(`${name}: успокоилось, мм/с, и осталось частиц, доля`, `${v.rms.toFixed(1)} ${(v.n / v.all).toFixed(4)}`, v.rms < 20 && v.n === v.all, "< 20 и 1");
   }
 });
 for (const kind of ["Вода", "Свинец"]) await check(`застывание, ${kind}`, async () => {

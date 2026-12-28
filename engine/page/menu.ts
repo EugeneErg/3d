@@ -1,5 +1,7 @@
 import { LIGHTS } from "../matter/lights";
 import { SUBSTANCES } from "../matter/substances";
+import { cook } from "../world/recipe";
+import { RECIPES } from "../world/recipes";
 import { calm, forge, maze, pot, wave, type Case, type Scene, type Top } from "../world/scene";
 import type { Stage } from "./stage";
 import { $, number } from "./ui";
@@ -18,13 +20,15 @@ const TOPS: Record<string, Top> = { "Холодная крышка": "lid", "С�
 const CASES: Record<string, Case> = { "Растопить": "melt", "Заморозить": "freeze", "Окунуть холодное": "dip", "Налить на холодное": "pour", "Бросить кусок": "drop" };
 /** Положения бегунка: во сколько раз время мира идёт быстрее настоящего. Быстрее – значит больше счёта за кадр, а не крупнее шаг. */
 const PACES = [0, 0.1, 0.25, 0.5, 1, 2, 3, 4];
-const TITLES = { wave: "Волна", calm: "Покой", pot: "Кипение", void: "Вакуум", forge: "Застывание", maze: "Лабиринт" };
+/** Сцены, собранные своими функциями; остальные – рецепты. */
+const OWN = { wave: "Волна", calm: "Покой", pot: "Кипение", void: "Вакуум", forge: "Застывание", maze: "Лабиринт" };
 /** Где туман и пар: их видно в темноте под лампой, на белом небе – нет. */
 const DARK: Name[] = ["pot", "void"];
 /** Какой вопрос меню к каким сценам относится. */
 const ASKS: Record<string, Name[]> = { many: ["wave", "calm"], what: ["pot", "void", "forge"], case: ["forge"], fire: ["pot"], top: ["pot", "void"], dry: ["void"] };
-const NAMES = Object.keys(TITLES) as Name[];
-export type Name = keyof typeof TITLES;
+const TITLES: Record<string, string> = { ...OWN, ...Object.fromEntries(Object.entries(RECIPES).map(([id, r]) => [id, r.name])) }, NAMES = Object.keys(TITLES);
+/** Имя сцены: своей или рецепта. */
+export type Name = string;
 const pick = (id: string) => $<HTMLSelectElement>(id);
 
 /** Меню: что показать и при каких условиях. Знает кнопки и рецепты сцен, а как они считаются – нет. */
@@ -44,7 +48,7 @@ export class Menu {
     fill("light", LIGHTS.map(l => l.name), () => stage.shine(this.light));
     // В кастрюле крышка собирает пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
     const lids: Partial<Record<Name, string>> = { pot: "Верх открыт", void: "Сетка сверху" };
-    for (const n of NAMES) $(n).onclick = () => { if (lids[n]) pick("top").value = lids[n]; this.open(n); };
+    for (const n of NAMES) { const b = document.createElement("button"); b.id = n; b.textContent = TITLES[n]!; b.onclick = () => { if (lids[n]) pick("top").value = lids[n]; this.open(n); }; $("scenes").append(b); }
     const speed = $<HTMLInputElement>("speed"); speed.max = String(PACES.length - 1); speed.value = String(PACES.indexOf(1));
     speed.oninput = () => { stage.pace = PACES[Number(speed.value)]!; $("pace").textContent = stage.pace ? `×${number(stage.pace, 2).replace(/,?0+$/, "")}` : "пауза"; };
     $("more").onclick = () => this.show($("menu").hidden); $("shut").onclick = () => this.show(false); $("again").onclick = again;
@@ -57,7 +61,7 @@ export class Menu {
 
   open(name: Name, keepLook = false): void {
     if (this.which !== name || !this.stage.solver) pick("light").selectedIndex = DARK.includes(name) ? 1 : 0;
-    this.which = name; $("title").textContent = TITLES[name];
+    this.which = name; $("title").textContent = TITLES[name]!;
     for (const n of NAMES) $(n).setAttribute("aria-pressed", String(n === name));
     for (const [id, where] of Object.entries(ASKS)) $(id).parentElement!.hidden = !where.includes(name);
     const scene = this.scene(); this.weigh(scene); this.stage.build(scene, this.light, keepLook);
@@ -65,6 +69,7 @@ export class Menu {
 
   private scene(): Scene {
     const top = TOPS[pick("top").value]!, what = SUBSTANCES[pick("what").selectedIndex]!;
+    const recipe = RECIPES[this.which]; if (recipe) return cook(recipe);
     switch (this.which) {
       case "wave": return wave(this.many);
       case "calm": return calm(this.many);
@@ -72,6 +77,7 @@ export class Menu {
       case "forge": return forge(what, CASES[pick("case").value]!);
       case "pot": return pot(what, 1, what.boils - 1.5, FIRES[pick("fire").value]!, top);
       case "void": return pot({ ...what, volatile: Number(pick("dry").value) }, 0, 293, 0, top);
+      default: throw new Error(`Нет такой сцены: ${this.which}`);
     }
   }
 

@@ -1,0 +1,44 @@
+import type { Box, Vec3 } from "./scene";
+
+/** Что стоит в клетке: свободно, стенка, край мира. */
+export const WALL = 1, OUTSIDE = 2;
+/** Номера веществ, из которых сосуды. */
+export const PANE = 2, BASE = 3;
+/** Комнатная температура, К. */
+export const ROOM = 293;
+
+/** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, и на around клеток вокруг – воздух комнаты. */
+export function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1], around = 0) {
+  const cells: Vec3 = [inner[0] + 2 + 2 * around, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2 + 2 * around];
+  const m = cells.map(c => c + 1) as Vec3, solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length), heats = new Float32Array(solid.length).fill(ROOM);
+  for (let z = 0; z < cells[2]; z++) for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
+    // Сколько клеток до внутреннего места вбок: 0 – внутри, 1 – стенка, больше – комната.
+    const i = x + m[0] * (y + m[1] * z), off = Math.max(around + 1 - x, x - around - inner[0], around + 1 - z, z - around - inner[2], 0);
+    const rim = !x || !z || x === cells[0] - 1 || z === cells[2] - 1;
+    if ((rim && (off > 1 || y > brim)) || (off > 1 && !y)) solid[i] = OUTSIDE;
+    else if ((off === 1 && y <= brim) || (off <= 1 && (!y || (top === "lid" && y === cells[1] - 1)))) { solid[i] = WALL; made[i] = !y ? base : PANE; }
+    else if (y === cells[1] - 1) solid[i] = OUTSIDE;
+  }
+  // Рисуем стекло его настоящей толщины, прижатым к внутреннему месту.
+  const a = size * (around + 1), b = size, [x, , z] = inner.map(c => c * size) as Vec3, y = brim * size, t = Math.max(thick, 0.002);
+  const pane = (min: Vec3, max: Vec3, kind: Box["kind"] = "glass"): Box => ({ kind, min: [min[0] + a, min[1] + b, min[2] + a], max: [max[0] + a, max[1] + b, max[2] + a] });
+  const boxes = [
+    pane([-t, 0, -t], [0, y, z + t]), pane([x, 0, -t], [x + t, y, z + t]), pane([0, 0, -t], [x, y, 0]), pane([0, 0, z], [x, y, z + t]),
+    pane([-t, -t, -t], [x + t, 0, z + t], base === PANE ? "glass" : "metal"), ...(top === "lid" ? [pane([-t, y, -t], [x + t, y + t, z + t])] : []),
+    ...rim([x, y, z], t, base === PANE).map(e => pane(e.min, e.max, "edge")),
+  ];
+  return { cells, solid, made, heats, boxes };
+}
+/** Торцы стекла: по ним глаз видит сосуд. */
+export function rim(size: Vec3, t: number, under: boolean): Box[] {
+  const [x, y, z] = size, e = Math.min(t, 0.006), out: Box[] = [];
+  for (const a of [-e, x]) for (const b of [-e, z]) out.push({ kind: "edge", min: [a, 0, b], max: [a + e, y, b + e] });
+  for (const h of under ? [-e, y] : [y]) {
+    for (const b of [-e, z]) out.push({ kind: "edge", min: [-e, h, b], max: [x + e, h + e, b + e] });
+    for (const a of [-e, x]) out.push({ kind: "edge", min: [a, h, -e], max: [a + e, h + e, z + e] });
+  }
+  return out;
+}
+
+export const floor = (x: number, z: number): Box => ({ kind: "floor", min: [x / 2 - 4, -0.06, z / 2 - 4], max: [x / 2 + 4, -0.012, z / 2 + 4] });
+

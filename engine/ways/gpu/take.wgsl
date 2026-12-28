@@ -1,7 +1,6 @@
 // Частицы применяют переводы своей клетки: каждого вещества – в долю того, сколько его у них есть, нового – поровну по массе.
-// Теплоёмкость клетки: за шаг частица не отдаст больше доли разницы. Мера у всех в клетке одна, иначе отданное не сошлось бы со взятым.
+// За шаг частица не отдаст больше этой доли своей разницы со средним.
 const SAFE = 0.25;
-fn least(i: u32) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += held(i, k) * min(world.kind[k].heatSolid, world.kind[k].heatLiquid); } return s; }
 fn due(i: u32, slot: u32) -> f32 { return f32(atomicLoad(&book[i * PAGE + DENSE + slot])) * unitFor(slot); }
 // Какая доля вещества k ушла из клетки за шаг.
 fn gone(i: u32, k: u32) -> f32 { let h = held(i, k); return select(0f, clamp(-due(i, k) / max(h, 1e-30), 0f, 1f), h > 0); }
@@ -32,9 +31,10 @@ fn gone(i: u32, k: u32) -> f32 { let h = held(i, k); return select(0f, clamp(-du
     }
     // Частицы одной клетки греют друг друга: шесть граней кубика в полклетки, проводимости подряд. Сколько одни отдали, столько другие взяли.
     let holds = f32(atomicLoad(&book[i * PAGE + HOLDS])) / RESISTS;
-    if (holds > 0) {
-      let mean = f32(atomicLoad(&book[i * PAGE + WARM])) / WARMS / many;
-      m.heat += mine * min(3 * world.size * many / holds * world.lapse, SAFE * least(i) / many) * (mean - t);
+    let all = f32(atomicLoad(&book[i * PAGE + SOAK])) / SOAKS;
+    if (holds > 0 && all > 0) {
+      let mean = f32(atomicLoad(&book[i * PAGE + WARM])) / WARMS / all; let one = world.whole / world.rest * JOULES;
+      m.heat += soaks(&old, t) * one * min(3 * world.size * many * many / holds * world.warming / (all * one), SAFE) * (mean - t);
     }
   }
   m.part = shareOf(&m, denseWarmth(&m)); mixes[p] = m;

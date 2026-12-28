@@ -39,7 +39,7 @@ fn rubbed(x: vec3f, c: u32) -> f32 {
     for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + rubbed(x, c), m.apart > 0); }
     return;
   }
-  mixes[p].apart = 0;
+  mixes[p].apart = 0; dodges = true;
   let x = place[p].xyz; var v = vec3f(0); let deep = inside(x); let own = pull(x) * world.dt;
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);
@@ -56,6 +56,6 @@ fn rubbed(x: vec3f, c: u32) -> f32 {
   // Едем со скоростью середины пути, а не начала: иначе в каждом повороте частицу относило бы наружу.
   let way = mix(v, stream(travel(x, v * 0.5 * world.dt).at), deep);
   let t = travel(x, way * world.dt);
-  for (var c = 0u; c < 3u; c++) { if (t.hit[c] != 0u) { motion[p * 3u + c].x = 0; } }
+  for (var c = 0u; c < 3u; c++) { if (t.hit[c] == 1u) { motion[p * 3u + c].x = 0; } }
   place[p] = vec4f(settleAt(t.at), length(v));
 }

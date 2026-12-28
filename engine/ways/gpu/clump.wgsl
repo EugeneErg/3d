@@ -31,11 +31,8 @@ fn walls(c: vec3u) -> i32 {
   for (var a = 0u; a < 3u; a++) { n += i32(c[a] > 0u && room[i - stride()[a]].x == 1) + i32(room[i + stride()[a]].x == 1); }
   return n;
 }
-// Округляет случайно: в среднем ровно v. Случай хороший (PCG; Jarzynski и Olano, 2020): с прежним кусок понемногу разгонялся сам.
-fn even_(v: f32, seed: u32) -> i32 {
-  let s = (bitcast<u32>(v) ^ (seed * 2654435761u)) * 747796405u + 2891336453u; let q = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
-  return i32(floor(v + f32(((q >> 22u) ^ q) >> 16u) / 65536f));
-}
+// Округляет случайно: в среднем ровно v.
+fn even_(v: f32, seed: u32) -> i32 { return i32(floor(v + chance(v, seed))); }
 // Частица помнит номер своего куска с прошлого шага. Ключ – он же плюс один; единица – только что застыла и ничья.
 fn key(p: u32) -> i32 { return i32(abs(mixes[p].apart)) + 1; }
 fn seat(i: u32, k: i32) -> u32 { for (var s = 0u; s < SEATS; s++) { if (atomicLoad(&clump[slot(i, s * SEAT + KEY)]) == k) { return s; } } return SEATS; }

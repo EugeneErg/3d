@@ -5,7 +5,7 @@
   let p = id.x;
   if (p >= world.count || place[p].y < -500) { return; }
   var m = mixes[p]; if (world.warm > 0 && stands(&m)) { return; }
-  let x = place[p].xyz; var way = vec3f(0);
+  dodges = true; let x = place[p].xyz; var way = vec3f(0);
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);
     for (var k = 0u; k < 8u; k++) { let o = corner(k); way[c] += share(o, s.part) * flow[node(s.base + o)][c]; }

@@ -2,7 +2,8 @@ import { Camera } from "../math/camera";
 import type { Light } from "../matter/lights";
 import { Painter } from "../view/painter";
 import { Pipes, Solver } from "../ways/gpu/solver";
-import type { Scene } from "../world/scene";
+import { stream, thrown } from "../world/acts";
+import type { Drops, Scene, Tool, Vec3 } from "../world/scene";
 
 /** Сцена, что сейчас идёт: ядро, картинка, глаз и ход времени. О кнопках и пальцах не знает. */
 export class Stage {
@@ -15,6 +16,9 @@ export class Stage {
   busy = false;
   /** Кого позвать, когда сцена сменилась. */
   readonly changed: (() => void)[] = [];
+  /** Что делает палец; нет ничего – толкает. */
+  tool: Tool | null = null;
+  private flow: { jet: (frame: number, at: Vec3) => Drops; at: Vec3 } | null = null;
   private readonly pipes: Pipes;
   private frames = 0;
   private owed = 0;
@@ -27,7 +31,7 @@ export class Stage {
     this.solver?.free();
     this.solver = new Solver(this.gpu, this.pipes, scene);
     this.painter.show(scene, this.solver); this.shine(light);
-    this.frames = 0; this.owed = 0;
+    this.frames = 0; this.owed = 0; this.flow = null;
     if (!keepLook) { const { camera } = this; camera.look = scene.look; camera.distance = scene.distance; camera.turn = scene.turn; camera.tilt = scene.tilt; }
     for (const tell of this.changed) tell();
   }
@@ -39,7 +43,16 @@ export class Stage {
   pour(): void {
     const more = this.solver.scene.pour(this.frames++, this.solver.scene.gravity);
     if (more) this.solver.add(more);
+    if (this.flow) this.solver.add(this.flow.jet(this.frames, this.flow.at));
   }
+
+  /** Палец с инструментом коснулся точки at. */
+  use(at: Vec3): void {
+    const { tool, solver: { scene } } = this;
+    if (tool?.kind === "throw") this.solver.add(thrown(tool, scene, this.camera.eye, at)); else if (tool?.kind === "pour") this.flow = { jet: stream(tool, scene), at };
+  }
+  /** Палец ведёт струю; ничего – убрали. */
+  lead(at: Vec3 | null): void { if (this.flow) { if (at) this.flow.at = at; else this.flow = null; } }
 
   /** Двигает мир на кадр экрана: медленнее – меньшим куском, быстрее – несколькими кадрами мира. */
   advance(e: GPUCommandEncoder): void {

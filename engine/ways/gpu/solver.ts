@@ -97,7 +97,7 @@ export class Solver {
   readonly capacity: number;
   readonly steps: number;
   /** Нужно ли вести газ по клеткам: только если ему есть отчего меняться и он не улетает в пустоту. */
-  readonly windy: boolean;
+  windy: boolean;
   /** Может ли здесь что-нибудь застыть. Если нет – куски не ищем. */
   freezes: boolean;
   /** Есть ли в сцене тёплое и холодное. */
@@ -135,12 +135,15 @@ export class Solver {
   private readonly work: GPUBuffer;
   private readonly owned: GPUBuffer[] = [];
 
+  /** Заметно ли теплее или холоднее комнаты. */
+  private differs(warmth: number): boolean { return Math.abs(warmth - this.scene.outsideWarmth) > 1; }
+
   constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly scene: Scene) {
     const { cells, size, solid, kinds, pours } = scene, poured = kinds.filter((_, k) => pours[k]! > 0);
     const nodes = (cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1);
     this.capacity = scene.capacity;
     // Частица не должна проскакивать больше двух с половиной клеток за шаг.
-    this.windy = scene.outside > 0 && (scene.stove > 0 || Math.abs(scene.warmth - scene.outsideWarmth) > 1);
+    this.windy = scene.outside > 0 && (scene.stove > 0 || this.differs(scene.warmth));
     const coldest = scene.outside > 0 ? Math.min(scene.warmth, scene.outsideWarmth, ...scene.heats.filter((_, i) => solid[i] === 1)) : 0;
     this.freezes = poured.some(m => m.melts > coldest);
     // Шаг не длиннее половины того, за что капиллярная волна проходит клетку (Brackbill и др., 1992): иначе натяжение раскачивает поверхность.
@@ -226,6 +229,7 @@ export class Solver {
       if (!this.stiff) throw new Error("Сцена не предупредила, что в ней будет твёрдое (stiff)");
       this.freezes = true; if (faces) this.gpu.queue.writeBuffer(this.shape, this.count * 16, faces, 0, n * 4);
     }
+    if (this.scene.outside > 0 && this.differs(warmth)) this.windy = true;
     const heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
       for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * ROWS + c * 4] = data[p * 6 + 3 + c]!; }
@@ -236,6 +240,12 @@ export class Solver {
     this.gpu.queue.writeBuffer(this.motion, this.count * ROWS * 4, motion);
     this.gpu.queue.writeBuffer(this.mixes, this.count * MIX * 4, mixes);
     this.count += n; pours.forEach((part, k) => { this.given[k]! += kg * part * n; }); this.given[HEAT]! += heat * n;
+  }
+
+  /** Меняет воздух комнаты: дальше снаружи приходит уже такой. */
+  air(warmth: number): void {
+    if (this.scene.outside > 0 && this.differs(warmth)) this.windy = true;
+    this.scene.outsideWarmth = warmth; this.freezes ||= this.stiff && this.scene.kinds.some((m, k) => this.scene.pours[k]! > 0 && m.melts > warmth);
   }
 
   /** Сверка книги: что где лежит, кг и Дж. Последняя строка – снаружи. */
@@ -334,7 +344,7 @@ export class Solver {
     f.set([of(m => m.tension), of(m => m.wets), this.time, this.warm ? 1 : 0], 40);
     if (this.hold) f.set([...this.hold.at, this.hold.who + 1], 224);
     f[44] = scene.outsideWarmth; f[45] = this.lapse; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
-    f.set([units.joule, units.sumKg, units.sumJoule], 48);
+    f.set([units.joule, units.sumKg, units.sumJoule, this.lapse * scene.hurry], 48);
     scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, 0, k.volatile ?? 1, k.packs, k.grips], 56 + i * 20));
     this.time += span;
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); f.set([...this.hand.way, this.hand.force / units.density], 52); }

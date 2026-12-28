@@ -16,8 +16,8 @@ fn touch(i: u32, t: f32, g: f32) -> vec2f {
   let density = all * absolute(press[i]) / ATMOSPHERE / max(seen[i].y * world.size * world.size * world.size, 1e-20);
   if (seen[i].y < 0.001 || c <= 0) { return vec2f(0); } // газа здесь почти нет
   // За шаг газ клетки не отдаст и не примет больше, чем ему нужно, чтобы сравняться с поверхностью.
-  let h = min(rubs(t, seen[i].x, density, c, k, g), 0.15 * all * c / (world.size * world.size * world.lapse));
-  return vec2f(h, h / max(density * c, 0.0001));
+  let h = rubs(t, seen[i].x, density, c, k, g); let most = 0.15 * all * c / (world.size * world.size);
+  return vec2f(min(h, most / world.warming), min(h, most / world.lapse) / max(density * c, 0.0001));
 }
 // Газ у стенок: греет их или остужает. Стенка холоднее – пар оседает плёнкой, теплее – плёнка сохнет.
 fn gasAt(c: vec3u, i: u32) {
@@ -29,7 +29,7 @@ fn gasAt(c: vec3u, i: u32) {
     let j = beside(c, i, k);
     if (j == i || !solid(j)) { continue; }
     let t = seen[j].x; let by = touch(i, t, g);
-    heatOver(j, BODY, i, BODY, by.x * (t - seen[i].x) * area * world.lapse);
+    heatOver(j, BODY, i, BODY, by.x * (t - seen[i].x) * area * world.warming);
     for (var q = 0u; q < world.kinds; q++) {
       let has = max(m.kg[q], 0f); let lies = max(film.kg[q], 0f);
       if (has + lies <= 0) { continue; }
@@ -47,15 +47,15 @@ fn gasAt(c: vec3u, i: u32) {
 }
 fn wall(c: vec3u, i: u32) {
   let s = world.size; let mine = conductsOf(i); let thick = room[i].w;
-  if (room[i].y > 0) { leave(i, BODY, HEAT, -room[i].y * s * s * world.lapse); }
+  if (room[i].y > 0) { leave(i, BODY, HEAT, -room[i].y * s * s * world.warming); }
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k); let border = j == i || (k > 2u && c[k - 3u] + 1u >= world.cells[k - 3u]);
     // Снаружи воздух комнаты и излучение вместе: около 10 Вт/(м²·К), из опыта. В пустоте этого нет.
-    if (border) { leave(i, BODY, HEAT, select(0f, 10f, world.outside > 0) * (seen[i].x - world.outsideWarmth) * s * s * world.lapse); }
+    if (border) { leave(i, BODY, HEAT, select(0f, 10f, world.outside > 0) * (seen[i].x - world.outsideWarmth) * s * s * world.warming); }
     else if (k > 2u && solid(j)) {
       // Вдоль стенки тепло идёт сквозь её толщину, а не сквозь всю клетку.
       let w = 2 / (1 / (mine * thick) + 1 / (conductsOf(j) * room[j].w));
-      heatOver(i, BODY, j, BODY, w * (seen[i].x - seen[j].x) * world.lapse);
+      heatOver(i, BODY, j, BODY, w * (seen[i].x - seen[j].x) * world.warming);
     }
   }
 }
@@ -66,14 +66,14 @@ fn edge(c: vec3u, i: u32) {
   if (world.warm == 0 || !sticksOut(i)) { return; }
   let s = world.size; var m = poured(i); let t = denseWarmth(&m); let has = blend(&m, t); let part = min(bulkOf(&m, t) / (s * s * s), 1f);
   // Больше доли своей теплоёмкости за шаг через одну грань не пройдёт.
-  let most = massOf(&m) * has.heat / (8 * world.lapse);
+  let most = massOf(&m) * has.heat / (8 * world.warming);
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k); if (j == i) { continue; }
     var h = 0f; var u = 0f; let wall = solid(j);
     if (wall) { u = seen[j].x; h = through(2 * has.conducts / s, conductsOf(j), room[j].w); }
     else if (wet(j) || (k > 2u && sticksOut(j))) { var m2 = poured(j); u = denseWarmth(&m2); h = 2 / s / (1 / has.conducts + 1 / blend(&m2, u).conducts); }
     if (h == 0) { continue; }
-    let n = fair(min(h * s * s * part, most) * (u - t) * world.lapse / world.joule, i + j); enters(i, k, true, n);
+    let n = fair(min(h * s * s * part, most) * (u - t) * world.warming / world.joule, i + j); enters(i, k, true, n);
     if (wall) { post(j, BODY, HEAT, -n); } else { enters(j, (k + 3u) % 6u, true, -n); }
   }
 }
@@ -91,6 +91,8 @@ fn edge(c: vec3u, i: u32) {
     for (var k = 0u; k < world.kinds; k++) { if (cells[i].film.kg[k] != 0) { carry(i, FILM, i, DENSE, k, cells[i].film.kg[k]); } }
     heatOver(i, FILM, i, DENSE, cells[i].film.heat);
   }
+  // Больше доли своей теплоёмкости за шаг через одну грань не пройдёт: у последних капель на горячей плите её почти нет.
+  let most = m * has.heat / (8 * world.warming);
   var face = i;
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k);
@@ -102,11 +104,11 @@ fn edge(c: vec3u, i: u32) {
       // Жидкость у твёрдого ходит сама, как и у стенки: закон один.
       if (has.firm <= PACKED && his.firm > PACKED) { w = through(contact(u, t, p, length(pull((vec3f(c) + 0.5) * s)), has, simmer(&x, p)), his.conducts, s); }
       if (has.firm > PACKED && his.firm <= PACKED) { var x2 = solution(&m2, u); w = through(contact(t, u, p, length(pull((vec3f(c) + 0.5) * s)), his, simmer(&x2, p)), has.conducts, s); }
-      let n = fair(w * s * s * (t - u) * dt / world.joule, i + j); enters(i, k, has.firm > 0, -n); enters(j, k - 3u, his.firm > 0, n);
+      let n = fair(min(w * s * s, min(most, massOf(&m2) * his.heat / (8 * world.warming))) * (t - u) * world.warming / world.joule, i + j); enters(i, k, has.firm > 0, -n); enters(j, k - 3u, his.firm > 0, n);
     }
     if (solid(j)) {
       let g = length(pull((vec3f(c) + 0.5) * s));
-      let n = fair(through(contact(seen[j].x, t, p, g, has, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt / world.joule, i + j);
+      let n = fair(min(through(contact(seen[j].x, t, p, g, has, simmer(&x, p)), conductsOf(j), room[j].w) * s * s, most) * (seen[j].x - t) * world.warming / world.joule, i + j);
       post(j, BODY, HEAT, -n); enters(i, k, has.firm > 0, n);
     }
     if (gassy(before[j].w) && face == i) { face = j; }
@@ -141,7 +143,7 @@ fn edge(c: vec3u, i: u32) {
   // С поверхности: каждое вещество в долю своих молекул.
   var air = cells[face].body; let n = max(molesOf(&air), 1e-30); let above = absolute(press[face]);
   let by = touch(face, t, length(pull((vec3f(c) + 0.5) * s)));
-  heatOver(i, DENSE, face, BODY, by.x * (t - seen[face].x) * s * s * dt);
+  heatOver(i, DENSE, face, BODY, by.x * (t - seen[face].x) * s * s * world.warming);
   for (var k = 0u; k < world.kinds; k++) {
     let have = held(i, k);
     if (have <= 0) { continue; }
