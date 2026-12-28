@@ -11,6 +11,7 @@ export const VARIANTS = {
 };
 /** Выполняется в странице до неё самой. */
 export const swap = pairs => {
+  const ask = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function (...a) { const gpu = await ask.apply(this, a); gpu.lost.then(e => console.log('видеокарта потеряна:', e.reason, e.message)); return gpu; };
   const real = GPUDevice.prototype.createShaderModule; globalThis.SWAPPED = 0;
   GPUDevice.prototype.createShaderModule = function (d) { let { code } = d; for (const [from, to] of pairs) if (code.includes(from)) { code = code.replaceAll(from, to); globalThis.SWAPPED++; } return real.call(this, { ...d, code }); };
 };

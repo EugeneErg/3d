@@ -2,7 +2,7 @@
 b.stop(); await new Promise(r => setTimeout(r, 300)); const o = {}, T0 = performance.now();
 const see = async () => { const p = await b.read(), v = await b.read("motion"), h = []; let q = 0, y = 0, top = 0; for (let i = 0; i < p.length / 4; i++) { if (p[i * 4 + 1] < -9) continue; const e = v[i * 12] ** 2 + v[i * 12 + 4] ** 2 + v[i * 12 + 8] ** 2; q += e; top = Math.max(top, e); y += p[i * 4 + 1]; h.push(p[i * 4 + 1]); } return { pace: 1e3 * Math.sqrt(q / h.length), top: Math.sqrt(top), high: 1e3 * y / h.length }; };
 const swipe = async m => { for (let k = 0; k < 20; k++) { b.hand({ at: [m[0] - .13 + k / 20 * .26, .1, m[2]], speed: [1.2, 0, 0], radius: .04, way: [-.49, -.35, -.8], force: 25000 }); await b.run(1); } b.hand(null); };
-const mid = () => b.scene().cells.map(c => c * b.scene().size / 2), W = b.SUBSTANCES[0], put = (k, x) => { o[k] = Number(x.toPrecision(4)); };
+const mid = () => b.scene().cells.map(c => c * b.scene().size / 2), W = b.SUBSTANCES[0], put = (k, x) => { o[k] = Number(x.toPrecision(4)); console.log(Math.round((performance.now() - T0) / 1000), k, o[k]); };
 { // столб воды рушится: далеко ли ушла, когда успокоилась
   b.build(b.wave(30000)); await b.run(60); const p = await b.read(); let x = 0; for (let i = 0; i < p.length; i += 4) x += p[i] / (p.length / 4); put("волна: середина через 1 с, м", x);
   await b.run(240); put("волна: скорость через 5 с, мм/с", (await see()).pace); await b.run(300); const s = await see(); put("волна: скорость через 10 с, мм/с", s.pace); put("волна: высота середины, мм", s.high);
