@@ -3,6 +3,9 @@
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(7) var<storage, read_write> press: array<f32>;
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> clump: array<i32>; // вторая ячейка из 24 – сколько здесь частиц, держащих форму
+// Внутри куска слои не трутся: он едет целиком.
+fn firm_(c: vec3i) -> bool { return all(c >= vec3i(0)) && all(c < vec3i(world.cells)) && clump[node(vec3u(c)) * 24u + 1u] > 0; }
 fn kind(c: vec3i) -> f32 { if (any(c < vec3i(0)) || any(c >= vec3i(world.cells))) { return SOLID; } return before[node(vec3u(c))].w; }
 fn thickness(c: vec3i) -> f32 { return ease[node(vec3u(c))].w; }
 // Трение только выравнивает. Соседей шесть, и с каждым можно обменяться не больше чем шестой частью:
@@ -26,6 +29,7 @@ fn share6(k: f32) -> f32 { return min(k, 1f / 6); }
       let b = k % 3u; var o = vec3i(0); o[b] = select(-1, 1, k > 2u); let r = q + o;
       let one = kind(r); let two = kind(r - e);
       if (one == LIQUID && two == LIQUID) {
+        if (firm_(q) && firm_(q - e) && firm_(r) && firm_(r - e)) { continue; }
         gain[a] += share6(0.5 * (mine + 0.5 * (thickness(r) + thickness(r - e)) + own) / (h * h) * world.dt) * (before[node(vec3u(r))][a] - u);
       } else if (b != a && (one == SOLID || two == SOLID)) {
         let part = 0.5 * (f32(one == SOLID) + f32(two == SOLID));

@@ -3,6 +3,7 @@
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;   // лёгкость граней, приток
+@group(0) @binding(3) var<storage, read_write> clump: array<i32>; // вторая ячейка из 24 – сколько здесь частиц, держащих форму
 // Наполненность по соседству. За стенкой жидкости нет и мерить там нечего: берём её зеркально, по эту сторону.
 // Иначе вода видела бы сквозь тонкую стенку воздух снаружи и текла бы вдоль стекла сама собой.
 fn at(c: vec3i) -> vec2f {
@@ -41,7 +42,8 @@ fn bend(q: vec3u) -> f32 {
     if ((me == LIQUID) == (other == LIQUID)) { continue; }
     let wet = me == LIQUID;
     e[a] = 1 / surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w);
-    // Выпуклую поверхность натяжение сжимает: внутри давление выше.
+    // Выпуклую поверхность натяжение сжимает: внутри давление выше. У твёрдого стягиваться нечему: форму оно держит само.
+    if (clump[select(j, i, wet) * 24u + 1u] > 0) { continue; }
     let extra = world.tension * 0.5 * (bend(c) + bend(b)) * world.dt / (world.density * world.size);
     flow[i][a] += select(-e[a], e[a], wet) * extra;
   }
