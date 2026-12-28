@@ -41,7 +41,9 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var axis = select(select(2u, 1u, lo.y > lo.z), 0u, lo.x > max(lo.y, lo.z)); var fresh = t == 0; var hit = 1e9; var flat = false; var into = m;
   for (var k = 0; k < 256 && t < last; k++) {
     let gate = ((vec3f(c) + ahead) * eye.size - p) / d; let next = select(select(2u, 1u, gate.y < gate.z), 0u, gate.x < min(gate.y, gate.z)); let leave = clamp(gate[next], t, last);
-    if (textureLoad(skin, c, 0).y > 0.5) { if (m != VOID) { hit = t; flat = true; into = VOID; break; } }
+    let here = textureLoad(skin, c, 0);
+    if (here.y > 0.5) { if (m != VOID) { hit = t; flat = true; into = VOID; break; } }
+    else if ((here.w == 1 && m == VOID) || (here.w == 2 && m == FLOWS)) { fresh = true; }
     else {
       // На входе в клетку из стенки или снаружи – граница по грани клетки.
       if (m == VOID && !fresh) { let w = what(within(p + d * t)); if (w != VOID) { hit = t; flat = true; into = w; break; } }
@@ -57,10 +59,10 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
       fresh = true;
     }
     let long = min(hit, leave) - t; let x = p + d * (t + 0.5 * long);
-    if (m == VOID) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, vec3f(1), g.y, false); } }
+    if (m == VOID && eye.foggy > 0) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, vec3f(1), g.y, false); } }
     if (m == HARD && eye.metal == 0) { scatter(eye.hazes, long, x, d, eye.tint.rgb, 1f, true); }
     if (hit < 1e8) { break; }
-    if (textureLoad(skin, c, 0).y > 0.5) { fresh = false; }
+    if (here.y > 0.5) { fresh = false; }
     axis = next; t = leave; c[next] += go[next];
     if (any(c < vec3i(0)) || any(c >= vec3i(eye.cells))) { if (m != VOID && t < end - 1e-4) { hit = t; flat = true; into = VOID; } break; }
   }

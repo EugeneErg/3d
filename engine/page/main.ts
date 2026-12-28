@@ -98,7 +98,7 @@ async function start(): Promise<void> {
     camera.aspect = w / h;
   };
   const live = () => {
-    const more = solver.scene.pour(frames++);
+    const more = solver.scene.pour(frames++, solver.scene.gravity);
     if (more) solver.add(more);
   };
 

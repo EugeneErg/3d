@@ -92,7 +92,7 @@ export class Solver {
   readonly capacity: number;
   readonly steps: number;
   /** Нужно ли вести газ по клеткам: только если ему есть отчего меняться и он не улетает в пустоту. */
-  private readonly windy: boolean;
+  readonly windy: boolean;
   /** Может ли здесь что-нибудь застыть. Если нет – куски не ищем. */
   freezes: boolean;
   /** Сколько в клетке частиц, держащих форму, и чей это кусок. */

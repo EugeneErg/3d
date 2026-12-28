@@ -21,9 +21,11 @@ fn lay(q: vec2i, layer: u32, c: vec3f) {
     if (eye.dark > 0) { x = travel(s[0], s[1], false, 4).x; } else { x = s[0] + s[1] * stops(s[0], s[1]).t; }
     first[i] = min(mark(x).deep, 1e4); return;
   }
+  // За кадр идёт каждый четвёртый луч: два на два соседних по очереди.
+  let turnOf = u32(eye.beat) % 4u; let id2 = id.xy * 2u + vec2u(turnOf & 1u, turnOf >> 1u); if (any(id2 >= vec2u(n))) { return; }
   // Шестнадцать соседних лучей берут шестнадцать разных точек поверхности источника, ровно по его кругу (Vogel, 1979).
-  let k = f32((id.x & 3u) * 4u + ((id.y & 3u) * 7u + (id.x & 3u) * 2u) % 4u) + 0.5; let turn = (k + eye.beat * 16) * 2.39996; let jog = fract(eye.beat * vec2f(0.7549, 0.5698)) - 0.5; // кадры сдвинуты ровно (Roberts, 2018)
-  let s = start(id.xy, sqrt(k / 16) * vec2f(cos(turn), sin(turn)), jog); let e = travel(s[0], s[1], true, 5); if (e.which == -2) { return; }
+  let k = f32((id2.x & 3u) * 4u + ((id2.y & 3u) * 7u + (id2.x & 3u) * 2u) % 4u) + 0.5; let turn = (k + eye.beat * 16) * 2.39996; let jog = fract(eye.beat * vec2f(0.7549, 0.5698)) - 0.5; // кадры сдвинуты ровно (Roberts, 2018)
+  let s = start(id2, sqrt(k / 16) * vec2f(cos(turn), sin(turn)), jog); let e = travel(s[0], s[1], true, 5); if (e.which == -2) { return; }
   let m = mark(e.x); if (any(m.uv <= vec2f(0)) || any(m.uv >= vec2f(1))) { return; }
   let g = m.uv * eye.rays - 0.5; let b = floor(g); let f = g - b; let own = vec2u(m.uv * eye.rays); let at = own.x + n * own.y; let step = 4 * eye.wide / eye.rays + 0.001;
   for (var c = 0; c < 4; c++) { let o = vec2f(f32(c & 1), f32(c >> 1)); let w = mix(1 - f, f, o); let c3 = left * w.x * w.y;

@@ -32,8 +32,8 @@ export interface Scene {
   stiff: boolean;
   /** Что ещё лежит с самого начала и за что держат. */
   puts: Drops[]; grip: Grip | null;
-  /** Что доливается в этом кадре. */
-  pour(frame: number): Drops | null;
+  /** Что доливается в этом кадре. Струя выходит под той тяжестью, какая сейчас, м/с². */
+  pour(frame: number, gravity: Vec3): Drops | null;
 }
 
 /** Порция вещества: места и скорости по шесть чисел и своя температура, К. */
@@ -75,13 +75,15 @@ function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => nu
  * Кран: круглая струя вниз. Каждая частица выходит в свой миг внутри кадра, поэтому, падая, струя вытягивается, а не рвётся на слои.
  * Место по кругу и миг – ровные последовательности (золотое сечение), чтобы струя была одинаковой по всей длине.
  */
-function tap(at: Vec3, radius: number, speed: number, size: number): (frame: number) => Float32Array {
+function tap(at: Vec3, radius: number, speed: number, size: number): (frame: number, gravity: Vec3) => Float32Array {
   const each = Math.PI * radius ** 2 * speed / 60 / (size / 2) ** 3;
-  return frame => {
+  return (frame, gravity) => {
     const from = Math.floor(frame * each), n = Math.floor((frame + 1) * each) - from, out = new Float32Array(n * 6);
     for (let k = 0; k < n; k++) {
       const turn = (from + k) * 2.39996, r = radius * Math.sqrt((from + k) * 0.7549 % 1);
-      out.set([at[0] + r * Math.cos(turn), at[1] - speed / 60 * (k + 0.5) / n, at[2] + r * Math.sin(turn), 0, -speed, 0], k * 6);
+      // Вышла на since секунд раньше конца кадра и уже успела упасть: иначе весь кадр летел бы с одной скоростью и отрывался от соседних.
+      const since = (k + 0.5) / n / 60, x = [r * Math.cos(turn), 0, r * Math.sin(turn)], v = [0, -speed, 0];
+      out.set([...x.map((q, a) => at[a]! + q + v[a]! * since + gravity[a]! * since * since / 2), ...v.map((q, a) => q + gravity[a]! * since)], k * 6);
     }
     return out;
   };
@@ -203,7 +205,7 @@ export function maze(seed: number): Scene {
     ...PLAIN, name: "Лабиринт", kinds: [DYED, AIR, GLASS, ALUMINIUM], cells, size, solid, made, heats, thick: [0, 0, size, 0], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
-    pour: f => ({ drops: jet(f), warmth: ROOM }),
+    pour: (f, g) => ({ drops: jet(f, g), warmth: ROOM }),
   };
 }
 
@@ -259,6 +261,6 @@ export function forge(substance: Substance, what: Case): Scene {
     cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: what === "pour" ? 2 : 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.drops.length : 0) + (rod?.drops.length ?? 0)) / 6 + (what === "pour" ? poured : 0),
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], look: [mid * size, dip ? 0.06 : 0.045, mid * size], distance: dip ? 0.33 : 0.27, turn: 0.5, tilt: 0.42, start: () => fill,
     stiff: true, firstFaces: lump?.faces, puts: rod ? [{ ...rod, warmth: cold, made: BASE }] : [], grip: at && { at, to: [at[0], at[1] - 9 * size, at[2]], who: fill.length / 6 + who, half, low, high: top },
-    pour: f => drop && f === 30 ? { ...lump!, warmth: melts * 0.7 } : what === "pour" ? { drops: jet(f), warmth: warm } : null,
+    pour: (f, g) => drop && f === 30 ? { ...lump!, warmth: melts * 0.7 } : what === "pour" ? { drops: jet(f, g), warmth: warm } : null,
   };
 }
