@@ -7,12 +7,13 @@ struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: прел�
 @group(0) @binding(5) var soft: sampler;
 const VOID = 0u; const FLOWS = 1u; const HARD = 2u;
 fn grains(x: vec3f) -> vec4f { return textureSampleLevel(crust, soft, x / (eye.cells * eye.size), 0); }
+// Две близкие поверхности жидкости сливаются в одну, без щели между ними (сглаженный максимум, Quilez).
+fn joined(a: f32, b: f32) -> f32 { let h = max(1 - abs(a - b), 0f); return max(a, b) + h * h * 0.25; }
 // Больше нуля – внутри: x – жидкости, y – твёрдого.
 fn within(x: vec3f) -> vec2f {
   let s = textureSampleLevel(skin, soft, x / (eye.cells * eye.size), 0); let big = s.x - 0.5001;
-  if (eye.fine == 0) { return vec2f(big, -1); }
   // Почти полная клетка пустот не имеет: щели между застывшими частицами заполнены жидким.
-  let g = grains(x); return vec2f(max(max(min(big, 0.5 - s.z), g.y), s.x - 0.75), g.x);
+  let g = grains(x); return vec2f(max(joined(min(big, 0.5 - s.z), g.y), s.x - 0.75), g.x);
 }
 fn what(w: vec2f) -> u32 { return select(select(VOID, FLOWS, w.x > 0), HARD, w.y > 0); }
 fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.other.w, m == HARD); }

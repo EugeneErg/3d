@@ -96,7 +96,6 @@ async function start(): Promise<void> {
     const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS[detail]! / (w * h)));
     canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
     camera.aspect = w / h;
-    painter.size(canvas.width, canvas.height);
   };
   const live = () => {
     const more = solver.scene.pour(frames++);

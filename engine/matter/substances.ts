@@ -27,6 +27,8 @@ export const SUBSTANCES: Substance[] = [
   { name: "Выдуманное", density: 2500, packs: 2300, molar: 0.09, melts: 310, boils: 420, fusion: 60e3, vaporization: 400e3, heatSolid: 900, heatLiquid: 1500, heatGas: 800, conductsSolid: 3, conducts: 2, conductsGas: 0.02, swells: 8e-4, tension: 0.04, wets: 40, viscosity: 1e-3, loosens: 12000, bends: 1.4, absorbs: [0.8, 5, 1.8], tint: [0.85, 0.55, 0.75] },
 ];
 export const WATER = SUBSTANCES[0]!;
+/** Вода с каплей синего красителя, как в опытах со стеклом: иначе в заполненном ходе её не видно. От воды отличается только тем, сколько гасит света. */
+export const DYED: Substance = { ...WATER, absorbs: [7, 1.6, 0.6] };
 // Из чего сосуды. Тот же паспорт: стенка отличается от воды только числами. У стекла нет точки плавления, 1000 К – размягчение.
 export const GLASS: Substance = { name: "Стекло", density: 2500, packs: 2500, molar: 0.0601, melts: 1000, boils: 2500, fusion: 1e5, vaporization: 1e7, heatSolid: 840, heatLiquid: 1300, heatGas: 800, conductsSolid: 1, conducts: 1, conductsGas: 0.02, swells: 2.7e-5, tension: 0.3, wets: 0, viscosity: 1, loosens: 3e5, bends: 1.52, absorbs: [1.7, 0.45, 0.9], tint: [0.9, 0.95, 0.93] };
 // Воздух – сухая смесь азота и кислорода как одно вещество. Когда дойдём до горения, разделится на два.

@@ -2,9 +2,9 @@
 struct Eye {
   at: vec3f, lens: f32,
   right: vec3f, aspect: f32,
-  up: vec3f, radius: f32,
-  ahead: vec3f, fine: f32, // во сколько раз поверхность по частицам мельче клеток, 0 – её нет
-  screen: vec2f, solids: f32, boxes: f32, // сколько непрозрачных брусков (они первые) и сколько всего
+  up: vec3f, solids: f32,      // сколько непрозрачных брусков, они в списке первые
+  ahead: vec3f, boxes: f32,    // сколько брусков всего
+  screen: vec2f, blank: vec2f,
   cells: vec3f, size: f32,
   eats: vec3f, metal: f32,     // сколько красного, зелёного и синего гасит метр налитого; металл ли оно
   tint: vec4f,                 // цвет поверхности металла или мутной толщи; w – преломление жидкого
@@ -22,10 +22,6 @@ struct Eye {
 }
 @group(0) @binding(0) var<uniform> eye: Eye;
 const BEHIND = 48f; // на сколько полуклеток карты света надо быть глубже препятствия, чтобы считаться за ним: наклонная поверхность за шесть клеток уходит глубже себя самой
-const NEAR = 0.05; const FAR = 30f;
-// Точка мира -> x вправо, y вверх, z вперёд от глаза.
-fn seen(p: vec3f) -> vec3f { let d = p - eye.at; return vec3f(dot(d, eye.right), dot(d, eye.up), dot(d, eye.ahead)); }
-fn onScreen(s: vec3f) -> vec4f { return vec4f(s.x / (eye.lens * eye.aspect), s.y / eye.lens, (s.z - NEAR) * FAR / (FAR - NEAR), s.z); }
 fn ray(uv: vec2f) -> vec3f { let q = vec2f(uv.x * 2 - 1, 1 - uv.y * 2); return eye.ahead + eye.right * q.x * eye.lens * eye.aspect + eye.up * q.y * eye.lens; }
 fn sheet(i: u32) -> vec4f { return vec4f(f32(i & 1u) * 4 - 1, f32(i >> 1u) * 4 - 1, 0, 1); }
 // Куда от точки до источника и во сколько раз он дальше, чем от середины.

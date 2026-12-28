@@ -1,4 +1,4 @@
-import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
+import { AIR, ALUMINIUM, DYED, GLASS, WATER, type Substance } from "../matter/substances";
 
 export type Vec3 = [number, number, number];
 export interface Box { min: Vec3; max: Vec3; kind: "wall" | "edge" | "floor" | "glass" | "metal" }
@@ -67,6 +67,22 @@ function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => nu
     o += 6;
   }
   return out;
+}
+
+/**
+ * Кран: круглая струя вниз. Каждая частица выходит в свой миг внутри кадра, поэтому, падая, струя вытягивается, а не рвётся на слои.
+ * Место по кругу и миг – ровные последовательности (золотое сечение), чтобы струя была одинаковой по всей длине.
+ */
+function tap(at: Vec3, radius: number, speed: number, size: number): (frame: number) => Float32Array {
+  const each = Math.PI * radius ** 2 * speed / 60 / (size / 2) ** 3;
+  return frame => {
+    const from = Math.floor(frame * each), n = Math.floor((frame + 1) * each) - from, out = new Float32Array(n * 6);
+    for (let k = 0; k < n; k++) {
+      const turn = (from + k) * 2.39996, r = radius * Math.sqrt((from + k) * 0.7549 % 1);
+      out.set([at[0] + r * Math.cos(turn), at[1] - speed / 60 * (k + 0.5) / n, at[2] + r * Math.sin(turn), 0, -speed, 0], k * 6);
+    }
+    return out;
+  };
 }
 
 function dice(seed: number): () => number {
@@ -170,12 +186,12 @@ export function maze(seed: number): Scene {
     for (let k = 0; k < tall; k++) done[y + k]!.fill(1, x, x + wide);
     boxes.push({ kind: "wall", min: [x * size, y * size, near], max: [(x + wide) * size, (y + tall) * size, deep] });
   }
-  const top = (N * P - 0.05) * size, capacity = 15000;
+  const capacity = 15000, jet = tap([2.5 * size, (N * P - 0.05) * size, (near + deep) / 2], 0.065, 2.1, size);
   return {
-    ...PLAIN, name: "Лабиринт", cells, size, solid, made, heats, thick: [0, 0, size, 0], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
+    ...PLAIN, name: "Лабиринт", kinds: [DYED, AIR, GLASS, ALUMINIUM], cells, size, solid, made, heats, thick: [0, 0, size, 0], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
-    pour: f => f % 6 ? null : { drops: block([1.05 * size, top - 2 * size, near + 0.05 * size], [3.95 * size, top, deep - 0.05 * size], size, [0, -1, 0], random), warmth: ROOM },
+    pour: f => ({ drops: jet(f), warmth: ROOM }),
   };
 }
 
@@ -222,14 +238,15 @@ export function forge(substance: Substance, what: Case): Scene {
   const fill = melt ? lump! : what === "pour" ? new Float32Array(0) : brick([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]), poured = 12000;
   // Холодный брусок – такое же вещество из частиц, как и всё остальное; его держат и ведут. Сначала он висит над жидкостью.
   const rod = dip ? rows([mid - 3, 15, mid - 3], [mid + 3, 28, mid + 3]) : null, middle: Vec3 = [mid * size, 21.5 * size, mid * size], who = rod ? nearest(rod, middle) : 0, at = rod ? [...rod.subarray(who * 6, who * 6 + 3)] as Vec3 : null, half: Vec3 = [3 * size, 6.5 * size, 3 * size];
+  const jet = tap([mid * size, 22.5 * size, mid * size], 0.0045, 0.8, size);
   const room = (wide / 2 - 0.1) * size - half[0], low: Vec3 = [mid * size - room, 1.1 * size + half[1], mid * size - room], top: Vec3 = [mid * size + room, (high - 0.1) * size - half[1], mid * size + room];
   return {
     ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0],
     // Плита толстая: ей есть куда забрать тепло и откуда его отдать.
     thick: [0, 0, 0.004, chilled || melt ? 0.05 : 0.005], warmth: melt ? frozen : drop ? hot : warm,
-    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.length : 0) + (rod?.length ?? 0)) / 6 + (what === "pour" ? poured : 0),
+    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: what === "pour" ? 2 : 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.length : 0) + (rod?.length ?? 0)) / 6 + (what === "pour" ? poured : 0),
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], look: [mid * size, dip ? 0.06 : 0.045, mid * size], distance: dip ? 0.33 : 0.27, turn: 0.5, tilt: 0.42, start: () => fill,
     puts: rod ? [{ drops: rod, warmth: cold, made: BASE }] : [], grip: at && { at, to: [at[0], at[1] - 9 * size, at[2]], who: fill.length / 6 + who, half, low, high: top },
-    pour: f => drop && f === 30 ? { drops: lump!, warmth: melts * 0.7 } : what === "pour" && f % 5 === 0 ? { drops: brick([mid - 1.5, 21, mid - 1.5], [mid + 1.5, 22, mid + 1.5], [0, -0.6, 0]), warmth: warm } : null,
+    pour: f => drop && f === 30 ? { drops: lump!, warmth: melts * 0.7 } : what === "pour" ? { drops: jet(f), warmth: warm } : null,
   };
 }
