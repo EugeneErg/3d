@@ -1,0 +1,14 @@
+# Проверка, влияет ли число на ответ: каждый вариант из scripts/apple/vary.mjs считается отдельно.
+name: vary
+on: { push: { branches: [main], paths: ["scripts/apple/vary.mjs", "scripts/apple/weigh.js", ".github/workflows/vary.yml"] }, workflow_dispatch: {} }
+jobs:
+  vary:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { variant: ["как есть","случай 1","случай 2","случай 3","мягкость ÷2","мягкость ×2","брызги шире","брызги у́же","доверие ÷2","доверие ×2","газ сходится ÷2","газ сходится ×2","ветер ÷2","ветер ×2"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm i --no-save playwright-core && node scripts/build-engine.mjs
+      - run: node scripts/apple/run.mjs scripts/apple/weigh.js "${{ matrix.variant }}"

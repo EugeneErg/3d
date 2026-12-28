@@ -1,9 +1,9 @@
 # Прогоняет страницу на видеокарте Apple: на телефоне автора она же, и ошибается она не там, где Nvidia.
 name: apple
-on: { push: { branches: [main], paths: ["engine/**", "scripts/apple/**"] } }
+on: { push: { branches: [main], paths: ["engine/**", "scripts/apple/{run.mjs,watch.js,task.js}"] } }
 jobs:
   apple:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
