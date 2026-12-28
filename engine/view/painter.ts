@@ -1,38 +1,53 @@
 import eye from "./eye.wgsl";
-import boxes from "./boxes.wgsl";
+import world from "./world.wgsl";
+import shade from "./shade.wgsl";
+import look from "./look.wgsl";
+import photons from "./photons.wgsl";
+import nearest from "./nearest.wgsl";
+import settle from "./settle.wgsl";
+import develop from "./develop.wgsl";
 import drops from "./drops.wgsl";
 import skin from "./skin.wgsl";
-import glass from "./glass.wgsl";
-import mist from "./mist.wgsl";
 import haze from "./haze.wgsl";
-import water from "./water.wgsl";
 import fine from "./fine.wgsl";
 import splat from "./splat.wgsl";
 import crust from "./crust.wgsl";
-import compose from "./compose.wgsl";
-import { GLASS } from "../matter/substances";
-import type { Camera } from "../math/camera";
-import { densityOf, type Scene } from "../world/scene";
+import light from "../laws/light.wgsl";
+import { arrives, FLOOR, SKY } from "../laws/light";
+import { ALUMINIUM, GLASS } from "../matter/substances";
+import type { Light } from "../matter/lights";
+import { along, cross, dot, sub, unit, type Camera } from "../math/camera";
+import { densityOf, type Box, type Scene, type Vec3 } from "../world/scene";
 
-const KIND = { wall: 0, edge: 1, floor: 2, glass: 3, metal: 4 } as const;
-const EYE_BYTES = 144;
+/** Из чего бруски: цвет, доля зеркального блеска. */
+const LOOKS: Record<Exclude<Box["kind"], "floor" | "glass">, [number, number, number, number]> = { wall: [0.80, 0.42, 0.20, 0], edge: [0.24, 0.44, 0.40, 0.1], metal: [...ALUMINIUM.tint, 0.35] };
 /** Поверхность твёрдого вдвое мельче клеток физики: шаг частиц и есть полклетки. */
-const FINE = 2, SLOTS = 10;
-/** Что видит луч: глубина, куда смотрит жидкость, сколько её; куда смотрит твёрдое, сколько его и какое оно. */
-const SHEETS = ["front", "facing", "thick", "firm", "stuff"];
-const DEPTH = "depth32float" as const;
+const FINE = 2, SLOTS = 10, EYE_BYTES = 288, FIELD_BYTES = 96;
+/** Лучей света на сторону карты. */
+const RAYS = 512;
+/** Какая доля прошлого света остаётся на новом кадре: память глаза 50 мс. */
+const KEEPS = Math.exp(-1 / 60 / 0.05);
+const DEPTH = "depth32float" as const, PICTURE = "rgba16float" as const, FIRST = "r32float" as const;
 
 /** Что художник берёт у физики. Только читает. */
 export interface World { place: GPUBuffer; mixes: GPUBuffer; seen: GPUBuffer; flow: GPUBuffer; room: GPUBuffer; store: GPUBuffer; clump: GPUBuffer; freezes: boolean }
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
 export class Painter {
-  private readonly pipes: Record<"boxes" | "water" | "drops" | "compose" | "mist" | "glass", GPURenderPipeline>;
+  private readonly pipes: Record<"look" | "develop" | "drops", GPURenderPipeline>;
   private readonly eye: GPUBuffer;
   private readonly soft: GPUSampler;
   private sheets: Record<string, GPUTexture> = {};
   private boxes: GPUBuffer | null = null;
-  private boxCount = 0;
+  /** Сколько непрозрачных брусков и сколько всего. */
+  private counts = [0, 0];
+  /** Карта света и всё, чем она делается. */
+  private readonly photons: GPUComputePipeline[]; private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline;
+  private readonly rays: GPUBuffer; private readonly first: GPUBuffer; private readonly lit: GPUTexture[];
+  /** Сколько кадров подряд копится свет. С новой сценой – заново. */
+  private beat = 0;
+  /** Чем светим и где он стоит, если это не небо. */
+  lamp: { light: Light; at: Vec3 | null } | null = null;
   private scene: Scene | null = null;
   private place: GPUBuffer | null = null;
   private skin: GPUTexture | null = null;
@@ -48,43 +63,34 @@ export class Painter {
   private crust: GPUTexture; private heap: GPUBuffer | null = null; private fineBinds: GPUBindGroup[] = [];
   private world: World | null = null;
   private radius = 0.02;
-  /** Как налитое гасит свет, металл ли оно, и его цвет. */
-  private look: number[] = [];
+  /** Как налитое гасит свет, металл ли оно, его цвет и преломление. */
+  private stuff: number[] = []; private dark = false;
   private w = 0; private h = 0;
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, format: GPUTextureFormat) {
-    const module = (code: string) => gpu.createShaderModule({ code: eye + code });
-    const pipe = (code: string, entry: string, targets: GPUColorTargetState[], more: Partial<GPURenderPipelineDescriptor> = {}, buffers?: GPUVertexBufferLayout[]) => {
+    const module = (code: string) => gpu.createShaderModule({ code: eye + light + code });
+    const pipe = (code: string, targets: GPUColorTargetState[], depthStencil?: GPUDepthStencilState) => {
       const m = module(code);
-      return gpu.createRenderPipeline({
-        layout: "auto", vertex: { module: m, entryPoint: "vs", buffers }, fragment: { module: m, entryPoint: entry, targets }, ...more,
-      });
+      return gpu.createRenderPipeline({ layout: "auto", vertex: { module: m, entryPoint: "vs" }, fragment: { module: m, entryPoint: "fs", targets }, depthStencil });
     };
-    const depth: GPUDepthStencilState = { format: DEPTH, depthWriteEnabled: true, depthCompare: "less" };
-    const box: GPUVertexBufferLayout = {
-      arrayStride: 32, stepMode: "instance",
-      attributes: [{ shaderLocation: 0, offset: 0, format: "float32x4" }, { shaderLocation: 1, offset: 16, format: "float32x4" }],
-    };
-    const one: GPUBlendComponent = { srcFactor: "one", dstFactor: "one", operation: "add" };
-    const blend: GPUBlendState = { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: one };
-    // Глубина, куда смотрит поверхность, толщина: толщина складывается.
-    const wet: GPUColorTargetState[] = [{ format: "r32float" }, { format: "rgba16float" }, { format: "r16float", blend: { color: one, alpha: one } }, { format: "rgba16float" }, { format: "rgba16float" }];
-    // Брызги твёрдого не трогают.
-    const loose = wet.map((t, i) => i > 2 ? { ...t, writeMask: 0 } : t);
     this.pipes = {
-      boxes: pipe(boxes, "fs", [{ format: "rgba8unorm" }, { format: "r32float" }], { depthStencil: depth }, [box]),
-      water: pipe(water, "fs", wet, { depthStencil: depth }),
-      drops: pipe(drops, "fs", loose, { depthStencil: depth }),
-      compose: pipe(compose, "fs", [{ format }]),
-      glass: pipe(glass, "fs", [{ format, blend }], {}, [box]),
-      mist: pipe(mist, "fs", [{ format, blend: { color: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }, alpha: one } }]),
+      look: pipe(world + shade + look, [{ format: PICTURE }, { format: FIRST }]),
+      develop: pipe(develop, [{ format }], { format: DEPTH, depthWriteEnabled: false, depthCompare: "always" }),
+      drops: pipe(drops, [{ format }], { format: DEPTH, depthWriteEnabled: true, depthCompare: "less" }),
     };
+    const flight = module(world + shade + photons);
+    this.photons = [0, 1].map(task => gpu.createComputePipeline({ layout: "auto", compute: { module: flight, constants: { task } } }));
+    this.nearest = [0, 1].map(down => gpu.createComputePipeline({ layout: "auto", compute: { module: module(nearest), constants: { down } } }));
+    this.settle = gpu.createComputePipeline({ layout: "auto", compute: { module: module(settle), constants: { keeps: KEEPS } } });
+    this.rays = gpu.createBuffer({ size: RAYS * RAYS * 24, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.first = gpu.createBuffer({ size: RAYS * RAYS * 20, usage: GPUBufferUsage.STORAGE });
+    this.lit = [0, 1].map(() => gpu.createTexture({ size: [RAYS, RAYS, 2], format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
     this.eye = gpu.createBuffer({ size: EYE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.skinPipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: skin }) } });
     this.hazePipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: haze }) } });
     const work = (code: string) => gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: fine + code }) } });
     this.splatPipe = work(splat); this.crustPipe = work(crust); this.crust = this.grid([1, 1, 1]);
-    this.field = gpu.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.field = gpu.createBuffer({ size: FIELD_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
   }
 
@@ -98,16 +104,18 @@ export class Painter {
     this.crust.destroy(); this.crust = this.grid(size);
     this.heap = gpu.createBuffer({ size: size[0]! * size[1]! * size[2]! * SLOTS * 4, usage: GPUBufferUsage.STORAGE });
     const bind = (pipe: GPUComputePipeline, ...rest: GPUBindingResource[]) => gpu.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ buffer: field }, { buffer: this.heap! }, ...rest].map((resource, binding) => ({ binding, resource })) });
-    this.fineBinds = [bind(this.splatPipe, { buffer: world!.place }, { buffer: world!.mixes }, { buffer: world!.seen }), bind(this.crustPipe, this.crust.createView())];
+    this.fineBinds = [bind(this.splatPipe, { buffer: world!.place }, { buffer: world!.mixes }, { buffer: world!.seen }, { buffer: world!.room }), bind(this.crustPipe, this.crust.createView())];
   }
 
   show(scene: Scene, world: World): void {
-    this.world = world; this.heap?.destroy(); this.heap = null;
-    const data = new Float32Array(scene.boxes.flatMap(b => [...b.min, KIND[b.kind], ...b.max, b.kind === "glass" ? GLASS.bends : 0]));
+    this.beat = 0; this.world = world; this.heap?.destroy(); this.heap = null;
+    const solid = scene.boxes.filter(b => b.kind !== "glass" && b.kind !== "floor"), panes = scene.boxes.filter(b => b.kind === "glass");
+    const looks = (b: Box) => b.kind === "glass" || b.kind === "floor" ? [1, 1, 1, 0] : LOOKS[b.kind];
+    const data = new Float32Array([...solid, ...panes].flatMap(b => [...b.min, GLASS.bends, ...b.max, looks(b)[3]!, ...looks(b), ...GLASS.absorbs, 0]));
     this.boxes?.destroy();
-    this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    this.boxes = this.gpu.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.gpu.queue.writeBuffer(this.boxes, 0, data);
-    this.boxCount = scene.boxes.length;
+    this.counts = [solid.length, solid.length + panes.length];
     this.place = world.place; this.scene = scene;
     const raw = new ArrayBuffer(64);
     new Uint32Array(raw).set(scene.cells); new Float32Array(raw).set([scene.size, scene.dust, densityOf(scene)], 3); new Uint32Array(raw).set([0, FINE], 6); new Float32Array(raw).set(scene.pours.map(p => p > 0 ? 1 : 0), 8);
@@ -124,8 +132,10 @@ export class Painter {
       layout: this.hazePipe.getBindGroupLayout(0),
       entries: [{ buffer: this.field }, { buffer: world.store }, { buffer: world.room }, this.haze.createView()].map((resource, binding) => ({ binding, resource })),
     });
-    const of = (f: (m: Scene["kinds"][number]) => number) => scene.kinds.reduce((s, m, k) => s + scene.pours[k]! * f(m), 0), metal = of(m => m.dims) > 1e5;
-    this.look = [...(metal ? [1e4, 1e4, 1e4] : [2.3, 0.55, 0.32]), metal ? 1 : 0, ...[0, 1, 2].map(c => of(m => m.tint[c]!)), 0, ...(scene.puts[0] ? scene.kinds[scene.puts[0].made!]!.tint : [1, 1, 1]), 0];
+    const of = (f: (m: Scene["kinds"][number]) => number) => scene.kinds.reduce((s, m, k) => s + scene.pours[k]! * f(m), 0), rgb = (f: (m: Scene["kinds"][number]) => number[]) => [0, 1, 2].map(c => of(m => f(m)[c]!));
+    // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
+    const metal = of(m => m.absorbs[0]) > 1e5, bends = of(m => m.bends), packed = 1 + (bends - 1) * of(m => m.packs / m.density), made = scene.puts[0] && scene.kinds[scene.puts[0].made!]!;
+    this.stuff = [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends, ...(made ? made.tint : [1, 1, 1]), packed]; this.dark = metal || !!made;
     this.radius = scene.size * 0.31; // восемь частиц занимают клетку
   }
 
@@ -136,55 +146,58 @@ export class Painter {
     const make = (format: GPUTextureFormat) => this.gpu.createTexture({
       size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
-    this.sheets = {
-      colour: make("rgba8unorm"), colourZ: make("r32float"), depth: make(DEPTH),
-      front: make("r32float"), facing: make("rgba16float"), thick: make("r16float"), firm: make("rgba16float"), stuff: make("rgba16float"),
-    };
+    this.sheets = { picture: make(PICTURE), first: make(FIRST), depth: make(DEPTH) };
   }
+
+  /** Источник глазами сцены: куда до него, как он велик, какой кусок мира накрывает карта света. */
+  private source(): number[] {
+    const { light: l, at } = this.lamp!, scene = this.scene!, block = scene.cells.map(c => c * scene.size) as Vec3, middle = block.map(v => v / 2) as Vec3;
+    const from = at ? sub(at, middle) : l.way, away = at ? Math.hypot(...from) : l.away, to = unit(from), near = 1 / away;
+    const side = unit(cross(to, Math.abs(to[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), over = cross(side, to), { glow, above, dome, walls } = arrives(l, away, Math.max(to[1], 0.05));
+    let wide = 0;
+    for (let k = 0; k < 8; k++) {
+      const q = block.map((v, a) => (k >> a) & 1 ? v / 2 : -v / 2) as Vec3, r = Math.max(1 - dot(q, to) * near, 0.2);
+      wide = Math.max(wide, Math.abs(dot(q, side)) / r, Math.abs(dot(q, over)) / r);
+    }
+    const tile = scene.distance > 1.5 ? 0.25 : 0.05, ground = scene.boxes.find(b => b.kind === "floor")!.max[1];
+    return [...to, near, ...middle, l.radius / away, ...glow, wide * 1.12, ...side, tile, ...over, RAYS, ...above, FLOOR, ...dome, this.dark ? 1 : 0, ...SKY, ground, ...walls, this.beat];
+  }
+
+  /** Где повесить фонарь, если его ещё не двигали. */
+  static place(l: Light, scene: Scene): Vec3 | null { return l.shy ? along(scene.look, unit(l.way), l.away * scene.distance) : null; }
 
   draw(encoder: GPUCommandEncoder, camera: Camera, count: number, target = this.canvas.getCurrentTexture()): void {
     if (this.world!.freezes && !this.heap) this.refine();
     this.gpu.queue.writeBuffer(this.field, 24, new Uint32Array([count]));
-    const s = this.sheets, view = (n: string) => s[n]!.createView();
+    const s = this.sheets, view = (n: string) => s[n]!.createView(), source = this.source(), [solids, bars] = this.counts;
+    this.gpu.queue.writeBuffer(this.field, 64, new Float32Array(source.slice(0, 8)));
     this.gpu.queue.writeBuffer(this.eye, 0, new Float32Array([
-      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, this.scene!.dusk, this.w, this.h, this.heap ? FINE : 0, 0, ...this.scene!.cells, this.scene!.size, ...this.look]));
-    const bind = (pipe: GPURenderPipeline, ...rest: GPUBindingResource[]) => this.gpu.createBindGroup({
-      layout: pipe.getBindGroupLayout(0),
-      entries: [{ buffer: this.eye }, ...rest].map((resource, binding) => ({ binding, resource })),
+      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, this.radius, ...camera.forward, this.heap ? FINE : 0, this.w, this.h, solids!, bars!, ...this.scene!.cells, this.scene!.size, ...this.stuff, ...source]));
+    const bind = (pipe: GPURenderPipeline | GPUComputePipeline, shelf: Record<number, GPUBindingResource>) => this.gpu.createBindGroup({
+      layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.eye } }, ...Object.entries(shelf).map(([n, resource]) => ({ binding: Number(n), resource }))],
     });
-    const pass = (targets: string[], deep: boolean, body: (p: GPURenderPassEncoder) => void) => {
-      const p = encoder.beginRenderPass({
-        colorAttachments: targets.map(t => ({ view: view(t), loadOp: "clear" as const, storeOp: "store" as const, clearValue: [0, 0, 0, 0] })),
-        depthStencilAttachment: deep ? { view: view("depth"), depthLoadOp: "clear", depthStoreOp: "discard", depthClearValue: 1 } : undefined,
-      });
-      body(p); p.end();
-    };
-    const { pipes } = this, [x, y, z] = this.scene!.cells;
+    const { pipes } = this, [x, y, z] = this.scene!.cells, whole = [x, y, z].map(c => Math.ceil(c / 4)) as [number, number, number];
+    const now = this.lit[this.beat % 2]!.createView({ dimension: "2d-array" }), past = this.lit[1 - this.beat % 2]!.createView({ dimension: "2d-array" });
+    const matter = { 1: { buffer: this.boxes! }, 2: this.skin!.createView(), 3: this.crust.createView(), 4: this.haze!.createView(), 5: this.soft, 6: past };
+    encoder.clearBuffer(this.rays);
     const work = encoder.beginComputePass();
-    work.setPipeline(this.skinPipe); work.setBindGroup(0, this.skinBind!);
-    work.dispatchWorkgroups(Math.ceil(x / 4), Math.ceil(y / 4), Math.ceil(z / 4));
-    work.setPipeline(this.hazePipe); work.setBindGroup(0, this.hazeBind!); work.dispatchWorkgroups(Math.ceil(x / 8), Math.ceil(z / 8));
+    work.setPipeline(this.skinPipe); work.setBindGroup(0, this.skinBind!); work.dispatchWorkgroups(...whole);
+    work.setPipeline(this.hazePipe); work.setBindGroup(0, this.hazeBind!); work.dispatchWorkgroups(...whole);
     if (this.heap) {
       work.setPipeline(this.splatPipe); work.setBindGroup(0, this.fineBinds[0]!); work.dispatchWorkgroups(Math.ceil(count / 64));
       work.setPipeline(this.crustPipe); work.setBindGroup(0, this.fineBinds[1]!); work.dispatchWorkgroups(...[x, y, z].map(c => Math.ceil(c * FINE / 4)) as [number, number, number]);
     }
+    const { rays, first } = this, fly = (pipe: GPUComputePipeline, shelf: Record<number, GPUBindingResource>) => { work.setPipeline(pipe); work.setBindGroup(0, bind(pipe, shelf)); work.dispatchWorkgroups(RAYS / 8, RAYS / 8); };
+    const flight = { ...matter, 7: { buffer: rays }, 8: { buffer: first } };
+    fly(this.photons[0]!, flight); for (const pipe of this.nearest) fly(pipe, { 8: { buffer: first } }); fly(this.photons[1]!, flight);
+    fly(this.settle, { 6: past, 7: { buffer: rays }, 8: { buffer: first }, 9: now });
     work.end();
-    pass(["colour", "colourZ"], true, p => {
-      p.setPipeline(pipes.boxes); p.setBindGroup(0, bind(pipes.boxes)); p.setVertexBuffer(0, this.boxes); p.draw(36, this.boxCount);
-    });
-    pass(SHEETS, true, p => {
-      const skin = this.skin!.createView();
-      p.setPipeline(pipes.water); p.setBindGroup(0, bind(pipes.water, view("colourZ"), skin, this.soft, this.crust.createView())); p.draw(3);
-      if (count && !this.heap) { p.setPipeline(pipes.drops); p.setBindGroup(0, bind(pipes.drops, { buffer: this.place! }, skin, this.soft)); p.draw(6, count); }
-    });
-    const last = encoder.beginRenderPass({
-      colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 1] }],
-    });
-    last.setPipeline(pipes.compose);
-    last.setBindGroup(0, bind(pipes.compose, view("front"), view("thick"), view("colour"), view("colourZ"), this.soft, view("facing"), view("firm"), view("stuff")));
-    last.draw(3);
-    last.setPipeline(pipes.mist); last.setBindGroup(0, bind(pipes.mist, view("colourZ"), view("front"), this.haze!.createView(), this.soft)); last.draw(3);
-    last.setPipeline(pipes.glass); last.setBindGroup(0, bind(pipes.glass, view("colourZ"), view("front"))); last.setVertexBuffer(0, this.boxes); last.draw(36, this.boxCount);
-    last.end();
+    const clean = { loadOp: "clear" as const, storeOp: "store" as const, clearValue: [0, 0, 0, 0] };
+    const see = encoder.beginRenderPass({ colorAttachments: [{ view: view("picture"), ...clean }, { view: view("first"), ...clean }] });
+    see.setPipeline(pipes.look); see.setBindGroup(0, bind(pipes.look, { ...matter, 6: now })); see.draw(3); see.end();
+    const last = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(), ...clean }], depthStencilAttachment: { view: view("depth"), depthLoadOp: "clear", depthStoreOp: "discard", depthClearValue: 1 } });
+    last.setPipeline(pipes.develop); last.setBindGroup(0, this.gpu.createBindGroup({ layout: pipes.develop.getBindGroupLayout(0), entries: [{ binding: 1, resource: view("picture") }] })); last.draw(3);
+    if (count && !this.heap) { last.setPipeline(pipes.drops); last.setBindGroup(0, bind(pipes.drops, { 1: { buffer: this.place! }, 2: this.skin!.createView(), 3: this.soft, 4: view("picture"), 5: view("first") })); last.draw(6, count); }
+    last.end(); this.beat++;
   }
 }

@@ -26,8 +26,6 @@ export interface Scene {
   /** Пылинок в кубометре, на них садится туман. Измерено в паровых струях: 6·10⁹ в отфильтрованном воздухе, 10¹² с дымом (Fourcade и др., 2026, arXiv 2609.14787). Берём кухню. */
   dust: number;
   rest: number; topSpeed: number; sweeps: number; capacity: number;
-  /** Насколько темно вокруг, 0..1: белый туман на белом не виден. Только для картинки. */
-  dusk: number;
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
   start(): Float32Array;
   /** Что ещё лежит с самого начала и за что держат. */
@@ -57,7 +55,7 @@ const PANE = 2, BASE = 3;
 const HUMID = 0.012;
 /** Комнатная температура, К. */
 const ROOM = 293;
-const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, dusk: 0, puts: [] as Drops[], grip: null as Grip | null };
+const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, puts: [] as Drops[], grip: null as Grip | null };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -161,8 +159,16 @@ export function maze(seed: number): Scene {
       const i = x + m[0] * (y + m[1] * z), pane = !z || z === cells[2] - 1;
       solid[i] = pane ? WALL : kind; if (solid[i] === WALL) made[i] = PANE;
     }
-    if (kind !== WALL) continue;
-    boxes.push({ kind: "wall", min: [x * size, y * size, near], max: [(x + 1) * size, (y + 1) * size, deep] });
+  }
+  // Стены – брусками как можно крупнее: их меньше, а место то же.
+  const done = open.map(row => row.slice()), shut = (x: number, y: number) => x < cells[0] && y < cells[1] && !done[y]![x];
+  for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
+    if (!shut(x, y)) continue;
+    let wide = 1, tall = 1;
+    while (shut(x + wide, y)) wide++;
+    while (Array.from({ length: wide }, (_, k) => shut(x + k, y + tall)).every(Boolean)) tall++;
+    for (let k = 0; k < tall; k++) done[y + k]!.fill(1, x, x + wide);
+    boxes.push({ kind: "wall", min: [x * size, y * size, near], max: [(x + wide) * size, (y + tall) * size, deep] });
   }
   const top = (N * P - 0.05) * size, capacity = 15000;
   return {
@@ -188,7 +194,7 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
     ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0], warmth, stove, outside,
     cells, size, solid, made, heats, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
-    dusk: 1, look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
+    look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
   };
 }
 

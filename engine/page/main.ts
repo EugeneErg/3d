@@ -2,6 +2,7 @@ import { Camera, along, dot, sub } from "../math/camera";
 import { Pipes, Solver, type Audit } from "../ways/gpu/solver";
 import { Painter } from "../view/painter";
 import { SUBSTANCES } from "../matter/substances";
+import { LIGHTS } from "../matter/lights";
 import { warmthOf } from "../ways/gpu/solver";
 import { calm, forge, maze, pot, wave, type Case, type Scene, type Top, type Vec3 } from "../world/scene";
 
@@ -17,7 +18,13 @@ const PULLS: Record<string, { even: number; bodies: { x: number; share: number }
 const FIRES: Record<string, number> = { "Слабый огонь": 10_000, "Средний огонь": 25_000, "Сильный огонь": 80_000 };
 const TOPS: Record<string, Top> = { "Холодная крышка": "lid", "Сетка сверху": "mesh", "Верх открыт": "open" };
 const CASES: Record<string, Case> = { "Растопить": "melt", "Заморозить": "freeze", "Окунуть холодное": "dip", "Налить на холодное": "pour", "Бросить кусок": "drop" };
-const PIXELS = 1.4e6;
+/** Положения бегунка: во сколько раз время мира идёт быстрее настоящего. Быстрее – значит больше счёта за кадр, а не крупнее шаг. */
+const PACES = [0, 0.1, 0.25, 0.5, 1, 2, 3, 4];
+const TITLES = { wave: "Волна", calm: "Покой", pot: "Кипение", void: "Вакуум", forge: "Застывание", maze: "Лабиринт" };
+/** Где туман и пар: их видно в темноте под лампой, на белом небе – нет. */
+const DARK = ["pot", "void"];
+/** Точек в картинке: сначала столько; не успевает – меньше. На физику это не влияет. */
+const PIXELS = [1.4e6, 0.9e6, 0.6e6, 0.4e6];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const say = (text: string) => { $("say").textContent = text; };
 const number = (n: number, digits = 0) => n.toLocaleString("ru", { maximumFractionDigits: digits, minimumFractionDigits: digits });
@@ -51,7 +58,9 @@ async function start(): Promise<void> {
   const pipes = new Pipes(gpu), painter = new Painter(gpu, context, format);
   const camera = new Camera([0, 0, 0], 3, 0, 0);
 
-  let which: "wave" | "calm" | "maze" | "pot" | "void" | "forge" = "wave", many = 120_000, solver!: Solver, frames = 0, measuring = false;
+  let which: "wave" | "calm" | "maze" | "pot" | "void" | "forge" = "wave", many = 120_000, solver!: Solver, frames = 0, measuring = false, pace = 1, owed = 0;
+  /** Новая сцена – подробность картинки подбирается заново. */
+  let fresh = () => {};
 
   const weigh = (scene: Scene) => {
     const { even, bodies } = PULLS[$<HTMLSelectElement>("pull").value]!;
@@ -62,25 +71,29 @@ async function start(): Promise<void> {
     const volume = scene.capacity / scene.rest * scene.size ** 3, radius = (share: number) => Math.cbrt(3 * volume * share / (4 * Math.PI));
     scene.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)], strength: 9.81 * radius(b.share) ** 2 }));
   };
+  /** Ставит источник на место, выбранное в меню. */
+  const shine = () => { const light = LIGHTS[$<HTMLSelectElement>("light").selectedIndex]!; painter.lamp = { light, at: Painter.place(light, solver.scene) }; };
   const build = (scene: Scene, keepLook = false) => {
     solver?.free();
     solver = new Solver(gpu, pipes, scene);
-    painter.show(scene, solver);
-    frames = 0;
+    painter.show(scene, solver); shine();
+    frames = 0; owed = 0; fresh();
     if (!keepLook) { camera.look = scene.look; camera.distance = scene.distance; camera.turn = scene.turn; camera.tilt = scene.tilt; }
   };
   const open = (name: typeof which, keepLook = false) => {
-    which = name;
+    if (which !== name || !solver) $<HTMLSelectElement>("light").selectedIndex = DARK.includes(name) ? 1 : 0;
+    which = name; $("title").textContent = TITLES[name];
     for (const n of ["wave", "calm", "pot", "void", "forge", "maze"]) $(n).setAttribute("aria-pressed", String(n === name));
-    $("many").hidden = name !== "wave" && name !== "calm"; $("what").hidden = name !== "pot" && name !== "void" && name !== "forge"; $("case").hidden = name !== "forge";
-    $("fire").hidden = name !== "pot"; $("top").hidden = name !== "pot" && name !== "void"; $("dry").hidden = name !== "void";
+    $("many").parentElement!.hidden = name !== "wave" && name !== "calm"; $("what").parentElement!.hidden = name !== "pot" && name !== "void" && name !== "forge"; $("case").parentElement!.hidden = name !== "forge";
+    $("fire").parentElement!.hidden = name !== "pot"; $("top").parentElement!.hidden = name !== "pot" && name !== "void"; $("dry").parentElement!.hidden = name !== "void";
     const top = TOPS[$<HTMLSelectElement>("top").value]!;
     const what = SUBSTANCES[$<HTMLSelectElement>("what").selectedIndex]!;
     const scene = name === "maze" ? maze(7) : name === "forge" ? forge(what, CASES[$<HTMLSelectElement>("case").value]!) : name === "pot" ? pot(what, 1, what.boils - 1.5, FIRES[$<HTMLSelectElement>("fire").value]!, top) : name === "void" ? pot({ ...what, volatile: Number($<HTMLSelectElement>("dry").value) }, 0, 293, 0, top) : name === "calm" ? calm(many) : wave(many);
     weigh(scene); build(scene, keepLook);
   };
+  let detail = 0;
   const resize = () => {
-    const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS / (w * h)));
+    const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS[detail]! / (w * h)));
     canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
     camera.aspect = w / h;
     painter.size(canvas.width, canvas.height);
@@ -144,8 +157,15 @@ async function start(): Promise<void> {
     const d = toward(e), near = [0, 1, 2].map(a => { const one = (hold.at[a]! - hold.half[a]! - 0.01 - camera.eye[a]!) / d[a]!, two = (hold.at[a]! + hold.half[a]! + 0.01 - camera.eye[a]!) / d[a]!; return [Math.min(one, two), Math.max(one, two)]; });
     return Math.max(...near.map(n => n[0]!)) < Math.min(...near.map(n => n[1]!));
   };
-  const release = () => { last = null; solver.hand = null; grabbed = null; };
-  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); if (fingers.size === 1 && e.button === 0 && hits(e)) grabbed = sub(solver.hold!.at, beside(e, solver.hold!.at)); };
+  /** Попал ли палец в фонарь: пятно не меньше, чем подушечка пальца на экране. */
+  const lights = (e: PointerEvent): boolean => {
+    const at = painter.lamp?.at; if (!at) return false;
+    const to = sub(at, camera.eye), d = toward(e), t = dot(to, d);
+    return t > 0 && Math.hypot(...sub(to, along([0, 0, 0], d, t))) < Math.max(painter.lamp!.light.radius * 1.3, t * camera.lens * 50 / innerHeight);
+  };
+  let carried: Vec3 | null = null;
+  const release = () => { last = null; solver.hand = null; grabbed = null; carried = null; };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); if (fingers.size !== 1 || e.button !== 0) return; if (lights(e)) carried = sub(painter.lamp!.at!, beside(e, painter.lamp!.at!)); else if (hits(e)) grabbed = sub(solver.hold!.at, beside(e, solver.hold!.at)); };
   canvas.onpointerup = canvas.onpointercancel = e => { fingers.delete(e.pointerId); release(); };
   canvas.onpointermove = e => {
     const f = fingers.get(e.pointerId);
@@ -159,6 +179,8 @@ async function start(): Promise<void> {
       }
       camera.turn -= dx * 0.005; camera.tilt = Math.min(1.5, Math.max(-0.02, camera.tilt + dy * 0.004));
       release();
+    } else if (carried && painter.lamp?.at) {
+      const { lamp } = painter, to = along(beside(e, lamp.at!), carried, 1); lamp.at = [to[0], Math.max(to[1], lamp.light.radius), to[2]];
     } else if (grabbed && solver.hold) {
       const { hold } = solver, to = along(beside(e, hold.at), grabbed, 1);
       hold.to = to.map((v, a) => Math.min(hold.high[a]!, Math.max(hold.low[a]!, v))) as Vec3;
@@ -197,25 +219,47 @@ async function start(): Promise<void> {
   top.onchange = () => open(which, true); $("dry").onchange = () => open(which, true);
   // В кастрюле крышка собирает пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
   $("pot").onclick = () => { top.value = "Верх открыт"; open("pot"); }; $("void").onclick = () => { top.value = "Сетка сверху"; open("void"); };
+  const light = $<HTMLSelectElement>("light"), speed = $<HTMLInputElement>("speed");
+  for (const { name } of LIGHTS) light.add(new Option(name));
+  light.onchange = shine;
+  speed.max = String(PACES.length - 1); speed.value = String(PACES.indexOf(1));
+  speed.oninput = () => { pace = PACES[Number(speed.value)]!; $("pace").textContent = pace ? `×${number(pace, 2).replace(/,?0+$/, "")}` : "пауза"; };
+  const menu = (shown: boolean) => { $("menu").hidden = !shown; $("more").setAttribute("aria-expanded", String(shown)); };
+  $("more").onclick = () => menu($("menu").hidden); $("shut").onclick = () => menu(false);
   $("wave").onclick = () => open("wave"); $("calm").onclick = () => open("calm"); $("maze").onclick = () => open("maze"); $("again").onclick = () => open(which, true);
   $("measure").onclick = async () => {
-    const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar button,#bar select")];
-    all.forEach(b => { b.disabled = true; });
+    const all = [...document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#bar :is(button,input),#menu :is(button,select)")];
+    all.forEach(b => { b.disabled = true; }); menu(false);
     try { await measure(); } catch (e) { measuring = false; say(String(e)); }
     all.forEach(b => { b.disabled = false; });
   };
   addEventListener("resize", resize);
   resize(); open("wave");
 
+  /** Двигает мир на кадр экрана: медленнее – меньшим куском, быстрее – несколькими кадрами мира. */
+  const advance = (e: GPUCommandEncoder) => {
+    if (pace >= 1) { for (let k = 0; k < pace; k++) { live(); solver.frame(e); } return; }
+    if (pace > 0) { owed += pace; if (owed >= 1) { owed -= 1; live(); } solver.frame(e, pace); }
+  };
+  /** Раз в две секунды: не успевает – берёт картинку грубее; не помогло – значит, дело не в картинке, и возвращает как было. */
+  let judged = 0, before = 0, settled = false;
+  fresh = () => { judged = 0; before = 0; settled = false; };
+  const suit = (t: number) => {
+    if (settled || pace > 1 || t - judged < 2000) return;
+    if (judged && before && beat > before * 0.93) { detail--; settled = true; resize(); }
+    else if (judged && beat > 19 && detail < PIXELS.length - 1) { before = beat; detail++; resize(); }
+    else before = 0;
+    judged = t;
+  };
   let flying = 0, beat = 0, shown = 0, was = performance.now();
   const loop = () => {
     requestAnimationFrame(loop);
     if (flying > 1 || measuring || document.hidden) return;
     const t = performance.now(), e = gpu.createCommandEncoder();
-    live(); solver.frame(e); painter.draw(e, camera, solver.count);
+    advance(e); painter.draw(e, camera, solver.count);
     if (solver.hand && last && t - last.t > 60) solver.hand = null;
     gpu.queue.submit([e.finish()]); flying++;
-    beat += (Math.min(t - was, 500) - beat) * 0.1; was = t;
+    beat += (Math.min(t - was, 500) - beat) * 0.1; was = t; suit(t);
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     if (t - shown > 400) { shown = t; say(`${number(solver.count)} частиц · ${number(1000 / beat)} кадров/с${state}`); }
   };
@@ -241,13 +285,13 @@ async function start(): Promise<void> {
       ["Пропало", ...scene.kinds.map((_, k) => grams(first[k]! - now[k]!)), kilo(first[8]! - now[8]!)]]);
   };
   $("panel").addEventListener("close", () => { book = false; });
-  $("book").onclick = () => { book = !book; if (book) ask().catch(e => say(String(e))); else $("panel").hidden = true; };
+  $("book").onclick = () => { menu(false); book = !book; if (book) ask().catch(e => say(String(e))); else $("panel").hidden = true; };
   setInterval(() => { ask().catch(() => { asking = false; }); }, 1000);
   // Для проверок: шагать и читать места частиц.
   Object.assign(globalThis, { bench: { hand: (h: Solver["hand"]) => { solver.hand = h; }, lead: (to: Vec3) => { solver.hold!.to = to; }, calm, wave, pot, forge, SUBSTANCES,
     stop: () => { measuring = true; }, open,
     many: (n: number) => { many = n; },
-    async run(n: number) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
+    async run(n: number, part = 1) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e, part); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
     async draw() {
       const { width, height } = canvas, row = Math.ceil(width * 4 / 256) * 256;
       const sheet = gpu.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
@@ -271,6 +315,7 @@ async function start(): Promise<void> {
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new (from === "clump" ? Int32Array : Float32Array)(out.getMappedRange())); out.destroy(); return a;
     },
+    light: (n: number) => { $<HTMLSelectElement>("light").selectedIndex = n; shine(); }, camera, painter,
     audit: () => solver.audit(), scene: () => solver.scene, build,
     pull: (g: Vec3, pulls: Scene["pulls"] = []) => { solver.scene.gravity = g; solver.scene.pulls = pulls; solver.scene.mesh = !g[1]; },
   } });

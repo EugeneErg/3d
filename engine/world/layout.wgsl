@@ -5,7 +5,7 @@ struct Kind {
   density: f32, molar: f32, melts: f32, boils: f32,
   fusion: f32, vaporization: f32, heatSolid: f32, heatLiquid: f32,
   heatGas: f32, conductsSolid: f32, conducts: f32, conductsGas: f32,
-  swells: f32, viscosity: f32, loosens: f32, dims: f32,
+  swells: f32, viscosity: f32, loosens: f32, blank0: f32,
   escapes: f32, packs: f32, blank1: f32, blank2: f32, // во сколько раз давление пара отличается от того, что следует из точки кипения; 0 – не испаряется; плотность твёрдого
 }
 struct World {

@@ -11,7 +11,7 @@ fn firmAt(c: vec3u) -> f32 {
   let m = field.cells + 1u; var firm = 0f; var all = 0f;
   for (var k = 0; k < 27; k++) {
     let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o; if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { continue; }
-    let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
+    let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); if (room[j].x == 1) { continue; } let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
     firm += w * f32(clump[j * 24u + 1u]) / 8; all += w * flow[j].w;
   }
   return clamp(firm / max(all, 0.001), 0f, 1f);

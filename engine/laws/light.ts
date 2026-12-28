@@ -1,0 +1,28 @@
+import { FLOOR, SKY, type Light } from "../matter/lights";
+import type { Vec3 } from "../world/scene";
+
+/** Три длины волны, по которым ведём свет, мкм: красная, зелёная, синяя. */
+const WAVES: Vec3 = [0.61, 0.55, 0.465];
+/** Закон Планка, Вт/(м²·ср·мкм). Постоянные – природа. */
+const planck = (wave: number, t: number) => 1.191e8 / wave ** 5 / (Math.exp(14388 / (wave * t)) - 1);
+const STEFAN = 5.67e-8;
+
+/** Яркость поверхности источника. Цвет даёт температура, силу – мощность: у матовой лампы она меньше, чем у чёрного тела. */
+export function glowOf(light: Light): Vec3 {
+  const share = light.power / (4 * Math.PI * light.radius ** 2 * STEFAN * light.heat ** 4);
+  return WAVES.map(w => planck(w, light.heat) * share) as Vec3;
+}
+
+/** Что доходит до сцены: яркость источника, свет над воздухом и свет неба. Глаз привыкает: белый лист посреди сцены он видит белым. */
+export function arrives(light: Light, away: number, up: number): { glow: Vec3; above: Vec3; dome: Vec3; walls: Vec3 } {
+  const glow = glowOf(light), size = light.radius / away, sent = glow.map(g => Math.PI * g * size * size) as Vec3;
+  const through = SKY.map(s => light.around === "sky" ? Math.exp(-s / up) : 1);
+  // Половина того, что воздух отнял у солнца, приходит с неба, половина уходит в космос.
+  // В комнате свет ходит между стенами, пока не погаснет: шар Ульбрихта.
+  const { around } = light, room = around === "sky" ? 0 : 4 * Math.PI * away * away * around.returns / (around.area * (1 - around.returns));
+  const dome = sent.map((e, c) => around === "sky" ? 0.5 * e * up * (1 - through[c]!) : e * room), sheet = sent.map((e, c) => (e * up * through[c]! + dome[c]!) * 0.8 / Math.PI);
+  // К цвету света глаз привыкает на три четверти, к силе – полностью. Белый лист ложится на 0,75 от предела.
+  const eye = sheet.map(l => 1.39 / (l ** 0.75 * sheet[1]! ** 0.25));
+  return { glow: glow.map((g, c) => g * through[c]! * eye[c]!) as Vec3, above: sent.map((e, c) => around === "sky" ? e * eye[c]! : 0) as Vec3, dome: dome.map((d, c) => d * eye[c]!) as Vec3, walls: dome.map((d, c) => around === "sky" ? 0 : d * eye[c]! / Math.PI) as Vec3 };
+}
+export { FLOOR, SKY };

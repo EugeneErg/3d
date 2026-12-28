@@ -232,13 +232,14 @@ export class Solver {
     return { homes, given };
   }
 
-  /** Записывает один кадр мира, 1/60 секунды. */
-  frame(encoder: GPUCommandEncoder): void {
+  /** Записывает кусок мира длиной в part шестидесятых секунды, не больше одной. Шаг счёта от этого не растёт. */
+  frame(encoder: GPUCommandEncoder, part = 1): void {
+    const steps = Math.ceil(this.steps * part - 1e-6), span = part / 60;
     if (this.hold) {
-      const { at, to } = this.hold, way = to.map((v, a) => v - at[a]!), part = Math.min(1, ARM / 60 / Math.max(Math.hypot(...way), 1e-9));
-      this.hold.at = at.map((v, a) => v + way[a]! * part) as Vec3;
+      const { at, to } = this.hold, way = to.map((v, a) => v - at[a]!), step = Math.min(1, ARM * span / Math.max(Math.hypot(...way), 1e-9));
+      this.hold.at = at.map((v, a) => v + way[a]! * step) as Vec3;
     }
-    this.tell(1 / 60 / this.steps);
+    this.tell(span / steps, span);
     const [x, y, z] = this.scene.cells;
     const crowd = Math.ceil(this.count / 64);
     const all: Vec3 = [Math.ceil((x + 1) / 4), Math.ceil((y + 1) / 4), Math.ceil((z + 1) / 4)];
@@ -255,7 +256,7 @@ export class Solver {
       reply();
     };
     const { tasks } = this, use = (t: GPUBindGroup) => pass.setBindGroup(0, t), enter = () => { use(tasks.cells); run(p.enter, ...all); };
-    for (let s = 0; s < this.steps; s++) {
+    for (let s = 0; s < steps; s++) {
       // Перенос: частицы и газ на сетку.
       use(tasks.spread); run(p.scatter, crowd);
       use(tasks.gas); run(p.settle, ...all); for (const q of p.level) run(q, ...all); for (const q of [p.name, p.unite, p.flatten]) run(q, ...all);
@@ -293,7 +294,7 @@ export class Solver {
 
   free(): void { for (const b of this.owned) b.destroy(); }
 
-  private tell(dt: number): void {
+  private tell(dt: number, span = 0): void {
     const raw = new ArrayBuffer(WORLD_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw);
     u.set([...this.scene.cells, this.count]);
     f.set([...this.scene.gravity, dt, this.scene.size, this.scene.rest, this.scene.mesh ? 1 : 0, this.hand?.radius ?? 0], 4);
@@ -304,8 +305,8 @@ export class Solver {
     if (this.hold) f.set([...this.hold.at, this.hold.who + 1], 224);
     f[44] = scene.outsideWarmth; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
     f.set([units.joule, units.sumKg, units.sumJoule], 48);
-    scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, k.dims, k.volatile ?? 1, k.packs], 56 + i * 20));
-    this.time += 1 / 60;
+    scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, 0, k.volatile ?? 1, k.packs], 56 + i * 20));
+    this.time += span;
     if (this.hand) { f.set(this.hand.at, 12); f.set(this.hand.speed, 16); f.set([...this.hand.way, this.hand.force / units.density], 52); }
     this.gpu.queue.writeBuffer(this.world, 0, raw);
   }

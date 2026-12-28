@@ -14,9 +14,15 @@ struct Out { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) z
   if (r <= 0) { return out; }
   let s = seen(x); return Out(onScreen(vec3f(s.xy + q * r, s.z)), q, s.z, r);
 }
-struct Pix { @location(0) z: f32, @location(1) n: vec4f, @location(2) thick: f32, @builtin(frag_depth) deep: f32 }
+@group(0) @binding(4) var picture: texture_2d<f32>;
+@group(0) @binding(5) var first: texture_2d<f32>;
+struct Pix { @location(0) colour: vec4f, @builtin(frag_depth) deep: f32 }
+// Капля – шар: отражает небо, а сквозь неё видно то, что за ней, сдвинутое её кривизной.
 @fragment fn fs(o: Out) -> Pix {
   let r = dot(o.q, o.q); if (r > 1) { discard; }
-  let up = sqrt(1 - r); let z = o.z - o.r * up;
-  return Pix(z, vec4f(eye.right * o.q.x + eye.up * o.q.y - eye.ahead * up, z), 2 * o.r * up, (z - NEAR) * FAR / (FAR - NEAR) / z);
+  let up = sqrt(1 - r); let z = o.z - o.r * up; let near = textureLoad(first, vec2i(o.at.xy), 0).x; if (near > 0 && near < z) { discard; }
+  let n = eye.right * o.q.x + eye.up * o.q.y - eye.ahead * up; let uv = o.at.xy / eye.screen; let d = normalize(ray(uv)); let x = eye.at + d * z;
+  let f = select(thrown(max(-dot(n, d), 0f), 1f, eye.tint.w), 1f, eye.metal > 0); let far = 4 * o.r * (1 - 1 / eye.tint.w) / (2 * eye.lens * z);
+  let back = textureSampleLevel(picture, soft, uv - vec2f(o.q.x / eye.aspect, -o.q.y) * far, 0).rgb; let c = mix(back, sky(x, reflect(d, n), 1e9) * select(vec3f(1), eye.tint.rgb, eye.metal > 0), f);
+  return Pix(vec4f(developed(c), 1), (z - NEAR) * FAR / (FAR - NEAR) / z);
 }
