@@ -98,6 +98,22 @@ await check("кусок", async () => {
   lone([.3, 0, 0], [0, 0, 0], 9.81, 0, .0189); await b.run(60); const h = await state(), way = .3 ** 2 / (2 * Math.sqrt(.05) * 9.81), gone = h.at[0] - b.scene().cells[0] * b.scene().size / 2; say("проскользил до остановки, мм", (gone * 1e3).toFixed(1), Math.abs(gone - way) < .004 && h.pace < 3, `${(way * 1e3).toFixed(1)} ± 4`);
   await b.run(600); const k = await state(); say("стоит: уполз за 10 с, мм", (Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) * 1e3).toFixed(2), Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) < 1e-3, "< 1");
 });
+// Два кубика 4 × 4 × 3 см: где стоят середины, клеток, и как движутся.
+const pair = async (spots, down) => {
+  const s = b.forge(b.SUBSTANCES[0], "drop"), h = s.size, d = s.pour(30).drops, f = s.pour(30).faces, n = d.length / 6, m = [0, 1, 2].map(a => { let q = 0; for (let i = 0; i < n; i++) q += d[i * 6 + a] / n; return q; });
+  s.warmth = s.outsideWarmth = 190; s.heats.fill(190); s.outside = 0; s.gravity = [0, -down, 0]; s.capacity = n * 2;
+  const at = spots.map(({ at, speed }) => ({ warmth: 190, faces: f, drops: d.map((v, i) => i % 6 < 3 ? v - m[i % 6] + at[i % 6] * h : speed[i % 6 - 3]) }));
+  s.start = () => at[0].drops; s.firstFaces = f; s.puts = [at[1]]; s.pour = () => null; b.build(s);
+  return async () => { const p = await b.read(), v = await b.read("motion"), k = await b.read("mixes"); return [0, 1].map(q => { const o = { at: [0, 0, 0], u: [0, 0, 0], kin: new Set() }; for (let i = q * n; i < q * n + n; i++) { for (let a = 0; a < 3; a++) { o.at[a] += p[i * 4 + a] / n / h; o.u[a] += v[i * 12 + a * 4] / n; } o.kin.add(k[i * 12 + 10]); } return o; }); };
+};
+await check("два куска", async () => {
+  const c = b.forge(b.SUBSTANCES[0], "drop").cells[0] / 2, apart = q => q[0].kin.size === 1 && q[1].kin.size === 1 && [...q[0].kin][0] !== [...q[1].kin][0], pace = q => Math.max(...q.map(o => Math.hypot(...o.u))) * 1e3;
+  let see = await pair([{ at: [c, 5, c], speed: [0, 0, 0] }, { at: [c + 1, 12, c + 1], speed: [0, 0, 0] }], 9.81); await b.run(300); let q = await see();
+  say("стопка: между серединами, клеток", (q[1].at[1] - q[0].at[1]).toFixed(2), Math.abs(q[1].at[1] - q[0].at[1] - 6) < .15, "6 ± 0,15"); say("стопка: скорость, мм/с, и куски остались двумя", `${pace(q).toFixed(2)} ${apart(q)}`, pace(q) < 3 && apart(q), "< 3 и true"); const was = q[1].at; await b.run(600); q = await see(); say("стопка: верхний уполз за 10 с, мм", (Math.hypot(q[1].at[0] - was[0], q[1].at[2] - was[2]) * 5).toFixed(2), Math.hypot(q[1].at[0] - was[0], q[1].at[2] - was[2]) * 5 < 1, "< 1");
+  see = await pair([{ at: [c, 5, c], speed: [0, 0, 0] }, { at: [c + 5.5, 12, c], speed: [0, 0, 0] }], 9.81); await b.run(300); q = await see(); say("висит краем – свалился: высота над нижним, клеток", (q[1].at[1] - q[0].at[1]).toFixed(2), q[1].at[1] - q[0].at[1] < 4.5, "< 4,5");
+  see = await pair([{ at: [c - 5, 12, c], speed: [.3, 0, 0] }, { at: [c + 5, 12, c], speed: [-.1, 0, 0] }], 0); await b.run(5); q = await see(); say("столкнулись в пустоте: скорости, мм/с", q.map(o => (o.u[0] * 1e3).toFixed(0)).join(" "), q.every(o => Math.abs(o.u[0] - .1) < .01), "обе 100 ± 10: импульс пополам"); say("столкнулись: между серединами, клеток", (q[1].at[0] - q[0].at[0]).toFixed(2), Math.abs(q[1].at[0] - q[0].at[0] - 8) < .2, "8 ± 0,2");
+  see = await pair([{ at: [c, 4.02, c], speed: [0, 0, 0] }, { at: [c - 2, 10.04, c], speed: [.25, 0, 0] }], 9.81); await b.run(90); q = await see(); const way = .25 ** 2 / (2 * .05 * 9.81) * 1e3 / 5, slid = q[1].at[0] - q[0].at[0] + 2; say("проехал по нижнему, клеток", slid.toFixed(2), slid > 1 && slid < way, `трение льда о лёд 0,05: один прошёл бы ${way.toFixed(1)}, нижний увлекается, поэтому меньше`);
+});
 // Чужое твёрдое в воде: тяжёлое тонет, лёгкое всплывает. Разгон – (r − 1) / (r + C) от тяжести, где C – вода, которую кусок тащит с собой. Для этого кубика в этом сосуде C = 0,96: посчитано отдельно, потоком без вязкости на сетке вчетверо мельче.
 await check("плотность", async () => {
   for (const [name, packs] of [["тяжёлое", 11000], ["лёгкое", 300]]) {

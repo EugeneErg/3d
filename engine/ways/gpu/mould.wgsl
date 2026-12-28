@@ -3,7 +3,7 @@
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
-  let i = node(c); var stiff = vector(i, STIFF);
+  let i = node(c); var stiff = kept_(i);
   for (var a = 0u; a < 3u; a++) {
     let w = part(c, i, a); if (w == 0) { stiff[a] = 0; continue; }
     let r = u32(owner_(i) - 1); let far = arm(c, r, a); let unit = world.size / world.dt; let firm = weightOf(owner_(i)) == HEAVY; if (firm) { stiff[a] = 0; }
@@ -12,5 +12,5 @@
     let falls = (height(z) - height(y)) / world.size * world.dt + vector(r, PROP)[a] * unit;
     before[i][a] = mix(before[i][a], v, w); flow[i][a] = mix(flow[i][a], v + select(falls, 0f, firm), w) + stiff[a]; // начинаем с прошлого ответа
   }
-  store3(i, STIFF, stiff);
+  keepAll(i, stiff);
 }

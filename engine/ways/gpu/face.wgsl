@@ -5,9 +5,11 @@
 const SHARP = 1f; const MELTED = 3f;
 const LAYER = 0.5; // частица занимает полклетки
 // Сколько здесь твёрдого, доля. За стенкой его столько же, сколько рядом с ней.
+var<private> whose: i32; var<private> mine: i32; // ключ своего куска: чужой, даже вплотную, – не продолжение
+fn own_(i: u32) -> f32 { let s = seat(i, mine); if (s == SEATS) { return 0f; } return f32(atomicLoad(&clump[slot(i, s * SEAT + MANY_)])); }
 fn stock(x: vec3f) -> f32 {
   let s = spot(x, 3u); let own = node(cellOf(x)); var v = 0f;
-  for (var k = 0u; k < 8u; k++) { let o = corner(k); let i = node(s.base + o); v += share(o, s.part) * f32(atomicLoad(&clump[slot(select(i, own, room[i].x == 1), COUNT)])); }
+  for (var k = 0u; k < 8u; k++) { let o = corner(k); let i = node(s.base + o); v += share(o, s.part) * own_(select(i, own, room[i].x == 1)); }
   return v / world.rest;
 }
 fn wet(x: vec3f) -> f32 {
@@ -21,8 +23,21 @@ fn fall(x: vec3f, solid: bool) -> vec3f {
   for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = h; g[a] = select(wet(x - e) - wet(x + e), stock(x - e) - stock(x + e), solid); }
   return g;
 }
-// За гранью тоже твёрдое. Одно условие и на рождение грани, и на смерть: с разными она мигала бы каждый шаг.
-fn overgrown(x: vec3f, n: vec3f) -> bool { return stock(x + n * LAYER * world.size) > 0.45; }
+// За гранью – частица того же куска. Смотрим на саму частицу, а не на наполненность клеток: та зависит от того, как кусок лёг на сетку, и грани падающего куска пропадали бы.
+// Одно условие и на рождение грани, и на смерть: с разными она мигала бы каждый шаг.
+const AHEAD = 0.3; const BESIDE = 0.36; const REACH = 0.8;
+fn overgrown(x: vec3f, n: vec3f) -> bool {
+  let c = vec3i(cellOf(x));
+  for (var k = 0; k < 27; k++) {
+    let q = c + vec3i(k % 3, (k / 3) % 3, k / 9) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
+    var j = atomicLoad(&touch[first(node(vec3u(q)))]);
+    for (var m = 0; m < 64 && j > 0; m++) {
+      let o = u32(j - 1); j = atomicLoad(&touch[note(o, 0u)]); let d = (place[o].xyz - x) / world.size; let far = dot(d, n);
+      if (far > AHEAD && far < REACH && length(d - far * n) < BESIDE && piece(o) == whose) { return true; }
+    }
+  }
+  return false;
+}
 fn wallNear(x: vec3f) -> vec4f {
   let c = cellOf(x); var best = vec4f(0, 0, 0, 1);
   for (var k = 0u; k < 6u; k++) {
@@ -34,7 +49,7 @@ fn wallNear(x: vec3f) -> vec4f {
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x; if (piece(p) <= 0) { if (p < world.count) { shape[p] = vec4f(0); } return; }
-  let x = place[p].xyz; var m = mixes[p]; let part = firm(&m, denseWarmth(&m)); let h = world.size; var f = shape[p]; let l = length(f.xyz);
+  whose = piece(p); mine = key(p); let x = place[p].xyz; var m = mixes[p]; let part = firm(&m, denseWarmth(&m)); let h = world.size; var f = shape[p]; let l = length(f.xyz);
   // Сколько от частицы осталось: при доле плотной укладки каша потечёт, и слоя не станет.
   let rest = (part - PACKED) / (1 - PACKED);
   if (m.grown > 2) {

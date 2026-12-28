@@ -13,7 +13,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   var m = mixes[p]; if (massOf(&m) <= 0) { return; }
   let x = place[p].xyz; let one = world.whole / world.rest;
   // Движение взвешиваем массой, наполненность – объёмом: у смеси они не пропорциональны.
-  let mass = massOf(&m) / one; let bulk = m.part; let flows = m.apart == 0;
+  let mass = massOf(&m) / one; let bulk = m.part; let flows = m.apart <= 0;
   // Кусок свою скорость сетке не отдаёт: иначе он тащил бы за собой слой жидкости толщиной в клетку.
   for (var c = 0u; c < 3u && flows; c++) {
     let row = motion[p * 3u + c];

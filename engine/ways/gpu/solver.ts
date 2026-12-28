@@ -3,7 +3,7 @@ import laws from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
 import change from "../../laws/change.wgsl";
 import records from "../../world/records.wgsl";
-import { CELL, FORM as GROWN, MIX, PAGE, PART, PILE, WIDTH } from "../../world/records";
+import { BODIES, CELL, FORM as GROWN, KIN, MIX, PAGE, PART, PILE, ROW, WIDTH } from "../../world/records";
 import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
 import cells from "./cells.wgsl";
@@ -55,7 +55,7 @@ import slide from "./slide.wgsl";
 import gather from "./gather.wgsl";
 import travel from "./travel.wgsl";
 import hull from "./hull.wgsl";
-import { Clumps, TOUCH } from "./clumps";
+import { Clumps, touches } from "./clumps";
 import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import audit from "./audit.wgsl";
@@ -129,6 +129,8 @@ export class Solver {
   private due = 0; private lapse = 0; private idle = 0;
   /** Что стирается перед каждым шагом. */
   private readonly boards: GPUBuffer[];
+  /** Номер следующего положенного куска. Больше любого номера в таблице: там их раздают заново каждый шаг. */
+  private kin = BODIES + 1;
   private time = 0;
   private readonly work: GPUBuffer;
   private readonly owned: GPUBuffer[] = [];
@@ -159,7 +161,7 @@ export class Solver {
     this.store = make(nodes * CELL * 4); this.seen = make(nodes * 16);
     const book = make(nodes * PAGE * 4), pile = make(nodes * PILE * 4), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), room = make(nodes * 16);
-    this.boards = [book, pile]; this.room = room; this.flow = flow; const clump = this.clump = make(nodes * WIDTH * 4);
+    this.boards = [book, pile]; this.room = room; this.flow = flow; const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4);
     // Чем сцена заполнена с самого начала: газ там, где нет ни стенки, ни жидкости; стенки – своим веществом.
     const start = scene.start(), taken = new Set<number>();
     for (const drops of [start, ...scene.puts.map(d => d.drops)]) for (let p = 0; p < drops.length; p += 6) {
@@ -183,8 +185,8 @@ export class Solver {
       } else feel[i * 4] = scene.warmth;
     });
     // Касания нужны, только если здесь есть чему держать форму. Цепкость стенки – корень из её трения о такую же.
-    const stiff = this.stiff = this.freezes || scene.stiff, shape = this.shape = make(stiff ? this.capacity * 16 : 16), touch = make(stiff ? nodes * TOUCH * 4 : 4);
-    if (stiff) gpu.queue.writeBuffer(touch, nodes * (TOUCH - 1) * 4, Float32Array.from(solid, (k, i) => k === 1 ? Math.sqrt(kinds[scene.made[i]!]!.grips) : 0));
+    const stiff = this.stiff = this.freezes || scene.stiff, shape = this.shape = make(stiff ? this.capacity * 16 : 16), touch = make(stiff ? touches(nodes, this.capacity) * 4 : 4);
+    if (stiff) gpu.queue.writeBuffer(touch, 0, Float32Array.from(solid, (k, i) => k === 1 ? Math.sqrt(kinds[scene.made[i]!]!.grips) : 0));
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(this.store, 0, body); gpu.queue.writeBuffer(this.seen, 0, feel);
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8);
     this.work = make(24, storage | GPUBufferUsage.INDIRECT);
@@ -227,8 +229,9 @@ export class Solver {
     const heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
       for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * ROWS + c * 4] = data[p * 6 + 3 + c]!; }
-      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat; mixes[p * MIX + GROWN] = firm ? 1 : 0; mixes[p * MIX + PART] = 1;
+      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat; mixes[p * MIX + GROWN] = firm ? 1 : 0; mixes[p * MIX + PART] = 1; if (firm) mixes[p * MIX + KIN] = -this.kin;
     }
+    if (firm) this.kin++; // каждая порция твёрдого – свой кусок
     this.gpu.queue.writeBuffer(this.place, this.count * 16, place);
     this.gpu.queue.writeBuffer(this.motion, this.count * ROWS * 4, motion);
     this.gpu.queue.writeBuffer(this.mixes, this.count * MIX * 4, mixes);
@@ -270,7 +273,7 @@ export class Solver {
     const p = this.pipes;
     const listed = (pipe: GPUComputePipeline, shut: boolean) => { pass.setPipeline(pipe); pass.dispatchWorkgroupsIndirect(this.work, shut ? 12 : 0); };
     // Куски отвечают на давление внутри решения, как и запертый газ: тогда для жидкости они твёрдые сразу, а не после.
-    const pieces = () => { use(tasks.lean); run(p.clumps.lean, crowd); use(tasks.brace); run(p.clumps.heed, ...all); use(tasks.sway); run(p.clumps.sway, ...all); use(tasks.brace); run(p.inflow, ...all); use(tasks.speedTiles); };
+    const pieces = () => { use(tasks.lean); run(p.clumps.lean, crowd); use(tasks.brace); run(p.clumps.heed, Clumps.table); use(tasks.sway); run(p.clumps.sway, ...all); use(tasks.brace); run(p.inflow, ...all); use(tasks.speedTiles); };
     const solve = (sweeps: number, answer: GPUComputePipeline, solid: boolean) => {
       const reply = () => { for (const pipe of [p.weigh, answer, p.spread]) listed(pipe, true); };
       for (let k = 0; k < sweeps; k++) {

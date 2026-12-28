@@ -13,7 +13,7 @@ fn drop(c: vec3u, i: u32, a: u32) -> f32 {
   return clamp(press[select(j, i, wall)], 0f, max(deeper, 0f)) * select(-1f, 1f, wall);
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; if (p >= world.count || place[p].y < -500 || mixes[p].apart == 0) { return; }
+  let p = id.x; if (p >= world.count || place[p].y < -500 || mixes[p].apart <= 0) { return; }
   let who = i32(mixes[p].apart); if (weightOf(who) == HEAVY) { return; } let r = u32(who - 1); let x = place[p].xyz; let far = x / world.size - origin(r) - vector(r, COM); var push = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
     let s = spot(x, a);
@@ -21,5 +21,5 @@ fn drop(c: vec3u, i: u32, a: u32) -> f32 {
     for (var k = 0u; k < 8u; k++) { let q = foot(x, s, k, a); let i = node(q); push[a] += share(corner(k), s.part) * drop(q, i, a) / max(f32(atomicLoad(&clump[slot(i, TAKES + a)])) / (STAMP * world.rest), 1f); }
   }
   push *= mixes[p].part * world.dt / world.size * FINELY; let turn = cross(far, push);
-  for (var b = 0u; b < 3u; b++) { atomicAdd(&clump[slot(r, LEAN + b)], i32(round(push[b]))); atomicAdd(&clump[slot(r, LEAN + 3u + b)], i32(round(turn[b]))); }
+  for (var b = 0u; b < 3u; b++) { atomicAdd(&clump[body(r, LEAN + b)], i32(round(push[b]))); atomicAdd(&clump[body(r, LEAN + 3u + b)], i32(round(turn[b]))); }
 }
