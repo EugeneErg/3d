@@ -6,7 +6,7 @@ struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: прел�
 @group(0) @binding(4) var haze: texture_3d<f32>;
 @group(0) @binding(5) var soft: sampler;
 @group(0) @binding(10) var plane: texture_3d<f32>;
-override firm: bool; // бывает ли в этой сцене твёрдое
+override firm: bool = true; // бывает ли в этой сцене твёрдое
 const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёрдое прозрачное и непрозрачное
 fn grains(x: vec3f) -> vec4f { return textureSampleLevel(crust, soft, x / (eye.cells * eye.size), 0); }
 // Две близкие поверхности жидкости сливаются в одну, без щели между ними (сглаженный максимум, Quilez).
