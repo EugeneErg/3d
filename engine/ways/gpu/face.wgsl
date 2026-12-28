@@ -1,0 +1,54 @@
+// Грань частицы куска: где у этого места твёрдого проходит поверхность. xyz – куда она смотрит, длина – доля застывшего, с которой грань мерили,
+// плюс единица у грани острой (положенной, застывшей, сломанной) и плюс три у талой; w – как далеко она от частицы, м. Ноль – частица внутри. Грань рождается от события, а не подбирается по соседям каждый шаг:
+// поэтому застывшая волна остаётся волной, а сломанное – ровным.
+@group(0) @binding(7) var<storage, read_write> shape: array<vec4f>;
+const SHARP = 1f; const MELTED = 3f;
+const LAYER = 0.5; // частица занимает полклетки
+// Сколько здесь твёрдого, доля. За стенкой его столько же, сколько рядом с ней.
+fn stock(x: vec3f) -> f32 {
+  let s = spot(x, 3u); let own = node(cellOf(x)); var v = 0f;
+  for (var k = 0u; k < 8u; k++) { let o = corner(k); let i = node(s.base + o); v += share(o, s.part) * f32(atomicLoad(&clump[slot(select(i, own, room[i].x == 1), COUNT)])); }
+  return v / world.rest;
+}
+fn wet(x: vec3f) -> f32 {
+  let s = spot(x, 3u); let own = node(cellOf(x)); var v = 0f;
+  for (var k = 0u; k < 8u; k++) { let o = corner(k); let i = node(s.base + o); v += share(o, s.part) * seen[select(i, own, room[i].x == 1)].w; }
+  return v;
+}
+// Насколько быстро и куда убывает, на клетку.
+fn fall(x: vec3f, solid: bool) -> vec3f {
+  var g = vec3f(0); let h = 0.5 * world.size;
+  for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = h; g[a] = select(wet(x - e) - wet(x + e), stock(x - e) - stock(x + e), solid); }
+  return g;
+}
+fn wallNear(x: vec3f) -> vec4f {
+  let c = cellOf(x); var best = vec4f(0, 0, 0, 1);
+  for (var k = 0u; k < 6u; k++) {
+    let a = k % 3u; let up = k > 2u; if (!up && c[a] == 0u) { continue; } let i = node(c); let j = select(i - stride()[a], i + stride()[a], up);
+    if (room[j].x != 1) { continue; } let far = abs(f32(c[a]) + f32(up) - x[a] / world.size);
+    if (far < best.w) { var n = vec3f(0); n[a] = select(-1f, 1f, up); best = vec4f(n, far); }
+  }
+  return best;
+}
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let p = id.x; if (piece(p) <= 0) { if (p < world.count) { shape[p] = vec4f(0); } return; }
+  let x = place[p].xyz; var m = mixes[p]; let part = firm(&m, denseWarmth(&m)); let h = world.size; var f = shape[p]; let l = length(f.xyz);
+  // Сколько от частицы осталось: при доле плотной укладки каша потечёт, и слоя не станет.
+  let rest = (part - PACKED) / (1 - PACKED);
+  if (m.grown > 2) {
+    // Только что застыла. Поверхность куска здесь та, какой была поверхность жидкости, или стенка, о которую она застыла.
+    mixes[p].grown -= 3; let g = fall(x, false); let s = length(g); let far = (wet(x) - 0.5) / max(s, 0.001); let w = wallNear(x);
+    if (w.w < LAYER && w.w < far) { shape[p] = vec4f(w.xyz * (SHARP + part), w.w * h); } else if (s > 0.1 && far < 2 * LAYER) { shape[p] = vec4f(g / s * (SHARP + part), far * h); } else { shape[p] = vec4f(0); }
+    return;
+  }
+  if (l == 0) {
+    // Открылась: соседи растаяли или ещё не застыли.
+    let g = fall(x, true); let s = length(g); if (stock(x) > 0.85 || s < 0.35) { return; }
+    shape[p] = vec4f(g / s * (MELTED + part), (rest - 0.5) * LAYER * h); return;
+  }
+  var n = f.xyz / l; if (stock(x + n * LAYER * h) > 0.45) { shape[p] = vec4f(0); return; } // заросла: за гранью тоже твёрдое
+  // Вещество ушло или пришло – грань сдвинулась ровно на столько же и понемногу поворачивается туда, где твёрдого меньше: рёбра тают первыми.
+  var kind = select(SHARP, MELTED, l > 0.5 * (1 + SHARP + MELTED)); let gone = (l - kind - part) / (1 - PACKED); if (part < 0.99) { kind = MELTED; }
+  if (gone != 0) { let g = fall(x, true); let s = length(g); if (s > 0.1) { n = normalize(mix(n, g / s, min(abs(gone), 1f))); } }
+  shape[p] = vec4f(n * (kind + part), f.w - gone * LAYER * h);
+}

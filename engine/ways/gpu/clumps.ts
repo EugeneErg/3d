@@ -1,6 +1,7 @@
 import clump from "./clump.wgsl";
 import sort from "./sort.wgsl";
 import label from "./label.wgsl";
+import face from "./face.wgsl";
 import heft from "./heft.wgsl";
 import bulk from "./bulk.wgsl";
 import probe from "./probe.wgsl";
@@ -25,7 +26,7 @@ export class Clumps {
     const parts = (name: string, code: string, base = shelf, task?: number) => ({ pipe: make(name, base + clump + code, task === undefined ? undefined : { task }), cells: false });
     this.brace = cells("brace", brace).pipe;
     this.steps = [cells("label", label, 0), parts("sort", sort), cells("label", label, 1), cells("label", label, 2), cells("label", label, 3),
-      parts("heft", heft), cells("bulk", bulk), parts("probe", probe, travel, 0), cells("meet", meet), parts("probe", probe, travel, 1), parts("carry", carry, travel)];
+      parts("face", face), parts("heft", heft), cells("bulk", bulk), parts("probe", probe, travel, 0), cells("meet", meet), parts("probe", probe, travel, 1), parts("carry", carry, travel)];
   }
   /** Перед решением давления: кто из кусков жидкости не поддаётся. */
   readonly brace: GPUComputePipeline;

@@ -27,7 +27,9 @@ export interface Scene {
   dust: number;
   rest: number; topSpeed: number; sweeps: number; capacity: number;
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
-  start(): Float32Array;
+  start(): Float32Array; /** Грани, если с самого начала лежит твёрдое. */ firstFaces?: Float32Array<ArrayBuffer> | undefined;
+  /** Будет ли в сцене твёрдое, положенное или брошенное. Застывающее само ядро видит по числам. */
+  stiff: boolean;
   /** Что ещё лежит с самого начала и за что держат. */
   puts: Drops[]; grip: Grip | null;
   /** Что доливается в этом кадре. */
@@ -35,7 +37,7 @@ export interface Scene {
 }
 
 /** Порция вещества: места и скорости по шесть чисел и своя температура, К. */
-export interface Drops { drops: Float32Array; warmth: number; /** Номер вещества, если это не то, что налито. */ made?: number }
+export interface Drops { drops: Float32Array; warmth: number; /** Номер вещества, если это не то, что налито. */ made?: number; /** Грани положенного твёрдого, см. ways/gpu/face. */ faces?: Float32Array<ArrayBuffer> }
 
 /** За какую частицу держат кусок, где она, куда её ведут и каков кусок в полразмера. */
 export interface Grip { who: number; at: Vec3; to: Vec3; half: Vec3; /** Докуда его можно увести. */ low: Vec3; high: Vec3 }
@@ -55,7 +57,7 @@ const PANE = 2, BASE = 3;
 const HUMID = 0.012;
 /** Комнатная температура, К. */
 const ROOM = 293;
-const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, puts: [] as Drops[], grip: null as Grip | null };
+const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, stiff: false, puts: [] as Drops[], grip: null as Grip | null };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -83,6 +85,16 @@ function tap(at: Vec3, radius: number, speed: number, size: number): (frame: num
     }
     return out;
   };
+}
+
+/** Грани прямоугольного куска: у частиц верхнего слоя – ближайшая сторона. Двойка – единица плюс доля застывшего. */
+function sides(drops: Float32Array, min: Vec3, max: Vec3, size: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(drops.length / 6 * 4);
+  for (let p = 0; p < drops.length / 6; p++) {
+    const x = [0, 1, 2].map(a => drops[p * 6 + a]!), far = [...x.map((v, a) => v - min[a]!), ...x.map((v, a) => max[a]! - v)], k = far.indexOf(Math.min(...far));
+    if (far[k]! < size / 2) { out[p * 4 + k % 3] = k < 3 ? -2 : 2; out[p * 4 + 3] = far[k]!; }
+  }
+  return out;
 }
 
 function dice(seed: number): () => number {
@@ -233,20 +245,20 @@ export function forge(substance: Substance, what: Case): Scene {
   const plate = Math.min(melts + 80, 0.5 * (melts + substance.boils)), mid = around + 1 + wide / 2;
   heats.forEach((_, i) => { heats[i] = made[i] === BASE ? chilled ? cold : melt ? plate : drop ? hot : warm : made[i] === PANE ? drop ? hot : melt || what === "pour" ? ROOM : warm : ROOM; });
   // У жидкости частицы лежат как попало, у твёрдого – рядами.
-  const random = dice(5), brick = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0], place = random) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, place), rows = (min: Vec3, max: Vec3) => brick(min, max, [0, 0, 0], () => 0.5);
+  const random = dice(5), brick = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0], place = random) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, place), rows = (min: Vec3, max: Vec3) => { const drops = brick(min, max, [0, 0, 0], () => 0.5); return { drops, faces: sides(drops, min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size) }; };
   const lump = melt ? rows([mid - 6, 1, mid - 6], [mid + 6, 7, mid + 6]) : drop ? rows([mid - 4, 15, mid - 4], [mid + 4, 21, mid + 4]) : null;
-  const fill = melt ? lump! : what === "pour" ? new Float32Array(0) : brick([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]), poured = 12000;
+  const fill = melt ? lump!.drops : what === "pour" ? new Float32Array(0) : brick([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]), poured = 12000;
   // Холодный брусок – такое же вещество из частиц, как и всё остальное; его держат и ведут. Сначала он висит над жидкостью.
-  const rod = dip ? rows([mid - 3, 15, mid - 3], [mid + 3, 28, mid + 3]) : null, middle: Vec3 = [mid * size, 21.5 * size, mid * size], who = rod ? nearest(rod, middle) : 0, at = rod ? [...rod.subarray(who * 6, who * 6 + 3)] as Vec3 : null, half: Vec3 = [3 * size, 6.5 * size, 3 * size];
+  const rod = dip ? rows([mid - 3, 15, mid - 3], [mid + 3, 28, mid + 3]) : null, middle: Vec3 = [mid * size, 21.5 * size, mid * size], who = rod ? nearest(rod.drops, middle) : 0, at = rod ? [...rod.drops.subarray(who * 6, who * 6 + 3)] as Vec3 : null, half: Vec3 = [3 * size, 6.5 * size, 3 * size];
   const jet = tap([mid * size, 22.5 * size, mid * size], 0.0045, 0.8, size);
   const room = (wide / 2 - 0.1) * size - half[0], low: Vec3 = [mid * size - room, 1.1 * size + half[1], mid * size - room], top: Vec3 = [mid * size + room, (high - 0.1) * size - half[1], mid * size + room];
   return {
     ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0],
     // Плита толстая: ей есть куда забрать тепло и откуда его отдать.
     thick: [0, 0, 0.004, chilled || melt ? 0.05 : 0.005], warmth: melt ? frozen : drop ? hot : warm,
-    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: what === "pour" ? 2 : 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.length : 0) + (rod?.length ?? 0)) / 6 + (what === "pour" ? poured : 0),
+    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: what === "pour" ? 2 : 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.drops.length : 0) + (rod?.drops.length ?? 0)) / 6 + (what === "pour" ? poured : 0),
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], look: [mid * size, dip ? 0.06 : 0.045, mid * size], distance: dip ? 0.33 : 0.27, turn: 0.5, tilt: 0.42, start: () => fill,
-    puts: rod ? [{ drops: rod, warmth: cold, made: BASE }] : [], grip: at && { at, to: [at[0], at[1] - 9 * size, at[2]], who: fill.length / 6 + who, half, low, high: top },
-    pour: f => drop && f === 30 ? { drops: lump!, warmth: melts * 0.7 } : what === "pour" ? { drops: jet(f), warmth: warm } : null,
+    stiff: true, firstFaces: lump?.faces, puts: rod ? [{ ...rod, warmth: cold, made: BASE }] : [], grip: at && { at, to: [at[0], at[1] - 9 * size, at[2]], who: fill.length / 6 + who, half, low, high: top },
+    pour: f => drop && f === 30 ? { ...lump!, warmth: melts * 0.7 } : what === "pour" ? { drops: jet(f), warmth: warm } : null,
   };
 }

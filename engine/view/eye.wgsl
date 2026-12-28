@@ -4,7 +4,7 @@ struct Eye {
   right: vec3f, aspect: f32,
   up: vec3f, solids: f32,      // сколько непрозрачных брусков, они в списке первые
   ahead: vec3f, boxes: f32,    // сколько брусков всего
-  screen: vec2f, blank: vec2f,
+  screen: vec2f, hazes: f32, blank: f32, // мутность твёрдого, 1/м
   cells: vec3f, size: f32,
   eats: vec3f, metal: f32,     // сколько красного, зелёного и синего гасит метр налитого; металл ли оно
   tint: vec4f,                 // цвет поверхности металла или мутной толщи; w – преломление жидкого

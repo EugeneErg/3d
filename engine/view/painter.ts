@@ -20,7 +20,7 @@ import { densityOf, type Box, type Scene, type Vec3 } from "../world/scene";
 /** Из чего бруски: цвет, доля зеркального блеска. */
 const LOOKS: Record<Exclude<Box["kind"], "floor" | "glass">, [number, number, number, number]> = { wall: [0.80, 0.42, 0.20, 0], edge: [0.24, 0.44, 0.40, 0.1], metal: [...ALUMINIUM.tint, 0.35] };
 /** Поверхность твёрдого вдвое мельче клеток физики: шаг частиц и есть полклетки. */
-const FINE = 2, WET = 5, FIRM = 6, EYE_BYTES = 288, FIELD_BYTES = 96;
+const FINE = 2, WET = 5, FIRM = 8, EYE_BYTES = 288, FIELD_BYTES = 96;
 /** Лучей света на сторону карты. */
 const RAYS = 512;
 /** Какая доля прошлого света остаётся на новом кадре: память глаза 50 мс. */
@@ -28,7 +28,7 @@ const KEEPS = Math.exp(-1 / 60 / 0.05);
 const PICTURE = "rgba16float" as const;
 
 /** Что художник берёт у физики. Только читает. */
-export interface World { place: GPUBuffer; mixes: GPUBuffer; seen: GPUBuffer; flow: GPUBuffer; room: GPUBuffer; store: GPUBuffer; clump: GPUBuffer; freezes: boolean }
+export interface World { place: GPUBuffer; mixes: GPUBuffer; seen: GPUBuffer; flow: GPUBuffer; room: GPUBuffer; store: GPUBuffer; clump: GPUBuffer; shape: GPUBuffer; freezes: boolean }
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
 export class Painter {
@@ -59,7 +59,7 @@ export class Painter {
   private crust: GPUTexture; private heap: GPUBuffer | null = null; private fineBinds: GPUBindGroup[] = [];
   private world: World | null = null;
   /** Как налитое гасит свет, металл ли оно, его цвет и преломление. */
-  private stuff: number[] = []; private dark = false;
+  private stuff: number[] = []; private dark = false; private hazes = 0;
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, format: GPUTextureFormat) {
     const module = (code: string) => gpu.createShaderModule({ code: eye + light + code });
@@ -92,7 +92,7 @@ export class Painter {
     const [lay, lift] = this.finePipes[this.firm ? 1 : 0] as [GPUComputePipeline, GPUComputePipeline];
     this.heap = gpu.createBuffer({ size: size[0]! * size[1]! * size[2]! * (WET + (this.firm ? FIRM : 0)) * 4, usage: GPUBufferUsage.STORAGE });
     const bind = (pipe: GPUComputePipeline, ...rest: GPUBindingResource[]) => gpu.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ buffer: field }, { buffer: this.heap! }, ...rest].map((resource, binding) => ({ binding, resource })) });
-    this.fineBinds = [bind(lay, { buffer: world!.place }, { buffer: world!.mixes }, { buffer: world!.seen }, { buffer: world!.room }), bind(lift, this.crust.createView())];
+    this.fineBinds = [bind(lay, { buffer: world!.place }, { buffer: world!.mixes }, { buffer: world!.seen }, { buffer: world!.room }, { buffer: world!.shape }), bind(lift, this.crust.createView())];
   }
 
   show(scene: Scene, world: World): void {
@@ -123,7 +123,7 @@ export class Painter {
     const of = (f: (m: Scene["kinds"][number]) => number) => scene.kinds.reduce((s, m, k) => s + scene.pours[k]! * f(m), 0), rgb = (f: (m: Scene["kinds"][number]) => number[]) => [0, 1, 2].map(c => of(m => f(m)[c]!));
     // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
     const metal = of(m => m.absorbs[0]) > 1e5, bends = of(m => m.bends), packed = 1 + (bends - 1) * of(m => m.packs / m.density), made = scene.puts[0] && scene.kinds[scene.puts[0].made!]!;
-    this.stuff = [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends, ...(made ? made.tint : [1, 1, 1]), packed]; this.dark = metal || !!made;
+    this.stuff = [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends, ...(made ? made.tint : [1, 1, 1]), packed]; this.dark = metal || !!made; this.hazes = of(m => m.hazes);
   }
 
   /** Источник глазами сцены: куда до него, как он велик, какой кусок мира накрывает карта света. */
@@ -149,7 +149,7 @@ export class Painter {
     const source = this.source(), [solids, bars] = this.counts;
     this.gpu.queue.writeBuffer(this.field, 64, new Float32Array(source.slice(0, 8)));
     this.gpu.queue.writeBuffer(this.eye, 0, new Float32Array([
-      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, solids!, ...camera.forward, bars!, target.width, target.height, 0, 0, ...this.scene!.cells, this.scene!.size, ...this.stuff, ...source]));
+      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, solids!, ...camera.forward, bars!, target.width, target.height, this.hazes, 0, ...this.scene!.cells, this.scene!.size, ...this.stuff, ...source]));
     const bind = (pipe: GPURenderPipeline | GPUComputePipeline, shelf: Record<number, GPUBindingResource>) => this.gpu.createBindGroup({
       layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.eye } }, ...Object.entries(shelf).map(([n, resource]) => ({ binding: Number(n), resource }))],
     });

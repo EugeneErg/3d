@@ -98,6 +98,9 @@ export class Solver {
   /** Сколько в клетке частиц, держащих форму, и чей это кусок. */
   readonly clump: GPUBuffer;
   count = 0;
+  /** Грани частиц, держащих форму. Память под них есть, только если сцена обещала твёрдое. */
+  readonly shape: GPUBuffer;
+  private readonly stiff: boolean;
   hand: Hand | null = null;
   /** Держатель: какую частицу и куда ведёт. С ней едет весь её кусок. */
   hold: Grip | null = null;
@@ -169,7 +172,7 @@ export class Solver {
       } else feel[i * 4] = scene.warmth;
     });
     // Касания нужны, только если здесь есть чему держать форму. Цепкость стенки – корень из её трения о такую же.
-    const stiff = this.freezes || scene.puts.length > 0, touch = make(stiff ? nodes * TOUCH * 4 : 4);
+    const stiff = this.stiff = this.freezes || scene.stiff, shape = this.shape = make(stiff ? this.capacity * 16 : 16), touch = make(stiff ? nodes * TOUCH * 4 : 4);
     if (stiff) gpu.queue.writeBuffer(touch, nodes * (TOUCH - 1) * 4, Float32Array.from(solid, (k, i) => k === 1 ? Math.sqrt(kinds[scene.made[i]!]!.grips) : 0));
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(this.store, 0, body); gpu.queue.writeBuffer(this.seen, 0, feel);
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8);
@@ -184,7 +187,7 @@ export class Solver {
       speed: task(place, motion, pile, flow, before, ease, press, room), room: task(place, motion, pile, flow, before, ease, squeeze, room),
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),
       brace: task(place, motion, clump, flow, before, ease, press, room),
-      clumps: task(place, motion, clump, seen, touch, mixes, press, room), tight: task(place, motion, clump, flow, before, ease, squeeze, room),
+      clumps: task(place, motion, clump, seen, touch, mixes, shape, room), tight: task(place, motion, clump, flow, before, ease, squeeze, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
@@ -193,20 +196,23 @@ export class Solver {
       speedTiles: task(list, motion, pile, flow, before, ease, press, room), roomTiles: task(list, motion, pile, flow, before, ease, squeeze, room),
       audit: task(list, motion, this.sums, mixes, before, store, press, room),
     };
-    this.add({ drops: start, warmth: scene.warmth }); for (const d of scene.puts) this.add(d); this.given.fill(0);
+    this.add({ drops: start, warmth: scene.warmth, faces: scene.firstFaces }); for (const d of scene.puts) this.add(d); this.given.fill(0);
     if (scene.grip) this.hold = { ...scene.grip };
     this.tell(1 / 60 / this.steps);
   }
 
   /** Добавляет частицы: по шесть чисел, место и скорость. */
-  add({ drops: data, warmth, made }: Drops): void {
+  add({ drops: data, warmth, made, faces }: Drops): void {
     const n = Math.min(data.length / 6, this.capacity - this.count);
     if (n <= 0) return;
     const place = new Float32Array(n * 4), motion = new Float32Array(n * 12), mixes = new Float32Array(n * MIX);
     const { kinds } = this.scene, pours = made === undefined ? this.scene.pours : kinds.map((_, k) => k === made ? 1 : 0);
     // Частицы любого вещества занимают одно место, поэтому тяжёлое весит больше.
     const kg = this.units.whole / this.scene.rest * densityOf({ kinds, pours }) / this.units.density, firm = kinds.some((m, k) => pours[k]! > 0 && warmth < m.melts);
-    if (firm) this.freezes = true;
+    if (firm) {
+      if (!this.stiff) throw new Error("Сцена не предупредила, что в ней будет твёрдое (stiff)");
+      this.freezes = true; if (faces) this.gpu.queue.writeBuffer(this.shape, this.count * 16, faces, 0, n * 4);
+    }
     const heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
       for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * 12 + c * 4] = data[p * 6 + 3 + c]!; }

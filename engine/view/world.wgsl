@@ -17,8 +17,6 @@ fn within(x: vec3f) -> vec2f {
 }
 fn what(w: vec2f) -> u32 { return select(select(VOID, FLOWS, w.x > 0), HARD, w.y > 0); }
 fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.other.w, m == HARD); }
-// Мутность твёрдого, 1/м: пузырьки сидят гнёздами, у каждой частицы своё зерно.
-fn cloudy(grain: f32) -> f32 { return 30 + 160 * smoothstep(0.5, 0.68, grain); }
 
 // Где луч входит в брусок и где выходит; y < x – мимо.
 fn span(low: vec3f, high: vec3f, p: vec3f, d: vec3f) -> vec2f { let a = (low - p) / d; let b = (high - p) / d; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
@@ -60,7 +58,7 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     }
     let long = min(hit, leave) - t; let x = p + d * (t + 0.5 * long);
     if (m == VOID) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, vec3f(1), g.y, false); } }
-    if (m == HARD && eye.metal == 0) { scatter(cloudy(grains(x).z), long, x, d, eye.tint.rgb, 1f, true); }
+    if (m == HARD && eye.metal == 0) { scatter(eye.hazes, long, x, d, eye.tint.rgb, 1f, true); }
     if (hit < 1e8) { break; }
     if (textureLoad(skin, c, 0).y > 0.5) { fresh = false; }
     axis = next; t = leave; c[next] += go[next];
@@ -105,7 +103,7 @@ fn travel(from_: vec3f, dir: vec3f, bent: bool, turns: i32) -> End {
     // Вещество лежит прямо на дне: воздуха между ними нет.
     if (h.into == 9u || wall.t - h.t < 0.001) { if (first == 0) { first = gone; } return End(select(p + d * wall.t, p, wall.which == -2), d, wall.n, wall.which, first); }
     if (first == 0) { first = gone; }
-    let one = bending(m); let two = bending(h.into); let dark = h.into != VOID && (eye.metal > 0 || (h.into == HARD && grains(h.x - h.n * 0.3 * eye.size).w > 0.5));
+    let one = bending(m); let two = bending(h.into); let dark = h.into != VOID && (eye.metal > 0 || (h.into == HARD && grains(h.x - h.n * 0.3 * eye.size).z > 0.5));
     if (dark) { return End(h.x, d, h.n, -3, first); }
     var go = d;
     if (bent) {

@@ -73,8 +73,33 @@ const layer = (s, cold, warm, deep, time) => {
   }
   return e.slice(0, n).reduce((a, h) => a + (heat(warm) - h) * rho * dx, 0);
 };
-await check("застывание", async () => {
-  for (const s of ["Вода", "Свинец"].map(n => b.SUBSTANCES.find(q => q.name === n))) {
+// Кубик 4 × 4 × 3 см в пустом холодном сосуде: положить, толкнуть, раскрутить, наклонить.
+const lone = (speed, spin, down, tilt, high = .06) => {
+  const s = b.forge(b.SUBSTANCES[0], "drop"), d = s.pour(30).drops, n = d.length / 6, m = [0, 1, 2].map(a => { let q = 0; for (let i = 0; i < n; i++) q += d[i * 6 + a] / n; return q; });
+  s.warmth = s.outsideWarmth = 190; s.heats.fill(190); s.outside = 0; s.gravity = [0, -down, 0]; const mid = [s.cells[0] * s.size / 2, high, s.cells[2] * s.size / 2], C = Math.cos(tilt), Z = Math.sin(tilt);
+  for (let i = 0; i < n; i++) {
+    const q = [0, 1, 2].map(a => d[i * 6 + a] - m[a]), x = [C * q[0] - Z * q[1], Z * q[0] + C * q[1], q[2]], w = [spin[1] * x[2] - spin[2] * x[1], spin[2] * x[0] - spin[0] * x[2], spin[0] * x[1] - spin[1] * x[0]];
+    for (let a = 0; a < 3; a++) { d[i * 6 + a] = mid[a] + x[a]; d[i * 6 + 3 + a] = speed[a] + w[a]; }
+  }
+  s.start = () => d; s.pour = () => null; s.firstFaces = undefined; b.build(s);
+};
+const state = async () => {
+  const p = await b.read(), v = await b.read("motion"), n = p.length / 4, at = [0, 0, 0], u = [0, 0, 0], l = [0, 0, 0]; let low = 9;
+  for (let i = 0; i < n; i++) { low = Math.min(low, p[i * 4 + 1]); for (let a = 0; a < 3; a++) { at[a] += p[i * 4 + a] / n; u[a] += v[i * 12 + a * 4] / n; } }
+  for (let i = 0; i < n; i++) { const x = [0, 1, 2].map(a => p[i * 4 + a] - at[a]), q = [0, 1, 2].map(a => v[i * 12 + a * 4] - u[a]); for (let a = 0; a < 3; a++) l[a] += (x[(a + 1) % 3] * q[(a + 2) % 3] - x[(a + 2) % 3] * q[(a + 1) % 3]) / n; }
+  return { at, u, l, low, pace: Math.hypot(...u) * 1e3 };
+};
+await check("кусок", async () => {
+  lone([0, 0, 0], [2, 3, 1], 0, 0); await b.run(1); const a = await state(); await b.run(1200); const c = await state(), kept = Math.hypot(...c.l) / Math.hypot(...a.l), turn = Math.hypot(...c.l.map((q, k) => q - a.l[k])) / Math.hypot(...a.l);
+  say("вертится в пустоте 20 с: момент остался, доля, и отклонился", `${kept.toFixed(3)} ${turn.toFixed(3)}`, Math.abs(kept - 1) < .02 && turn < .04, "1 ± 0,02 и < 0,04"); say("сам не поехал, мм/с", c.pace.toFixed(2), c.pace < .5, "< 0,5");
+  lone([0, 0, 0], [0, 0, 0], 9.81, 0); await b.run(5); const f = (await state()).u[1]; say("падает, м/с через 5 кадров", f.toFixed(3), Math.abs(f + 9.81 * 5 / 60) < .06, "-0,82 ± 0,06"); await b.run(115); const d = await state(); say("лежит: скорость, мм/с, и высота середины, мм", `${d.pace.toFixed(2)} ${(d.at[1] * 1e3).toFixed(1)}`, d.pace < 1 && Math.abs(d.at[1] - .0188) < .001, "< 1 и 18,8 ± 1");
+  lone([0, 0, 0], [0, 0, 0], 9.81, .35); await b.run(120); const e = await state(); say("упал углом – лёг: скорость и высота", `${e.pace.toFixed(2)} ${(e.at[1] * 1e3).toFixed(1)}`, e.pace < 3 && Math.abs(e.at[1] - .0188) < .001, "< 3 и 18,8 ± 1");
+  // Скользит по алюминию: трение √(0,05 · 1) = 0,22, путь v²/(2µg).
+  lone([.3, 0, 0], [0, 0, 0], 9.81, 0, .0189); await b.run(60); const h = await state(), way = .3 ** 2 / (2 * Math.sqrt(.05) * 9.81), gone = h.at[0] - b.scene().cells[0] * b.scene().size / 2; say("проскользил до остановки, мм", (gone * 1e3).toFixed(1), Math.abs(gone - way) < .004 && h.pace < 3, `${(way * 1e3).toFixed(1)} ± 4`);
+  await b.run(600); const k = await state(); say("стоит: уполз за 10 с, мм", (Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) * 1e3).toFixed(2), Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) < 1e-3, "< 1");
+});
+for (const kind of ["Вода", "Свинец"]) await check(`застывание, ${kind}`, async () => {
+  { const s = b.SUBSTANCES.find(q => q.name === kind);
     for (const c of ["melt", "freeze", "dip", "pour", "drop"]) {
       const scene = b.forge(s, c); b.build(scene); const f = await b.audit(), z = total(f); await b.run(c === "freeze" || c === "drop" ? 900 : 450); const a = await b.audit(), t = total(a), v = await look(), name = `${s.name}, ${c}`;
       say(`${name}: осталось частиц, доля, и самая быстрая, м/с`, `${(v.n / v.all).toFixed(4)} ${v.max.toFixed(2)}`, v.max < 2 && v.n > .98 * v.all, "> 0,98 и < 2");
@@ -96,8 +121,8 @@ await check("застывание", async () => {
   }
 });
 // Редкие взрывы видны только в долгом прогоне: пузырёк, который «остыл» до сжижения воздуха, ждёт своего часа минуту.
-await check("долго", async () => {
-  for (const [c, frames] of [["dip", 2700], ["melt", 5400]]) { b.build(b.forge(b.SUBSTANCES[0], c)); let top = 0; for (let f = 0; f < frames; f += 300) { await b.run(300); top = Math.max(top, (await look()).max); } const v = await look(); say(`Вода, ${c}, ${frames / 60} с: ушло частиц и самая быстрая, м/с`, `${v.all - v.n} ${top.toFixed(1)}`, v.all - v.n < .002 * v.all && top < 3, "< 0,2 % и < 3"); }
+for (const [c, frames] of [["dip", 2700], ["melt", 5400]]) await check(`долго, ${c}`, async () => {
+  { b.build(b.forge(b.SUBSTANCES[0], c)); let top = 0; for (let f = 0; f < frames; f += 300) { await b.run(300); top = Math.max(top, (await look()).max); } const v = await look(); say(`Вода, ${c}, ${frames / 60} с: ушло частиц и самая быстрая, м/с`, `${v.all - v.n} ${top.toFixed(1)}`, v.all - v.n < .002 * v.all && top < 3, "< 0,2 % и < 3"); }
 });
 await check("время", async () => { b.build(b.wave(120000)); const t = performance.now(); await b.run(300); const ms = (performance.now() - t) / 300; b.build(b.pot(b.SUBSTANCES[0], 1, 371.5, 80000, "open")); await b.run(60); const u = performance.now(); await b.run(300); say("волна и кипение, мс на кадр", ms.toFixed(1) + " " + ((performance.now() - u) / 300).toFixed(1), true, "смотреть"); });
 return { out };
