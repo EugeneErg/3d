@@ -7,6 +7,7 @@ for (const dir of ["engine/laws", "engine/ways/gpu", "engine/view"]) for (const 
   const key = `${dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
   lines.forEach((line, i) => {
     const code = line.replace(/\/\/.*/, "");
+    if (/atomicCompareExchangeWeak/.test(code)) bad.push(`${key}:${i + 1} – «сравнить и заменить»: на iPhone Safari не собирает такую программу`);
     if (/\bkg\[0u?\]|\bkind\[0u?\]/.test(code)) bad.push(`${key}:${i + 1} – «главное» вещество: ${code.trim().slice(0, 80)}`);
     for (const [, n] of code.matchAll(/(?<![A-Za-z_0-9.])(\d+\.\d+(?:e-?\d+)?|\d+e-?\d+|\d{2,})[fu]?(?![A-Za-z_0-9.])/g)) {
       if (PLAIN.has(n) || (Number(n) > 0 && Number(n) <= 0.001)) continue; // малое – только чтобы не делить на ноль

@@ -43,7 +43,7 @@ export class Clumps {
     const label_ = (task: number) => step("cells", "label", label, shelf, { task }), round = [step("touching", "bear", bear), step("table", "meet", meet)];
     this.stamp = make("stamp", shelf + hull + foot + stamp); this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace);
     this.lean = make("lean", shelf + hull + foot + lean); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway);
-    this.steps = [step("parts", "shove", shove), label_(0), step("table", "wipe", wipe), step("parts", "sort", sort), ...[1, 2, 3, 4].map(label_),
+    this.steps = [step("parts", "shove", shove), label_(0), step("table", "wipe", wipe), ...[0, 1, 2, 3].map(task => step("parts", "sort", sort, shelf, { task })), ...[1, 2, 3, 4].map(label_),
       step("parts", "link", link), step("parts", "face", face), step("parts", "heft", heft), step("table", "bulk", bulk),
       // Касания: со стенками и друг с другом, потом общие круги толчков.
       step("parts", "probe", probe, travel, { task: 0 }), step("parts", "clash", clash), { pipe: make("muster", muster), over: "one" as const }, step("touching", "bear", bear, shelf, { start: 1 }), step("table", "meet", meet), ...Array.from({ length: ROUNDS }, () => round).flat(),

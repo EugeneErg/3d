@@ -125,7 +125,7 @@ await check("рецепты", async () => {
     if (name === "ice") { for (let i = 0; i < p.length / 4; i++) if (x[i * 12] > 0 && x[i * 12 + 9] > 0) low = Math.min(low, p[i * 4 + 1]); for (let i = 0; i < p.length / 4; i++) if (x[i * 12 + 9] === 0 && p[i * 4 + 1] < low && Math.hypot(p[i * 4] - s.look[0], p[i * 4 + 2] - s.look[2]) < 3 * s.size) through++; }
     say(`${s.name}: пропало, г и кДж`, `${(a[0] * 1e3).toFixed(2)} ${(a[8] / 1e3).toFixed(2)}`, Math.abs(a[0]) < 5e-3 && Math.abs(a[8]) < 2e3, "± 5 и ± 2");
     say(`${s.name}: горячее всего, К, и самое быстрое, м/с`, `${top.toFixed(0)} ${v.max.toFixed(1)}`, top < hottest + 15 && v.max < 6, `< ${hottest + 15} и < 6`);
-    if (name === "ice") say(`${s.name}: под плитой прямо под струёй, частиц`, through, through < 60, "< 60: струя не проходит насквозь");
+    if (name === "ice") { const more = p.length / 4 - s.puts.reduce((n, d) => n + d.drops.length / 6, 0); say(`${s.name}: прямо под струёй оказалось, доля налитого`, (through / more).toFixed(3), through < .1 * more, "< 0,1: вода стекает с краёв, а не сквозь лёд"); };
   }
 });
 await check("плотность", async () => {
