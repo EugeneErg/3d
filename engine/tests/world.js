@@ -79,6 +79,13 @@ await check("застывание", async () => {
       const scene = b.forge(s, c); b.build(scene); const f = await b.audit(), z = total(f); await b.run(c === "freeze" || c === "drop" ? 900 : 450); const a = await b.audit(), t = total(a), v = await look(), name = `${s.name}, ${c}`;
       say(`${name}: осталось частиц, доля, и самая быстрая, м/с`, `${(v.n / v.all).toFixed(4)} ${v.max.toFixed(2)}`, v.max < 2 && v.n > .98 * v.all, "> 0,98 и < 2");
       say(`${name}: пропало, мг и Дж`, `${((t[0] - z[0]) * 1e6).toFixed(0)} ${(t[8] - z[8]).toFixed(1)}`, Math.abs(t[0] - z[0]) < 2e-5 && Math.abs(t[8] - z[8]) < 30, "± 20 и ± 30");
+      if (c === "melt") { const p = await b.read(), y = p.reduce((q, w, i) => q + (i % 4 === 1 ? w : 0), 0) / v.n / scene.size; say(`${name}: середина куска, клеток от дна`, (y - 1).toFixed(2), y - 1 < 3.05 && y - 1 > 0.5, "не выше 3: пар его не подбрасывает"); }
+      if (c === "dip") {
+        const p = await b.read(), k = await b.read("mixes"), from = scene.grip.at[1] - scene.grip.to[1], low = 15 * scene.size - from; let deep = 0, high = 0;
+        for (let i = 0; i < p.length / 4; i++) if (k[i * 12 + 9] > 0 && !(k[i * 12 + 3] > 0)) { const y = (p[i * 4 + 1] - low) / scene.size; if (y > 0 && y < 3) deep++; if (y >= 4 && y < 7) high++; }
+        say(`${name}: корка вверху бруска против низа`, (high / deep).toFixed(2), deep > 50 && high > .5 * deep, "> 0,5");
+        const at = scene.grip.who * 4, was = p[at + 1]; b.lead([scene.grip.at[0], was + .04, scene.grip.at[2]]); await b.run(60); const q = await b.read(); say(`${name}: брусок подняли на 40 мм, поднялся на`, ((q[at + 1] - was) * 1e3).toFixed(1), Math.abs(q[at + 1] - was - .04) < 1e-3, "40 ± 1");
+      }
       if (c === "freeze") { const cold = s.melts > 390 ? 293.15 : 100, area = (20 * scene.size) ** 2, need = layer(s, cold, scene.warmth, 12 * scene.size, 15) * area, got = f.homes[0][8] - a.homes[0][8]; say(`${name}: отдано плите за 15 с, кДж`, `${(got / 1e3).toFixed(1)} из ${(need / 1e3).toFixed(1)}`, Math.abs(got / need - 1) < .15, "± 15 %"); }
       if (c === "drop" && s.packs < s.density) {
         const p = await b.read(), k = await b.read("clump"), m = scene.cells.map(q => q + 1), h = scene.size; let y = 0, n = 0;
@@ -87,6 +94,10 @@ await check("застывание", async () => {
       }
     }
   }
+});
+// Редкие взрывы видны только в долгом прогоне: пузырёк, который «остыл» до сжижения воздуха, ждёт своего часа минуту.
+await check("долго", async () => {
+  for (const [c, frames] of [["dip", 2700], ["melt", 5400]]) { b.build(b.forge(b.SUBSTANCES[0], c)); let top = 0; for (let f = 0; f < frames; f += 300) { await b.run(300); top = Math.max(top, (await look()).max); } const v = await look(); say(`Вода, ${c}, ${frames / 60} с: ушло частиц и самая быстрая, м/с`, `${v.all - v.n} ${top.toFixed(1)}`, v.all - v.n < .002 * v.all && top < 3, "< 0,2 % и < 3"); }
 });
 await check("время", async () => { b.build(b.wave(120000)); const t = performance.now(); await b.run(300); const ms = (performance.now() - t) / 300; b.build(b.pot(b.SUBSTANCES[0], 1, 371.5, 80000, "open")); await b.run(60); const u = performance.now(); await b.run(300); say("волна и кипение, мс на кадр", ms.toFixed(1) + " " + ((performance.now() - u) / 300).toFixed(1), true, "смотреть"); });
 return { out };

@@ -9,11 +9,5 @@ fn put(r: u32, k: u32, v: f32, p: u32) { atomicAdd(&clump[slot(r, k)], even_(v, 
     put(r, PLACE + a, kg * x[a] * MASSES, p); put(r, PUSH + a, kg * v[a] * SPEEDS, p); put(r, TURN + a, kg * l[a] * TURNS, p);
     put(r, SPREAD + a, kg * x[a] * x[a] * SPREADS, p); put(r, SPREAD + 3u + a, kg * x[a] * x[(a + 1u) % 3u] * SPREADS, p);
   }
-  // Примёрзло: рядом стенка холоднее, чем плавится сама частица.
-  var most = 0u; for (var k = 1u; k < world.kinds; k++) { if (m.kg[k] > m.kg[most]) { most = k; } }
-  for (var a = 0u; a < 3u; a++) { for (var up = 0u; up < 2u; up++) {
-    if (up == 0u && c[a] == 0u) { continue; }
-    let j = select(node(c) - stride()[a], node(c) + stride()[a], up == 1u);
-    if (room[j].x == 1 && seen[j].x < world.kind[most].melts) { atomicAdd(&clump[slot(r, STUCK)], 1); }
-  } }
+  if (m.grown == 2 && walls(c) > 0) { atomicAdd(&clump[slot(r, STUCK)], 1); }
 }

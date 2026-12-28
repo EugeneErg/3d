@@ -15,5 +15,6 @@ override colour = 0u; override haste = 1.86;
   let back = i - min(st, vec3u(i));
   let n = dot(lo.xyz, vec3f(press[back.x], press[back.y], press[back.z]))
         + dot(hi, vec3f(press[i + st.x], press[i + st.y], press[i + st.z]));
-  press[i] += haste * ((n - lo.w) / sum - press[i]);
+  // Клетка внутри куска, который не поддаётся: раздвигать нечего, давление в ней – соседское.
+  press[i] += haste * ((n - select(lo.w, 0f, sum < 0.001)) / sum - press[i]);
 }

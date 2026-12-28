@@ -49,9 +49,9 @@ fn wall(c: vec3u, i: u32) {
   let s = world.size; let mine = conductsOf(i); let thick = room[i].w;
   if (room[i].y > 0) { leave(i, BODY, HEAT, -room[i].y * s * s * world.dt); }
   for (var k = 0u; k < 6u; k++) {
-    let j = beside(c, i, k); let edge = j == i || (k > 2u && c[k - 3u] + 1u >= world.cells[k - 3u]);
+    let j = beside(c, i, k); let border = j == i || (k > 2u && c[k - 3u] + 1u >= world.cells[k - 3u]);
     // Снаружи воздух комнаты и излучение вместе: около 10 Вт/(м²·К), из опыта. В пустоте этого нет.
-    if (edge) { leave(i, BODY, HEAT, select(0f, 10f, world.outside > 0) * (seen[i].x - world.outsideWarmth) * s * s * world.dt); }
+    if (border) { leave(i, BODY, HEAT, select(0f, 10f, world.outside > 0) * (seen[i].x - world.outsideWarmth) * s * s * world.dt); }
     else if (k > 2u && solid(j)) {
       // Вдоль стенки тепло идёт сквозь её толщину, а не сквозь всю клетку.
       let w = 2 / (1 / (mine * thick) + 1 / (conductsOf(j) * room[j].w));
@@ -59,14 +59,32 @@ fn wall(c: vec3u, i: u32) {
     }
   }
 }
+// Рёбра твёрдого куска и тонкая корка полклетки не занимают, и сетка зовёт такую клетку воздухом. Но тепло через них идёт:
+// от стенки и от соседей, площадью по тому, сколько клетки занято. Брызги жидкости так пока не греются.
+fn sticksOut(j: u32) -> bool { if (before[j].w != AIR) { return false; } var m = poured(j); return massOf(&m) > 0.01 * world.whole / world.rest && firm(&m, denseWarmth(&m)) > 0; }
+fn edge(c: vec3u, i: u32) {
+  if (world.warm == 0 || !sticksOut(i)) { return; }
+  let s = world.size; var m = poured(i); let t = denseWarmth(&m); let has = blend(&m, t); let part = min(bulkOf(&m) / (s * s * s), 1f);
+  // Больше доли своей теплоёмкости за шаг через одну грань не пройдёт.
+  let most = massOf(&m) * has.heat / (8 * world.dt);
+  for (var k = 0u; k < 6u; k++) {
+    let j = beside(c, i, k); if (j == i) { continue; }
+    var h = 0f; var u = 0f; let wall = solid(j);
+    if (wall) { u = seen[j].x; h = through(2 * has.conducts / s, conductsOf(j), room[j].w); }
+    else if (wet(j) || (k > 2u && sticksOut(j))) { var m2 = poured(j); u = denseWarmth(&m2); h = 2 / s / (1 / has.conducts + 1 / blend(&m2, u).conducts); }
+    if (h == 0) { continue; }
+    let n = fair(min(h * s * s * part, most) * (u - t) * world.dt / world.joule, i + j); enters(i, k, true, n);
+    if (wall) { post(j, BODY, HEAT, -n); } else { enters(j, (k + 3u) % 6u, true, -n); }
+  }
+}
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
   let i = node(c); let me = before[i].w; let s = world.size; let dt = world.dt;
-  if (me == AIR) { gasAt(c, i); return; }
+  if (me == AIR) { gasAt(c, i); edge(c, i); return; }
   if (solid(i)) { wall(c, i); return; }
   if (!wet(i)) { return; }
   let t = seen[i].x; let p = absolute(press[i]); var mix_ = poured(i); let m = massOf(&mix_);
-  var x = shares(&mix_); let has = blend(&mix_, t); let swells = blend(&mix_, t + 1).swells - has.swells;
+  var x = solution(&mix_, t); let has = blend(&mix_, t); let swells = blend(&mix_, t + 1).swells - has.swells;
   // Жидкость накрыла плёнку: та вливается в неё со своим теплом.
   var film = cells[i].film;
   if (massOf(&film) > 0) {
@@ -78,13 +96,18 @@ fn wall(c: vec3u, i: u32) {
     let j = beside(c, i, k);
     if (j == i) { continue; }
     if (k > 2u && wet(j)) {
+      var m2 = poured(j); let u = seen[j].x; let his = blend(&m2, u);
       // Две половины клеток подряд: у границы твёрдого и жидкого проводимости разные.
-      var m2 = poured(j); let his = blend(&m2, seen[j].x).conducts;
-      heatOver(i, DENSE, j, DENSE, 2 * has.conducts * his / (has.conducts + his) * s * (t - seen[j].x) * dt);
+      var w = 2 * has.conducts * his.conducts / (has.conducts + his.conducts) / s;
+      // Жидкость у твёрдого ходит сама, как и у стенки: закон один.
+      if (has.firm <= PACKED && his.firm > PACKED) { w = through(contact(u, t, p, length(pull((vec3f(c) + 0.5) * s)), has, swells, simmer(&x, p)), his.conducts, s); }
+      if (has.firm > PACKED && his.firm <= PACKED) { var x2 = solution(&m2, u); w = through(contact(t, u, p, length(pull((vec3f(c) + 0.5) * s)), his, blend(&m2, u + 1).swells - his.swells, simmer(&x2, p)), has.conducts, s); }
+      let n = fair(w * s * s * (t - u) * dt / world.joule, i + j); enters(i, k, has.firm > 0, -n); enters(j, k - 3u, his.firm > 0, n);
     }
     if (solid(j)) {
       let g = length(pull((vec3f(c) + 0.5) * s));
-      heatOver(j, BODY, i, DENSE, through(contact(seen[j].x, t, p, g, has, swells, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt);
+      let n = fair(through(contact(seen[j].x, t, p, g, has, swells, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt / world.joule, i + j);
+      post(j, BODY, HEAT, -n); enters(i, k, has.firm > 0, n);
     }
     if (gassy(before[j].w) && face == i) { face = j; }
   }
@@ -116,14 +139,13 @@ fn wall(c: vec3u, i: u32) {
   }
   if (face == i) { return; }
   // С поверхности: каждое вещество в долю своих молекул.
-  var air = cells[face].body; let n = max(molesOf(&air), 1e-30); let above = absolute(press[face]); var all = 0f;
+  var air = cells[face].body; let n = max(molesOf(&air), 1e-30); let above = absolute(press[face]);
   let by = touch(face, t, length(pull((vec3f(c) + 0.5) * s)));
   heatOver(i, DENSE, face, BODY, by.x * (t - seen[face].x) * s * s * dt);
-  for (var k = 0u; k < world.kinds; k++) { all += held(i, k) / world.kind[k].molar; }
   for (var k = 0u; k < world.kinds; k++) {
     let have = held(i, k);
     if (have <= 0) { continue; }
-    var out = leaving(k, t, above, max(air.kg[k], 0f) / world.kind[k].molar / n, have / world.kind[k].molar / all, by.y) * s * s * dt;
+    var out = leaving(k, t, above, max(air.kg[k], 0f) / world.kind[k].molar / n, select(x[k], 1f, x[k] <= 0), by.y) * s * s * dt;
     if (out > 0) { out = min(out, 0.3 * have); }
     // Одну клетку воздуха могут делить несколько клеток воды: каждая берёт не больше своей доли.
     out = max(out, -0.12 * max(air.kg[k], 0f));

@@ -30,12 +30,17 @@ export interface Scene {
   dusk: number;
   boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number;
   start(): Float32Array;
+  /** Что ещё лежит с самого начала и за что держат. */
+  puts: Drops[]; grip: Grip | null;
   /** Что доливается в этом кадре. */
   pour(frame: number): Drops | null;
 }
 
-/** Порция того же, что налито: места и скорости по шесть чисел и своя температура, К. */
-export interface Drops { drops: Float32Array; warmth: number }
+/** Порция вещества: места и скорости по шесть чисел и своя температура, К. */
+export interface Drops { drops: Float32Array; warmth: number; /** Номер вещества, если это не то, что налито. */ made?: number }
+
+/** За какую частицу держат кусок, где она, куда её ведут и каков кусок в полразмера. */
+export interface Grip { who: number; at: Vec3; to: Vec3; half: Vec3; /** Докуда его можно увести. */ low: Vec3; high: Vec3 }
 
 /** strength – масса, умноженная на постоянную тяготения, м³/с². */
 export interface Pull { at: Vec3; strength: number }
@@ -52,7 +57,7 @@ const PANE = 2, BASE = 3;
 const HUMID = 0.012;
 /** Комнатная температура, К. */
 const ROOM = 293;
-const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, dusk: 0 };
+const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, dusk: 0, puts: [] as Drops[], grip: null as Grip | null };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -187,39 +192,38 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
   };
 }
 
+/** Номер частицы, ближайшей к точке. */
+function nearest(drops: Float32Array, to: Vec3): number {
+  let best = 0, least = Infinity;
+  for (let p = 0; p < drops.length / 6; p++) { const d = Math.hypot(...to.map((v, a) => v - drops[p * 6 + a]!)); if (d < least) { least = d; best = p; } }
+  return best;
+}
+
 export type Case = "melt" | "freeze" | "dip" | "pour" | "drop";
 /** Одни и те же опыты с любым веществом. Все температуры – от его точки плавления, вещество код не знает. */
 export function forge(substance: Substance, what: Case): Scene {
-  const size = 0.005, wide = 20, brim = 16, high = 24, ROD = 4, around = 4, edge = (around + 1) * size, side = wide * size, thick = 0.004, melts = substance.melts;
-  const { cells, solid, made, heats, boxes } = vessel([wide, high, wide], size, thick, "open", BASE, brim, around);
+  const dip = what === "dip", drop = what === "drop", melt = what === "melt", chilled = what === "freeze" || what === "pour";
+  const size = 0.005, wide = 20, brim = 16, high = dip ? 30 : 24, around = 4, edge = (around + 1) * size, side = wide * size, melts = substance.melts;
+  const { cells, solid, made, heats, boxes } = vessel([wide, high, wide], size, 0.004, "open", BASE, brim, around);
   // Чуть горячее плавления; холодный металл – комнатный, а если вещество плавится холоднее комнаты – остуженный жидким азотом до 100 К. Холоднее нельзя: на нём сжижался бы сам воздух.
   const warm = melts * 1.005, cold = melts > 1.3 * ROOM ? ROOM : 100, hot = melts * 1.15, frozen = melts * 0.95;
-  const m = cells.map(c => c + 1) as Vec3, at = (x: number, y: number, z: number) => x + m[0] * (y + m[1] * z), box = (min: Vec3, max: Vec3, body: (i: number) => void) => {
-    for (let z = min[2]; z < max[2]; z++) for (let y = min[1]; y < max[1]; y++) for (let x = min[0]; x < max[0]; x++) body(at(x, y, z)); };
-  const mid = around + 1 + wide / 2, melt = what === "melt", dip = what === "dip", drop = what === "drop", chilled = what === "freeze" || what === "pour";
-  heats.forEach((_, i) => { heats[i] = made[i] === BASE ? chilled ? cold : melt ? melts : drop ? hot : warm : made[i] === PANE ? drop ? hot : melt || what === "pour" ? ROOM : warm : ROOM; });
-  if (dip) {
-    const min: Vec3 = [mid - 3, 5, mid - 3], max: Vec3 = [mid + 3, 20, mid + 3];
-    box(min, max, i => { solid[i] = WALL; made[i] = ROD; heats[i] = cold; });
-    boxes.push({ kind: "metal", min: min.map(v => v * size) as Vec3, max: max.map(v => v * size) as Vec3 });
-  }
-  const random = dice(5), cells3 = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0]) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, random);
-  const pool = cells3([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]);
-  const lump = melt ? cells3([mid - 7, 1, mid - 7], [mid + 7, 6, mid + 7]) : drop ? cells3([mid - 4, 15, mid - 4], [mid + 4, 21, mid + 4]) : null;
-  // В брусок жидкость не наливаем.
-  const dry = dip ? filter(pool, p => !(Math.abs(p[0] / size - mid) < 3 && Math.abs(p[2] / size - mid) < 3 && p[1] / size > 5)) : pool;
-  const fill = melt ? lump! : what === "pour" ? new Float32Array(0) : dry, poured = 12000;
+  // Плита, на которой тает, горячее плавления, но далека от кипения: иначе пар подбрасывал бы кусок.
+  const plate = Math.min(melts + 80, 0.5 * (melts + substance.boils)), mid = around + 1 + wide / 2;
+  heats.forEach((_, i) => { heats[i] = made[i] === BASE ? chilled ? cold : melt ? plate : drop ? hot : warm : made[i] === PANE ? drop ? hot : melt || what === "pour" ? ROOM : warm : ROOM; });
+  // У жидкости частицы лежат как попало, у твёрдого – рядами.
+  const random = dice(5), brick = (min: Vec3, max: Vec3, speed: Vec3 = [0, 0, 0], place = random) => block(min.map(v => v * size) as Vec3, max.map(v => v * size) as Vec3, size, speed, place), rows = (min: Vec3, max: Vec3) => brick(min, max, [0, 0, 0], () => 0.5);
+  const lump = melt ? rows([mid - 6, 1, mid - 6], [mid + 6, 7, mid + 6]) : drop ? rows([mid - 4, 15, mid - 4], [mid + 4, 21, mid + 4]) : null;
+  const fill = melt ? lump! : what === "pour" ? new Float32Array(0) : brick([around + 1, 1, around + 1], [around + 1 + wide, 13, around + 1 + wide]), poured = 12000;
+  // Холодный брусок – такое же вещество из частиц, как и всё остальное; его держат и ведут. Сначала он висит над жидкостью.
+  const rod = dip ? rows([mid - 3, 15, mid - 3], [mid + 3, 28, mid + 3]) : null, middle: Vec3 = [mid * size, 21.5 * size, mid * size], who = rod ? nearest(rod, middle) : 0, at = rod ? [...rod.subarray(who * 6, who * 6 + 3)] as Vec3 : null, half: Vec3 = [3 * size, 6.5 * size, 3 * size];
+  const room = (wide / 2 - 0.1) * size - half[0], low: Vec3 = [mid * size - room, 1.1 * size + half[1], mid * size - room], top: Vec3 = [mid * size + room, (high - 0.1) * size - half[1], mid * size + room];
   return {
-    ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM, ALUMINIUM], pours: [1, 0, 0, 0, 0], air: substance.name === WATER.name ? [...PLAIN.air, 0] : [0, 1, 0, 0, 0],
-    // Холодная плита толстая: ей есть куда забрать тепло.
-    thick: [0, 0, thick, chilled ? 0.05 : 0.005, size], warmth: melt ? frozen : drop ? hot : warm, stove: melt ? 250_000 : 0,
-    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.length : 0)) / 6 + (what === "pour" ? poured : 0),
-    boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], dusk: 0, look: [mid * size, 0.045, mid * size], distance: 0.27, turn: 0.5, tilt: 0.42, start: () => fill,
-    pour: f => drop && f === 30 ? { drops: lump!, warmth: melts * 0.7 } : what === "pour" && f % 5 === 0 ? { drops: cells3([mid - 1.5, 21, mid - 1.5], [mid + 1.5, 22, mid + 1.5], [0, -0.6, 0]), warmth: warm } : null,
+    ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0],
+    // Плита толстая: ей есть куда забрать тепло и откуда его отдать.
+    thick: [0, 0, 0.004, chilled || melt ? 0.05 : 0.005], warmth: melt ? frozen : drop ? hot : warm,
+    cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.length : 0) + (rod?.length ?? 0)) / 6 + (what === "pour" ? poured : 0),
+    boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], look: [mid * size, dip ? 0.06 : 0.045, mid * size], distance: dip ? 0.33 : 0.27, turn: 0.5, tilt: 0.42, start: () => fill,
+    puts: rod ? [{ drops: rod, warmth: cold, made: BASE }] : [], grip: at && { at, to: [at[0], at[1] - 9 * size, at[2]], who: fill.length / 6 + who, half, low, high: top },
+    pour: f => drop && f === 30 ? { drops: lump!, warmth: melts * 0.7 } : what === "pour" && f % 5 === 0 ? { drops: brick([mid - 1.5, 21, mid - 1.5], [mid + 1.5, 22, mid + 1.5], [0, -0.6, 0]), warmth: warm } : null,
   };
-}
-function filter(data: Float32Array, keep: (p: Vec3) => boolean): Float32Array {
-  const out: number[] = [];
-  for (let i = 0; i < data.length; i += 6) if (keep([data[i]!, data[i + 1]!, data[i + 2]!])) out.push(...data.subarray(i, i + 6));
-  return new Float32Array(out);
 }

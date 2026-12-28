@@ -58,13 +58,13 @@ import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import audit from "./audit.wgsl";
 import type { Substance } from "../../matter/substances";
-import { densityOf, type Drops, type Scene, type Vec3 } from "../../world/scene";
+import { densityOf, type Drops, type Grip, type Scene, type Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number; /** Куда вытянута, единичный вектор. */ way: Vec3; /** Ньютоны на кубометр: тяжёлое сдвинуть труднее. */ force: number }
 
 const WORLD_BYTES = 224 + 32 + 8 * 80 + 64 * 16;
 /** Числа одной смеси: восемь веществ, тепло и запас до шестнадцати байт. */
-const MIX = 12, CELL = MIX * 3, HEAT = 8, PAGE = 52, HOMES = 5;
+const MIX = 12, CELL = MIX * 3, HEAT = 8, GROWN = 9, PAGE = 72, HOMES = 5;
 /** Теплота килограмма от общего нуля – твёрдого при плавлении. То же, что в laws/matter.wgsl. */
 export const denseHeat = (m: Substance, t: number) => t < m.melts ? m.heatSolid * (t - m.melts) : m.fusion + m.heatLiquid * (t - m.melts);
 export const gasHeat = (m: Substance, t: number) => m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils);
@@ -78,6 +78,8 @@ export function warmthOf(kinds: Substance[], mix: number[]): number {
 export interface Audit { homes: number[][]; given: number[] }
 /** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
 const REPLY = 4;
+/** Как быстро держатель ведёт кусок, м/с. */
+const ARM = 0.15;
 /** На сколько частей делится перенос газа за шаг: он бывает быстрее клетки за шаг. */
 const PARTS = 4;
 /** Ведёт сцену по закону движения целиком на видеокарте. */
@@ -92,11 +94,13 @@ export class Solver {
   /** Нужно ли вести газ по клеткам: только если ему есть отчего меняться и он не улетает в пустоту. */
   private readonly windy: boolean;
   /** Может ли здесь что-нибудь застыть. Если нет – куски не ищем. */
-  private freezes: boolean;
+  freezes: boolean;
   /** Сколько в клетке частиц, держащих форму, и чей это кусок. */
   readonly clump: GPUBuffer;
   count = 0;
   hand: Hand | null = null;
+  /** Держатель: какую частицу и куда ведёт. С ней едет весь её кусок. */
+  hold: Grip | null = null;
   private readonly world: GPUBuffer;
   readonly motion: GPUBuffer;
   /** Смесь каждой частицы. */
@@ -106,7 +110,7 @@ export class Solver {
   readonly seen: GPUBuffer;
   /** Ветер на гранях; давление ветра, плотность, место и отток газа. */
   readonly wind: GPUBuffer; readonly lift: GPUBuffer;
-  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "tight" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
+  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "brace" | "tight" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
   private readonly sums: GPUBuffer;
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
@@ -144,8 +148,8 @@ export class Solver {
     this.room = room; this.flow = flow; const clump = this.clump = make(nodes * CLUMP * 4);
     // Чем сцена заполнена с самого начала: газ там, где нет ни стенки, ни жидкости; стенки – своим веществом.
     const start = scene.start(), taken = new Set<number>();
-    for (let p = 0; p < start.length; p += 6) {
-      const [i, j, k] = [0, 1, 2].map(a => Math.min(cells[a]! - 1, Math.floor(start[p + a]! / size)));
+    for (const drops of [start, ...scene.puts.map(d => d.drops)]) for (let p = 0; p < drops.length; p += 6) {
+      const [i, j, k] = [0, 1, 2].map(a => Math.min(cells[a]! - 1, Math.floor(drops[p + a]! / size)));
       taken.add(i! + (cells[0] + 1) * (j! + (cells[1] + 1) * k!));
     }
     const places = new Float32Array(nodes * 4), body = new Float32Array(nodes * CELL), feel = new Float32Array(nodes * 4);
@@ -176,6 +180,7 @@ export class Solver {
     this.tasks = {
       speed: task(place, motion, pile, flow, before, ease, press, room), room: task(place, motion, pile, flow, before, ease, squeeze, room),
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),
+      brace: task(place, motion, clump, flow, before, ease, press, room),
       clumps: task(place, motion, clump, seen, before, mixes, press, room), tight: task(place, motion, clump, flow, before, ease, squeeze, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
@@ -185,20 +190,24 @@ export class Solver {
       speedTiles: task(list, motion, pile, flow, before, ease, press, room), roomTiles: task(list, motion, pile, flow, before, ease, squeeze, room),
       audit: task(list, motion, this.sums, mixes, before, store, press, room),
     };
-    this.add({ drops: start, warmth: scene.warmth }); this.given.fill(0);
+    this.add({ drops: start, warmth: scene.warmth }); for (const d of scene.puts) this.add(d); this.given.fill(0);
+    if (scene.grip) this.hold = { ...scene.grip };
     this.tell(1 / 60 / this.steps);
   }
 
   /** Добавляет частицы: по шесть чисел, место и скорость. */
-  add({ drops: data, warmth }: Drops): void {
+  add({ drops: data, warmth, made }: Drops): void {
     const n = Math.min(data.length / 6, this.capacity - this.count);
     if (n <= 0) return;
     const place = new Float32Array(n * 4), motion = new Float32Array(n * 12), mixes = new Float32Array(n * MIX);
-    if (this.scene.kinds.some((m, k) => this.scene.pours[k]! > 0 && warmth < m.melts)) this.freezes = true;
-    const { kinds, pours } = this.scene, kg = this.units.whole / this.scene.rest, heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
+    const { kinds } = this.scene, pours = made === undefined ? this.scene.pours : kinds.map((_, k) => k === made ? 1 : 0);
+    // Частицы любого вещества занимают одно место, поэтому тяжёлое весит больше.
+    const kg = this.units.whole / this.scene.rest * densityOf({ kinds, pours }) / this.units.density, firm = kinds.some((m, k) => pours[k]! > 0 && warmth < m.melts);
+    if (firm) this.freezes = true;
+    const heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
       for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * 12 + c * 4] = data[p * 6 + 3 + c]!; }
-      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat;
+      pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat; mixes[p * MIX + GROWN] = firm ? 1 : 0;
     }
     this.gpu.queue.writeBuffer(this.place, this.count * 16, place);
     this.gpu.queue.writeBuffer(this.motion, this.count * 48, motion);
@@ -225,6 +234,10 @@ export class Solver {
 
   /** Записывает один кадр мира, 1/60 секунды. */
   frame(encoder: GPUCommandEncoder): void {
+    if (this.hold) {
+      const { at, to } = this.hold, way = to.map((v, a) => v - at[a]!), part = Math.min(1, ARM / 60 / Math.max(Math.hypot(...way), 1e-9));
+      this.hold.at = at.map((v, a) => v + way[a]! * part) as Vec3;
+    }
     this.tell(1 / 60 / this.steps);
     const [x, y, z] = this.scene.cells;
     const crowd = Math.ceil(this.count / 64);
@@ -255,6 +268,7 @@ export class Solver {
       enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } run(p.grown, ...all); use(tasks.count); run(p.take, crowd);
       // Движение.
       use(tasks.gas); run(p.swirl, ...all); run(p.drag, ...all); run(p.edges, ...all);
+      if (this.freezes) { use(tasks.brace); run(p.clumps.brace, ...all); }
       use(tasks.speed); run(p.inflow, ...all);
       use(tasks.gas); run(p.ready[0]!, ...all);
       use(tasks.chart); run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
@@ -286,7 +300,8 @@ export class Solver {
     const { scene, units } = this, of = (f: (m: Substance) => number) => scene.kinds.reduce((s, m, k) => s + (scene.pours[k] ? scene.pours[k]! * f(m) : 0), 0);
     f.set([units.density, scene.outside, units.whole], 20); u[23] = scene.kinds.length;
     scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
-    f.set([of(m => m.tension), of(m => m.wets), this.time], 40); 
+    f.set([of(m => m.tension), of(m => m.wets), this.time, this.windy || this.freezes ? 1 : 0], 40);
+    if (this.hold) f.set([...this.hold.at, this.hold.who + 1], 224);
     f[44] = scene.outsideWarmth; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
     f.set([units.joule, units.sumKg, units.sumJoule], 48);
     scene.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, k.dims, k.volatile ?? 1, k.packs], 56 + i * 20));

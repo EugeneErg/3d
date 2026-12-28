@@ -3,10 +3,11 @@ struct Eye {
   right: vec3f, aspect: f32,
   up: vec3f, radius: f32,
   ahead: vec3f, dusk: f32,
-  screen: vec2f, spare: vec2f,
+  screen: vec2f, fine: f32, blank: f32, // fine – во сколько раз поверхность по частицам мельче клеток, 0 – её нет
   cells: vec3f, size: f32,
   dims: vec3f, metal: f32, // сколько красного, зелёного и синего гасит метр; металл ли
   tint: vec4f,             // цвет поверхности металла или мутной толщи
+  other: vec4f,            // цвет твёрдого из другого вещества
 }
 @group(0) @binding(0) var<uniform> eye: Eye;
 const NEAR = 0.05; const FAR = 30f;

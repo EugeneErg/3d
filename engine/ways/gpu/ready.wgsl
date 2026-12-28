@@ -10,8 +10,9 @@ override task = 0;
     let state = (pressureOf(held_(i), volume) - world.outside * ATMOSPHERE) / unitOf();
     // Состоянию верим только у больших объёмов: у маленького кармана место меряется грубо, и поправка толкала бы воду.
     // Место прыгает целыми клетками, поэтому за шаг верим состоянию не больше чем вдвое.
-    // Газа стало больше – давление выросло сразу во столько же раз. Ждать нельзя: вода кипела бы, не замечая своего же пара.
-    let had = sum(i, AMOUNT); let was = select(pressureOf(held_(i), volume), absolute(press[i]) * sum(i, GROWN) / max(had, 0.001), had > 0.05 && !vented(i)); let base = world.outside * ATMOSPHERE;
+    // Прибыло газа – давление выросло на столько, сколько эта прибавка даёт в таком объёме. Ждать нельзя: вода кипела бы, не замечая своего же пара.
+    // Умножать прошлое давление на рост количества нельзя: в только что открывшемся кармане газа почти нет, и глоток пара дал бы десятки атмосфер.
+    let base = world.outside * ATMOSPHERE; let was = select(max(absolute(press[i]) + (sum(i, GROWN) - sum(i, AMOUNT)) / volume * ATMOSPHERE, 0f), pressureOf(held_(i), volume), vented(i));
     let sane = clamp(state, (0.5 * was - base) / unitOf(), (2 * was + 100 - base) / unitOf());
     let q = mix((was - base) / unitOf(), sane, select(0.02 * trusted(volume), 1f, vented(i))); 
     // Пустота и воздух, который уходит в щель, сколько места ни дай, ничего не просят: воду держит только сжатый газ.

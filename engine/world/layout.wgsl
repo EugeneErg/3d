@@ -15,13 +15,14 @@ struct World {
   hand: vec4f, handSpeed: vec4f,
   density: f32, outside: f32, whole: f32, kinds: u32, // налитое, кг/м³; давление снаружи, атм; кг жидкости в полной клетке; сколько веществ
   pulls: array<vec4f, 4>,                    // место и сила каждого притягивающего тела
-  tension: f32, wets: f32, time: f32, idle: f32,
+  tension: f32, wets: f32, time: f32, warm: f32, // warm – есть ли в сцене тёплое и холодное; если нет, частицам нечем обмениваться
   outsideWarmth: f32, blank1: f32, dust: f32, gap: f32, // температура снаружи; пылинок в кубометре, на них садится туман; щель под крышкой
   joule: f32, sumKg: f32, sumJoule: f32, blank: f32, // единицы книги и сверки
   handWay: vec4f, // куда вытянута рука и какое ускорение ей по силам, м/с²
   kind: array<Kind, 8>,
   air: array<vec4f, 2>, // доли молекул каждого вещества в воздухе снаружи
-  pairs: array<vec4f, 64>, // угол смачивания, натяжение, растворимость, диффузия
+  hold: vec4f, // куда держатель ведёт частицу и её номер плюс один; 0 – держателя нет
+  pairs: array<vec4f, 63>, // угол смачивания, натяжение, растворимость, диффузия
 }
 const AIR = 0f; const LIQUID = 1f; const SOLID = 2f; const OUTSIDE = 3f;
 @group(0) @binding(0) var<uniform> world: World;

@@ -5,9 +5,16 @@
 @group(0) @binding(4) var<storage, read_write> seen: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
 const WIDTH = 24u; const NAME = 0u; const COUNT = 1u; const MASS = 2u; const PLACE = 3u; const PUSH = 6u; const TURN = 9u; const SPREAD = 12u; const STUCK = 18u;
+const FIRM = 19u; // после bulk: кусок никому не поддаётся – прирос или его держат
 const COM = 2u; const SPEED = 5u; const SPIN = 8u; const HIT = 12u;
 // Дробность целых сумм: у каждой свой размах.
 const MASSES = 256f; const SPEEDS = 16384f; const TURNS = 256f; const SPREADS = 16f; const HITS = 65536f;
+// Сколько стенок у клетки.
+fn walls(c: vec3u) -> i32 {
+  var n = 0; let i = node(c);
+  for (var a = 0u; a < 3u; a++) { n += i32(c[a] > 0u && room[i - stride()[a]].x == 1) + i32(room[i + stride()[a]].x == 1); }
+  return n;
+}
 fn slot(i: u32, k: u32) -> u32 { return i * WIDTH + k; }
 fn number(i: u32) -> i32 { return atomicLoad(&clump[slot(i, NAME)]); }
 fn top(start: i32) -> i32 { var v = start; for (var k = 0; k < 4096 && v > 0; k++) { let n = number(u32(v - 1)); if (n == v) { break; } v = n; } return v; }

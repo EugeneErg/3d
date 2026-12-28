@@ -5,6 +5,7 @@ import heft from "./heft.wgsl";
 import bulk from "./bulk.wgsl";
 import probe from "./probe.wgsl";
 import carry from "./carry.wgsl";
+import brace from "./brace.wgsl";
 import travel from "./travel.wgsl";
 
 /** Чисел на клетку: номер куска, счёт частиц и суммы корня. */
@@ -19,8 +20,11 @@ export class Clumps {
   constructor(make: Make) {
     const cells = (name: string, code: string, task?: number) => ({ pipe: make(name, shelf + clump + code, task === undefined ? undefined : { task }), cells: true });
     const parts = (name: string, code: string, base = shelf) => ({ pipe: make(name, base + clump + code), cells: false });
+    this.brace = cells("brace", brace).pipe;
     this.steps = [cells("label", label, 0), parts("sort", sort), cells("label", label, 1), cells("label", label, 2), cells("label", label, 3),
       parts("heft", heft), cells("bulk", bulk), parts("probe", probe, travel), parts("carry", carry, travel)];
   }
+  /** Перед решением давления: кто из кусков жидкости не поддаётся. */
+  readonly brace: GPUComputePipeline;
   move(run: Run, all: readonly number[], crowd: number): void { for (const { pipe, cells } of this.steps) run(pipe, ...(cells ? all : [crowd])); }
 }

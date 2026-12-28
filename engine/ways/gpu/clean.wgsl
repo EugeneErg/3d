@@ -4,5 +4,5 @@
   let i = node(c);
   for (var k = 0u; k < 24u; k++) { atomicStore(&pile[i * 24u + k], 0); }
   for (var k = 0u; k < DENSE + 9u; k++) { atomicStore(&book[i * PAGE + k], 0); }
-  atomicStore(&book[i * PAGE + TOUCHED], 0);
+  for (var k = FACES; k < PAGE; k++) { atomicStore(&book[i * PAGE + k], 0); }
 }

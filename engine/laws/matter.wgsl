@@ -1,7 +1,8 @@
 // Смесь: сколько каких веществ и сколько энергии. Одна на всех, кто что-либо несёт.
 // Энергия у каждого вещества считается от одного нуля – твёрдое при температуре плавления. Поэтому лёд, вода и пар
 // отличаются только числом джоулей, и превращение само по себе тепла не создаёт.
-struct Mix { kg: array<f32, 8>, heat: f32, spare: array<f32, 3> }
+// grown – только у частицы: 0 – течёт, 1 – твёрдая сама по себе, 2 – застыла, касаясь стенки, и приросла к ней.
+struct Mix { kg: array<f32, 8>, heat: f32, grown: f32, spare: array<f32, 2> }
 const MOLAR_GAS = 8.314;
 fn gasHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils); }
 fn denseHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return select(m.fusion + m.heatLiquid * (t - m.melts), m.heatSolid * (t - m.melts), t < m.melts); }
@@ -16,7 +17,9 @@ fn gasWarmth(m: ptr<function, Mix>, fog: ptr<function, Mix>) -> f32 {
     let w = world.kind[k]; let q = max((*m).kg[k], 0f); let f = max((*fog).kg[k], 0f);
     h -= q * gasHeat(k, 0f) + f * (w.fusion - w.heatLiquid * w.melts); c += q * w.heatGas + f * w.heatLiquid;
   }
-  return select(world.outsideWarmth, clamp(h / max(c, 1e-20), 1f, 4000f), c > 1e-5 * world.whole);
+  // Газа так мало, что единица книги меняет его температуру на градус и больше: измерить её нельзя. Иначе такой пузырёк
+  // «остывал» бы до сжижения воздуха, а потом взрывался. На энергию это не влияет.
+  return select(world.outsideWarmth, clamp(h / max(c, 1e-20), 1f, 4000f), c > world.joule);
 }
 // Доля молекул вещества k в воздухе снаружи.
 fn aired(k: u32) -> f32 { return world.air[k / 4u][k % 4u]; }
@@ -71,3 +74,9 @@ fn blend(m: ptr<function, Mix>, t: f32) -> Blend {
   }
   b.density = 1 / max(bulk, 1e-30); b.viscosity = exp(b.viscosity) * pow(max(1 - b.firm / PACKED, 0.001), -1.5); return b;
 }
+// Проводимость смеси при её температуре.
+fn conductsAt(m: ptr<function, Mix>, t: f32) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { let w = world.kind[k]; s += (*m).kg[k] * mix(w.conducts, w.conductsSolid, settled(m, k, t)); } return max(s / max(massOf(m), 1e-30), 0.0001); }
+// Какую часть целой частицы это занимает по объёму.
+fn shareOf(m: ptr<function, Mix>) -> f32 { return bulkOf(m) * world.rest / (world.size * world.size * world.size); }
+// Какого вещества в смеси больше всего.
+fn chief(m: ptr<function, Mix>) -> u32 { var n = 0u; for (var k = 1u; k < world.kinds; k++) { if ((*m).kg[k] > (*m).kg[n]) { n = k; } } return n; }

@@ -48,6 +48,8 @@ fn shares(m: ptr<function, Mix>) -> array<f32, 8> {
   for (var k = 0u; k < world.kinds; k++) { x[k] = max((*m).kg[k], 0f) / world.kind[k].molar / n; }
   return x;
 }
+// Раствор – только то, что течёт: твёрдое в нём не участвует и давления пара его не меняет. Само твёрдое – всегда чистое вещество.
+fn solution(m: ptr<function, Mix>, t: f32) -> array<f32, 8> { var flows = *m; for (var k = 0u; k < world.kinds; k++) { flows.kg[k] *= 1 - settled(m, k, t); } return shares(&flows); }
 fn simmer(x: ptr<function, array<f32, 8>>, p: f32) -> Boil {
   var b: Boil; var t = 0f; var some = 0f;
   for (var k = 0u; k < world.kinds; k++) { if ((*x)[k] > 1e-6) { t += (*x)[k] * boiling(k, p); some += (*x)[k]; } }
@@ -63,7 +65,7 @@ fn simmer(x: ptr<function, array<f32, 8>>, p: f32) -> Boil {
     if (kg <= 0) { b.at = 5000; b.molar = 1; b.heat = 1e9; return b; }
     b.molar = kg / sum; b.heat /= kg; for (var k = 0u; k < world.kinds; k++) { b.vapour[k] /= kg; }
     if (some - 1e-6 <= 0 || abs(sum - max(p, 50f)) < 1e-4 * sum) { break; }
-    t -= log(sum / max(p, 50f)) * sum / rise;
+    t = clamp(t - log(sum / max(p, 50f)) * sum / rise, 0.5 * t, 2 * t);
   }
   b.at = t; return b;
 }

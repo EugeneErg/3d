@@ -134,8 +134,18 @@ async function start(): Promise<void> {
     const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
     return along(camera.eye, d, dot(sub(camera.look, camera.eye), camera.forward) / dot(d, camera.forward));
   };
-  const release = () => { last = null; solver.hand = null; };
-  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); };
+  /** Что держит палец: насколько он промахнулся мимо середины бруска. */
+  let grabbed: Vec3 | null = null;
+  /** Точка под пальцем на той же глубине, что и at. */
+  const beside = (e: PointerEvent, at: Vec3): Vec3 => { const d = toward(e); return along(camera.eye, d, dot(sub(at, camera.eye), camera.forward) / dot(d, camera.forward)); };
+  /** Попал ли палец в брусок, с запасом в сантиметр. */
+  const hits = (e: PointerEvent): boolean => {
+    const { hold } = solver; if (!hold) return false;
+    const d = toward(e), near = [0, 1, 2].map(a => { const one = (hold.at[a]! - hold.half[a]! - 0.01 - camera.eye[a]!) / d[a]!, two = (hold.at[a]! + hold.half[a]! + 0.01 - camera.eye[a]!) / d[a]!; return [Math.min(one, two), Math.max(one, two)]; });
+    return Math.max(...near.map(n => n[0]!)) < Math.min(...near.map(n => n[1]!));
+  };
+  const release = () => { last = null; solver.hand = null; grabbed = null; };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); if (fingers.size === 1 && e.button === 0 && hits(e)) grabbed = sub(solver.hold!.at, beside(e, solver.hold!.at)); };
   canvas.onpointerup = canvas.onpointercancel = e => { fingers.delete(e.pointerId); release(); };
   canvas.onpointermove = e => {
     const f = fingers.get(e.pointerId);
@@ -149,6 +159,9 @@ async function start(): Promise<void> {
       }
       camera.turn -= dx * 0.005; camera.tilt = Math.min(1.5, Math.max(-0.02, camera.tilt + dy * 0.004));
       release();
+    } else if (grabbed && solver.hold) {
+      const { hold } = solver, to = along(beside(e, hold.at), grabbed, 1);
+      hold.to = to.map((v, a) => Math.min(hold.high[a]!, Math.max(hold.low[a]!, v))) as Vec3;
     } else {
       const at = touch(e), t = performance.now();
       // Рука: в баке 20 см в поперечнике, в кастрюле 8. Воду разгоняет не быстрее 25 м/с², ртуть – в 13 раз слабее.
@@ -178,7 +191,7 @@ async function start(): Promise<void> {
   fire.onchange = () => open(which, true);
   const kase = $<HTMLSelectElement>("case");
   for (const name of Object.keys(CASES)) kase.add(new Option(name));
-  kase.onchange = () => open(which, true); $("forge").onclick = () => open("forge");
+  kase.onchange = () => open(which); $("forge").onclick = () => open("forge");
   const top = $<HTMLSelectElement>("top");
   for (const name of Object.keys(TOPS)) top.add(new Option(name));
   top.onchange = () => open(which, true); $("dry").onchange = () => open(which, true);
@@ -217,8 +230,8 @@ async function start(): Promise<void> {
     asking = false;
     if (from !== solver) return;
     if (whose !== solver) { whose = solver; first = now; }
-    const kg = scene.kinds.reduce((s, _, k) => s + a.homes[0]![k]!, 0), t = warmthOf(scene.kinds, a.homes[0]!);
-    state = which === "pot" || which === "void" || which === "forge" ? ` · ${number(t - 273.15, 1)} °C · ${number(kg, 2)} кг` : "";
+    const kg = scene.kinds.reduce((s, _, k) => s + scene.pours[k]! * a.homes[0]![k]!, 0), t = warmthOf(scene.kinds, a.homes[0]!);
+    state = which === "pot" || which === "void" || which === "forge" ? scene.grip ? " · брусок можно вести пальцем" : ` · ${number(t - 273.15, 1)} °C · ${number(kg, 2)} кг` : "";
     if (!book) return;
     const grams = (v: number) => number(v * 1000, Math.abs(v) < 0.1 ? 3 : 1), kilo = (v: number) => number(v / 1000, 1);
     panel("Книга учёта", [
@@ -231,7 +244,7 @@ async function start(): Promise<void> {
   $("book").onclick = () => { book = !book; if (book) ask().catch(e => say(String(e))); else $("panel").hidden = true; };
   setInterval(() => { ask().catch(() => { asking = false; }); }, 1000);
   // Для проверок: шагать и читать места частиц.
-  Object.assign(globalThis, { bench: { hand: (h: Solver["hand"]) => { solver.hand = h; }, calm, wave, pot, forge, SUBSTANCES,
+  Object.assign(globalThis, { bench: { hand: (h: Solver["hand"]) => { solver.hand = h; }, lead: (to: Vec3) => { solver.hold!.to = to; }, calm, wave, pot, forge, SUBSTANCES,
     stop: () => { measuring = true; }, open,
     many: (n: number) => { many = n; },
     async run(n: number) { for (let i = 0; i < n; i++) { live(); const e = gpu.createCommandEncoder(); solver.frame(e); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
