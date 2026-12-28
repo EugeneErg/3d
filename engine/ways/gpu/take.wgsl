@@ -7,10 +7,9 @@ fn gone(i: u32, k: u32) -> f32 { let h = held(i, k); return select(0f, clamp(-du
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || place[p].y < -500) { return; }
-  let i = node(cellOf(place[p].xyz));
+  var m = mixes[p]; let mine = massOf(&m); if (mine <= 0) { return; }
+  let i = page(node(cellOf(place[p].xyz)), firm(&m, denseWarmth(&m)) > PACKED);
   if ((atomicLoad(&book[i * PAGE + TOUCHED]) & 2) == 0) { return; }
-  var m = mixes[p]; let mine = massOf(&m);
-  if (mine <= 0) { return; }
   var total = 0f;
   for (var k = 0u; k < world.kinds; k++) { total += held(i, k); }
   let part = mine / max(total, mine);

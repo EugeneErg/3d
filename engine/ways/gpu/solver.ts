@@ -144,6 +144,6 @@ export class Solver {
 
   private tell(dt: number, span = 0): void {
     const { time, count, warm, hand, hold, lapse } = this;
-    this.gpu.queue.writeBuffer(this.memory.world, 0, passport(this.world, this.units, { dt, lapse, time, count, warm, hand, hold })); this.time += span;
+    this.gpu.queue.writeBuffer(this.memory.world, 0, passport(this.world, this.units, { dt, lapse, time, count, warm, hand, hold, homes: this.memory.homes })); this.time += span;
   }
 }

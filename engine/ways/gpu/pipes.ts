@@ -2,6 +2,7 @@ import matter from "../../laws/matter.wgsl";
 import laws from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
 import change from "../../laws/change.wgsl";
+import boiling from "../../laws/boiling.wgsl";
 import records from "../../world/records.wgsl";
 import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
@@ -31,6 +32,11 @@ import cloud from "./cloud.wgsl";
 import count from "./count.wgsl";
 import derive from "./derive.wgsl";
 import trade from "./change.wgsl";
+import dew from "./dew.wgsl";
+import wall from "./wall.wgsl";
+import touches from "./touches.wgsl";
+import boil from "./boil.wgsl";
+import dry from "./dry.wgsl";
 import take from "./take.wgsl";
 import level from "./level.wgsl";
 import swirl from "./swirl.wgsl";
@@ -89,7 +95,7 @@ export class Pipes {
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (label: string, text: string, constants?: Record<string, number>) => build(gpu, label, () => gpu.createComputePipeline({
       label, layout: layoutAll,
-      compute: { module: gpu.createShaderModule({ label, code: records + layout + laws + gas + matter + change + text }), entryPoint: "main", constants },
+      compute: { module: gpu.createShaderModule({ label, code: records + layout + laws + gas + matter + change + boiling + text }), entryPoint: "main", constants },
     }));
     // Полка книги у программ для частиц и пузырей третья, у программ для клеток первая.
     const line = (n: number) => `@group(0) @binding(${n}) var<storage, read_write> book: array<atomic<i32>>;\n${book}`;
@@ -106,7 +112,7 @@ export class Pipes {
     this.slack = [0, 1].map(colour => make("ease", wind + slack, { colour })); this.blow = make("blow", wind + blow); this.outrun = make("outrun", wind + outrun, { parts: PARTS });
     this.pool = make("pool", cell + pool); this.still = make("still", cell + still);
     this.convey = make("convey", line(1) + cells + convey, { parts: PARTS }); this.cloud = make("cloud", cell + cloud);
-    this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + trade);
+    this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + air + dew + wall + touches + boil + dry + trade);
     this.count = make("count", grain + shelf + count); this.take = make("take", grain + shelf + take);
     this.audit = [0, 1].map(who => make("audit", cells + audit, { who }));
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));

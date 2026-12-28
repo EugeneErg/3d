@@ -68,14 +68,14 @@ fn firm(m: ptr<function, Mix>, t: f32) -> f32 { var s = 0f; for (var k = 0u; k <
 const PACKED = 0.6;
 fn stands(m: ptr<function, Mix>) -> bool { return massOf(m) > 0 && firm(m, denseWarmth(m)) > PACKED; }
 // Свойства плотной смеси, твёрдого и жидкого вместе. Теплоёмкость, проводимость и расширение – по массе, вязкость – по логарифму (Аррениус, 1887).
-struct Blend { density: f32, conducts: f32, heat: f32, swells: f32, viscosity: f32, firm: f32 }
+struct Blend { density: f32, conducts: f32, heat: f32, swells: f32, viscosity: f32, firm: f32, emits: f32 }
 fn blend(m: ptr<function, Mix>, t: f32) -> Blend {
-  let all = max(massOf(m), 1e-30); var b = Blend(0, 0, 0, 0, 0, 0); var bulk = 0f;
+  let all = max(massOf(m), 1e-30); var b = Blend(0, 0, 0, 0, 0, 0, 0); var bulk = 0f;
   for (var k = 0u; k < world.kinds; k++) {
     let x = max((*m).kg[k], 0f) / all; if (x <= 0) { continue; }
     let w = world.kind[k]; let f = settled(m, k, t); b.firm += x * f; bulk += x * takes(k, t, f);
     b.conducts += x * mix(w.conducts, w.conductsSolid, f); b.heat += x * mix(w.heatLiquid, w.heatSolid, f);
-    b.swells += x * (1 - f) * w.swells; b.viscosity += x * log(viscosityAt(k, max(t, w.melts)));
+    b.swells += x * (1 - f) * w.swells; b.emits += x * w.emits; b.viscosity += x * log(viscosityAt(k, max(t, w.melts)));
   }
   b.density = 1 / max(bulk, 1e-30); b.viscosity = exp(b.viscosity) * pow(max(1 - b.firm / PACKED, 0.001), -1.5); return b;
 }

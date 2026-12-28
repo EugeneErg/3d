@@ -5,7 +5,7 @@ struct Kind {
   density: f32, molar: f32, melts: f32, boils: f32,
   fusion: f32, vaporization: f32, heatSolid: f32, heatLiquid: f32,
   heatGas: f32, conductsSolid: f32, conducts: f32, conductsGas: f32,
-  swells: f32, viscosity: f32, loosens: f32, blank0: f32,
+  swells: f32, viscosity: f32, loosens: f32, emits: f32, // emits – какую долю теплового света поверхность поглощает и излучает (Кирхгоф)
   escapes: f32, packs: f32, grips: f32, blank2: f32, // во сколько раз давление пара отличается от того, что следует из точки кипения; 0 – не испаряется; плотность твёрдого; трение о такое же
 }
 struct World {
@@ -22,7 +22,7 @@ struct World {
   kind: array<Kind, 8>,
   air: array<vec4f, 2>, // доли молекул каждого вещества в воздухе снаружи
   hold: vec4f, // куда держатель ведёт частицу и её номер плюс один; 0 – держателя нет
-  pairs: array<vec4f, 63>, // угол смачивания, натяжение, растворимость, диффузия
+  homes: vec4u, // x – сколько страниц в книге у клетки: одна для текучего, вторая – где бывает твёрдое
 }
 const DRY = -1f; // и ниже: DRY минус доля клетки, что занял кусок
 const AIR = 0f; const LIQUID = 1f; const SOLID = 2f; const OUTSIDE = 3f;

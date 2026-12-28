@@ -7,6 +7,7 @@ const jet = (title: string, warmth: number, radius: number, speed: number): Tool
 const rain = jet("Лить воду 17°", 290, 0.012, 1.2), cold = jet("Лить воду 1°", 274, 0.02, 1.5), scald = jet("Кипяток 99°", 372, 0.012, 1.2), needle = jet("Тонкая струя 95°", 368, 0.007, 2.5);
 const iceBall = (radius: number, speed: number): Tool => ({ title: "Бросить лёд −20°", kind: "throw", stuff: WATER, radius, speed, warmth: 253 });
 const steelBall = (radius: number, speed: number): Tool => ({ title: "Бросить сталь", kind: "throw", stuff: STEEL, radius, speed, warmth: 293 });
+const hotBall = (radius: number, speed: number): Tool => ({ title: "Бросить раскалённую сталь 1100°", kind: "throw", stuff: STEEL, radius, speed, warmth: 1373 });
 const frost: Tool = { title: "Воздух −60°", kind: "air", warmth: 213 }, bitter: Tool = { title: "Воздух −150°", kind: "air", warmth: 123 }, thaw: Tool = { title: "Воздух 200°", kind: "air", warmth: 473 };
 
 export const RECIPES: Record<string, Recipe> = {
@@ -21,11 +22,11 @@ export const RECIPES: Record<string, Recipe> = {
   },
   pool: {
     name: "Бассейн", hint: "Бросьте лёд, лейте воду, меняйте воздух в комнате.", vessel: [0.9, 0.756, 0.72], cell: 0.036, hurry: 10, liquid: { depth: 0.288, warmth: 293 }, spare: 60,
-    tools: [iceBall(0.09, 4), steelBall(0.07, 4), rain, bitter, frost],
+    tools: [iceBall(0.09, 4), steelBall(0.07, 4), hotBall(0.07, 4), rain, bitter, frost],
   },
   still: {
     name: "Вода и шары", hint: "Спокойная вода 20°. Бросьте стальной шар или ледяной.", vessel: [0.4, 0.3, 0.2], cell: 0.0125, liquid: { depth: 0.1, warmth: 293 }, spare: 6,
-    tools: [steelBall(0.035, 2), iceBall(0.035, 2), rain],
+    tools: [steelBall(0.035, 2), hotBall(0.035, 2), iceBall(0.035, 2), rain],
   },
   thaw: {
     name: "Таяние", hint: "Лёд, 25 кг, на стальной плите в 200°.", vessel: [0.9, 0.7, 0.8], cell: 0.035, hurry: 5, spare: 20,

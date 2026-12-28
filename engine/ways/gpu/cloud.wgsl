@@ -40,12 +40,12 @@ fn holds(k: u32, t: f32, others: f32, p: f32) -> f32 {
     let j = beside(c, i, select(a, a + 3u, way[a] > 0)); let part = min(abs(way[a]) * fall * world.dt / s, 0.3);
     if (j == i || part <= 0) { continue; }
     let air = gassy(before[j].w); var lies = false;
-    if (!air && before[j].w == LIQUID) { for (var k = 0u; k < world.kinds; k++) { lies = lies || held(j, k) > 0; } }
+    if (!air && before[j].w == LIQUID) { for (var k = 0u; k < world.kinds; k++) { lies = lies || held(bed(j), k) > 0; } }
     for (var k = 0u; k < world.kinds; k++) {
       let kg = max(g.kg[k], 0f) * part;
       if (kg <= 0) { continue; }
       if (air) { let q = carry(i, GRAIN, j, GRAIN, k, kg); carry(i, BODY, j, BODY, HEAT, q * denseHeat(k, now)); }
-      else { let to = select(i, j, lies); let home = select(FILM, DENSE, lies); let q = carry(i, GRAIN, to, home, k, kg); carry(i, BODY, to, home, HEAT, q * denseHeat(k, now)); }
+      else { let to = select(i, bed(j), lies); let home = select(FILM, DENSE, lies); let q = carry(i, GRAIN, to, home, k, kg); carry(i, BODY, to, home, HEAT, q * denseHeat(k, now)); }
     }
   }
 }

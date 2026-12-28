@@ -16,7 +16,8 @@ fn leaky(c: vec3u) -> bool {
 }
 // Капли тумана вливаются в плотное или садятся плёнкой. Их тепло до сих пор считалось вместе с теплом воздуха.
 fn soak(i: u32, j: u32) -> f32 {
+  let l = bed(j);
   var m = cells[i].body; var g = cells[i].grain; let t = gasWarmth(&m, &g); var heat = 0f;
-  for (var k = 0u; k < world.kinds; k++) { if (g.kg[k] > 0) { heat += carry(i, GRAIN, j, DENSE, k, g.kg[k]) * denseHeat(k, t); } }
-  return carry(i, BODY, j, DENSE, HEAT, heat);
+  for (var k = 0u; k < world.kinds; k++) { if (g.kg[k] > 0) { heat += carry(i, GRAIN, l, DENSE, k, g.kg[k]) * denseHeat(k, t); } }
+  return carry(i, BODY, l, DENSE, HEAT, heat);
 }

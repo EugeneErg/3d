@@ -26,17 +26,20 @@ export class Memory {
   readonly boards: GPUBuffer[];
   readonly tasks: Record<Task, GPUBindGroup>;
   readonly nodes: number;
+  /** Страниц книги на клетку: вторая – для твёрдого. */
+  readonly homes: number;
   private readonly owned: GPUBuffer[] = [];
 
   /** stiff – бывает ли здесь твёрдое: память под касания и грани нужна только тогда. */
   constructor(gpu: GPUDevice, layout: GPUBindGroupLayout, world: World, stiff: boolean) {
     const { cells, solid, kinds, capacity } = world, nodes = this.nodes = (cells[0] + 1) * (cells[1] + 1) * (cells[2] + 1);
+    this.homes = stiff ? 2 : 1;
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = (bytes: number, usage: number = storage) => { const b = gpu.createBuffer({ size: bytes, usage }); this.owned.push(b); return b; };
     this.world = make(PASSPORT_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const place = this.place = make(capacity * 16), motion = this.motion = make(capacity * ROWS * 4), mixes = this.mixes = make(capacity * MIX * 4), shape = this.shape = make(stiff ? capacity * 16 : 16);
     const room = this.room = make(nodes * 16), flow = this.flow = make(nodes * 16), store = this.store = make(nodes * CELL * 4), seen = this.seen = make(nodes * 16);
-    const book = make(nodes * PAGE * 4), pile = make(nodes * PILE * 4), before = make(nodes * 16), ease = make(nodes * 16), press = make(nodes * 4), squeeze = make(nodes * 4);
+    const book = make(nodes * PAGE * this.homes * 4), pile = make(nodes * PILE * 4), before = make(nodes * 16), ease = make(nodes * 16), press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4), touch = make(stiff ? touches(nodes, capacity) * 4 : 4);
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4);

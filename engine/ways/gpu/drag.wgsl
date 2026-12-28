@@ -19,8 +19,8 @@ fn layer(c: vec3i, a: u32) -> Layer {
 }
 // Трение слоя жидкости о твёрдое, что движется мимо него со скоростью u, м²/с². Стенка это или кусок – закон один.
 fn grip(l: Layer, c: vec3i, a: u32, u: f32) -> f32 {
-  let i = select(l.i, l.j, seen[l.i].z == 0); var m: Mix; for (var k = 0u; k < world.kinds; k++) { m.kg[k] = held(i, k); } m.heat = held(i, HEAT);
-  let all = blend(&m, seen[i].x); let own = all.viscosity / max(all.density, 1f); let h = world.size;
+  let i = select(l.i, l.j, seen[l.i].z == 0); var m = poured(i);
+  let all = blend(&m, told(i, WARMTH)); let own = all.viscosity / max(all.density, 1f); let h = world.size;
   // Как быстро вода здесь меняет скорость: тяжесть и давление прошлого шага.
   let x = (vec3f(c) + 0.5) * h; var y = x; y[a] -= h; let change = abs((height(y) - height(x)) / h - (press[l.i] - press[l.j]) / (l.density * world.dt));
   return max(rub(u, 0.5 * h, own), sway(u, change, own));
