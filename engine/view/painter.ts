@@ -16,6 +16,7 @@ import light from "../laws/light.wgsl";
 import { arrives, BURNS, FLOOR, SKY } from "../laws/light";
 import { ALUMINIUM, GLASS } from "../matter/substances";
 import type { Light } from "../matter/lights";
+import { build } from "../device/build";
 import { along, cross, dot, sub, unit, type Camera } from "../math/camera";
 import type { Vec3 } from "../math/vector";
 import type { Box, View } from "../world/scene";
@@ -71,19 +72,20 @@ export class Painter {
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, format: GPUTextureFormat) {
     const module = (code: string) => gpu.createShaderModule({ code: eye + light + code });
+    const count = (name: string, module: GPUShaderModule, constants: Record<string, number> = {}) => build(gpu, name, () => gpu.createComputePipeline({ layout: "auto", compute: { module, constants } })), plain = (code: string) => gpu.createShaderModule({ code });
     const window = module(world + shade + look);
-    this.look = gpu.createRenderPipeline({ layout: "auto", vertex: { module: window, entryPoint: "vs" }, fragment: { module: window, entryPoint: "fs", targets: [{ format }] } });
+    this.look = build(gpu, "look", () => gpu.createRenderPipeline({ layout: "auto", vertex: { module: window, entryPoint: "vs" }, fragment: { module: window, entryPoint: "fs", targets: [{ format }] } }));
     const flight = module(world + shade + photons);
-    this.photons = [0, 1].map(task => gpu.createComputePipeline({ layout: "auto", compute: { module: flight, constants: { task } } }));
-    this.nearest = [0, 1].map(down => gpu.createComputePipeline({ layout: "auto", compute: { module: module(nearest), constants: { down } } }));
-    this.settle = [0, 1].map(down => gpu.createComputePipeline({ layout: "auto", compute: { module: module(settle), constants: { keeps: KEEPS, down } } }));
+    this.photons = [0, 1].map(task => count("photons", flight, { task }));
+    this.nearest = [0, 1].map(down => count("nearest", module(nearest), { down }));
+    this.settle = [0, 1].map(down => count("settle", module(settle), { keeps: KEEPS, down }));
     this.rays = gpu.createBuffer({ size: RAYS * RAYS * 48, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.first = gpu.createBuffer({ size: RAYS * RAYS * 20, usage: GPUBufferUsage.STORAGE });
     this.lit = [0, 1].map(() => gpu.createTexture({ size: [RAYS, RAYS, 2], format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
     this.eye = gpu.createBuffer({ size: EYE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.skinPipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: records + skin }) } });
-    this.hazePipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: haze }) } });
-    this.finePipes = [WET, WET + FIRM].map((SLOTS, freezes) => [[splat, 0], [splat, 1], [crust]].map(([code, task]) => gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: records + fine + code }), constants: { SLOTS, freezes, ...(task === undefined ? {} : { task: task as number }) } } })));
+    this.skinPipe = count("skin", plain(records + skin));
+    this.hazePipe = count("haze", plain(haze));
+    this.finePipes = [WET, WET + FIRM].map((SLOTS, freezes) => [["note", splat, 0], ["splat", splat, 1], ["crust", crust]].map(([name, code, task]) => count(`${name}${freezes ? " для твёрдого" : ""}`, plain(records + fine + code), { SLOTS, freezes, ...(task === undefined ? {} : { task: task as number }) })));
     this.crust = this.grid([1, 1, 1]);
     this.field = gpu.createBuffer({ size: FIELD_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });

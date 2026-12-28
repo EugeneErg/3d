@@ -57,6 +57,7 @@ import hull from "./hull.wgsl";
 import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import audit from "./audit.wgsl";
+import { build } from "../../device/build";
 import { Clumps } from "./clumps";
 
 /** На сколько частей делится перенос газа за шаг: он бывает быстрее клетки за шаг. */
@@ -86,10 +87,10 @@ export class Pipes {
       })),
     });
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
-    const make = (label: string, text: string, constants?: Record<string, number>) => gpu.createComputePipeline({
+    const make = (label: string, text: string, constants?: Record<string, number>) => build(gpu, label, () => gpu.createComputePipeline({
       label, layout: layoutAll,
       compute: { module: gpu.createShaderModule({ label, code: records + layout + laws + gas + matter + change + text }), entryPoint: "main", constants },
-    });
+    }));
     // Полка книги у программ для частиц и пузырей третья, у программ для клеток первая.
     const line = (n: number) => `@group(0) @binding(${n}) var<storage, read_write> book: array<atomic<i32>>;\n${book}`;
     const board = pockets + line(1), cell = board + cells, grain = line(3);
