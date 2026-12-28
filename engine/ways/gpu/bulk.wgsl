@@ -24,6 +24,6 @@ fn got3(i: u32, k: u32, unit: f32) -> vec3f { return vec3f(got(i, k, unit), got(
   store3(i, COM, at); store3(i, SPEED, v); store3(i, SPIN, w); store3(i, NEXT, w);
   for (var k = 0u; k < 6u; k++) { atomicStore(&clump[slot(i, HIT + k)], 0); }
   for (var k = 0u; k < 6u * PRESSES; k++) { atomicStore(&touch[hand(i, k)], 0); }
-  for (var k = 0u; k < 3u; k++) { write(i, MOMENT + k, spin[k]); write(i, LAZY + k, n[k][k] * lazy); }
-  write(i, LAZY + 3u, n[1].x * lazy); write(i, LAZY + 4u, n[2].y * lazy); write(i, LAZY + 5u, n[2].x * lazy); write(i, KG, m);
+  for (var k = 0u; k < 3u; k++) { write(i, MOMENT + k, spin[k]); }
+  store3(i, LAZY, vec3f(n[0].x, n[1].y, n[2].z) * lazy); store3(i, LAZY + 3u, vec3f(n[1].x, n[2].y, n[2].x) * lazy); atomicStore(&clump[slot(i, KG)], bitcast<i32>(m));
 }

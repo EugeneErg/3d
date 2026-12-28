@@ -32,7 +32,7 @@ fn bend(q: vec3u) -> f32 {
   let i = node(c); let st = stride(); let me = before[i].w;
   var e = vec3f(0);
   // Что прибавило трение. Кусок узнает своё из before: прежняя скорость жидкости больше не нужна.
-  for (var a = 0u; a < 3u; a++) { let by = ease[i][a]; flow[i][a] += by; before[i][a] = select(0f, by, c[a] > 0u && shut(i, i - min(st[a], i)) >= 0.5); }
+  for (var a = 0u; a < 3u; a++) { let by = ease[i][a]; flow[i][a] += by; before[i][a] = select(0f, by, taken(i, a) >= 0.5); }
   for (var a = 0u; a < 3u; a++) {
     if (me == SOLID || c[a] == 0u) { continue; }
     let j = i - st[a]; let other = before[j].w;

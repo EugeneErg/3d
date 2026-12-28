@@ -13,8 +13,8 @@ const SIXTH = 1f / 6;
 // Грань скорости a между клетками i и j: чья она и сколько там весит кубометр. Ноль – ничего нет.
 struct Layer { i: u32, j: u32, firm: bool, density: f32 }
 fn layer(c: vec3i, a: u32) -> Layer {
-  let i = node(vec3u(c)); let j = i - stride()[a]; var l = Layer(i, j, shut(i, j) >= 0.5, 0f);
-  if (l.firm) { l.density = weightAt(holder(i, j)); } else if (seen[i].z + seen[j].z > 0) { l.density = between(seen[i].z, seen[j].z); }
+  let i = node(vec3u(c)); let j = i - stride()[a]; var l = Layer(i, j, taken(i, a) >= 0.5, 0f);
+  if (l.firm) { l.density = weightOf(owner_(i)); } else if (seen[i].z + seen[j].z > 0) { l.density = between(seen[i].z, seen[j].z); }
   return l;
 }
 // Трение слоя жидкости о твёрдое, что движется мимо него со скоростью u, м²/с². Стенка это или кусок – закон один.

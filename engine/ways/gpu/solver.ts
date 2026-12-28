@@ -120,7 +120,7 @@ export class Solver {
   readonly seen: GPUBuffer;
   /** Ветер на гранях; давление ветра, плотность, место и отток газа. */
   readonly wind: GPUBuffer; readonly lift: GPUBuffer;
-  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "brace" | "need" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "rub" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
+  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "brace" | "lean" | "sway" | "need" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "rub" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
   private readonly sums: GPUBuffer;
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
@@ -197,7 +197,7 @@ export class Solver {
     this.tasks = {
       speed: task(place, motion, clump, flow, before, ease, press, room), room: task(place, motion, clump, flow, before, ease, squeeze, room), need: task(place, motion, pile, flow, before, ease, squeeze, room),
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),
-      brace: task(place, motion, clump, flow, before, ease, seen, room),
+      sway: task(place, motion, clump, flow, before, press, seen, room), brace: task(place, motion, clump, flow, before, ease, seen, room), lean: task(place, motion, clump, press, before, mixes, seen, room),
       clumps: task(place, motion, clump, seen, touch, mixes, shape, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
@@ -269,11 +269,13 @@ export class Solver {
     const run = (pipe: GPUComputePipeline, ...n: number[]) => { pass.setPipeline(pipe); pass.dispatchWorkgroups(n[0]!, n[1], n[2]); };
     const p = this.pipes;
     const listed = (pipe: GPUComputePipeline, shut: boolean) => { pass.setPipeline(pipe); pass.dispatchWorkgroupsIndirect(this.work, shut ? 12 : 0); };
-    const solve = (sweeps: number, answer: GPUComputePipeline) => {
+    // Куски отвечают на давление внутри решения, как и запертый газ: тогда для жидкости они твёрдые сразу, а не после.
+    const pieces = () => { use(tasks.lean); run(p.clumps.lean, crowd); use(tasks.brace); run(p.clumps.heed, ...all); use(tasks.sway); run(p.clumps.sway, ...all); use(tasks.brace); run(p.inflow, ...all); use(tasks.speedTiles); };
+    const solve = (sweeps: number, answer: GPUComputePipeline, solid: boolean) => {
       const reply = () => { for (const pipe of [p.weigh, answer, p.spread]) listed(pipe, true); };
       for (let k = 0; k < sweeps; k++) {
         for (const pipe of k < 2 ? p.gentle : p.relax) listed(pipe, false);
-        if (k % REPLY === REPLY - 1) reply();
+        if (k % REPLY === REPLY - 1) { reply(); if (solid && k + REPLY < sweeps) pieces(); }
       }
       reply();
     };
@@ -293,13 +295,13 @@ export class Solver {
       // Книга.
       if (trades) enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } run(p.grown, ...all); if (trades) { use(tasks.count); run(p.take, crowd); }
       // Движение.
-      if (this.freezes) { use(tasks.brace); run(p.clumps.mould, ...all); }
+      if (this.freezes) { use(tasks.clumps); run(p.clumps.stamp, crowd); use(tasks.brace); run(p.clumps.mould, ...all); }
       use(tasks.gas); run(p.swirl, ...all); use(tasks.rub); run(p.drag, ...all); run(p.edges, ...all);
       if (this.freezes) { use(tasks.brace); run(p.clumps.brace, ...all); }
       use(tasks.speed); run(p.inflow, ...all);
       use(tasks.gas); run(p.ready[0]!, ...all);
       use(tasks.chart); run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
-      use(tasks.speedTiles); listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!);
+      use(tasks.speedTiles); listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!, this.freezes);
       use(tasks.speed); run(p.push, ...all); run(p.extend[this.freezes ? 0 : 1]!, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
       if (this.freezes) { use(tasks.clumps); p.clumps.move(run, all, crowd); }
       // Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной.
@@ -311,7 +313,7 @@ export class Solver {
       for (let k = 0; k < PARTS; k++) { use(tasks.wind); run(p.outrun, ...all); use(tasks.convey); run(p.convey, ...all); enter(); }
       }
       use(tasks.room); run(p.crowd, ...all); use(tasks.need); run(p.ready[1]!, ...all);
-      use(tasks.roomTiles); solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!);
+      use(tasks.roomTiles); solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!, false);
       use(tasks.room); run(p.push, ...all); run(p.extend[1]!, ...all); run(p.slide, ...all); use(tasks.nudge); run(p.shift, crowd);
     }
     pass.end();

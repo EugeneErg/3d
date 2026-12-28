@@ -96,9 +96,9 @@ await check("кусок", async () => {
   lone([0, 0, 0], [0, 0, 0], 9.81, .35); await b.run(120); const e = await state(); say("упал углом – лёг: скорость и высота", `${e.pace.toFixed(2)} ${(e.at[1] * 1e3).toFixed(1)}`, e.pace < 3 && Math.abs(e.at[1] - .0188) < .001, "< 3 и 18,8 ± 1");
   // Скользит по алюминию: трение √(0,05 · 1) = 0,22, путь v²/(2µg).
   lone([.3, 0, 0], [0, 0, 0], 9.81, 0, .0189); await b.run(60); const h = await state(), way = .3 ** 2 / (2 * Math.sqrt(.05) * 9.81), gone = h.at[0] - b.scene().cells[0] * b.scene().size / 2; say("проскользил до остановки, мм", (gone * 1e3).toFixed(1), Math.abs(gone - way) < .004 && h.pace < 3, `${(way * 1e3).toFixed(1)} ± 4`);
-  await b.run(600); const k = await state(); say("стоит: уполз за 10 с, мм", (Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) * 1e3).toFixed(2), Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) < 2e-3, "< 2; ползёт, пока кусок для давления не жёсткий");
+  await b.run(600); const k = await state(); say("стоит: уполз за 10 с, мм", (Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) * 1e3).toFixed(2), Math.hypot(k.at[0] - h.at[0], k.at[2] - h.at[2]) < 1e-3, "< 1");
 });
-// Чужое твёрдое в воде: тяжёлое тонет, лёгкое всплывает. Разгон – (r − 1) / (r + C) от тяжести, где C – вода, которую кусок тащит с собой; у кубика C около 0,7.
+// Чужое твёрдое в воде: тяжёлое тонет, лёгкое всплывает. Разгон – (r − 1) / (r + C) от тяжести, где C – вода, которую кусок тащит с собой. Для этого кубика в этом сосуде C = 0,96: посчитано отдельно, потоком без вязкости на сетке вчетверо мельче.
 await check("плотность", async () => {
   for (const [name, packs] of [["тяжёлое", 11000], ["лёгкое", 300]]) {
     const s = b.forge(b.SUBSTANCES[0], "drop"), h = s.size, lump = s.pour(30).drops, r = packs / 998, own = lump.length / 6;
@@ -108,10 +108,10 @@ await check("плотность", async () => {
     s.kinds = [...s.kinds, { ...b.SUBSTANCES[0], name, packs, melts: 1000, boils: 3000, volatile: 0 }]; s.pours = [1, 0, 0, 0, 0]; s.thick = [...s.thick, 0]; s.air = [...s.air, 0];
     s.warmth = 293; s.heats.fill(293); s.firstFaces = undefined; s.start = () => new Float32Array(rest); s.pour = () => null; s.puts = [{ drops: lump, warmth: 293, made: 4 }]; b.build(s);
     const from = rest.length / 6, see = async () => { const p = await b.read(), v = await b.read("motion"); let y = 0, u = 0; for (let i = from; i < from + own; i++) { y += p[i * 4 + 1] / own; u += v[i * 12 + 4] / own; } return { y, u }; };
-    await b.run(3); const a = (await see()).u * 20 / 9.81, need = (1 - r) / (r + .7); say(`${name}: разгон в воде, доля тяжести`, a.toFixed(3), Math.abs(a / need - 1) < .15, `${need.toFixed(3)} ± 15 %`);
+    await b.run(3); const a = (await see()).u * 20 / 9.81, need = (1 - r) / (r + .96); say(`${name}: разгон в воде, доля тяжести`, a.toFixed(3), Math.abs(a / need - 1) < .15, `${need.toFixed(3)} ± 15 %`);
     await b.run(900); const e = await see(), level = h * (1 + (from + own * Math.min(r, 1)) / s.rest / 400), sunk = (level - (e.y - 3 * h)) / (6 * h), v = await look();
     if (r > 1) say(`${name}: лежит на дне, середина, клеток от дна`, (e.y / h - 1).toFixed(2), Math.abs(e.y / h - 4) < .3, "3 ± 0,3"); else say(`${name}: погружено, доля`, sunk.toFixed(3), Math.abs(sunk - r) < .05, `${r.toFixed(3)} ± 0,05`);
-    say(`${name}: успокоилось, мм/с, и осталось частиц, доля`, `${v.rms.toFixed(1)} ${(v.n / v.all).toFixed(4)}`, v.n === v.all, "1; скорость смотреть: кусок для давления пока не жёсткий, вода вокруг дрожит");
+    say(`${name}: успокоилось, мм/с, и осталось частиц, доля`, `${v.rms.toFixed(1)} ${(v.n / v.all).toFixed(4)}`, v.rms < 15 && v.n === v.all, "< 15 и 1");
   }
 });
 for (const kind of ["Вода", "Свинец"]) await check(`застывание, ${kind}`, async () => {
@@ -129,8 +129,8 @@ for (const kind of ["Вода", "Свинец"]) await check(`застывани
       }
       if (c === "freeze") { const cold = s.melts > 390 ? 293.15 : 100, area = (20 * scene.size) ** 2, need = layer(s, cold, scene.warmth, 12 * scene.size, 15) * area, got = f.homes[0][8] - a.homes[0][8]; say(`${name}: отдано плите за 15 с, кДж`, `${(got / 1e3).toFixed(1)} из ${(need / 1e3).toFixed(1)}`, Math.abs(got / need - 1) < .15, "± 15 %"); }
       if (c === "drop" && s.packs < s.density) {
-        const p = await b.read(), k = await b.read("clump"), m = scene.cells.map(q => q + 1), h = scene.size; let y = 0, n = 0;
-        for (let i = 0; i < p.length; i += 4) { const [x, q, w] = [0, 1, 2].map(j => Math.floor(p[i + j] / h)); if (q >= 0 && k[(x + m[0] * (q + m[1] * w)) * 24 + 1] > 4) { y += p[i + 1]; n++; } }
+        const p = await b.read(), k = await b.read("mixes"), h = scene.size; let y = 0, n = 0;
+        for (let i = 0; i < p.length / 4; i++) if (k[i * 12 + 9] > 0) { y += p[i * 4 + 1]; n++; }
         const level = h * (1 + (p.length / 4) / scene.rest / 400 - (1 - s.packs / s.density) * n / scene.rest / 400), out = y / n + 3 * h - level; say(`${name}: торчит из воды, доля`, (out / (6 * h)).toFixed(3), Math.abs(out / (6 * h) - (1 - s.packs / s.density)) < .05, (1 - s.packs / s.density).toFixed(3) + " ± 0,05");
       }
     }

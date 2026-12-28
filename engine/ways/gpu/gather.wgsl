@@ -12,7 +12,6 @@ fn stream(x: vec3f) -> vec3f {
 }
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-@group(0) @binding(7) var<storage, read_write> press: array<f32>;
 // Есть ли на этой грани жидкость или кусок: только там сетка что-то знает.
 fn known(i: u32, j: u32) -> bool { return (before[i].w == LIQUID || before[j].w == LIQUID) && before[i].w != SOLID && before[j].w != SOLID; }
 // Крупинка мельче клетки едет с жидкостью, а в пустоте продолжает своё движение.
@@ -24,17 +23,11 @@ fn swept(p: u32, x: vec3f, c: u32, own: f32) -> f32 {
   }
   return v;
 }
-// Кусок помнит свою скорость, а жидкость его толкает: давлением – каждую частицу по её объёму, трением – снаружи (edges оставил его в before).
-fn pushed(x: vec3f, c: u32, density: f32) -> f32 {
-  let s = spot(x, c); var v = 0f; var n = 0f;
-  for (var k = 0u; k < 8u; k++) {
-    let o = corner(k); let i = node(s.base + o); let j = i - min(stride()[c], i);
-    // На грани со стенкой давления не спросить: считаем, что там оно меняется, как рядом. Иначе лёг на дно – и не всплыл бы.
-    if (before[i].w == SOLID || before[j].w == SOLID) { continue; } n += share(o, s.part); if (!known(i, j)) { continue; }
-    let wet = before[i].w == LIQUID; var part = 1f; if (wet != (before[j].w == LIQUID)) { part = surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w); }
-    v += share(o, s.part) * (before[i][c] - (press[i] - press[j]) / (part * density));
-  }
-  return v / max(n, 0.0001);
+// Трение жидкости о кусок: edges оставил его на гранях, которые занял кусок. Давление он получит отдельно и целиком (shove).
+fn rubbed(x: vec3f, c: u32) -> f32 {
+  let s = spot(x, c); var v = 0f;
+  for (var k = 0u; k < 8u; k++) { let o = corner(k); v += share(o, s.part) * before[node(s.base + o)][c]; }
+  return v;
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
@@ -43,7 +36,7 @@ fn pushed(x: vec3f, c: u32, density: f32) -> f32 {
   var m = mixes[p];
   if (world.warm > 0 && stands(&m)) {
     let x = place[p].xyz; let g = pull(x) * world.dt; let density = massOf(&m) / (bulkOf(&m, denseWarmth(&m)) * world.density);
-    for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + pushed(x, c, density), m.apart > 0); }
+    for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + rubbed(x, c), m.apart > 0); }
     return;
   }
   mixes[p].apart = 0;

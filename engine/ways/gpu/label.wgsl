@@ -2,7 +2,7 @@ override task = 0;
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
   let i = node(c);
-  if (task == 0) { for (var k = 0u; k < WIDTH; k++) { atomicStore(&clump[slot(i, k)], 0); } return; }
+  if (task == 0) { for (var k = 0u; k < WIDTH; k++) { if (k < STIFF || k > STIFF + 2u) { atomicStore(&clump[slot(i, k)], 0); } } return; }
   if (any(c >= world.cells) || atomicLoad(&clump[slot(i, COUNT)]) == 0) { return; }
   if (task == 1) { atomicStore(&clump[slot(i, NAME)], i32(i) + 1); return; }
   if (task == 3) { atomicStore(&clump[slot(i, NAME)], top(number(i))); return; }

@@ -21,6 +21,8 @@ fn fall(x: vec3f, solid: bool) -> vec3f {
   for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = h; g[a] = select(wet(x - e) - wet(x + e), stock(x - e) - stock(x + e), solid); }
   return g;
 }
+// За гранью тоже твёрдое. Одно условие и на рождение грани, и на смерть: с разными она мигала бы каждый шаг.
+fn overgrown(x: vec3f, n: vec3f) -> bool { return stock(x + n * LAYER * world.size) > 0.45; }
 fn wallNear(x: vec3f) -> vec4f {
   let c = cellOf(x); var best = vec4f(0, 0, 0, 1);
   for (var k = 0u; k < 6u; k++) {
@@ -43,10 +45,10 @@ fn wallNear(x: vec3f) -> vec4f {
   }
   if (l == 0) {
     // Открылась: соседи растаяли или ещё не застыли.
-    let g = fall(x, true); let s = length(g); if (stock(x) > 0.85 || s < 0.35) { return; }
+    let g = fall(x, true); let s = length(g); if (stock(x) > 0.85 || s < 0.35 || overgrown(x, g / s)) { return; }
     shape[p] = vec4f(g / s * (MELTED + part), (rest - 0.5) * LAYER * h); return;
   }
-  var n = f.xyz / l; if (stock(x + n * LAYER * h) > 0.45) { shape[p] = vec4f(0); return; } // заросла: за гранью тоже твёрдое
+  var n = f.xyz / l; if (overgrown(x, n)) { shape[p] = vec4f(0); return; } // заросла: за гранью тоже твёрдое
   // Вещество ушло или пришло – грань сдвинулась ровно на столько же и понемногу поворачивается туда, где твёрдого меньше: рёбра тают первыми.
   var kind = select(SHARP, MELTED, l > 0.5 * (1 + SHARP + MELTED)); let gone = (l - kind - part) / (1 - PACKED); if (part < 0.99) { kind = MELTED; }
   if (gone != 0) { let g = fall(x, true); let s = length(g); if (s > 0.1) { n = normalize(mix(n, g / s, min(abs(gone), 1f))); } }

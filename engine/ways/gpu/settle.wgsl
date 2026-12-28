@@ -15,10 +15,10 @@ fn take(i: u32) -> f32 { return f32(atomicExchange(&pile[i], 0)) / 65536f; }
     if (w > 0.0001) { u[a] = m / w; has[a] = 1f; }
   }
   let marks = atomicExchange(&pile[i * PILE + MARKS], 0);
-  let mass = take(i * PILE + LIQUIDS); let bulk = take(i * PILE + ROOMS); let full = (bulk + take(i * PILE + FIRMS)) / world.rest; let dense = select(0f, mass / bulk, bulk > 0.0001);
+  let mass = take(i * PILE + LIQUIDS); let bulk = take(i * PILE + ROOMS); let firm = take(i * PILE + FIRMS); let full = (bulk + firm) / world.rest; let dense = select(0f, mass / bulk, bulk > 0.0001);
   var kind = select(AIR, LIQUID, marks > 0);
   if (any(c == world.cells) || room[i].x == 1) { kind = SOLID; } else if (room[i].x == 2) { kind = OUTSIDE; }
-  before[i] = vec4f(u, kind); seen[i].z = dense; if (room[i].x == 0) { room[i].w = bulk / world.rest; }
+  before[i] = vec4f(u, kind); seen[i].z = dense; if (room[i].x == 0) { room[i].w = select(bulk / world.rest, DRY, bulk == 0 && firm > 0); }
   var v = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
     let x = (vec3f(c) + 0.5) * world.size; var y = x; y[a] -= world.size;

@@ -11,7 +11,7 @@
   let x = place[p].xyz; let arm = turned(x / world.size - o - at, w); let to = (o + at + v + back + arm) * world.size;
   let u = (v + cross(next, arm)) * world.size / world.dt; let s = next / world.dt;
   motion[p * 3u] = vec4f(u.x, 0, -s.z, s.y); motion[p * 3u + 1u] = vec4f(u.y, s.z, 0, -s.x); motion[p * 3u + 2u] = vec4f(u.z, -s.y, s.x, 0);
-  mixes[p].apart = f32(weightAt(r) > 0);
+  mixes[p].apart = select(0f, f32(who), weightOf(who) > 0);
   shape[p] = vec4f(turned(shape[p].xyz, w), shape[p].w);
   place[p] = vec4f(settleAt(travel(x, to - x).at), length(u));
 }

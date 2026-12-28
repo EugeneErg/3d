@@ -6,8 +6,8 @@
 const MASS = 2u; const PLACE = 3u; const PUSH = 6u; const TURN = 9u; const SPREAD = 12u; const STUCK = 18u;
 const NEXT = 20u; // вращение после поворота: у несимметричного тела момент постоянен, а вращение – нет
 const HIT = 12u;
-// Касания по шести сторонам: сколько частиц, сумма мест (3), сумма цепкости. Дальше момент вращения (3), обратный тензор инерции (6), масса.
-const SHELF = 40u; const PRESSES = 5u; const MOMENT = 30u; const LAZY = 33u; const KG = 39u;
+// Касания по шести сторонам: сколько частиц, сумма мест (3), сумма цепкости. Дальше момент вращения (3).
+const SHELF = 33u; const PRESSES = 5u; const MOMENT = 30u;
 fn hand(r: u32, k: u32) -> u32 { return r * SHELF + k; }
 fn real(r: u32, k: u32) -> f32 { return bitcast<f32>(atomicLoad(&touch[hand(r, k)])); }
 fn write(r: u32, k: u32, v: f32) { atomicStore(&touch[hand(r, k)], bitcast<i32>(v)); }
@@ -16,11 +16,6 @@ fn grips() -> u32 { let m = world.cells + 1u; return m.x * m.y * m.z * SHELF; }
 // Цепкость смеси – корень из трения её веществ о самих себя: у пары трение – их среднее геометрическое.
 fn cling(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += (*m).kg[k] * sqrt(world.kind[k].grips); } return s / max(massOf(m), 1e-30); }
 fn moment(r: u32) -> vec3f { return vec3f(real(r, MOMENT), real(r, MOMENT + 1u), real(r, MOMENT + 2u)); }
-// Обратный тензор инерции, умноженный на вектор.
-fn eased(r: u32, v: vec3f) -> vec3f {
-  let d = vec3f(real(r, LAZY), real(r, LAZY + 1u), real(r, LAZY + 2u)); let e = vec3f(real(r, LAZY + 3u), real(r, LAZY + 4u), real(r, LAZY + 5u)); // e: xy, yz, zx
-  return vec3f(d.x * v.x + e.x * v.y + e.z * v.z, e.x * v.x + d.y * v.y + e.y * v.z, e.z * v.x + e.y * v.y + d.z * v.z);
-}
 // Дробность целых сумм – самая мелкая, при которой сумма по всем частицам ещё помещается в целое. bound – сколько самое большее даёт одна.
 const HITS = 65536f; const FASTEST = 2.5; // клеток за шаг: быстрее частицы не едут
 fn wide() -> f32 { return f32(max(world.cells.x, max(world.cells.y, world.cells.z))); }
@@ -33,7 +28,6 @@ fn walls(c: vec3u) -> i32 {
   return n;
 }
 fn top(start: i32) -> i32 { var v = start; for (var k = 0; k < 4096 && v > 0; k++) { let n = number(u32(v - 1)); if (n == v) { break; } v = n; } return v; }
-fn store3(r: u32, k: u32, v: vec3f) { for (var a = 0u; a < 3u; a++) { atomicStore(&clump[slot(r, k + a)], bitcast<i32>(v[a])); } }
 // Округляет случайно: в среднем ровно v. Случай хороший (PCG; Jarzynski и Olano, 2020): с прежним кусок понемногу разгонялся сам.
 fn even_(v: f32, seed: u32) -> i32 {
   let s = (bitcast<u32>(v) ^ (seed * 2654435761u)) * 747796405u + 2891336453u; let q = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
