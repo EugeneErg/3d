@@ -13,7 +13,7 @@ fn thick(i: u32) -> array<f32, FOG + 1> {
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= world.cells)) { return; }
-  let i = node(c); let st = stride(); let per = world.dt / parts / world.size;
+  let i = node(c); let st = stride(); let per = world.lapse / parts / world.size;
   for (var a = 0u; a < 3u; a++) {
     if (c[a] == 0u || gale[i][a] <= 0) { continue; }
     let j = i - st[a]; let u = wind[i][a] * per;

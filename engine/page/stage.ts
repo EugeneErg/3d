@@ -59,11 +59,11 @@ export class Stage {
   /** Палец ведёт струю; ничего – убрали. */
   lead(at: Vec3 | null): void { if (this.flow) { if (at) this.flow.at = at; else this.flow = null; } }
 
-  /** Двигает мир на кадр экрана: медленнее – меньшим куском, быстрее – несколькими кадрами мира. */
-  advance(e: GPUCommandEncoder): void {
-    const { pace, solver } = this;
-    if (pace >= 1) { for (let k = 0; k < pace; k++) { this.pour(); solver.frame(e); } return; }
-    if (pace > 0) { this.owed += pace; if (this.owed >= 1) { this.owed -= 1; this.pour(); } solver.frame(e, pace); }
+  /** Двигает мир на кадр экрана: медленнее – меньшим куском, быстрее – несколькими кадрами мира. Каждый отправляем отдельно: у кадров разный шаг, а паспорт мира на видеокарте один. */
+  advance(): void {
+    const { pace, solver, gpu } = this, frame = (part?: number) => { const e = gpu.createCommandEncoder(); solver.frame(e, part); gpu.queue.submit([e.finish()]); };
+    if (pace >= 1) { for (let k = 0; k < pace; k++) { this.pour(); frame(); } return; }
+    if (pace > 0) { this.owed += pace; if (this.owed >= 1) { this.owed -= 1; this.pour(); } frame(pace); }
   }
 
   draw(e: GPUCommandEncoder, to?: GPUTexture): void { this.painter.draw(e, this.camera, this.solver.count, to); }

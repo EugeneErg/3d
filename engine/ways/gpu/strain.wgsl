@@ -18,7 +18,7 @@
   // В запертом объёме важны только разности. Общая прибавка копилась бы из шага в шаг и выстрелила бы, когда он откроется.
   if (w.y > 0) { lift[i].x = 0; }
   let has = lift[i].z; let needs = seen[i].y / max(p, 0.0001);
-  var d = -clamp(HASTE * (needs - has), -0.5, 1f) * world.size / world.dt;
+  var d = -clamp(HASTE * (needs - has), -0.5, 1f) * world.size / world.lapse;
   d += wind[i + st.x].x - wind[i].x + wind[i + st.y].y - wind[i].y + wind[i + st.z].z - wind[i].z;
   gale[i].w = d;
 }

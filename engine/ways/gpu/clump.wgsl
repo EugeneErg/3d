@@ -3,10 +3,10 @@
 @group(0) @binding(4) var<storage, read_write> seen: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> touch: array<atomic<i32>>; // на клетку: цепкость стенки и первая частица; на частицу: следующая и касание
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-// Продолжение таблицы: суммы по частицам; насколько зашёл в стенку по шести сторонам; момент; касания стенок по шести сторонам (сколько, места, цепкость, накопленный толчок и трение);
+// Продолжение таблицы: суммы по частицам; насколько зашёл в стенку по шести сторонам; момент; касания стенок по шести сторонам: сколько, места, цепкость, квадраты мест вдоль стенки и в четырёх углах опоры – накопленный толчок и трение;
 // касания других кусков: сколько, сумма толчков и моментов; скорость до касаний.
-const MASS = 37u; const PLACE = 38u; const PUSH = 41u; const TURN = 44u; const SPREAD = 47u; const BULK = 53u; const STUCK = 54u; const HIT = 55u; const MOMENT = 61u; const SIDES = 64u; const PRESSES = 9u;
-const TOUCHES = 118u; const JOLT = 119u; const FREE = 125u;
+const MASS = 37u; const PLACE = 38u; const PUSH = 41u; const TURN = 44u; const SPREAD = 47u; const BULK = 53u; const STUCK = 54u; const HIT = 55u; const MOMENT = 61u; const SIDES = 64u; const PRESSES = 24u;
+const TOUCHES = 208u; const JOLT = 209u; const FREE = 215u;
 fn nodes_() -> u32 { let m = world.cells + 1u; return m.x * m.y * m.z; }
 fn grips(i: u32) -> u32 { return i; } fn first(i: u32) -> u32 { return nodes_() + i; }
 // Касание: следующая в клетке; с кем; куда толкает меня; просвет, клеток; трение; место; накопленный толчок и трение.
@@ -25,6 +25,8 @@ const JOLTS = 32768f; const HITS = 65536f; const FASTEST = 2.5; // клеток 
 fn wide() -> f32 { return f32(max(world.cells.x, max(world.cells.y, world.cells.z))); }
 fn grade(bound: f32) -> f32 { return f32(1u << 29u) / (f32(world.count) * bound); }
 fn masses() -> f32 { return grade(wide()); } fn speeds() -> f32 { return grade(FASTEST); } fn turns() -> f32 { return grade(FASTEST * wide()); } fn spreads() -> f32 { return grade(wide() * wide()); }
+// Кто ближе этого к опоре, тот на ней уже лежит, клеток.
+const SKIN = 0.02;
 // Сколько стенок у клетки.
 fn walls(c: vec3u) -> i32 {
   var n = 0; let i = node(c);

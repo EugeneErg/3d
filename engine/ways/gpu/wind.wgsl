@@ -27,7 +27,7 @@ fn chink(c: vec3u) -> f32 {
     let a = (k / 2u) * 2u; let up = (k & 1u) == 1u;
     if (!up && c[a] == 0u) { continue; }
     if (room[select(i - stride()[a], i + stride()[a], up)].x == 1) {
-      let w = whole(i); return HASTE * (w.x / max(world.outside, 0.0001) - w.y) / max(w.z, 1f) * world.size / world.dt;
+      let w = whole(i); return HASTE * (w.x / max(world.outside, 0.0001) - w.y) / max(w.z, 1f) * world.size / world.lapse;
     }
   }
   return 0f;

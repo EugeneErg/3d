@@ -1,0 +1,105 @@
+import type { World } from "../../world/world";
+import { Clumps } from "./clumps";
+import type { Memory } from "./memory";
+import { PARTS, type Pipes } from "./pipes";
+
+/** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
+const REPLY = 4;
+
+/** Дела одного шага, каждое целиком: какие программы и в каком порядке. Когда какое дело нужно, решает solver. */
+export class Strokes {
+  private pass!: GPUComputePassEncoder;
+  private readonly all: readonly [number, number, number]; private readonly tiles: readonly [number, number, number];
+
+  constructor(private readonly pipes: Pipes, private readonly memory: Memory, private readonly world: World) {
+    const [x, y, z] = world.cells;
+    this.all = [Math.ceil((x + 1) / 4), Math.ceil((y + 1) / 4), Math.ceil((z + 1) / 4)]; this.tiles = [Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16)];
+  }
+
+  private use(t: GPUBindGroup): void { this.pass.setBindGroup(0, t); }
+  private run(pipe: GPUComputePipeline, x: number, y?: number, z?: number): void { this.pass.setPipeline(pipe); this.pass.dispatchWorkgroups(x, y, z); }
+  private over(...pipes: GPUComputePipeline[]): void { for (const p of pipes) this.run(p, ...this.all); }
+  /** Запуск по списку, длину которого посчитала сама видеокарта: 0 – плитки с жидкостью, 1 – с запертым газом, 2 – касания. */
+  private listed(pipe: GPUComputePipeline, which: 0 | 1 | 2): void { this.pass.setPipeline(pipe); this.pass.dispatchWorkgroupsIndirect(this.memory.work, which * 12); }
+  private enter(): void { this.use(this.memory.tasks.cells); this.over(this.pipes.enter); }
+
+  begin(encoder: GPUCommandEncoder): void {
+    // Книга и накопитель к началу шага пусты. Стирает их видеокарта сама: это вчетверо быстрее программы.
+    for (const board of this.memory.boards) encoder.clearBuffer(board); this.pass = encoder.beginComputePass();
+  }
+  end(): void { this.pass.end(); }
+
+  /** Перенос: частицы – на сетку. */
+  spread(crowd: number): void {
+    const { pipes: p, memory: { tasks } } = this;
+    this.use(tasks.spread); this.run(p.scatter, crowd); this.use(tasks.gas); this.over(p.settle, ...p.level);
+  }
+
+  /** Книга: связные объёмы газа, счёт вещества, а если пора (trades) – обмен и превращение. windy – меняется ли газ. */
+  exchange(crowd: number, trades: boolean, windy: boolean): void {
+    const { pipes: p, memory: { tasks } } = this;
+    this.use(tasks.gas); this.over(p.name, p.unite, p.flatten);
+    // Частицы считаются до первой книги: в ней же уходит наружу то, что вылилось за край.
+    this.use(tasks.count); this.run(p.count, crowd);
+    this.use(tasks.cells); this.over(p.give, p.enter, p.tally, p.even);
+    if (!windy) this.over(p.pool, p.still, p.enter);
+    this.over(p.derive); if (trades) this.over(p.trade, p.enter);
+    if (windy) this.over(p.cloud, p.enter); this.over(p.grown);
+    if (trades) { this.use(tasks.count); this.run(p.take, crowd); }
+  }
+
+  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. solid – бывают ли здесь куски. */
+  press(crowd: number, solid: boolean): void {
+    const { pipes: p, memory: { tasks }, world } = this;
+    if (solid) { this.use(tasks.clumps); this.run(p.clumps.stamp, crowd); this.use(tasks.brace); this.over(p.clumps.mould); }
+    this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.drag, p.edges);
+    if (solid) { this.use(tasks.brace); this.over(p.clumps.brace); }
+    this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
+    this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);
+    this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, solid ? crowd : 0);
+    this.use(tasks.speed); this.over(p.push, p.extend[solid ? 0 : 1]!, p.slide);
+  }
+
+  /** Частицы едут: жидкие – с сеткой, твёрдые узнают свой вес и, если что-то течёт (flows), трение о жидкость. */
+  move(crowd: number, flows: boolean): void { this.use(this.memory.tasks.step); this.run(this.pipes.gather[flows ? 1 : 0]!, crowd); }
+
+  /** Куски едут целиком, касаются стенок и друг друга. */
+  pieces(crowd: number): void {
+    const { pipes: p, memory: { tasks } } = this;
+    this.use(tasks.clumps);
+    p.clumps.move((pipe, ...n) => this.run(pipe, n[0]!, n[1], n[2]), pipe => this.listed(pipe, 2), pipe => { this.use(tasks.muster); this.run(pipe, 1); this.use(tasks.clumps); }, this.all, crowd);
+  }
+
+  /** Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной. */
+  blow(): void {
+    const { pipes: p, memory: { tasks }, world } = this;
+    this.use(tasks.berth); this.over(p.berth); this.use(tasks.wind); this.over(p.drift, p.gust, p.strain);
+    for (let k = 0; k < world.sweeps; k++) this.over(...p.slack);
+    this.over(p.blow); this.use(tasks.slide); this.over(p.slide);
+    for (let k = 0; k < PARTS; k++) { this.use(tasks.wind); this.over(p.outrun); this.use(tasks.convey); this.over(p.convey); this.enter(); }
+  }
+
+  /** Объём: где частицы легли тесно, их раздвигает тот же решатель. */
+  loosen(crowd: number): void {
+    const { pipes: p, memory: { tasks }, world } = this;
+    this.use(tasks.room); this.over(p.crowd); this.use(tasks.need); this.over(p.ready[1]!);
+    this.use(tasks.roomTiles); this.solve(Math.ceil(world.sweeps / 2), p.answer[1]!, 0);
+    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd);
+  }
+
+  /** pushed – сколько пачек частиц в кусках, если давление их толкает: куски отвечают внутри решения, как и запертый газ, и для жидкости они твёрдые сразу, а не после. */
+  private solve(sweeps: number, answer: GPUComputePipeline, pushed: number): void {
+    const { pipes: p, memory: { tasks } } = this;
+    const reply = () => { for (const pipe of [p.weigh, answer, p.spread]) this.listed(pipe, 1); };
+    for (let k = 0; k < sweeps; k++) {
+      for (const pipe of k < 2 ? p.gentle : p.relax) this.listed(pipe, 0);
+      if (k % REPLY !== REPLY - 1) continue;
+      reply();
+      if (pushed && k + REPLY < sweeps) {
+        this.use(tasks.lean); this.run(p.clumps.lean, pushed); this.use(tasks.brace); this.run(p.clumps.heed, Clumps.table);
+        this.use(tasks.sway); this.over(p.clumps.sway); this.use(tasks.brace); this.over(p.inflow); this.use(tasks.speedTiles);
+      }
+    }
+    reply();
+  }
+}

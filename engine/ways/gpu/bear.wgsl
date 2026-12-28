@@ -3,7 +3,7 @@
 fn lazy(r: u32, arm: vec3f, way: vec3f) -> f32 { if (atomicLoad(&clump[body(r, FIRM)]) != 0) { return 0f; } return f32(atomicLoad(&clump[body(r, TOUCHES)])) * (1 / float(r, KG) + dot(way, cross(eased(r, cross(arm, way)), arm))); }
 fn give(r: u32, arm: vec3f, hit: vec3f) { let l = cross(arm, hit); for (var a = 0u; a < 3u; a++) { atomicAdd(&clump[body(r, JOLT + a)], i32(round(hit[a] * JOLTS))); atomicAdd(&clump[body(r, JOLT + 3u + a)], i32(round(l[a] * JOLTS))); } }
 // С какой скоростью вправе сближаться: есть просвет – ровно на него. Уже зашёл – расходиться, но медленно: энергии от этого почти не прибавляется.
-const SKIN = 0.02; const EASY = 0.2; const SLOWLY = 0.01;
+const EASY = 0.2; const SLOWLY = 0.01;
 fn apart_(gap: f32) -> f32 { return select(-min(max(-gap - SKIN, 0f) * EASY, SLOWLY), gap, gap > 0); }
 override start = 0; // первый круг: прошлые толчки прикладываются как есть
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {

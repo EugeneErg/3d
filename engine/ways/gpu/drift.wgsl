@@ -17,10 +17,10 @@ fn at(x: vec3f, a: u32) -> f32 {
     var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
     let here = vec3f(at(x, 0u), at(x, 1u), at(x, 2u));
     // Середина пути точнее его начала.
-    let mid = x - 0.5 * world.dt * here; let back = x - world.dt * vec3f(at(mid, 0u), at(mid, 1u), at(mid, 2u));
+    let mid = x - 0.5 * world.lapse * here; let back = x - world.lapse * vec3f(at(mid, 0u), at(mid, 1u), at(mid, 2u));
     let one = max(lift[i].y, 1e-4); let two = max(lift[j].y, 1e-4); let mean = 0.5 * (one + two);
     var y = (vec3f(c) + 0.5) * world.size; var z = y; z[a] -= world.size;
-    v[a] = at(back, a) + (height(z) - height(y)) / world.size * (1 - calm() / mean) * world.dt;
+    v[a] = at(back, a) + (height(z) - height(y)) / world.size * (1 - calm() / mean) * world.lapse;
   }
   gale[i] = vec4f(v, 0);
 }

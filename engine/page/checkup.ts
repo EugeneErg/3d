@@ -28,7 +28,7 @@ export async function checkup(stage: Stage, menu: Menu, trouble: Trouble): Promi
     try {
       before = await state(stage);
       for (; frame < FRAMES && !trouble.lost && trouble.heard.length === heard; frame++) {
-        const t = performance.now(), e = gpu.createCommandEncoder(); stage.advance(e); stage.draw(e); gpu.queue.submit([e.finish()]); await gpu.queue.onSubmittedWorkDone();
+        const t = performance.now(), e = gpu.createCommandEncoder(); stage.advance(); stage.draw(e); gpu.queue.submit([e.finish()]); await gpu.queue.onSubmittedWorkDone();
         const spent = performance.now() - t; all += spent; most = Math.max(most, spent);
       }
       after = await state(stage);

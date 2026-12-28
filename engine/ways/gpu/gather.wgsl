@@ -12,8 +12,8 @@ fn stream(x: vec3f) -> vec3f {
 }
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-// Есть ли на этой грани жидкость или кусок: только там сетка что-то знает.
-fn known(i: u32, j: u32) -> bool { return (before[i].w == LIQUID || before[j].w == LIQUID) && before[i].w != SOLID && before[j].w != SOLID; }
+// Есть ли на этой грани жидкость: только там сетка что-то знает.
+fn known(i: u32, j: u32) -> bool { return seen[i].z + seen[j].z > 0 && (before[i].w == LIQUID || before[j].w == LIQUID) && before[i].w != SOLID && before[j].w != SOLID; }
 // Крупинка мельче клетки едет с жидкостью, а в пустоте продолжает своё движение.
 fn swept(p: u32, x: vec3f, c: u32, own: f32) -> f32 {
   let s = spot(x, c); let row = motion[p * 3u + c]; var v = 0f;
@@ -24,8 +24,10 @@ fn swept(p: u32, x: vec3f, c: u32, own: f32) -> f32 {
   return v;
 }
 // Трение жидкости о кусок: edges оставил его на гранях, которые занял кусок. Давление он получит отдельно и целиком (shove).
+// Где ничего не течёт, edges не считали и в before лежит другое: трения там нет.
+override wet = 1;
 fn rubbed(x: vec3f, c: u32) -> f32 {
-  let s = spot(x, c); var v = 0f;
+  if (wet == 0) { return 0f; } let s = spot(x, c); var v = 0f;
   for (var k = 0u; k < 8u; k++) { let o = corner(k); v += share(o, s.part) * before[node(s.base + o)][c]; }
   return v;
 }

@@ -63,6 +63,7 @@ import hull from "./hull.wgsl";
 import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import audit from "./audit.wgsl";
+import census from "./census.wgsl";
 import { build } from "../../device/build";
 import { Clumps } from "./clumps";
 
@@ -72,7 +73,7 @@ export const PARTS = 4;
 /** Готовые программы видеокарты. Собираются один раз на все сцены. */
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
-  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly swirl; readonly drag; readonly edges; readonly inflow; readonly push; readonly extend: GPUComputePipeline[]; readonly slide; readonly gather; readonly crowd; readonly shift;
+  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly swirl; readonly drag; readonly edges; readonly inflow; readonly push; readonly extend: GPUComputePipeline[]; readonly slide; readonly gather: GPUComputePipeline[]; readonly crowd; readonly shift;
   /** Разметка объёмов газа и делёж газа внутри них. */
   readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly grown; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
@@ -81,7 +82,7 @@ export class Pipes {
   readonly weigh; readonly spread; readonly reset; readonly chart;
   /** Обмен пишет в книгу, книга применяет к клеткам (enter) и частицам (take). */
   readonly count; readonly derive; readonly trade; readonly enter; readonly take;
-  readonly audit: GPUComputePipeline[];
+  readonly audit: GPUComputePipeline[]; readonly census;
   readonly clumps: Clumps;
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
@@ -103,7 +104,7 @@ export class Pipes {
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
     this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + drag); this.edges = make("edges", hull + edges); this.inflow = make("inflow", inflow);
-    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + gather);
+    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = [0, 1].map(wet => make("gather", travel + inside + gather, { wet }));
     this.clumps = new Clumps(make); this.crowd = make("crowd", hull + crowd); this.shift = make("shift", travel + inside + shift);
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
     this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.grown = make("grown", cell + air + grown); this.even = make("even", pockets + even);
@@ -115,6 +116,7 @@ export class Pipes {
     this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + air + dew + wall + touches + boil + dry + trade);
     this.count = make("count", grain + shelf + count); this.take = make("take", grain + shelf + take);
     this.audit = [0, 1].map(who => make("audit", cells + audit, { who }));
+    this.census = make("census", census);
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));
     this.ready = both("ready", ready); this.answer = both("answer", tiles + answer);
     this.weigh = make("weigh", pockets + tiles + weigh); this.spread = make("spread", pockets + tiles + spread);

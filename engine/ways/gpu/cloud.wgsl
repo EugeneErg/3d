@@ -37,7 +37,7 @@ fn holds(k: u32, t: f32, others: f32, p: f32) -> f32 {
   let r = pow(all / (s * s * s * world.dust * 4.19 * density), 0.33333);
   let fall = 0.2222 * density * r * r / max(thins(&m, now), 1e-6);
   for (var a = 0u; a < 3u; a++) {
-    let j = beside(c, i, select(a, a + 3u, way[a] > 0)); let part = min(abs(way[a]) * fall * world.dt / s, 0.3);
+    let j = beside(c, i, select(a, a + 3u, way[a] > 0)); let part = min(abs(way[a]) * fall * world.lapse / s, 0.3);
     if (j == i || part <= 0) { continue; }
     let air = gassy(before[j].w); var lies = false;
     if (!air && before[j].w == LIQUID) { for (var k = 0u; k < world.kinds; k++) { lies = lies || held(bed(j), k) > 0; } }

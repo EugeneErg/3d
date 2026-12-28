@@ -7,7 +7,7 @@ import { PASSPORT_BYTES } from "./passport";
 
 /** Счёт сверки: мест, кроме «снаружи», и чисел на место. */
 export const HOMES = 5, SLOTS = 9;
-type Task = "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "lean" | "clumps" | "muster" | "spread" | "count" | "gas" | "rub" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit";
+type Task = "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "lean" | "clumps" | "muster" | "spread" | "count" | "gas" | "rub" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
 
 /** Память одной сцены на видеокарте: полки, чем они заполнены вначале и какой программе какие восемь нужны. О порядке счёта не знает. */
 export class Memory {
@@ -21,7 +21,7 @@ export class Memory {
   /** Сколько в клетке частиц, держащих форму, и чей это кусок; за клетками – таблица кусков. */
   readonly clump: GPUBuffer;
   /** Сколько пачек запускать – считает сама видеокарта. */
-  readonly work: GPUBuffer; readonly sums: GPUBuffer;
+  readonly work: GPUBuffer; readonly sums: GPUBuffer; /** Перепись, см. census. */ readonly counted: GPUBuffer;
   /** Что стирается перед каждым шагом. */
   readonly boards: GPUBuffer[];
   readonly tasks: Record<Task, GPUBindGroup>;
@@ -42,7 +42,7 @@ export class Memory {
     const book = make(nodes * PAGE * this.homes * 4), pile = make(nodes * PILE * 4), before = make(nodes * 16), ease = make(nodes * 16), press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4), touch = make(stiff ? touches(nodes, capacity) * 4 : 4);
-    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4);
+    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(8);
     this.boards = [book, pile];
     const { places, body, feel } = filling(world);
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(store, 0, body); gpu.queue.writeBuffer(seen, 0, feel);
@@ -61,7 +61,7 @@ export class Memory {
       slide: task(place, motion, pile, wind, before, gale, press, room), convey: task(book, seen, gale, wind, before, store, lift, room),
       chart: task(list, work, pile, flow, before, ease, press, room),
       speedTiles: task(list, motion, pile, flow, before, ease, press, room), roomTiles: task(list, motion, pile, flow, before, ease, squeeze, room),
-      audit: task(list, motion, sums, mixes, before, store, press, room),
+      census: task(place, motion, counted, mixes, before, store, press, room), audit: task(list, motion, sums, mixes, before, store, press, room),
     };
   }
 

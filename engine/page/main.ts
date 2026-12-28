@@ -40,7 +40,7 @@ async function start(): Promise<void> {
     requestAnimationFrame(loop);
     if (flying > 1 || stage.busy || document.hidden) return;
     const t = performance.now(), e = gpu.createCommandEncoder();
-    stage.advance(e); stage.draw(e); idle(t);
+    stage.advance(); stage.draw(e); idle(t);
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);
