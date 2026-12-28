@@ -33,7 +33,7 @@ fn holds(k: u32, t: f32, others: f32, p: f32) -> f32 {
   // Капля падает по Стоксу. Её размер – сколько плотного пришлось на каждую пылинку. Падает то, что висело до этого шага.
   g = cells[i].grain; let all = massOf(&g);
   if (all <= 0) { return; }
-  m = cells[i].body; let now = gasWarmth(&m, &g); let s = world.size; let way = pull((vec3f(c) + 0.5) * s); let density = all / bulkOf(&g);
+  m = cells[i].body; let now = gasWarmth(&m, &g); let s = world.size; let way = pull((vec3f(c) + 0.5) * s); let density = all / bulkOf(&g, now);
   let r = pow(all / (s * s * s * world.dust * 4.19 * density), 0.33333);
   let fall = 0.2222 * density * r * r / max(thins(&m, now), 1e-6);
   for (var a = 0u; a < 3u; a++) {

@@ -1,0 +1,10 @@
+// Сколько чисел в каждой записи и где в ней что. Единственное место: отсюда берут и ядро, и картинка, и страница (records.ts).
+const MIX = 12u; const FORM = 9u;                      // смесь частицы: восемь веществ, тепло; FORM – держит ли форму
+const PILE = 24u;                                      // накопитель на клетку: сначала от частиц (SHED…), потом объёмам газа (pockets)
+const SHED = 0u; const LOAD = 3u; const FULL = 6u; const MARKS = 7u; const LIQUIDS = 8u; const ROOMS = 9u; // толчок и масса на гранях, наполненность, сколько частиц, масса и объём текучего
+const WIDTH = 24u; const NAME = 0u; const COUNT = 1u;  // кусок на клетку: его номер и сколько здесь частиц, держащих форму
+const PAGE = 72u; const PARTS = 4096f;                                      // страница книги на клетку; PARTS – дробность доли частицы в ней
+const CELL = 36u;                                      // три смеси клетки: тело, плёнка, крупинки
+const YARD = 11u;                                      // картинке на клетку: есть ли тонкая поверхность, частиц, их места (3) и произведения мест (6)
+// Та же запись PILE у корня объёма газа: место, количество, прошлое давление, приток, податливость, давление, нужда, количество после испарения, клеток у щели. FINE – дробность его целых сумм.
+const LABEL = 0u; const VOLUME = 1u; const AMOUNT = 2u; const LAST = 3u; const INFLUX = 4u; const GIVE = 5u; const PRESS = 6u; const WANT = 7u; const SUMS = 8u; const GROWN = 18u; const LEAKS = 20u; const FINE = 8192f;

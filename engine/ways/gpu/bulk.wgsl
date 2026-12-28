@@ -17,6 +17,8 @@ fn got3(i: u32, k: u32, unit: f32) -> vec3f { return vec3f(got(i, k, unit), got(
   if (held) { v = (world.hold.xyz - place[u32(world.hold.w) - 1u].xyz) / world.size; v *= min(1f, REACH * world.dt / world.size / max(length(v), 1e-6)); w = vec3f(0); }
   if (stuck) { v = vec3f(0); w = vec3f(0); }
   atomicStore(&clump[slot(i, FIRM)], i32(stuck || held));
+  // Кусок меньше клетки сетка не различает: он едет вместе с жидкостью, пока его не держат.
+  let room_ = got(i, WEIGHT, masses()); atomicStore(&clump[slot(i, WEIGHT)], bitcast<i32>(select(0f, m / max(room_, 0.01), room_ >= world.rest || stuck || held)));
   // Больше половины радиана за шаг не поворачиваем: дальше дуга уже не похожа на поворот.
   let calm_ = min(1f, 0.5 / max(length(w), 0.0001)); w *= calm_; spin *= calm_;
   store3(i, COM, at); store3(i, SPEED, v); store3(i, SPIN, w); store3(i, NEXT, w);

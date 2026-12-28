@@ -8,5 +8,5 @@
   if (before[i].w != AIR || label(i) <= 0) { return; }
   let r = u32(label(i) - 1);
   press[i] = sum(r, LAST) * 16 / max(sum(r, VOLUME), 0.001);
-  if (pressureOf(sum(r, AMOUNT), sum(r, VOLUME)) < 0.05 * (absolute(press[i]) - 100)) { before[i].w = LIQUID; atomicStore(&pile[i * 24u + LABEL], NONE); }
+  if (pressureOf(sum(r, AMOUNT), sum(r, VOLUME)) < 0.05 * (absolute(press[i]) - 100)) { before[i].w = LIQUID; atomicStore(&pile[i * PILE + LABEL], NONE); }
 }

@@ -1,9 +1,9 @@
-// Сторож: в законах и шагах не бывает числа без записи, откуда оно. Список – engine/laws/numbers.json.
+// Сторож: в законах, шагах и картинке не бывает числа без записи, откуда оно. Список – engine/laws/numbers.json.
 // Вид: «природа» – постоянная; «опыт» – измеренная формула; «вывод» – следует из формулы; «способ» – свойство счёта, на ответ не влияет; «на глаз» – долг, его надо убрать.
 import { readFile, readdir } from "node:fs/promises";
 const KINDS = ["природа", "опыт", "вывод", "способ", "на глаз"], PLAIN = new Set(["0.5", "0.25", "1.5", "0.33333", "27", "24"]);
 const list = JSON.parse(await readFile("engine/laws/numbers.json", "utf8")), bad = [], used = new Set();
-for (const dir of ["engine/laws", "engine/ways/gpu"]) for (const file of (await readdir(dir)).filter(f => f.endsWith(".wgsl"))) {
+for (const dir of ["engine/laws", "engine/ways/gpu", "engine/view"]) for (const file of (await readdir(dir)).filter(f => f.endsWith(".wgsl"))) {
   const key = `${dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
   lines.forEach((line, i) => {
     const code = line.replace(/\/\/.*/, "");

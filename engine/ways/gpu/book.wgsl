@@ -1,6 +1,5 @@
 // Книга учёта. Закон ничего не меняет сам: он записывает перевод из счёта в счёт одним и тем же целым числом.
 // На клетку: сколько плотного в ней лежит, счета частиц, тела, плёнки и крупинок и тепло, что вошло через каждую грань: пока клетка застывает или тает, его берут частицы у этой грани.
-const PAGE = 72u;
 const HELD = 0u; const DENSE = 9u; const BODY = 18u; const FILM = 27u; const GRAIN = 36u; const FACES = 45u; const TOUCHED = 51u;
 // NEAR – сколько вещества в половине клетки у каждой грани, в целых частицах; WARM, HOLDS, MANY – сумма температур, сопротивлений и всего вещества.
 const NEAR = 52u; const WARM = 58u; const HOLDS = 59u; const MANY = 60u;
@@ -34,6 +33,6 @@ fn leave(i: u32, from_: u32, slot: u32, v: f32) {
 }
 fn held(i: u32, slot: u32) -> f32 { return f32(atomicLoad(&book[i * PAGE + HELD + slot])) * unitFor(slot) * f32(COARSE); }
 // Сколько тепла через грань k: 0..2 – назад, 3..5 – вперёд.
-const WARMS = 1024f; const RESISTS = 65536f; const PARTS = 4096f;
+const WARMS = 1024f; const RESISTS = 65536f;
 fn near(at: vec3f, k: u32) -> bool { return (at[k % 3u] >= 0.5) == (k > 2u); }
 fn enters(j: u32, k: u32, faced: bool, n: i32) { atomicAdd(&book[j * PAGE + select(DENSE + HEAT, FACES + k, faced)], n); atomicOr(&book[j * PAGE + TOUCHED], 3); }

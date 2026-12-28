@@ -84,10 +84,10 @@ fn thread(x: vec3f) {
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x; if (p >= field.count || place[p].y < -500) { return; }
-  let x = place[p].xyz; let firm = mixes[p * 12u + 9u] > 0;
+  let x = place[p].xyz; let firm = mixes[p * MIX + FORM] > 0;
   if (!firm) { if (drop(x) > 0) { if (task == 0) { note(x); } else { thread(x); } } return; }
   if (task == 0 || !freezes) { return; }
-  var kilos = 0f; var main_ = 0f; for (var k = 0u; k < 8u; k++) { let kg = mixes[p * 12u + k]; kilos += kg; main_ += kg * field.main[k / 4u][k % 4u]; }
+  var kilos = 0f; var main_ = 0f; for (var k = 0u; k < 8u; k++) { let kg = mixes[p * MIX + k]; kilos += kg; main_ += kg * field.main[k / 4u][k % 4u]; }
   if (kilos <= 0) { return; }
   let g = x / field.size * f32(field.fine); let alien = 1 - main_ / kilos; lay(g, alien);
   let f = shape[p]; let l = length(f.xyz); let m = vec3i(field.cells) + 1; let fine = f32(field.fine);

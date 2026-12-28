@@ -2,6 +2,8 @@ import matter from "../../laws/matter.wgsl";
 import laws from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
 import change from "../../laws/change.wgsl";
+import records from "../../world/records.wgsl";
+import { CELL, FORM as GROWN, MIX, PAGE, PILE, WIDTH } from "../../world/records";
 import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
 import cells from "./cells.wgsl";
@@ -53,18 +55,20 @@ import push from "./push.wgsl";
 import slide from "./slide.wgsl";
 import gather from "./gather.wgsl";
 import travel from "./travel.wgsl";
-import { CLUMP, Clumps, TOUCH } from "./clumps";
+import hull from "./hull.wgsl";
+import { Clumps, TOUCH } from "./clumps";
 import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import audit from "./audit.wgsl";
-import type { Substance } from "../../matter/substances";
+import { spanOf, type Substance } from "../../matter/substances";
 import { densityOf, type Drops, type Grip, type Scene, type Vec3 } from "../../world/scene";
 
 export interface Hand { at: Vec3; speed: Vec3; radius: number; /** Куда вытянута, единичный вектор. */ way: Vec3; /** Ньютоны на кубометр: тяжёлое сдвинуть труднее. */ force: number }
 
 const WORLD_BYTES = 224 + 32 + 8 * 80 + 64 * 16;
-/** Числа одной смеси: восемь веществ, тепло и запас до шестнадцати байт. */
-const MIX = 12, CELL = MIX * 3, HEAT = 8, GROWN = 9, PAGE = 72, HOMES = 5;
+/** Движение частицы: по каждой оси скорость и как она меняется вокруг. */
+const ROWS = 12;
+const HEAT = 8, HOMES = 5;
 /** Теплота килограмма от общего нуля – твёрдого при плавлении. То же, что в laws/matter.wgsl. */
 export const denseHeat = (m: Substance, t: number) => t < m.melts ? m.heatSolid * (t - m.melts) : m.fusion + m.heatLiquid * (t - m.melts);
 export const gasHeat = (m: Substance, t: number) => m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils);
@@ -95,6 +99,8 @@ export class Solver {
   readonly windy: boolean;
   /** Может ли здесь что-нибудь застыть. Если нет – куски не ищем. */
   freezes: boolean;
+  /** Есть ли в сцене тёплое и холодное. */
+  get warm(): boolean { return this.windy || this.freezes; }
   /** Сколько в клетке частиц, держащих форму, и чей это кусок. */
   readonly clump: GPUBuffer;
   count = 0;
@@ -113,7 +119,7 @@ export class Solver {
   readonly seen: GPUBuffer;
   /** Ветер на гранях; давление ветра, плотность, место и отток газа. */
   readonly wind: GPUBuffer; readonly lift: GPUBuffer;
-  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "brace" | "tight" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "rub" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
+  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "brace" | "need" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "rub" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
   private readonly sums: GPUBuffer;
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
@@ -143,12 +149,12 @@ export class Solver {
     };
     this.world = make(WORLD_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     this.place = make(this.capacity * 16);
-    this.motion = make(this.capacity * 48);
+    this.motion = make(this.capacity * ROWS * 4);
     this.mixes = make(this.capacity * MIX * 4);
     this.store = make(nodes * CELL * 4); this.seen = make(nodes * 16);
-    const book = make(nodes * PAGE * 4), pile = make(nodes * 96), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
+    const book = make(nodes * PAGE * 4), pile = make(nodes * PILE * 4), flow = make(nodes * 16), before = make(nodes * 16), ease = make(nodes * 16);
     const press = make(nodes * 4), squeeze = make(nodes * 4), room = make(nodes * 16);
-    this.room = room; this.flow = flow; const clump = this.clump = make(nodes * CLUMP * 4);
+    this.room = room; this.flow = flow; const clump = this.clump = make(nodes * WIDTH * 4);
     // Чем сцена заполнена с самого начала: газ там, где нет ни стенки, ни жидкости; стенки – своим веществом.
     const start = scene.start(), taken = new Set<number>();
     for (const drops of [start, ...scene.puts.map(d => d.drops)]) for (let p = 0; p < drops.length; p += 6) {
@@ -184,10 +190,10 @@ export class Solver {
     const task = (...b: GPUBuffer[]) => gpu.createBindGroup({ layout: pipes.layout, entries: [this.world, ...b].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     const { place, motion, mixes, seen, store } = this;
     this.tasks = {
-      speed: task(place, motion, pile, flow, before, ease, press, room), room: task(place, motion, pile, flow, before, ease, squeeze, room),
+      speed: task(place, motion, clump, flow, before, ease, press, room), room: task(place, motion, clump, flow, before, ease, squeeze, room), need: task(place, motion, pile, flow, before, ease, squeeze, room),
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),
-      brace: task(place, motion, clump, flow, before, ease, press, room),
-      clumps: task(place, motion, clump, seen, touch, mixes, shape, room), tight: task(place, motion, clump, flow, before, ease, squeeze, room),
+      brace: task(place, motion, clump, flow, before, ease, seen, room),
+      clumps: task(place, motion, clump, seen, touch, mixes, shape, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
@@ -205,21 +211,21 @@ export class Solver {
   add({ drops: data, warmth, made, faces }: Drops): void {
     const n = Math.min(data.length / 6, this.capacity - this.count);
     if (n <= 0) return;
-    const place = new Float32Array(n * 4), motion = new Float32Array(n * 12), mixes = new Float32Array(n * MIX);
+    const place = new Float32Array(n * 4), motion = new Float32Array(n * ROWS), mixes = new Float32Array(n * MIX);
     const { kinds } = this.scene, pours = made === undefined ? this.scene.pours : kinds.map((_, k) => k === made ? 1 : 0);
-    // Частицы любого вещества занимают одно место, поэтому тяжёлое весит больше.
-    const kg = this.units.whole / this.scene.rest * densityOf({ kinds, pours }) / this.units.density, firm = kinds.some((m, k) => pours[k]! > 0 && warmth < m.melts);
+    // Частицы любого вещества занимают одно место, поэтому тяжёлое весит больше, а горячее меньше.
+    const kg = this.scene.size ** 3 / this.scene.rest / kinds.reduce((v, m, k) => v + pours[k]! * spanOf(m, warmth), 0), firm = kinds.some((m, k) => pours[k]! > 0 && warmth < m.melts);
     if (firm) {
       if (!this.stiff) throw new Error("Сцена не предупредила, что в ней будет твёрдое (stiff)");
       this.freezes = true; if (faces) this.gpu.queue.writeBuffer(this.shape, this.count * 16, faces, 0, n * 4);
     }
     const heat = kg * kinds.reduce((s, m, k) => s + pours[k]! * denseHeat(m, warmth), 0);
     for (let p = 0; p < n; p++) {
-      for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * 12 + c * 4] = data[p * 6 + 3 + c]!; }
+      for (let c = 0; c < 3; c++) { place[p * 4 + c] = data[p * 6 + c]!; motion[p * ROWS + c * 4] = data[p * 6 + 3 + c]!; }
       pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat; mixes[p * MIX + GROWN] = firm ? 1 : 0;
     }
     this.gpu.queue.writeBuffer(this.place, this.count * 16, place);
-    this.gpu.queue.writeBuffer(this.motion, this.count * 48, motion);
+    this.gpu.queue.writeBuffer(this.motion, this.count * ROWS * 4, motion);
     this.gpu.queue.writeBuffer(this.mixes, this.count * MIX * 4, mixes);
     this.count += n; pours.forEach((part, k) => { this.given[k]! += kg * part * n; }); this.given[HEAT]! += heat * n;
   }
@@ -277,13 +283,14 @@ export class Solver {
       // Книга.
       enter(); if (this.windy) { run(p.cloud, ...all); run(p.enter, ...all); } run(p.grown, ...all); use(tasks.count); run(p.take, crowd);
       // Движение.
+      if (this.freezes) { use(tasks.brace); run(p.clumps.mould, ...all); }
       use(tasks.gas); run(p.swirl, ...all); use(tasks.rub); run(p.drag, ...all); run(p.edges, ...all);
       if (this.freezes) { use(tasks.brace); run(p.clumps.brace, ...all); }
       use(tasks.speed); run(p.inflow, ...all);
       use(tasks.gas); run(p.ready[0]!, ...all);
       use(tasks.chart); run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
       use(tasks.speedTiles); listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!);
-      use(tasks.speed); run(p.push, ...all); run(p.extend, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
+      use(tasks.speed); run(p.push, ...all); run(p.extend[0]!, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
       if (this.freezes) { use(tasks.clumps); p.clumps.move(run, all, crowd); }
       // Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной.
       if (this.windy) {
@@ -293,9 +300,9 @@ export class Solver {
       run(p.blow, ...all); use(tasks.slide); run(p.slide, ...all);
       for (let k = 0; k < PARTS; k++) { use(tasks.wind); run(p.outrun, ...all); use(tasks.convey); run(p.convey, ...all); enter(); }
       }
-      use(tasks.tight); run(p.crowd, ...all); use(tasks.room); run(p.ready[1]!, ...all);
+      use(tasks.room); run(p.crowd, ...all); use(tasks.need); run(p.ready[1]!, ...all);
       use(tasks.roomTiles); solve(Math.ceil(this.scene.sweeps / 2), p.answer[1]!);
-      use(tasks.room); run(p.push, ...all); run(p.extend, ...all); run(p.slide, ...all); use(tasks.nudge); run(p.shift, crowd);
+      use(tasks.room); run(p.push, ...all); run(p.extend[1]!, ...all); run(p.slide, ...all); use(tasks.nudge); run(p.shift, crowd);
       use(tasks.gas); run(p.clean, ...all);
     }
     pass.end();
@@ -310,7 +317,7 @@ export class Solver {
     const { scene, units } = this, of = (f: (m: Substance) => number) => scene.kinds.reduce((s, m, k) => s + (scene.pours[k] ? scene.pours[k]! * f(m) : 0), 0);
     f.set([units.density, scene.outside, units.whole], 20); u[23] = scene.kinds.length;
     scene.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
-    f.set([of(m => m.tension), of(m => m.wets), this.time, this.windy || this.freezes ? 1 : 0], 40);
+    f.set([of(m => m.tension), of(m => m.wets), this.time, this.warm ? 1 : 0], 40);
     if (this.hold) f.set([...this.hold.at, this.hold.who + 1], 224);
     f[44] = scene.outsideWarmth; f.set(scene.air, 56 + 8 * 20); f[46] = scene.dust; f[47] = scene.gap ? 1 : 0;
     f.set([units.joule, units.sumKg, units.sumJoule], 48);
@@ -324,7 +331,7 @@ export class Solver {
 /** Готовые программы видеокарты. Собираются один раз на все сцены. */
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
-  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly swirl; readonly drag; readonly edges; readonly inflow; readonly push; readonly extend; readonly slide; readonly gather; readonly crowd; readonly shift;
+  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly swirl; readonly drag; readonly edges; readonly inflow; readonly push; readonly extend: GPUComputePipeline[]; readonly slide; readonly gather; readonly crowd; readonly shift;
   /** Разметка объёмов газа и делёж газа внутри них. */
   readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly grown; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
@@ -347,16 +354,16 @@ export class Pipes {
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (label: string, text: string, constants?: Record<string, number>) => gpu.createComputePipeline({
       label, layout: layoutAll,
-      compute: { module: gpu.createShaderModule({ label, code: layout + laws + gas + matter + change + text }), entryPoint: "main", constants },
+      compute: { module: gpu.createShaderModule({ label, code: records + layout + laws + gas + matter + change + text }), entryPoint: "main", constants },
     });
     // Полка книги у программ для частиц и пузырей третья, у программ для клеток первая.
     const line = (n: number) => `@group(0) @binding(${n}) var<storage, read_write> book: array<atomic<i32>>;\n${book}`;
     const board = pockets + line(1), cell = board + cells, grain = line(3);
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
-    this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", swirl); this.drag = make("drag", line(1) + drag); this.edges = make("edges", edges); this.inflow = make("inflow", inflow);
-    this.push = make("push", push); this.extend = make("extend", extend); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + gather);
-    this.clumps = new Clumps(make); this.crowd = make("crowd", crowd); this.shift = make("shift", travel + inside + shift);
+    this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + drag); this.edges = make("edges", hull + edges); this.inflow = make("inflow", inflow);
+    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + gather);
+    this.clumps = new Clumps(make); this.crowd = make("crowd", hull + crowd); this.shift = make("shift", travel + inside + shift);
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
     this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.grown = make("grown", cell + air + grown); this.even = make("even", pockets + even);
     this.berth = make("berth", cell + air + berth);

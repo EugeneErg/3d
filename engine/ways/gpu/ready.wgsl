@@ -20,5 +20,5 @@ override task = 0;
     keep(i, LAST, q); keep(i, PRESS, q);
     keep(i, WANT, clamp(volume - need, -0.3 * volume, 0.3 * volume) * 0.25 * world.size / world.dt);
   } else { keep(i, PRESS, 0); }
-  atomicStore(&pile[i * 24u + INFLUX], 0); atomicStore(&pile[i * 24u + GIVE], 0);
+  atomicStore(&pile[i * PILE + INFLUX], 0); atomicStore(&pile[i * PILE + GIVE], 0);
 }

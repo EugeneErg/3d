@@ -53,11 +53,11 @@ const PER_CELL = 8;
 const WALL = 1, OUTSIDE = 2;
 /** Номера веществ, из которых сосуды. */
 const PANE = 2, BASE = 3;
-/** Сколько в воздухе комнаты паров воды, доля молекул: влажность около 50 % при 20 °C. */
-const HUMID = 0.012;
+/** Воздух комнаты: из каждого вещества его доля, какая в нём обычно бывает. */
+const airOf = (kinds: Substance[]) => { const all = kinds.reduce((s, m) => s + (m.aired ?? 0), 0); return kinds.map(m => (m.aired ?? 0) / all); };
 /** Комнатная температура, К. */
 const ROOM = 293;
-const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: [HUMID, 1 - HUMID, 0, 0], pulls: [] as Pull[], dust: 5e10, stiff: false, puts: [] as Drops[], grip: null as Grip | null };
+const PLAIN = { mesh: false, gap: false, pours: [1, 0, 0, 0], kinds: [WATER, AIR, GLASS, ALUMINIUM], thick: [0, 0, 0.01, 0.005], warmth: 293, stove: 0, outside: 1, outsideWarmth: 293, air: airOf([WATER, AIR, GLASS, ALUMINIUM]), pulls: [] as Pull[], dust: 5e10, stiff: false, puts: [] as Drops[], grip: null as Grip | null };
 
 /** Частицы в прямоугольнике: по две на клетку вдоль каждой стороны, чуть сбитые с мест. */
 function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: () => number): Float32Array {
@@ -221,7 +221,7 @@ export function pot(substance: Substance, outside: number, warmth: number, stove
   heats.forEach((_, i) => { if (!stove || made[i] === BASE) heats[i] = warmth; });
   const fill = block([edge, size, edge], [edge + side, (1 + depth) * size, edge + side], size, [0, 0, 0], dice(5));
   return {
-    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0], warmth, stove, outside,
+    ...PLAIN, name: "Кастрюля", mesh: top === "mesh", gap: top === "lid" && outside > 0, kinds: [substance, AIR, GLASS, ALUMINIUM], air: airOf([substance, AIR, GLASS, ALUMINIUM]), warmth, stove, outside,
     cells, size, solid, made, heats, thick: [0, 0, thick, 0.005], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 3, sweeps: 40, capacity: fill.length / 6,
     boxes: [floor(cells[0] * size, cells[2] * size), ...boxes],
     look: [side / 2 + edge, shut ? 0.12 : 0.19, side / 2 + edge], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35, start: () => fill, pour: () => null,
@@ -255,7 +255,7 @@ export function forge(substance: Substance, what: Case): Scene {
   const jet = tap([mid * size, 22.5 * size, mid * size], 0.0045, 0.8, size);
   const room = (wide / 2 - 0.1) * size - half[0], low: Vec3 = [mid * size - room, 1.1 * size + half[1], mid * size - room], top: Vec3 = [mid * size + room, (high - 0.1) * size - half[1], mid * size + room];
   return {
-    ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM], air: substance.name === WATER.name ? PLAIN.air : [0, 1, 0, 0],
+    ...PLAIN, name: "Застывание", kinds: [substance, AIR, GLASS, ALUMINIUM], air: airOf([substance, AIR, GLASS, ALUMINIUM]),
     // Плита толстая: ей есть куда забрать тепло и откуда его отдать.
     thick: [0, 0, 0.004, chilled || melt ? 0.05 : 0.005], warmth: melt ? frozen : drop ? hot : warm,
     cells, size, solid, made, heats, gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: what === "pour" ? 2 : 1.5, sweeps: 40, capacity: (fill.length + (drop ? lump!.drops.length : 0) + (rod?.drops.length ?? 0)) / 6 + (what === "pour" ? poured : 0),

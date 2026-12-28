@@ -64,7 +64,7 @@ fn wall(c: vec3u, i: u32) {
 fn sticksOut(j: u32) -> bool { if (before[j].w != AIR) { return false; } var m = poured(j); return massOf(&m) > 0.01 * world.whole / world.rest && firm(&m, denseWarmth(&m)) > 0; }
 fn edge(c: vec3u, i: u32) {
   if (world.warm == 0 || !sticksOut(i)) { return; }
-  let s = world.size; var m = poured(i); let t = denseWarmth(&m); let has = blend(&m, t); let part = min(bulkOf(&m) / (s * s * s), 1f);
+  let s = world.size; var m = poured(i); let t = denseWarmth(&m); let has = blend(&m, t); let part = min(bulkOf(&m, t) / (s * s * s), 1f);
   // Больше доли своей теплоёмкости за шаг через одну грань не пройдёт.
   let most = massOf(&m) * has.heat / (8 * world.dt);
   for (var k = 0u; k < 6u; k++) {
@@ -84,7 +84,7 @@ fn edge(c: vec3u, i: u32) {
   if (solid(i)) { wall(c, i); return; }
   if (!wet(i)) { return; }
   let t = seen[i].x; let p = absolute(press[i]); var mix_ = poured(i); let m = massOf(&mix_);
-  var x = solution(&mix_, t); let has = blend(&mix_, t); let swells = blend(&mix_, t + 1).swells - has.swells;
+  var x = solution(&mix_, t); let has = blend(&mix_, t);
   // Жидкость накрыла плёнку: та вливается в неё со своим теплом.
   var film = cells[i].film;
   if (massOf(&film) > 0) {
@@ -100,13 +100,13 @@ fn edge(c: vec3u, i: u32) {
       // Две половины клеток подряд: у границы твёрдого и жидкого проводимости разные.
       var w = 2 * has.conducts * his.conducts / (has.conducts + his.conducts) / s;
       // Жидкость у твёрдого ходит сама, как и у стенки: закон один.
-      if (has.firm <= PACKED && his.firm > PACKED) { w = through(contact(u, t, p, length(pull((vec3f(c) + 0.5) * s)), has, swells, simmer(&x, p)), his.conducts, s); }
-      if (has.firm > PACKED && his.firm <= PACKED) { var x2 = solution(&m2, u); w = through(contact(t, u, p, length(pull((vec3f(c) + 0.5) * s)), his, blend(&m2, u + 1).swells - his.swells, simmer(&x2, p)), has.conducts, s); }
+      if (has.firm <= PACKED && his.firm > PACKED) { w = through(contact(u, t, p, length(pull((vec3f(c) + 0.5) * s)), has, simmer(&x, p)), his.conducts, s); }
+      if (has.firm > PACKED && his.firm <= PACKED) { var x2 = solution(&m2, u); w = through(contact(t, u, p, length(pull((vec3f(c) + 0.5) * s)), his, simmer(&x2, p)), has.conducts, s); }
       let n = fair(w * s * s * (t - u) * dt / world.joule, i + j); enters(i, k, has.firm > 0, -n); enters(j, k - 3u, his.firm > 0, n);
     }
     if (solid(j)) {
       let g = length(pull((vec3f(c) + 0.5) * s));
-      let n = fair(through(contact(seen[j].x, t, p, g, has, swells, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt / world.joule, i + j);
+      let n = fair(through(contact(seen[j].x, t, p, g, has, simmer(&x, p)), conductsOf(j), room[j].w) * (seen[j].x - t) * s * s * dt / world.joule, i + j);
       post(j, BODY, HEAT, -n); enters(i, k, has.firm > 0, n);
     }
     if (gassy(before[j].w) && face == i) { face = j; }

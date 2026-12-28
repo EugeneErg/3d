@@ -1,0 +1,52 @@
+import { Camera } from "../math/camera";
+import type { Light } from "../matter/lights";
+import { Painter } from "../view/painter";
+import { Pipes, Solver } from "../ways/gpu/solver";
+import type { Scene } from "../world/scene";
+
+/** Сцена, что сейчас идёт: ядро, картинка, глаз и ход времени. О кнопках и пальцах не знает. */
+export class Stage {
+  readonly painter: Painter;
+  readonly camera = new Camera([0, 0, 0], 3, 0, 0);
+  solver!: Solver;
+  /** Во сколько раз время мира идёт быстрее настоящего. */
+  pace = 1;
+  /** Кто-то ведёт сцену сам: обычный ход стоит. */
+  busy = false;
+  /** Кого позвать, когда сцена сменилась. */
+  readonly changed: (() => void)[] = [];
+  private readonly pipes: Pipes;
+  private frames = 0;
+  private owed = 0;
+
+  constructor(readonly gpu: GPUDevice, readonly canvas: HTMLCanvasElement, context: GPUCanvasContext, readonly format: GPUTextureFormat) {
+    this.pipes = new Pipes(gpu); this.painter = new Painter(gpu, context, format);
+  }
+
+  build(scene: Scene, light: Light, keepLook = false): void {
+    this.solver?.free();
+    this.solver = new Solver(this.gpu, this.pipes, scene);
+    this.painter.show(scene, this.solver); this.shine(light);
+    this.frames = 0; this.owed = 0;
+    if (!keepLook) { const { camera } = this; camera.look = scene.look; camera.distance = scene.distance; camera.turn = scene.turn; camera.tilt = scene.tilt; }
+    for (const tell of this.changed) tell();
+  }
+
+  /** Ставит источник света на его место в сцене. */
+  shine(light: Light): void { this.painter.lamp = { light, at: Painter.place(light, this.solver.scene) }; }
+
+  /** Доливает то, что положено на этот кадр мира. */
+  pour(): void {
+    const more = this.solver.scene.pour(this.frames++, this.solver.scene.gravity);
+    if (more) this.solver.add(more);
+  }
+
+  /** Двигает мир на кадр экрана: медленнее – меньшим куском, быстрее – несколькими кадрами мира. */
+  advance(e: GPUCommandEncoder): void {
+    const { pace, solver } = this;
+    if (pace >= 1) { for (let k = 0; k < pace; k++) { this.pour(); solver.frame(e); } return; }
+    if (pace > 0) { this.owed += pace; if (this.owed >= 1) { this.owed -= 1; this.pour(); } solver.frame(e, pace); }
+  }
+
+  draw(e: GPUCommandEncoder, to?: GPUTexture): void { this.painter.draw(e, this.camera, this.solver.count, to); }
+}

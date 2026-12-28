@@ -11,10 +11,10 @@ fn wall(j: u32) -> bool { return before[j].w == SOLID; }
 fn liquid(j: u32) -> bool { return before[j].w == LIQUID; }
 // Сколько в объёме этой клетки газа (места при наружном давлении), самого места и клеток у щели.
 fn whole(i: u32) -> vec3f {
-  let who = atomicLoad(&pile[i * 24u]);
+  let who = atomicLoad(&pile[i * PILE + LABEL]);
   if (who <= 0) { return vec3f(0); }
-  let r = u32(who - 1) * 24u;
-  return vec3f(f32(atomicLoad(&pile[r + 2u])) / 8192f, f32(atomicLoad(&pile[r + 1u])) / 8192f, f32(atomicLoad(&pile[r + 20u])));
+  let r = u32(who - 1) * PILE;
+  return vec3f(f32(atomicLoad(&pile[r + AMOUNT])) / FINE, f32(atomicLoad(&pile[r + VOLUME])) / FINE, f32(atomicLoad(&pile[r + LEAKS])));
 }
 const HASTE = 0.3; // какую долю тесноты снимаем за шаг: если всю сразу, перенос не поспевает и ветер разгоняет сам себя
 // Щель под крышкой – край, что и в air.wgsl. Сколько газа лишнего во всём объёме, известно точно, поэтому поток через щель

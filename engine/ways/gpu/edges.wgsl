@@ -1,9 +1,8 @@
 // Каждая грань: стенка, поверхность или середина жидкости. У поверхности ещё и натяжение.
-@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;    // w – сглаженная наполненность
+@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;    // z – плотность, w – сглаженная наполненность
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;   // лёгкость граней, приток
-@group(0) @binding(3) var<storage, read_write> clump: array<i32>; // вторая ячейка из 24 – сколько здесь частиц, держащих форму
 // Наполненность по соседству. За стенкой жидкости нет и мерить там нечего: берём её зеркально, по эту сторону.
 // Иначе вода видела бы сквозь тонкую стенку воздух снаружи и текла бы вдоль стекла сама собой.
 fn at(c: vec3i) -> vec2f {
@@ -32,18 +31,20 @@ fn bend(q: vec3u) -> f32 {
   if (any(c > world.cells)) { return; }
   let i = node(c); let st = stride(); let me = before[i].w;
   var e = vec3f(0);
-  for (var a = 0u; a < 3u; a++) { flow[i][a] += ease[i][a]; } // что прибавило трение слоёв
+  // Что прибавило трение. Кусок узнает своё из before: прежняя скорость жидкости больше не нужна.
+  for (var a = 0u; a < 3u; a++) { let by = ease[i][a]; flow[i][a] += by; before[i][a] = select(0f, by, c[a] > 0u && shut(i, i - min(st[a], i)) >= 0.5); }
   for (var a = 0u; a < 3u; a++) {
     if (me == SOLID || c[a] == 0u) { continue; }
     let j = i - st[a]; let other = before[j].w;
     if (other == SOLID) { continue; }
     if (world.mesh > 0 && ((me == LIQUID && other == OUTSIDE) || (me == OUTSIDE && other == LIQUID))) { continue; }
-    e[a] = 1f; var b = c; b[a] -= 1u;
+    // Тяжёлому то же давление даёт меньше скорости. Отсюда плавает и тонет всё само: тяжесть на всех одна.
+    e[a] = 1 / between(seen[i].z, seen[j].z); var b = c; b[a] -= 1u;
     if ((me == LIQUID) == (other == LIQUID)) { continue; }
     let wet = me == LIQUID;
-    e[a] = 1 / surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w);
+    e[a] /= surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w);
     // Выпуклую поверхность натяжение сжимает: внутри давление выше. У твёрдого стягиваться нечему: форму оно держит само.
-    if (clump[select(j, i, wet) * 24u + 1u] > 0) { continue; }
+    if (atomicLoad(&clump[slot(select(j, i, wet), COUNT)]) > 0) { continue; }
     let extra = world.tension * 0.5 * (bend(c) + bend(b)) * world.dt / (world.density * world.size);
     flow[i][a] += select(-e[a], e[a], wet) * extra;
   }

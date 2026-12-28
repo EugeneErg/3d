@@ -1,15 +1,19 @@
 // Смесь: сколько каких веществ и сколько энергии. Одна на всех, кто что-либо несёт.
 // Энергия у каждого вещества считается от одного нуля – твёрдое при температуре плавления. Поэтому лёд, вода и пар
 // отличаются только числом джоулей, и превращение само по себе тепла не создаёт.
+// apart – частица куска, который движется сам, а не вместе с жидкостью.
 // grown – только у частицы: 0 – течёт, 1 – твёрдая сама по себе, 2 – застыла, касаясь стенки, и приросла к ней.
-struct Mix { kg: array<f32, 8>, heat: f32, grown: f32, spare: array<f32, 2> }
+struct Mix { kg: array<f32, 8>, heat: f32, grown: f32, apart: f32, spare: f32 }
 const MOLAR_GAS = 8.314;
 fn gasHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils); }
 fn denseHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return select(m.fusion + m.heatLiquid * (t - m.melts), m.heatSolid * (t - m.melts), t < m.melts); }
 fn massOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += (*m).kg[k]; } return s; }
 fn molesOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += max((*m).kg[k], 0f) / world.kind[k].molar; } return s; }
+// Сколько места занимает килограмм вещества, у которого доля f застыла, м³. Единственное место, откуда берутся объём и плотность:
+// твёрдое бывает просторнее жидкого (лёд) или теснее (свинец), тёплое просторнее холодного.
+fn takes(k: u32, t: f32, f: f32) -> f32 { let w = world.kind[k]; return mix((1 + w.swells * max(t - w.melts, 0f)) / w.density, 1 / w.packs, f); }
 // Сколько места занимает плотное, м³.
-fn bulkOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += (*m).kg[k] / world.kind[k].density; } return s; }
+fn bulkOf(m: ptr<function, Mix>, t: f32) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { if ((*m).kg[k] > 0) { s += (*m).kg[k] * takes(k, t, settled(m, k, t)); } } return s; }
 // Температура газа вместе с висящими в нём каплями: теплоёмкости складываются.
 fn gasWarmth(m: ptr<function, Mix>, fog: ptr<function, Mix>) -> f32 {
   var h = (*m).heat; var c = 0f;
@@ -68,15 +72,15 @@ fn blend(m: ptr<function, Mix>, t: f32) -> Blend {
   let all = max(massOf(m), 1e-30); var b = Blend(0, 0, 0, 0, 0, 0); var bulk = 0f;
   for (var k = 0u; k < world.kinds; k++) {
     let x = max((*m).kg[k], 0f) / all; if (x <= 0) { continue; }
-    let w = world.kind[k]; let f = settled(m, k, t); b.firm += x * f; bulk += x * mix(1 / w.density, 1 / w.packs, f);
+    let w = world.kind[k]; let f = settled(m, k, t); b.firm += x * f; bulk += x * takes(k, t, f);
     b.conducts += x * mix(w.conducts, w.conductsSolid, f); b.heat += x * mix(w.heatLiquid, w.heatSolid, f);
-    b.swells += x * w.swells * max(t - w.melts, 0f); b.viscosity += x * log(viscosityAt(k, max(t, w.melts)));
+    b.swells += x * (1 - f) * w.swells; b.viscosity += x * log(viscosityAt(k, max(t, w.melts)));
   }
   b.density = 1 / max(bulk, 1e-30); b.viscosity = exp(b.viscosity) * pow(max(1 - b.firm / PACKED, 0.001), -1.5); return b;
 }
 // Проводимость смеси при её температуре.
 fn conductsAt(m: ptr<function, Mix>, t: f32) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { let w = world.kind[k]; s += (*m).kg[k] * mix(w.conducts, w.conductsSolid, settled(m, k, t)); } return max(s / max(massOf(m), 1e-30), 0.0001); }
-// Какую часть целой частицы это занимает по объёму.
-fn shareOf(m: ptr<function, Mix>) -> f32 { return bulkOf(m) * world.rest / (world.size * world.size * world.size); }
+// Какую часть целой частицы это занимает по объёму. Сразу с дробностью книги: тогда доли частиц клетки складываются ровно в целое и тепло при дележе не теряется.
+fn shareOf(m: ptr<function, Mix>, t: f32) -> f32 { return ceil(bulkOf(m, t) * world.rest / (world.size * world.size * world.size) * PARTS) / PARTS; }
 // Какого вещества в смеси больше всего.
 fn chief(m: ptr<function, Mix>) -> u32 { var n = 0u; for (var k = 1u; k < world.kinds; k++) { if ((*m).kg[k] > (*m).kg[n]) { n = k; } } return n; }

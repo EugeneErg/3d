@@ -1,14 +1,11 @@
-// Куски: связные клетки, где есть частицы, держащие форму. Номер куска – номер его наименьшей клетки плюс один.
-// Ячейки корня сначала суммы (целые), потом движение куска (дробные): COM, SPEED, SPIN; HIT – насколько он зашёл в стенку, по шести сторонам.
+// Ячейки корня куска сначала суммы (целые), потом движение куска (дробные): COM, SPEED, SPIN; HIT – насколько он зашёл в стенку, по шести сторонам.
 @group(0) @binding(2) var<storage, read_write> motion: array<vec4f>;
-@group(0) @binding(3) var<storage, read_write> clump: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> seen: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> touch: array<atomic<i32>>; // корню – касания и моменты куска; в конце – цепкость стенок
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-const WIDTH = 24u; const NAME = 0u; const COUNT = 1u; const MASS = 2u; const PLACE = 3u; const PUSH = 6u; const TURN = 9u; const SPREAD = 12u; const STUCK = 18u;
+const MASS = 2u; const PLACE = 3u; const PUSH = 6u; const TURN = 9u; const SPREAD = 12u; const STUCK = 18u;
 const NEXT = 20u; // вращение после поворота: у несимметричного тела момент постоянен, а вращение – нет
-const FIRM = 19u; // после bulk: кусок никому не поддаётся – прирос или его держат
-const COM = 2u; const SPEED = 5u; const SPIN = 8u; const HIT = 12u;
+const HIT = 12u;
 // Касания по шести сторонам: сколько частиц, сумма мест (3), сумма цепкости. Дальше момент вращения (3), обратный тензор инерции (6), масса.
 const SHELF = 40u; const PRESSES = 5u; const MOMENT = 30u; const LAZY = 33u; const KG = 39u;
 fn hand(r: u32, k: u32) -> u32 { return r * SHELF + k; }
@@ -35,18 +32,19 @@ fn walls(c: vec3u) -> i32 {
   for (var a = 0u; a < 3u; a++) { n += i32(c[a] > 0u && room[i - stride()[a]].x == 1) + i32(room[i + stride()[a]].x == 1); }
   return n;
 }
-fn slot(i: u32, k: u32) -> u32 { return i * WIDTH + k; }
-fn number(i: u32) -> i32 { return atomicLoad(&clump[slot(i, NAME)]); }
 fn top(start: i32) -> i32 { var v = start; for (var k = 0; k < 4096 && v > 0; k++) { let n = number(u32(v - 1)); if (n == v) { break; } v = n; } return v; }
-fn vector(r: u32, k: u32) -> vec3f { return vec3f(bitcast<f32>(atomicLoad(&clump[slot(r, k)])), bitcast<f32>(atomicLoad(&clump[slot(r, k + 1u)])), bitcast<f32>(atomicLoad(&clump[slot(r, k + 2u)]))); }
 fn store3(r: u32, k: u32, v: vec3f) { for (var a = 0u; a < 3u; a++) { atomicStore(&clump[slot(r, k + a)], bitcast<i32>(v[a])); } }
-fn even_(v: f32, seed: u32) -> i32 { return i32(floor(v + f32(((bitcast<u32>(v) ^ (seed * 40503u)) * 2654435761u) >> 16u) / 65536f)); }
-// Место от начала куска, в клетках: у большого куска числа остаются малыми.
-fn origin(r: u32) -> vec3f { let m = world.cells + 1u; return vec3f(f32(r % m.x), f32((r / m.x) % m.y), f32(r / (m.x * m.y))); }
+// Округляет случайно: в среднем ровно v. Случай хороший (PCG; Jarzynski и Olano, 2020): с прежним кусок понемногу разгонялся сам.
+fn even_(v: f32, seed: u32) -> i32 {
+  let s = (bitcast<u32>(v) ^ (seed * 2654435761u)) * 747796405u + 2891336453u; let q = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return i32(floor(v + f32(((q >> 22u) ^ q) >> 16u) / 65536f));
+}
 // Кусок, которому принадлежит частица; пусто – она течёт.
 fn piece(p: u32) -> i32 {
   if (p >= world.count || place[p].y < -500) { return 0; }
   var m = mixes[p]; if (!stands(&m)) { return 0; }
   return number(node(cellOf(place[p].xyz)));
 }
-fn turned(v: vec3f, w: vec3f) -> vec3f { let a = length(w); if (a < 1e-7) { return v + cross(w, v); } let n = w / a; return v * cos(a) + cross(n, v) * sin(a) + n * dot(n, v) * (1 - cos(a)); }
+// Поворот на вектор w (Родриг, через тангенс половины угла). Синус и косинус видеокарта вправе считать с ошибкой 1/2048, и кусок понемногу терял вращение;
+// здесь поворот остаётся поворотом при любой погрешности. Углы до половины радиана, поэтому тангенсу хватает трёх членов ряда.
+fn turned(v: vec3f, w: vec3f) -> vec3f { let q = dot(w, w); let h = w * (0.5 + q / 24 + q * q / 240); return v + 2 / (1 + dot(h, h)) * cross(h, v + cross(h, v)); }

@@ -10,6 +10,8 @@ import haze from "./haze.wgsl";
 import fine from "./fine.wgsl";
 import splat from "./splat.wgsl";
 import crust from "./crust.wgsl";
+import records from "../world/records.wgsl";
+import { YARD } from "../world/records";
 import light from "../laws/light.wgsl";
 import { arrives, FLOOR, SKY } from "../laws/light";
 import { ALUMINIUM, GLASS } from "../matter/substances";
@@ -20,7 +22,7 @@ import { densityOf, type Box, type Scene, type Vec3 } from "../world/scene";
 /** Из чего бруски: цвет, доля зеркального блеска. */
 const LOOKS: Record<Exclude<Box["kind"], "floor" | "glass">, [number, number, number, number]> = { wall: [0.80, 0.42, 0.20, 0], edge: [0.24, 0.44, 0.40, 0.1], metal: [...ALUMINIUM.tint, 0.35] };
 /** Поверхность твёрдого вдвое мельче клеток физики: шаг частиц и есть полклетки. */
-const FINE = 2, WET = 1, FIRM = 8, NEAR = 11, EYE_BYTES = 288, FIELD_BYTES = 96;
+const FINE = 2, WET = 1, FIRM = 8, EYE_BYTES = 288, FIELD_BYTES = 96;
 /** Лучей света на сторону карты. */
 const RAYS = 512;
 /** Раз во сколько кадров обновляется карта света. */
@@ -75,9 +77,9 @@ export class Painter {
     this.first = gpu.createBuffer({ size: RAYS * RAYS * 20, usage: GPUBufferUsage.STORAGE });
     this.lit = [0, 1].map(() => gpu.createTexture({ size: [RAYS, RAYS, 2], format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
     this.eye = gpu.createBuffer({ size: EYE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.skinPipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: skin }) } });
+    this.skinPipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: records + skin }) } });
     this.hazePipe = gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: haze }) } });
-    this.finePipes = [WET, WET + FIRM].map((SLOTS, freezes) => [[splat, 0], [splat, 1], [crust]].map(([code, task]) => gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: fine + code }), constants: { SLOTS, freezes, ...(task === undefined ? {} : { task: task as number }) } } })));
+    this.finePipes = [WET, WET + FIRM].map((SLOTS, freezes) => [[splat, 0], [splat, 1], [crust]].map(([code, task]) => gpu.createComputePipeline({ layout: "auto", compute: { module: gpu.createShaderModule({ code: records + fine + code }), constants: { SLOTS, freezes, ...(task === undefined ? {} : { task: task as number }) } } })));
     this.crust = this.grid([1, 1, 1]);
     this.field = gpu.createBuffer({ size: FIELD_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
@@ -92,9 +94,9 @@ export class Painter {
     const { gpu, field, world } = this, size = this.scene!.cells.map(c => c * FINE);
     this.crust.destroy(); this.crust = this.grid(size); this.heap?.destroy(); this.firm = world!.freezes;
     const [note, lay, lift] = this.finePipes[this.firm ? 1 : 0] as [GPUComputePipeline, GPUComputePipeline, GPUComputePipeline], [x, y, z] = this.scene!.cells;
-    this.near?.destroy(); this.near = gpu.createBuffer({ size: x * y * z * NEAR * 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
+    this.near?.destroy(); this.near = gpu.createBuffer({ size: x * y * z * YARD * 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
     // Двойка – «было кадром раньше»: первый кадр очистит всё.
-    const flags = new Int32Array(this.near.getMappedRange()); for (let i = 0; i < flags.length; i += NEAR) flags[i] = 2; this.near.unmap();
+    const flags = new Int32Array(this.near.getMappedRange()); for (let i = 0; i < flags.length; i += YARD) flags[i] = 2; this.near.unmap();
     this.heap = gpu.createBuffer({ size: size[0]! * size[1]! * size[2]! * (WET + (this.firm ? FIRM : 0)) * 4, usage: GPUBufferUsage.STORAGE });
     const bind = (pipe: GPUComputePipeline, ...rest: GPUBindingResource[]) => gpu.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ buffer: field }, { buffer: this.heap! }, { buffer: this.near! }, ...rest].map((resource, binding) => ({ binding, resource })) });
     const parts = [world!.place, world!.mixes, world!.seen, world!.room, world!.shape].map(buffer => ({ buffer }));
