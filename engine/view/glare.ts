@@ -1,0 +1,51 @@
+import nearest from "./nearest.wgsl";
+import photons from "./photons.wgsl";
+import settle from "./settle.wgsl";
+import shade from "./shade.wgsl";
+import world from "./world.wgsl";
+import { PICTURE, run, type Easel, type Shelf } from "./easel";
+
+/** Лучей света на сторону карты. */
+export const RAYS = 512;
+/** Раз во сколько кадров обновляется карта света. */
+const EACH = 2;
+/** Какая доля прошлого света остаётся на новом кадре: память глаза 0,1 с. */
+const KEEPS = Math.exp(-EACH / 60 / 0.1);
+/** Сколько первых раз карта обновляется каждый кадр: свет новой сцены должен накопиться сразу. */
+const HASTE = 8;
+
+/** Карта света: куда упали лучи источника, пройдя через воду и стекло, и что от него заслонено. */
+export class Glare {
+  private readonly flight: GPUComputePipeline[]; private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline[];
+  private readonly rays: GPUBuffer; private readonly first: GPUBuffer; private readonly lit: GPUTexture[];
+  private frames = 0; private stood = "";
+  /** Сколько раз подряд копится свет. С новой сценой – заново. */
+  beat = 0;
+
+  constructor(private readonly easel: Easel) {
+    const flight = easel.sighted(world + shade + photons), both = [0, 1];
+    this.flight = both.map(task => easel.count("photons", flight, { task }));
+    this.nearest = both.map(down => easel.count("nearest", easel.sighted(nearest), { down }));
+    this.settle = both.map(down => easel.count("settle", easel.sighted(settle), { keeps: KEEPS, down }));
+    this.rays = easel.store(RAYS * RAYS * 48, GPUBufferUsage.COPY_DST); this.first = easel.store(RAYS * RAYS * 20);
+    this.lit = both.map(() => easel.gpu.createTexture({ size: [RAYS, RAYS, 2], format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
+  }
+
+  restart(): void { this.beat = 0; this.stood = ""; }
+  /** Обновляем ли карту на этом кадре. */
+  due(): boolean { return this.beat < HASTE || this.frames++ % EACH === 0; }
+  private sheet(n: number): GPUTextureView { return this.lit[n % 2]!.createView({ dimension: "2d-array" }); }
+  /** Последняя готовая карта. */
+  last(): GPUTextureView { return this.sheet(this.beat + 1); }
+
+  clear(encoder: GPUCommandEncoder): void { encoder.clearBuffer(this.rays, 0, RAYS * RAYS * 24); }
+
+  /** stands – чем задано положение источника; null – препятствия движутся сами, и пересчитывать надо всегда. */
+  update(work: GPUComputePassEncoder, matter: Shelf, stands: string | null): void {
+    const past = this.last(), now = this.sheet(this.beat), rays = { buffer: this.rays }, first = { buffer: this.first }, all = { ...matter, 6: past, 7: rays, 8: first };
+    const fly = (pipe: GPUComputePipeline, shelf: Shelf, wide = RAYS / 8) => run(work, pipe, this.easel.before(pipe, shelf), wide, wide);
+    if (stands === null || stands !== this.stood) { this.stood = stands ?? ""; fly(this.flight[0]!, all); for (const pipe of this.nearest) fly(pipe, { 8: first }); }
+    fly(this.flight[1]!, all, RAYS / 16); for (const pipe of this.settle) fly(pipe, { 6: past, 7: rays, 8: first, 9: now });
+    this.beat++;
+  }
+}

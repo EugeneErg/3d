@@ -1,6 +1,7 @@
 import { Camera } from "../math/camera";
 import type { Vec3 } from "../math/vector";
 import type { Light } from "../matter/lights";
+import { hang } from "../view/lamp";
 import { Painter } from "../view/painter";
 import { Pipes } from "../ways/gpu/pipes";
 import { Solver } from "../ways/gpu/solver";
@@ -41,7 +42,7 @@ export class Stage {
   }
 
   /** Ставит источник света на его место в сцене. */
-  shine(light: Light): void { this.painter.lamp = { light, at: Painter.place(light, this.scene) }; }
+  shine(light: Light): void { this.painter.lamp = { light, at: hang(light, this.scene) }; }
 
   /** Доливает то, что положено на этот кадр мира. */
   pour(): void {

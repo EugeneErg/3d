@@ -3,7 +3,8 @@ import { AIR, DYED, GLASS } from "../matter/substances";
 import type { Box, Scene } from "./scene";
 import { dice, tap } from "./shapes";
 import { airOf, PER_CELL, ROOM, usual } from "./usual";
-import { floor, OUTSIDE, PANE, WALL } from "./vessel";
+import { lookOf, PAINT } from "../matter/looks";
+import { GROUND, OUTSIDE, PANE, WALL } from "./vessel";
 
 /** Стоячий лабиринт 8 × 8 ходов. Кран в левом верхнем ходе, выход один: справа сверху в открытый лоток. */
 export function maze(seed: number): Scene {
@@ -28,7 +29,7 @@ export function maze(seed: number): Scene {
   dig(N * P + 1, cells[0], 1, cells[1]);
   const deep = (cells[2] - 1) * size, near = size, m: Vec3 = [cells[0] + 1, cells[1] + 1, cells[2] + 1];
   const solid = new Uint32Array(m[0] * m[1] * m[2]), made = new Uint8Array(solid.length), heats = new Float32Array(solid.length).fill(ROOM);
-  const boxes: Box[] = [floor(cells[0] * size, deep), ...[near - 0.006, deep].map((z): Box => ({ kind: "glass", min: [0, 0, z], max: [cells[0] * size, cells[1] * size, z + 0.006] }))];
+  const boxes: Box[] = [near - 0.006, deep].map((z): Box => ({ look: lookOf(GLASS), min: [0, 0, z], max: [cells[0] * size, cells[1] * size, z + 0.006] }));
   for (let y = 0; y < cells[1]; y++) for (let x = 0; x < cells[0]; x++) {
     const kind = !open[y]![x] ? WALL : y === cells[1] - 1 ? OUTSIDE : 0;
     for (let z = 0; z < cells[2]; z++) {
@@ -44,12 +45,12 @@ export function maze(seed: number): Scene {
     while (shut(x + wide, y)) wide++;
     while (Array.from({ length: wide }, (_, k) => shut(x + k, y + tall)).every(Boolean)) tall++;
     for (let k = 0; k < tall; k++) done[y + k]!.fill(1, x, x + wide);
-    boxes.push({ kind: "wall", min: [x * size, y * size, near], max: [(x + wide) * size, (y + tall) * size, deep] });
+    boxes.push({ look: PAINT, min: [x * size, y * size, near], max: [(x + wide) * size, (y + tall) * size, deep] });
   }
   const capacity = 15000, jet = tap([2.5 * size, (N * P - 0.05) * size, (near + deep) / 2], 0.065, 2.1, size);
   const kinds = [DYED, AIR, GLASS];
   return {
-    ...usual(), name: "Лабиринт", kinds, air: airOf(kinds), pours: [1, 0, 0], warmth: ROOM, cells, size, solid, made, heats, thick: [0, 0, size], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes,
+    ...usual(), name: "Лабиринт", kinds, air: airOf(kinds), pours: [1, 0, 0], warmth: ROOM, cells, size, solid, made, heats, thick: [0, 0, size], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes, floor: GROUND,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
     pour: (f, g) => ({ drops: jet(f, g), warmth: ROOM }),

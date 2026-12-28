@@ -3,7 +3,7 @@ import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substanc
 import type { Scene, Tool, View } from "./scene";
 import { ball, block, brick, dice, nearest, tap } from "./shapes";
 import { airOf, PER_CELL, ROOM, usual } from "./usual";
-import { BASE, floor, PANE, vessel } from "./vessel";
+import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
@@ -31,14 +31,14 @@ export interface Recipe {
   spare?: number;
   /** Самая большая скорость, м/с, и проходы давления: не сказано – считаем сами. */
   topSpeed?: number; sweeps?: number;
-  view?: Partial<Omit<View, "boxes">>;
+  view?: Partial<Omit<View, "boxes" | "floor">>;
 }
 
 /** Собирает сцену по рецепту. */
 export function cook(recipe: Recipe): Scene {
   const { cell: size, around = 3, above = 6, top = "open", pane = { thick: 0.006 }, base, stove = 0, outside = 1, liquid = { warmth: ROOM }, bodies = [], held, later, jet, tools = [], hurry = 1, spare = 0, view = {} } = recipe;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3;
-  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base ? BASE : PANE, brim, around);
+  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around);
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
   // Порядок первых четырёх – налитое, воздух, стекло, дно – знает vessel.
   const kinds = [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
@@ -59,7 +59,7 @@ export function cook(recipe: Recipe): Scene {
     capacity: before + puts.reduce((n, d) => n + count(d), 0) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
     start: () => start, puts, grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + puts.slice(0, held.body).reduce((n, d) => n + count(d), 0), spot, wide, high, size) : null,
     pour: (f, g) => falls && f === later!.frame ? falls : run ? { drops: run(f, g), warmth: liquid.warmth } : null,
-    boxes: [floor(cells[0] * size, cells[2] * size), ...boxes], look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
+    boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
   };
 }
 

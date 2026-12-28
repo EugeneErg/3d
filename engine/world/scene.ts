@@ -1,10 +1,11 @@
 import type { Vec3 } from "../math/vector";
 import type { Substance } from "../matter/substances";
+import type { Look } from "../matter/looks";
 import type { Drops, World } from "./world";
 
-/** Картинка: чем нарисованы стенки и откуда смотреть. */
-export interface Box { min: Vec3; max: Vec3; kind: "wall" | "edge" | "floor" | "glass" | "metal" }
-export interface View { boxes: Box[]; look: Vec3; distance: number; turn: number; tilt: number }
+/** Картинка: бруски, из которых нарисованы стенки, высота пола комнаты и откуда смотреть. */
+export interface Box { min: Vec3; max: Vec3; look: Look }
+export interface View { boxes: Box[]; floor: number; look: Vec3; distance: number; turn: number; tilt: number }
 
 /** Воздействие снаружи: бросить кусок, лить струю, поменять воздух в комнате (температура, К). Больше в мир вмешаться нечем. */
 export type Tool = { title: string } & ({ kind: "throw"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "pour"; stuff: Substance; radius: number; warmth: number; speed: number } | { kind: "air"; warmth: number });
