@@ -120,7 +120,7 @@ export class Solver {
   readonly seen: GPUBuffer;
   /** Ветер на гранях; давление ветра, плотность, место и отток газа. */
   readonly wind: GPUBuffer; readonly lift: GPUBuffer;
-  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "brace" | "lean" | "sway" | "need" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "rub" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
+  private readonly tasks: Record<"speed" | "room" | "step" | "nudge" | "clumps" | "muster" | "brace" | "lean" | "sway" | "need" | "spread" | "count" | "gas" | "cells" | "wind" | "slide" | "berth" | "convey" | "rub" | "chart" | "speedTiles" | "roomTiles" | "audit", GPUBindGroup>;
   private readonly sums: GPUBuffer;
   /** Сколько вещества и тепла долили в сцену после начала. */
   private readonly given = new Array<number>(9).fill(0);
@@ -189,7 +189,7 @@ export class Solver {
     if (stiff) gpu.queue.writeBuffer(touch, 0, Float32Array.from(solid, (k, i) => k === 1 ? Math.sqrt(kinds[scene.made[i]!]!.grips) : 0));
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(this.store, 0, body); gpu.queue.writeBuffer(this.seen, 0, feel);
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8);
-    this.work = make(24, storage | GPUBufferUsage.INDIRECT);
+    this.work = make(36, storage | GPUBufferUsage.INDIRECT);
     this.sums = make(HOMES * 9 * 4);
     // Газ: ветер на гранях, лёгкость граней, давление ветра.
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
@@ -200,7 +200,7 @@ export class Solver {
       speed: task(place, motion, clump, flow, before, ease, press, room), room: task(place, motion, clump, flow, before, ease, squeeze, room), need: task(place, motion, pile, flow, before, ease, squeeze, room),
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),
       sway: task(place, motion, clump, flow, before, press, seen, room), brace: task(place, motion, clump, flow, before, ease, seen, room), lean: task(place, motion, clump, press, before, mixes, seen, room),
-      clumps: task(place, motion, clump, seen, touch, mixes, shape, room),
+      clumps: task(place, motion, clump, seen, touch, mixes, shape, room), muster: task(place, this.work, clump, seen, touch, mixes, shape, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
@@ -306,7 +306,7 @@ export class Solver {
       use(tasks.chart); run(p.reset, 1); run(p.chart, Math.ceil(x / 32), Math.ceil(y / 16), Math.ceil(z / 16));
       use(tasks.speedTiles); listed(p.spread, true); solve(this.scene.sweeps, p.answer[0]!, this.freezes);
       use(tasks.speed); run(p.push, ...all); run(p.extend[this.freezes ? 0 : 1]!, ...all); run(p.slide, ...all); use(tasks.step); run(p.gather, crowd);
-      if (this.freezes) { use(tasks.clumps); p.clumps.move(run, all, crowd); }
+      if (this.freezes) { use(tasks.clumps); p.clumps.move(run, q => { pass.setPipeline(q); pass.dispatchWorkgroupsIndirect(this.work, 24); }, q => { use(tasks.muster); run(q, 1); use(tasks.clumps); }, all, crowd); }
       // Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной.
       if (this.windy) {
       use(tasks.berth); run(p.berth, ...all);

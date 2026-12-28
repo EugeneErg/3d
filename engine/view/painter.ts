@@ -22,7 +22,7 @@ import { densityOf, type Box, type Scene, type Vec3 } from "../world/scene";
 /** Из чего бруски: цвет, доля зеркального блеска. */
 const LOOKS: Record<Exclude<Box["kind"], "floor" | "glass">, [number, number, number, number]> = { wall: [0.80, 0.42, 0.20, 0], edge: [0.24, 0.44, 0.40, 0.1], metal: [...ALUMINIUM.tint, 0.35] };
 /** Поверхность твёрдого вдвое мельче клеток физики: шаг частиц и есть полклетки. */
-const FINE = 2, WET = 1, FIRM = 8, EYE_BYTES = 288, FIELD_BYTES = 96;
+const FINE = 2, WET = 1, FIRM = 9, EYE_BYTES = 288, FIELD_BYTES = 96;
 /** Лучей света на сторону карты. */
 const RAYS = 512;
 /** Раз во сколько кадров обновляется карта света. */

@@ -31,14 +31,24 @@ fn lay(x: vec3f, alien: f32) {
     put(i, w); for (var a = 0u; a < 3u; a++) { put(i + 1u + a, w * to[a]); } put(i + 4u, w * alien);
   }
 }
+// Чей узел: того куска, чья частица к нему ближе. Чужая грань его не режет, иначе касающиеся куски выедали бы друг друга.
+fn whose(p: u32) -> i32 { return i32(abs(mixes[p * MIX + KIN])) % i32(BODIES); }
+fn claim(x: vec3f, who: i32) {
+  let c = vec3i(floor(x));
+  for (var k = 0; k < 27; k++) {
+    let q = c + vec3i(k % 3, (k / 3) % 3, k / 9) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(many()))) { continue; }
+    let to = x - vec3f(q) - 0.5; let near_ = 1 - dot(to, to) / 2.25; if (near_ <= 0) { continue; } atomicMax(&heap[spot(vec3u(q)) + FIRM + OWNS], i32(near_ * ONE) * i32(BODIES) + who);
+  }
+}
 // Узлам вокруг: насколько они снаружи этой грани. Из острых верна та, за которую узел вышел дальше: так сходятся рёбра. Талые усредняются: таяние заглаживает.
 const OFFSET = 8f; // ноль в накопителе занят: он значит, что граней здесь нет
-fn plane(x: vec3f, n: vec3f, far: f32, melted: bool) {
+fn plane(x: vec3f, n: vec3f, far: f32, melted: bool, who: i32) {
   let c = vec3i(floor(x));
   for (var k = 0; k < 125; k++) {
     let q = c + vec3i(k % 5, (k / 5) % 5, k / 25) - 2; if (any(q < vec3i(0)) || any(q >= vec3i(many()))) { continue; }
     let to = vec3f(q) + 0.5 - x; if (dot(to, to) > 4.4) { continue; }
-    let out = dot(to, n) - far; let i = spot(vec3u(q)) + FIRM + 5u; let w = (1 - dot(to, to) / 4.4) * (1 - dot(to, to) / 4.4);
+    let own = spot(vec3u(q)) + FIRM; let keeper = atomicLoad(&heap[own + OWNS]); if (keeper > 0 && keeper % i32(BODIES) != who) { continue; }
+    let out = dot(to, n) - far; let i = own + 5u; let w = (1 - dot(to, to) / 4.4) * (1 - dot(to, to) / 4.4);
     if (melted) { put(i + 1u, w); put(i + 2u, w * out); } else { atomicMax(&heap[i], i32((out + OFFSET) * ONE)); }
   }
 }
@@ -86,7 +96,7 @@ fn thread(x: vec3f) {
   let p = id.x; if (p >= field.count || place[p].y < -500) { return; }
   let x = place[p].xyz; let firm = mixes[p * MIX + FORM] > 0;
   if (!firm) { if (drop(x) > 0) { if (task == 0) { note(x); } else { thread(x); } } return; }
-  if (task == 0 || !freezes) { return; }
+  if (!freezes) { return; } if (task == 0) { claim(x / field.size * f32(field.fine), whose(p)); return; }
   var kilos = 0f; var main_ = 0f; for (var k = 0u; k < 8u; k++) { let kg = mixes[p * MIX + k]; kilos += kg; main_ += kg * field.main[k / 4u][k % 4u]; }
   if (kilos <= 0) { return; }
   let g = x / field.size * f32(field.fine); let alien = 1 - main_ / kilos; lay(g, alien);
@@ -95,7 +105,7 @@ fn thread(x: vec3f) {
     let n = f.xyz / l; let far = f.w / field.size * fine; let c = vec3i(floor((g + n * (far + 0.3)) / fine));
     // Грань, прижатая к стенке, не видна: между ними нет воздуха.
     let shut = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.95 && all(c >= vec3i(0)) && all(c < vec3i(field.cells)) && room[c.x + m.x * (c.y + m.y * c.z)].x == 1;
-    if (!shut) { plane(g, n, far, l > 2.5); }
+    if (!shut) { plane(g, n, far, l > 2.5, whose(p)); }
   }
   // У стенки твёрдое продолжается своим отражением: иначе поверхность не доходила бы до стенки и рвалась пятнами.
   let own = vec3i(floor(x / field.size));

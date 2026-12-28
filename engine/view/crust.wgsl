@@ -6,6 +6,7 @@ fn got(i: u32) -> f32 { return f32(atomicExchange(&heap[i], 0)) / ONE; }
   if (any(c >= many()) || atomicLoad(&near[yard(c / field.fine)]) == 0) { return; }
   let i = spot(c); var out = vec4f(-1, -1, 0, 0); let wet = got(i + WET); if (wet > 0) { out.y = max(wet - OFFSET, -1f); }
   if (freezes) {
+    atomicStore(&heap[i + FIRM + OWNS], 0);
     let f = i + FIRM; let w = got(f); let x = vec3f(got(f + 1u), got(f + 2u), got(f + 3u)); let alien = got(f + 4u); let face = got(f + 5u); let many_ = got(f + 6u); let soft = got(f + 7u);
     if (w > 0.002) {
       // Поверхность – по граням; частицы лишь говорят, есть ли здесь твёрдое вообще. Без граней – там, где до среднего места частиц полшага (Zhu и Bridson, 2005).

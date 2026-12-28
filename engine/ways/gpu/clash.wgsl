@@ -21,6 +21,6 @@ const NEAR_ = 1f; const SAME = 0.9;
   if (other == 0) { return; } let r = u32(who - 1); let t = u32(other - 1); var m = mixes[p];
   // Давнее касание начинает с прошлого толчка: иначе в стопке нажим каждый шаг заново доходил бы донизу.
   if (!had || dot(noted3(p, AWAY), best.xyz) < SAME) { write(p, LOADED, 0f); write3(p, HELD_, vec3f(0)); }
-  atomicStore(&touch[note(p, WITH)], other); write3(p, AWAY, best.xyz); write(p, GAP, best.w); write(p, RUBS, rough * cling(&m)); write3(p, SPOT, x - best.xyz * HALF);
+  atomicStore(&touch[touching(1u + u32(atomicAdd(&touch[touching(0u)], 1)))], i32(p)); atomicStore(&touch[note(p, WITH)], other); write3(p, AWAY, best.xyz); write(p, GAP, best.w); write(p, RUBS, rough * cling(&m)); write3(p, SPOT, x - best.xyz * HALF);
   atomicAdd(&clump[body(r, TOUCHES)], 1); atomicAdd(&clump[body(t, TOUCHES)], 1);
 }

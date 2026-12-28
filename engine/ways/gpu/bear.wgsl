@@ -7,7 +7,7 @@ const SKIN = 0.02; const EASY = 0.2; const SLOWLY = 0.01;
 fn apart_(gap: f32) -> f32 { return select(-min(max(-gap - SKIN, 0f) * EASY, SLOWLY), gap, gap > 0); }
 override start = 0; // первый круг: прошлые толчки прикладываются как есть
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; let who = piece(p); if (who <= 0) { return; } let other = atomicLoad(&touch[note(p, WITH)]); if (other <= 0) { return; }
+  if (id.x >= u32(atomicLoad(&touch[touching(0u)]))) { return; } let p = u32(atomicLoad(&touch[touching(1u + id.x)])); let who = piece(p); let other = atomicLoad(&touch[note(p, WITH)]);
   let r = u32(who - 1); let t = u32(other - 1); let n = noted3(p, AWAY); let at = noted3(p, SPOT); let one = at - origin(r) - vector(r, COM); let two = at - origin(t) - vector(t, COM);
   if (start == 1) { let by = n * noted(p, LOADED) + noted3(p, HELD_); give(r, one, by); give(t, two, -by); return; }
   let u = vector(r, SPEED) + cross(vector(r, SPIN), one) - vector(t, SPEED) - cross(vector(t, SPIN), two); let k = lazy(r, one, n) + lazy(t, two, n); if (k <= 0) { return; }

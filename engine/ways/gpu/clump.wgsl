@@ -12,6 +12,8 @@ fn grips(i: u32) -> u32 { return i; } fn first(i: u32) -> u32 { return nodes_() 
 // Касание: следующая в клетке; с кем; куда толкает меня; просвет, клеток; трение; место; накопленный толчок и трение.
 const NOTE = 15u; const WITH = 1u; const AWAY = 2u; const GAP = 5u; const RUBS = 6u; const SPOT = 7u; const LOADED = 10u; const HELD_ = 11u;
 fn note(p: u32, k: u32) -> u32 { return nodes_() * 2u + p * NOTE + k; }
+// В самом конце полки – сколько частиц касаются чужих кусков, и перед этим они сами.
+fn touching(k: u32) -> u32 { return arrayLength(&touch) - 1u - k; }
 fn noted(p: u32, k: u32) -> f32 { return bitcast<f32>(atomicLoad(&touch[note(p, k)])); }
 fn noted3(p: u32, k: u32) -> vec3f { return vec3f(noted(p, k), noted(p, k + 1u), noted(p, k + 2u)); }
 fn write(p: u32, k: u32, v: f32) { atomicStore(&touch[note(p, k)], bitcast<i32>(v)); }
