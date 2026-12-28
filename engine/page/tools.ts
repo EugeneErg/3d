@@ -1,4 +1,4 @@
-import { ROOM } from "../world/vessel";
+import { ROOM } from "../world/usual";
 import type { Stage } from "./stage";
 import { $ } from "./ui";
 
@@ -6,7 +6,7 @@ import { $ } from "./ui";
 export function tools(stage: Stage): void {
   const row = $("tools"), make = (title: string, press: (b: HTMLButtonElement) => void) => { const b = document.createElement("button"); b.textContent = title; b.onclick = () => press(b); row.append(b); return b; };
   stage.changed.push(() => {
-    const { tools: list, hint, hurry } = stage.solver.scene, hands: HTMLButtonElement[] = [], airs: HTMLButtonElement[] = [];
+    const { tools: list, hint, hurry } = stage.scene, hands: HTMLButtonElement[] = [], airs: HTMLButtonElement[] = [];
     const only = (all: HTMLButtonElement[], b?: HTMLButtonElement) => { for (const o of all) o.setAttribute("aria-pressed", String(o === b)); };
     row.replaceChildren(); row.hidden = !list.length; stage.tool = null;
     $("hint").textContent = [hint, hurry > 1 ? `Тепло идёт в ${hurry} раз быстрее, чем в жизни, остальное – как в жизни.` : ""].filter(Boolean).join(" ");

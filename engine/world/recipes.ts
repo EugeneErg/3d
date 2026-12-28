@@ -11,7 +11,7 @@ const frost: Tool = { title: "Воздух −60°", kind: "air", warmth: 213 },
 
 export const RECIPES: Record<string, Recipe> = {
   water: {
-    name: "Вода", hint: "Лёд, сосна и гранит падают в воду 20°.", vessel: [1.008, 0.684, 0.612], cell: 0.036, hurry: 60, water: { depth: 0.306, warmth: 293 }, spare: 60,
+    name: "Вода", hint: "Лёд, сосна и гранит падают в воду 20°.", vessel: [1.008, 0.684, 0.612], cell: 0.036, hurry: 60, liquid: { depth: 0.306, warmth: 293 }, spare: 60,
     bodies: [
       { stuff: WATER, half: [0.1, 0.08, 0.1], at: [0.2, 0.42, 0.3], warmth: 263 },
       { stuff: PINE, half: [0.14, 0.05, 0.08], at: [0.52, 0.45, 0.3] },
@@ -20,11 +20,11 @@ export const RECIPES: Record<string, Recipe> = {
     tools: [bitter, cold, needle, frost, thaw],
   },
   pool: {
-    name: "Бассейн", hint: "Бросьте лёд, лейте воду, меняйте воздух в комнате.", vessel: [0.9, 0.756, 0.72], cell: 0.036, hurry: 10, water: { depth: 0.288, warmth: 293 }, spare: 60,
+    name: "Бассейн", hint: "Бросьте лёд, лейте воду, меняйте воздух в комнате.", vessel: [0.9, 0.756, 0.72], cell: 0.036, hurry: 10, liquid: { depth: 0.288, warmth: 293 }, spare: 60,
     tools: [iceBall(0.09, 4), steelBall(0.07, 4), rain, bitter, frost],
   },
   still: {
-    name: "Вода и шары", hint: "Спокойная вода 20°. Бросьте стальной шар или ледяной.", vessel: [0.4, 0.3, 0.2], cell: 0.0125, water: { depth: 0.1, warmth: 293 }, spare: 6,
+    name: "Вода и шары", hint: "Спокойная вода 20°. Бросьте стальной шар или ледяной.", vessel: [0.4, 0.3, 0.2], cell: 0.0125, liquid: { depth: 0.1, warmth: 293 }, spare: 6,
     tools: [steelBall(0.035, 2), iceBall(0.035, 2), rain],
   },
   thaw: {

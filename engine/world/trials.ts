@@ -1,0 +1,49 @@
+import { ALUMINIUM, type Substance } from "../matter/substances";
+import type { Vec3 } from "../math/vector";
+import type { Body, Recipe, Top } from "./recipe";
+import { PER_CELL, ROOM } from "./usual";
+
+// Опыты с выбором: рецепт зависит от вещества, огня или числа частиц. Вещество здесь не называют: все температуры – от его паспорта.
+
+/** Бак 1,8 × 1,1 × 0,8 м со столбом воды такой ширины и высоты. */
+function tank(name: string, particles: number, wide: number, depth: number): Recipe {
+  const cell = Math.cbrt(PER_CELL * wide * depth * 0.8 / particles), box = [1.8, 1.1, 0.8].map(v => Math.round(v / cell) * cell) as Vec3;
+  return {
+    name, vessel: box, cell, around: 0, above: 0, pane: { thick: 0.01 }, liquid: { warmth: ROOM, depth, wide }, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, Math.round(1.8 / cell) / 53)),
+    view: { look: [box[0] / 2 + cell, 0.36 + cell, box[2] / 2 + cell], distance: 2.9, turn: 0.55, tilt: 0.36 },
+  };
+}
+/** Столб рушится. */
+export const wave = (particles: number) => tank("Волна", particles, 0.62, 0.8);
+/** Налито ровно и должно остаться неподвижным. */
+export const calm = (particles: number) => tank("Покой", particles, 1.8, 0.4);
+
+/** Кастрюля 30 × 30 см на плите. Без крышки ведём воздух ещё на четверть метра выше края: там и виден пар. */
+export function pot(stuff: Substance, outside: number, warmth: number, stove: number, top: Top = "open"): Recipe {
+  const cell = 0.0125, shut = top === "lid", brim = shut ? 24 : 18, around = shut ? 0 : 7, middle = 0.15 + (around + 1) * cell;
+  return {
+    name: "Кастрюля", vessel: [0.3, brim * cell, 0.3], cell, around, above: shut ? 0 : 22, top, pane: { thick: 0.004, warmth: stove ? ROOM : warmth }, base: { stuff: ALUMINIUM, thick: 0.005, warmth }, stove, outside,
+    liquid: { stuff, warmth, depth: 0.125 }, topSpeed: 3, view: { look: [middle, shut ? 0.12 : 0.19, middle], distance: shut ? 0.72 : 0.95, turn: 0.5, tilt: 0.35 },
+  };
+}
+
+export type Case = "melt" | "freeze" | "dip" | "pour" | "drop";
+/** Одни и те же опыты с любым веществом: растопить, заморозить, окунуть холодное, налить на холодное, бросить кусок. */
+export function forge(stuff: Substance, what: Case): Recipe {
+  const { melts, boils } = stuff, cell = 0.005, at = (y: number): Vec3 => [10 * cell, y * cell, 10 * cell], box = (x: number, y: number): Vec3 => [x * cell, y * cell, x * cell];
+  // Чуть горячее плавления; холодный металл – комнатный, а если вещество плавится холоднее комнаты – остуженный жидким азотом до 100 К. Холоднее нельзя: на нём сжижался бы сам воздух.
+  const warm = melts * 1.005, hot = melts * 1.15, cold = melts > 1.3 * ROOM ? ROOM : 100;
+  // Плита, на которой тает, горячее плавления, но далека от кипения: иначе пар подбрасывал бы кусок. Толстой плите есть откуда брать тепло и куда его девать.
+  const plate = Math.min(melts + 80, 0.5 * (melts + boils)), full = { stuff, depth: 12 * cell }, thin = 0.005, thick = 0.05;
+  const lump = (half: Vec3, y: number, warmth: number, of = stuff): Body => ({ stuff: of, half, at: at(y), warmth });
+  const usual = { name: "Застывание", vessel: [0.1, 0.08, 0.1] as Vec3, cell, around: 4, above: 8, topSpeed: 1.5, view: { look: [0.075, 0.045, 0.075] as Vec3, distance: 0.27, turn: 0.5, tilt: 0.42 } };
+  const walls = (base: number, pane: number, deep: number) => ({ base: { stuff: ALUMINIUM, thick: deep, warmth: base }, pane: { thick: 0.004, warmth: pane } });
+  switch (what) {
+    case "melt": return { ...usual, ...walls(plate, ROOM, thick), liquid: { stuff, warmth: melts * 0.95 }, bodies: [lump(box(6, 3), 3, melts * 0.95)] };
+    case "freeze": return { ...usual, ...walls(cold, warm, thick), liquid: { ...full, warmth: warm } };
+    case "pour": return { ...usual, ...walls(cold, ROOM, thick), liquid: { stuff, warmth: warm }, jet: { at: at(21.5), radius: 0.0045, speed: 0.8 }, spare: 0.1875, topSpeed: 2 };
+    case "drop": return { ...usual, ...walls(hot, hot, thin), liquid: { ...full, warmth: hot }, later: { frame: 30, body: lump(box(4, 3), 17, melts * 0.7) } };
+    // Холодный брусок висит над жидкостью; его держат и ведут.
+    case "dip": return { ...usual, ...walls(warm, warm, thin), above: 14, liquid: { ...full, warmth: warm }, bodies: [lump(box(3, 6.5), 20.5, cold, ALUMINIUM)], held: { body: 0, down: 9 * cell }, view: { ...usual.view, look: [0.075, 0.06, 0.075], distance: 0.33 } };
+  }
+}

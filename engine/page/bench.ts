@@ -1,7 +1,10 @@
 import { LIGHTS } from "../matter/lights";
-import { SUBSTANCES } from "../matter/substances";
-import type { Solver } from "../ways/gpu/solver";
-import { calm, forge, pot, wave, type Scene, type Vec3 } from "../world/scene";
+import { SUBSTANCES, type Substance } from "../matter/substances";
+import type { Vec3 } from "../math/vector";
+import type { Hand } from "../world/world";
+import { cook, type Top } from "../world/recipe";
+import type { Scene } from "../world/scene";
+import { calm, forge, pot, wave, type Case } from "../world/trials";
 import type { Menu } from "./menu";
 import type { Stage } from "./stage";
 
@@ -9,14 +12,15 @@ import type { Stage } from "./stage";
 export function bench(stage: Stage, menu: Menu) {
   const { gpu, canvas, format, camera, painter } = stage;
   return {
-    calm, wave, pot, forge, SUBSTANCES, camera, painter,
-    hand: (h: Solver["hand"]) => { stage.solver.hand = h; }, lead: (to: Vec3) => { stage.solver.hold!.to = to; },
+    calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
+    pot: (s: Substance, outside: number, warmth: number, stove: number, top?: Top) => cook(pot(s, outside, warmth, stove, top)),
+    hand: (h: Hand | null) => { stage.solver.hand = h; }, lead: (to: Vec3) => { stage.solver.hold!.to = to; },
     /** Инструмент сцены по номеру: коснуться точки, вести, убрать; воздух – сразу. */
-    use: (n: number, at: Vec3) => { const t = stage.solver.scene.tools[n]!; if (t.kind === "air") stage.solver.air(t.warmth); else { stage.tool = t; stage.use(at); } }, drop: () => stage.lead(null), kin: () => stage.solver.count,
-    stop: () => { stage.busy = true; }, open: menu.open.bind(menu), many: (n: number) => { menu.many = n; },
+    use: (n: number, at: Vec3) => { const t = stage.scene.tools[n]!; if (t.kind === "air") stage.solver.air(t.warmth); else { stage.tool = t; stage.use(at); } }, drop: () => stage.lead(null), kin: () => stage.solver.count,
+    stop: () => { stage.busy = true; }, open: menu.open.bind(menu), 
     build: (scene: Scene, keepLook = false) => stage.build(scene, menu.light, keepLook), light: (n: number) => { menu.light = LIGHTS[n]!; },
-    audit: () => stage.solver.audit(), scene: () => stage.solver.scene,
-    pull: (g: Vec3, pulls: Scene["pulls"] = []) => { const { scene } = stage.solver; scene.gravity = g; scene.pulls = pulls; scene.mesh = !g[1]; },
+    audit: () => stage.solver.audit(), scene: () => stage.scene,
+    pull: (g: Vec3, pulls: Scene["pulls"] = []) => { const { scene } = stage; scene.gravity = g; scene.pulls = pulls; scene.mesh = !g[1]; },
     async run(n: number, part = 1) { for (let i = 0; i < n; i++) { stage.pour(); const e = gpu.createCommandEncoder(); stage.solver.frame(e, part); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
     async draw() {
       const { width, height } = canvas, row = Math.ceil(width * 4 / 256) * 256;
@@ -37,7 +41,7 @@ export function bench(stage: Stage, menu: Menu) {
       return flat.toDataURL("image/png");
     },
     async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" | "shape" = "place") {
-      const source = stage.solver[from], size = from === "place" ? stage.solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const source = stage.solver.memory[from], size = from === "place" ? stage.solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new (from === "clump" ? Int32Array : Float32Array)(out.getMappedRange())); out.destroy(); return a;
     },

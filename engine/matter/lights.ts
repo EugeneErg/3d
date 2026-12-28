@@ -1,4 +1,4 @@
-import type { Vec3 } from "../world/scene";
+import type { Vec3 } from "../math/vector";
 
 /** Источник света – раскалённый шар. Солнце и фонарь отличаются только числами: размер, температура, мощность, где стоит. */
 export interface Light {

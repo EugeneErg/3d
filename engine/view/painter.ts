@@ -17,7 +17,9 @@ import { arrives, BURNS, FLOOR, SKY } from "../laws/light";
 import { ALUMINIUM, GLASS } from "../matter/substances";
 import type { Light } from "../matter/lights";
 import { along, cross, dot, sub, unit, type Camera } from "../math/camera";
-import { densityOf, type Box, type Scene, type Vec3 } from "../world/scene";
+import type { Vec3 } from "../math/vector";
+import type { Box, View } from "../world/scene";
+import { densityOf, type World } from "../world/world";
 
 /** Из чего бруски: цвет, доля зеркального блеска. */
 const LOOKS: Record<Exclude<Box["kind"], "floor" | "glass">, [number, number, number, number]> = { wall: [0.80, 0.42, 0.20, 0], edge: [0.24, 0.44, 0.40, 0.1], metal: [...ALUMINIUM.tint, 0.35] };
@@ -32,7 +34,9 @@ const KEEPS = Math.exp(-LIGHT / 60 / 0.1);
 const PICTURE = "rgba16float" as const;
 
 /** Что художник берёт у физики. Только читает. */
-export interface World { place: GPUBuffer; mixes: GPUBuffer; seen: GPUBuffer; flow: GPUBuffer; room: GPUBuffer; store: GPUBuffer; clump: GPUBuffer; shape: GPUBuffer; freezes: boolean; windy: boolean }
+export interface Model { memory: Record<"place" | "mixes" | "seen" | "flow" | "room" | "store" | "clump" | "shape", GPUBuffer>; freezes: boolean; windy: boolean }
+/** Что ему нужно знать о сцене: сосуд, откуда смотреть и из чего она сделана. */
+type Sight = View & Pick<World, "cells" | "size" | "kinds" | "pours" | "dust" | "lumps">;
 
 /** Рисует мир. Только читает: места частиц берёт прямо из памяти видеокарты. */
 export class Painter {
@@ -49,7 +53,7 @@ export class Painter {
   private beat = 0; private frames = 0; private stood = "";
   /** Чем светим и где он стоит, если это не небо. */
   lamp: { light: Light; at: Vec3 | null } | null = null;
-  private scene: Scene | null = null;
+  private scene: Sight | null = null;
   private skin: GPUTexture | null = null;
   private readonly skinPipe: GPUComputePipeline;
   private readonly field: GPUBuffer;
@@ -61,7 +65,7 @@ export class Painter {
   /** Поверхность по частицам: три программы для сцен, где есть только жидкость, и три – где есть и твёрдое. */
   private readonly finePipes: GPUComputePipeline[][]; private firm = false;
   private crust: GPUTexture; private heap: GPUBuffer | null = null; private near: GPUBuffer | null = null; private fineBinds: GPUBindGroup[] = [];
-  private world: World | null = null;
+  private model: Model | null = null;
   /** Как налитое гасит свет, металл ли оно, его цвет и преломление. */
   private stuff: number[] = []; private dark = false; private looks: number[] = []; private firmBends = 1; private hazes = 0;
 
@@ -91,24 +95,24 @@ export class Painter {
 
   /** Заводит поверхность по частицам. */
   private refine(): void {
-    const { gpu, field, world } = this, size = this.scene!.cells.map(c => c * FINE);
-    this.crust.destroy(); this.crust = this.grid(size); this.heap?.destroy(); this.firm = world!.freezes;
+    const { gpu, field, model } = this, size = this.scene!.cells.map(c => c * FINE);
+    this.crust.destroy(); this.crust = this.grid(size); this.heap?.destroy(); this.firm = model!.freezes;
     const [note, lay, lift] = this.finePipes[this.firm ? 1 : 0] as [GPUComputePipeline, GPUComputePipeline, GPUComputePipeline], [x, y, z] = this.scene!.cells;
     this.near?.destroy(); this.near = gpu.createBuffer({ size: x * y * z * YARD * 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
     // Двойка – «было кадром раньше»: первый кадр очистит всё.
     const flags = new Int32Array(this.near.getMappedRange()); for (let i = 0; i < flags.length; i += YARD) flags[i] = 2; this.near.unmap();
     this.heap = gpu.createBuffer({ size: size[0]! * size[1]! * size[2]! * (WET + (this.firm ? FIRM : 0)) * 4, usage: GPUBufferUsage.STORAGE });
     const bind = (pipe: GPUComputePipeline, ...rest: GPUBindingResource[]) => gpu.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ buffer: field }, { buffer: this.heap! }, { buffer: this.near! }, ...rest].map((resource, binding) => ({ binding, resource })) });
-    const parts = [world!.place, world!.mixes, world!.seen, world!.room, world!.shape].map(buffer => ({ buffer }));
+    const parts = [model!.memory.place, model!.memory.mixes, model!.memory.seen, model!.memory.room, model!.memory.shape].map(buffer => ({ buffer }));
     this.fineBinds = [bind(note, ...parts), bind(lay, ...parts), bind(lift, this.crust.createView())];
     this.skinBind = gpu.createBindGroup({
       layout: this.skinPipe.getBindGroupLayout(0),
-      entries: [{ buffer: field }, { buffer: world!.seen }, { buffer: world!.room }, this.skin!.createView(), { buffer: world!.clump }, { buffer: world!.flow }, { buffer: this.near }].map((resource, binding) => ({ binding, resource })),
+      entries: [{ buffer: field }, { buffer: model!.memory.seen }, { buffer: model!.memory.room }, this.skin!.createView(), { buffer: model!.memory.clump }, { buffer: model!.memory.flow }, { buffer: this.near }].map((resource, binding) => ({ binding, resource })),
     });
   }
 
-  show(scene: Scene, world: World): void {
-    this.beat = 0; this.stood = ""; this.world = world; this.heap?.destroy(); this.heap = null;
+  show(scene: Sight, model: Model): void {
+    this.beat = 0; this.stood = ""; this.model = model; this.heap?.destroy(); this.heap = null;
     const solid = scene.boxes.filter(b => b.kind !== "glass" && b.kind !== "floor"), panes = scene.boxes.filter(b => b.kind === "glass");
     const looks = (b: Box) => b.kind === "glass" || b.kind === "floor" ? [1, 1, 1, 0] : LOOKS[b.kind];
     const data = new Float32Array([...solid, ...panes].flatMap(b => [...b.min, GLASS.bends, ...b.max, looks(b)[3]!, ...looks(b), ...GLASS.absorbs, 0]));
@@ -126,14 +130,14 @@ export class Painter {
     this.haze = this.grid(scene.cells);
     this.hazeBind = this.gpu.createBindGroup({
       layout: this.hazePipe.getBindGroupLayout(0),
-      entries: [{ buffer: this.field }, { buffer: world.store }, { buffer: world.room }, this.haze.createView()].map((resource, binding) => ({ binding, resource })),
+      entries: [{ buffer: this.field }, { buffer: model.memory.store }, { buffer: model.memory.room }, this.haze.createView()].map((resource, binding) => ({ binding, resource })),
     });
-    const of = (f: (m: Scene["kinds"][number]) => number) => scene.kinds.reduce((s, m, k) => s + scene.pours[k]! * f(m), 0), rgb = (f: (m: Scene["kinds"][number]) => number[]) => [0, 1, 2].map(c => of(m => f(m)[c]!));
+    const of = (f: (m: World["kinds"][number]) => number) => scene.kinds.reduce((s, m, k) => s + scene.pours[k]! * f(m), 0), rgb = (f: (m: World["kinds"][number]) => number[]) => [0, 1, 2].map(c => of(m => f(m)[c]!));
     // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
     const metal = of(m => m.absorbs[0]) > 1e5, bends = of(m => m.bends), packed = 1 + (bends - 1) * of(m => m.packs / m.density);
     // Непрозрачно то, что гасит свет за миллиметр; металл – за миллионную долю метра. Стенки рисуются брусками, сюда они не попадают.
     const shine = Array.from({ length: 8 }, (_, k) => { const m = scene.kinds[k]; return m ? [...m.tint, m.absorbs[0] > 1e6 ? 2 : m.absorbs[0] > 1e3 ? 1 : 0] : [0, 0, 0, 0]; });
-    this.stuff = [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends]; this.firmBends = packed; this.looks = shine.flat(); this.dark = metal || [...scene.puts.map(d => d.made ?? 0), ...scene.tools.flatMap(t => t.kind === "air" ? [] : [scene.kinds.indexOf(t.stuff)])].some(k => shine[k]![3]! > 0); this.hazes = of(m => m.hazes);
+    this.stuff = [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends]; this.firmBends = packed; this.looks = shine.flat(); this.dark = metal || scene.lumps.some(k => shine[k]![3]! > 0); this.hazes = of(m => m.hazes);
   }
 
   /** Источник глазами сцены: куда до него, как он велик, какой кусок мира накрывает карта света. */
@@ -151,15 +155,15 @@ export class Painter {
   }
 
   /** Где повесить фонарь, если его ещё не двигали. */
-  static place(l: Light, scene: Scene): Vec3 | null { return l.shy ? along(scene.look, unit(l.way), l.away * scene.distance) : null; }
+  static place(l: Light, scene: Pick<View, "look" | "distance">): Vec3 | null { return l.shy ? along(scene.look, unit(l.way), l.away * scene.distance) : null; }
 
   draw(encoder: GPUCommandEncoder, camera: Camera, count: number, target = this.canvas.getCurrentTexture()): void {
-    if (!this.heap || this.world!.freezes !== this.firm) this.refine();
+    if (!this.heap || this.model!.freezes !== this.firm) this.refine();
     this.gpu.queue.writeBuffer(this.field, 24, new Uint32Array([count]));
     const { source, burn } = this.source(), [solids, bars] = this.counts;
     this.gpu.queue.writeBuffer(this.field, 32, new Float32Array(source.slice(0, 8)));
     this.gpu.queue.writeBuffer(this.eye, 0, new Float32Array([
-      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, solids!, ...camera.forward, bars!, target.width, target.height, this.hazes, this.world!.windy ? 1 : 0, ...this.scene!.cells, this.scene!.size, ...this.stuff, ...BURNS, this.firmBends, ...burn, 0, ...this.looks, ...source]));
+      ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, solids!, ...camera.forward, bars!, target.width, target.height, this.hazes, this.model!.windy ? 1 : 0, ...this.scene!.cells, this.scene!.size, ...this.stuff, ...BURNS, this.firmBends, ...burn, 0, ...this.looks, ...source]));
     const bind = (pipe: GPURenderPipeline | GPUComputePipeline, shelf: Record<number, GPUBindingResource>) => this.gpu.createBindGroup({
       layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.eye } }, ...Object.entries(shelf).map(([n, resource]) => ({ binding: Number(n), resource }))],
     });
@@ -168,7 +172,7 @@ export class Painter {
     const matter = { 1: { buffer: this.boxes! }, 2: this.skin!.createView(), 3: this.crust.createView(), 4: this.haze!.createView(), 5: this.soft, 6: past };
     if (shine) encoder.clearBuffer(this.rays, 0, RAYS * RAYS * 24);
     const work = encoder.beginComputePass();
-    if (this.world!.windy) { work.setPipeline(this.hazePipe); work.setBindGroup(0, this.hazeBind!); work.dispatchWorkgroups(...whole); }
+    if (this.model!.windy) { work.setPipeline(this.hazePipe); work.setBindGroup(0, this.hazeBind!); work.dispatchWorkgroups(...whole); }
     this.finePipes[this.firm ? 1 : 0]!.forEach((pipe, k) => { work.setPipeline(pipe); work.setBindGroup(0, this.fineBinds[k]!); if (k < 2) work.dispatchWorkgroups(Math.ceil(count / 64)); else work.dispatchWorkgroups(...[x, y, z].map(c => Math.ceil(c * FINE / 4)) as [number, number, number]); });
     work.setPipeline(this.skinPipe); work.setBindGroup(0, this.skinBind!); work.dispatchWorkgroups(...whole);
     const { rays, first } = this, fly = (pipe: GPUComputePipeline, shelf: Record<number, GPUBindingResource>, wide = RAYS / 8) => { work.setPipeline(pipe); work.setBindGroup(0, bind(pipe, shelf)); work.dispatchWorkgroups(wide, wide); };

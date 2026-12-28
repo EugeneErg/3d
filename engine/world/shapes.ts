@@ -1,4 +1,4 @@
-import type { Vec3 } from "./scene";
+import type { Vec3 } from "../math/vector";
 
 export function dice(seed: number): () => number {
   return () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

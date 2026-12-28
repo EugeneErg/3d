@@ -1,12 +1,11 @@
-import type { Box, Vec3 } from "./scene";
+import type { Vec3 } from "../math/vector";
+import type { Box } from "./scene";
+import { ROOM } from "./usual";
 
 /** Что стоит в клетке: свободно, стенка, край мира. */
 export const WALL = 1, OUTSIDE = 2;
 /** Номера веществ, из которых сосуды. */
 export const PANE = 2, BASE = 3;
-/** Комнатная температура, К. */
-export const ROOM = 293;
-
 /** Сосуд – слой клеток вокруг внутреннего места: дно и бока из вещества, верх открыт или закрыт. Выше края, если он ниже верха, и на around клеток вокруг – воздух комнаты. */
 export function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base = PANE, brim = inner[1], around = 0) {
   const cells: Vec3 = [inner[0] + 2 + 2 * around, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2 + 2 * around];

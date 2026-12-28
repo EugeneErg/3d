@@ -1,4 +1,6 @@
-import { warmthOf, type Audit, type Solver } from "../ways/gpu/solver";
+import { warmthOf } from "../matter/heat";
+import type { Audit } from "../ways/gpu/auditor";
+import type { Solver } from "../ways/gpu/solver";
 import type { Stage } from "./stage";
 import { $, number, panel, say } from "./ui";
 
@@ -19,7 +21,7 @@ export class Ledger {
   private async ask(): Promise<void> {
     const { stage } = this; if (this.asking || stage.busy || document.hidden || !stage.solver) return;
     this.asking = true;
-    const from = stage.solver, { scene } = from, a = await from.audit(), now = sum(a);
+    const from = stage.solver, { scene } = stage, a = await from.audit(), now = sum(a);
     this.asking = false;
     if (from !== stage.solver) return;
     if (this.whose !== from) { this.whose = from; this.first = now; }

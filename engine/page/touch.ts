@@ -1,5 +1,5 @@
 import { along, dot, sub } from "../math/camera";
-import type { Vec3 } from "../world/scene";
+import type { Vec3 } from "../math/vector";
 import type { Stage } from "./stage";
 
 /** Один палец толкает жидкость, ведёт брусок или фонарь; два поворачивают и приближают. Возвращает, что делать каждый кадр. */
@@ -53,10 +53,10 @@ export function touch(stage: Stage): (now: number) => void {
     } else {
       const at = deep(e), t = performance.now();
       // Рука: в баке 20 см в поперечнике, в кастрюле 8. Воду разгоняет не быстрее 25 м/с², ртуть – в 13 раз слабее.
-      const wide = Math.min(...stage.solver.scene.cells) * stage.solver.scene.size, fast = Math.min(4, wide * 6);
+      const wide = Math.min(...stage.scene.cells) * stage.scene.size, fast = Math.min(4, wide * 6);
       if (last && t > last.t) {
         const v = sub(at, last.at).map(d => Math.max(-fast, Math.min(fast, d / Math.max(0.008, (t - last!.t) / 1000)))) as Vec3;
-        stage.solver.hand = { at, speed: v, radius: Math.max(0.04, 3 * stage.solver.scene.size), way: toward(e), force: 25_000 };
+        stage.solver.hand = { at, speed: v, radius: Math.max(0.04, 3 * stage.scene.size), way: toward(e), force: 25_000 };
       }
       last = { at, t };
     }

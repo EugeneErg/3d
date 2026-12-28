@@ -23,14 +23,14 @@ await check("волна", async () => {
   for (const t of [3, 20, 40]) { await b.run(t * 60 - was); was = t * 60; let q = 0, l; for (let j = 0; j < 12; j++) { await b.run(step); was += step; l = await look(); q += l.energy / 12; } e.push(q); left = l.n; }
   say("энергия большой волны, Дж/кг", e.map(q => q.toFixed(4)).join(" "), e[1] < e[0] && e[2] < e[1], "только убывает"); const m = (await b.audit()).homes[0]; say("воздуха в воде, г", (m[1] * 1e3).toFixed(2), m[1] < 1e-6, "0"); say("частиц осталось", left, left === f.length / 6, String(f.length / 6));
 });
-const vessel = (scene, top, dry, pull, what = 0) => { document.getElementById("what").selectedIndex = what; set("pull", pull); set("top", top); set("dry", dry); b.open(scene); b.stop(); };
+const vessel = (scene, top, dry, pull, what = 0) => { document.getElementById("what").selectedIndex = what; set("pull", pull); set("top", top); set("dry", dry ? "Испаряется" : "Без испарения"); b.open(scene); b.stop(); };
 await check("крышка", async () => {
-  vessel("void", "Холодная крышка", "0", "Земля"); await b.run(300); const a = await look(); say("пустота, не испаряется, мм/с", a.rms.toFixed(2), a.rms < 0.5, "< 0,5");
+  vessel("void", "Холодная крышка", 0, "Земля"); await b.run(300); const a = await look(); say("пустота, не испаряется, мм/с", a.rms.toFixed(2), a.rms < 0.5, "< 0,5");
   const m = b.scene().cells.map(c => c * b.scene().size / 2); await swipe(t => [m[0] - .13 + t * .26, .1, m[2]], [1.2, 0, 0], .04); await b.run(2400); const c = await look(); say("через 40 с после пальца, мм/с", c.rms.toFixed(0), c.rms < 45, "< 45, затихает");
-  vessel("void", "Холодная крышка", "1", "Земля"); await b.run(1500); const e = await look(), g = (await b.audit()).homes[1][0] * 1e3; say("испаряется под крышкой, мм/с", e.rms.toFixed(1), e.rms < 15, "< 15"); say("пара под крышкой, г", g.toFixed(3), g > .13 && g < .35, "около 0,25: насыщение при 20 °C");
+  vessel("void", "Холодная крышка", 1, "Земля"); await b.run(1500); const e = await look(), g = (await b.audit()).homes[1][0] * 1e3; say("испаряется под крышкой, мм/с", e.rms.toFixed(1), e.rms < 15, "< 15"); say("пара под крышкой, г", g.toFixed(3), g > .13 && g < .35, "около 0,25: насыщение при 20 °C");
 });
 await check("вакуум", async () => {
-  vessel("void", "Сетка сверху", "1", "Земля"); const f = await b.audit(), m0 = f.homes[0][0], z = total(f); let q, worst = 0;
+  vessel("void", "Сетка сверху", 1, "Земля"); const f = await b.audit(), m0 = f.homes[0][0], z = total(f); let q, worst = 0;
   for (let k = 0; k < 6; k++) { await b.run(180); worst = Math.max(worst, (await look()).max); } q = await b.audit();
   const kg = q.homes[0][0], t = (q.homes[0][8] / kg - 334e3) / 4186, need = m0 * 4186 * (20 - t) / 2.48e6, lost = m0 - kg;
   say("вакуум остудил до, °C", t.toFixed(1), t < 12, "< 12"); say("испарилось на джоуль против формулы", (lost / need).toFixed(3), Math.abs(lost / need - 1) < .08, "1 ± 0,08"); say("самая быстрая частица, м/с", worst.toFixed(1), worst < 12, "< 12"); say("пропало воды, мг", ((total(q)[0] - z[0]) * 1e6).toFixed(0), Math.abs(total(q)[0] - z[0]) < 5e-5, "± 50");
@@ -81,7 +81,7 @@ const lone = (speed, spin, down, tilt, high = .06) => {
     const q = [0, 1, 2].map(a => d[i * 6 + a] - m[a]), x = [C * q[0] - Z * q[1], Z * q[0] + C * q[1], q[2]], w = [spin[1] * x[2] - spin[2] * x[1], spin[2] * x[0] - spin[0] * x[2], spin[0] * x[1] - spin[1] * x[0]];
     for (let a = 0; a < 3; a++) { d[i * 6 + a] = mid[a] + x[a]; d[i * 6 + 3 + a] = speed[a] + w[a]; }
   }
-  s.start = () => d; s.pour = () => null; s.firstFaces = undefined; b.build(s);
+  s.start = () => d; s.pour = () => null; b.build(s);
 };
 const state = async () => {
   const p = await b.read(), v = await b.read("motion"), n = p.length / 4, at = [0, 0, 0], u = [0, 0, 0], l = [0, 0, 0]; let low = 9;
@@ -103,7 +103,7 @@ const pair = async (spots, down) => {
   const s = b.forge(b.SUBSTANCES[0], "drop"), h = s.size, d = s.pour(30).drops, f = s.pour(30).faces, n = d.length / 6, m = [0, 1, 2].map(a => { let q = 0; for (let i = 0; i < n; i++) q += d[i * 6 + a] / n; return q; });
   s.warmth = s.outsideWarmth = 190; s.heats.fill(190); s.outside = 0; s.gravity = [0, -down, 0]; s.capacity = n * 2;
   const at = spots.map(({ at, speed }) => ({ warmth: 190, faces: f, drops: d.map((v, i) => i % 6 < 3 ? v - m[i % 6] + at[i % 6] * h : speed[i % 6 - 3]) }));
-  s.start = () => at[0].drops; s.firstFaces = f; s.puts = [at[1]]; s.pour = () => null; b.build(s);
+  s.start = () => new Float32Array(0); s.puts = at; s.pour = () => null; b.build(s);
   return async () => { const p = await b.read(), v = await b.read("motion"), k = await b.read("mixes"); return [0, 1].map(q => { const o = { at: [0, 0, 0], u: [0, 0, 0], kin: new Set() }; for (let i = q * n; i < q * n + n; i++) { for (let a = 0; a < 3; a++) { o.at[a] += p[i * 4 + a] / n / h; o.u[a] += v[i * 12 + a * 4] / n; } o.kin.add(k[i * 12 + 10]); } return o; }); };
 };
 await check("два куска", async () => {
@@ -135,7 +135,7 @@ await check("плотность", async () => {
     const fill = s.start(), inside = (x, y, z) => { const m = s.cells[0] / 2; return Math.abs(x / h - m) < 4 && Math.abs(z / h - m) < 4 && y / h > 4 && y / h < 10; }, rest = [];
     for (let i = 0; i < fill.length; i += 6) if (!inside(fill[i], fill[i + 1], fill[i + 2])) rest.push(...fill.slice(i, i + 6));
     s.kinds = [...s.kinds, { ...b.SUBSTANCES[0], name, packs, melts: 1000, boils: 3000, volatile: 0 }]; s.pours = [1, 0, 0, 0, 0]; s.thick = [...s.thick, 0]; s.air = [...s.air, 0];
-    s.warmth = 293; s.heats.fill(293); s.firstFaces = undefined; s.start = () => new Float32Array(rest); s.pour = () => null; s.puts = [{ drops: lump, warmth: 293, made: 4 }]; b.build(s);
+    s.warmth = 293; s.heats.fill(293); s.start = () => new Float32Array(rest); s.pour = () => null; s.puts = [{ drops: lump, warmth: 293, made: 4 }]; b.build(s);
     const from = rest.length / 6, see = async () => { const p = await b.read(), v = await b.read("motion"); let y = 0, u = 0; for (let i = from; i < from + own; i++) { y += p[i * 4 + 1] / own; u += v[i * 12 + 4] / own; } return { y, u }; };
     await b.run(3); const a = (await see()).u * 20 / 9.81, need = (1 - r) / (r + .96); say(`${name}: разгон в воде, доля тяжести`, a.toFixed(3), Math.abs(a / need - 1) < .15, `${need.toFixed(3)} ± 15 %`);
     await b.run(900); const e = await see(), level = h * (1 + (from + own * Math.min(r, 1)) / s.rest / 400), sunk = (level - (e.y - 3 * h)) / (6 * h), v = await look(); for (let k = 1; k < 8; k++) { await b.run(30); v.rms += (await look()).rms; } v.rms /= 8; // качка неровная: среднее за 4 с

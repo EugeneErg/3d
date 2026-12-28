@@ -1,5 +1,5 @@
 import { FLOOR, SKY, type Light } from "../matter/lights";
-import type { Vec3 } from "../world/scene";
+import type { Vec3 } from "../math/vector";
 
 /** Три длины волны, по которым ведём свет, мкм: красная, зелёная, синяя. */
 const WAVES: Vec3 = [0.61, 0.55, 0.465];

@@ -1,14 +1,18 @@
 import { Camera } from "../math/camera";
+import type { Vec3 } from "../math/vector";
 import type { Light } from "../matter/lights";
 import { Painter } from "../view/painter";
-import { Pipes, Solver } from "../ways/gpu/solver";
+import { Pipes } from "../ways/gpu/pipes";
+import { Solver } from "../ways/gpu/solver";
 import { stream, thrown } from "../world/acts";
-import type { Drops, Scene, Tool, Vec3 } from "../world/scene";
+import type { Scene, Tool } from "../world/scene";
+import type { Drops } from "../world/world";
 
 /** Сцена, что сейчас идёт: ядро, картинка, глаз и ход времени. О кнопках и пальцах не знает. */
 export class Stage {
   readonly painter: Painter;
   readonly camera = new Camera([0, 0, 0], 3, 0, 0);
+  scene!: Scene;
   solver!: Solver;
   /** Во сколько раз время мира идёт быстрее настоящего. */
   pace = 1;
@@ -28,7 +32,7 @@ export class Stage {
   }
 
   build(scene: Scene, light: Light, keepLook = false): void {
-    this.solver?.free();
+    this.solver?.free(); this.scene = scene;
     this.solver = new Solver(this.gpu, this.pipes, scene);
     this.painter.show(scene, this.solver); this.shine(light);
     this.frames = 0; this.owed = 0; this.flow = null;
@@ -37,18 +41,18 @@ export class Stage {
   }
 
   /** Ставит источник света на его место в сцене. */
-  shine(light: Light): void { this.painter.lamp = { light, at: Painter.place(light, this.solver.scene) }; }
+  shine(light: Light): void { this.painter.lamp = { light, at: Painter.place(light, this.scene) }; }
 
   /** Доливает то, что положено на этот кадр мира. */
   pour(): void {
-    const more = this.solver.scene.pour(this.frames++, this.solver.scene.gravity);
+    const more = this.scene.pour(this.frames++, this.scene.gravity);
     if (more) this.solver.add(more);
     if (this.flow) this.solver.add(this.flow.jet(this.frames, this.flow.at));
   }
 
   /** Палец с инструментом коснулся точки at. */
   use(at: Vec3): void {
-    const { tool, solver: { scene } } = this;
+    const { tool, scene } = this;
     if (tool?.kind === "throw") this.solver.add(thrown(tool, scene, this.camera.eye, at)); else if (tool?.kind === "pour") this.flow = { jet: stream(tool, scene), at };
   }
   /** Палец ведёт струю; ничего – убрали. */

@@ -1,5 +1,7 @@
-import { wave } from "../world/scene";
-import { SIZES, type Menu } from "./menu";
+import { cook } from "../world/recipe";
+import { wave } from "../world/trials";
+import { SIZES } from "./catalog";
+import type { Menu } from "./menu";
 import type { Stage } from "./stage";
 import { $, number, panel, say } from "./ui";
 
@@ -24,7 +26,7 @@ export async function measure(stage: Stage, menu: Menu): Promise<void> {
   try {
     for (const n of SIZES) {
       say(`Замер: ${number(n)} частиц…`);
-      stage.build(wave(n), menu.light, true);
+      stage.build(cook(wave(n)), menu.light, true);
       const count = await time(gpu, 60, e => stage.solver.frame(e));
       const whole = await time(gpu, 60, e => { stage.solver.frame(e); stage.draw(e); });
       const rate = 1000 / whole;
