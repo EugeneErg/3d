@@ -5,15 +5,29 @@ struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: прел�
 @group(0) @binding(3) var crust: texture_3d<f32>;
 @group(0) @binding(4) var haze: texture_3d<f32>;
 @group(0) @binding(5) var soft: sampler;
+@group(0) @binding(10) var plane: texture_3d<f32>;
+override firm: bool; // бывает ли в этой сцене твёрдое
 const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёрдое прозрачное и непрозрачное
 fn grains(x: vec3f) -> vec4f { return textureSampleLevel(crust, soft, x / (eye.cells * eye.size), 0); }
 // Две близкие поверхности жидкости сливаются в одну, без щели между ними (сглаженный максимум, Quilez).
 fn joined(a: f32, b: f32) -> f32 { let h = max(1 - abs(a - b), 0f); return max(a, b) + h * h * 0.25; }
+// Насколько точка внутри твёрдого, w, и куда смотрит его поверхность, xyz. Каждый узел рядом помнит свою грань, и мы меряем до самих граней, а не между узлами:
+// у острых верна ближайшая – так сходятся рёбра, сглаженные усредняются – так получается круглое.
+fn stone(x: vec3f) -> vec4f {
+  let n = vec3i(textureDimensions(plane)); let g = x / (eye.cells * eye.size) * vec3f(n) - 0.5; let b = floor(g); let f = g - b; var sharp = vec4f(0, 0, 0, 9); var round = vec4f(0); var all = 0f;
+  for (var k = 0; k < 8; k++) {
+    let o = vec3f(f32(k & 1), f32((k >> 1) & 1), f32(k >> 2)); let q = textureLoad(plane, clamp(vec3i(b + o), vec3i(0), n - 1), 0); let l = dot(q.xyz, q.xyz); if (l == 0) { continue; }
+    let to = f - o; if (l > 0.5) { let in_ = q.w - dot(q.xyz, to); if (in_ < sharp.w) { sharp = vec4f(q.xyz, in_); } }
+    else { let w3 = mix(1 - f, f, o); let w = w3.x * w3.y * w3.z; all += w; round += w * vec4f(2 * q.xyz, q.w - 2 * dot(q.xyz, to)); }
+  }
+  if (all > 0) { round /= all; if (round.w < sharp.w) { return round; } } return sharp;
+}
+fn solidly(sure: f32, x: vec3f) -> f32 {  if (!firm || sure <= 0) { return sure; } return min(sure, stone(x).w); }
 // Больше нуля – внутри: x – жидкости, y – твёрдого.
 fn within(x: vec3f) -> vec2f {
   let s = textureSampleLevel(skin, soft, x / (eye.cells * eye.size), 0); let big = s.x - 0.5001;
   // Почти полная клетка пустот не имеет: щели между застывшими частицами заполнены жидким.
-  let g = grains(x); return vec2f(max(joined(min(big, 0.5 - s.z), g.y), s.x - 0.75), g.x);
+  let g = grains(x); return vec2f(max(joined(min(big, 0.5 - s.z), g.y), s.x - 0.75), solidly(g.x, x));
 }
 // Насколько непрозрачно твёрдое в этой точке, доля, и какого непрозрачного там больше: сталь подо льдом видна сквозь лёд. Номера веществ не усредняются, поэтому узлы читаем по одному.
 fn darkAt(x: vec3f) -> vec2f {
@@ -24,7 +38,9 @@ fn darkAt(x: vec3f) -> vec2f {
   }
   return vec2f(sum / max(all, 1e-6), most.y);
 }
-fn what(x: vec3f) -> u32 { let w = within(x); if (w.y > 0) { if (eye.dark > 0 && darkAt(x).x > 0.5) { return DARK; } return HARD; } return select(VOID, FLOWS, w.x > 0); }
+// near – откуда смотрим: снаружи твёрдого достаточно знать, что оно началось, а какое – спросить один раз, на самой границе.
+fn what(x: vec3f, near: u32) -> u32 { return kindOf(x, within(x), near); }
+fn kindOf(x: vec3f, w: vec2f, near: u32) -> u32 { if (w.y > 0) { if (near >= HARD && eye.dark > 0 && darkAt(x).x > 0.5) { return DARK; } return HARD; } return select(VOID, FLOWS, w.x > 0); }
 fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.firm, m == HARD); }
 // Как выглядит непрозрачное и какой оно температуры.
 fn lookOf(x: vec3f) -> vec4f { return eye.kinds[u32(darkAt(x).y)]; }
@@ -45,6 +61,14 @@ fn stops(p: vec3f, d: vec3f) -> Stop {
 // Свет, который несёт луч: что от него осталось и что он набрал по дороге (набирает только глаз).
 var<private> left: vec3f; var<private> got: vec3f; var<private> gathers: bool;
 struct Hit { t: f32, into: u32, n: vec3f, x: vec3f }
+// Луч мог задеть угол твёрдого между двумя пробами a и b, обе снаружи. Внутри угла глубина вдоль луча сначала растёт, потом убывает: ищем, где она больше всего.
+// one и two – глубина в них, меньше нуля.
+fn corner(p: vec3f, d: vec3f, a: f32, b: f32, one: f32, two: f32) -> f32 {
+  let nodes = f32(textureDimensions(crust).x) / (eye.cells.x * eye.size);
+  if (-one - two > (b - a) * nodes) { return -1f; } // так быстро глубина не растёт: до твёрдого не достать
+  var lo = a; var hi = b; for (var k = 0; k < 7; k++) { let c = mix(lo, hi, 0.38); let e = mix(lo, hi, 0.62); let u = within(p + d * c).y; if (u > 0) { return c; } if (u > within(p + d * e).y) { hi = e; } else { lo = c; } }
+  let t = 0.5 * (lo + hi); return select(-1f, t, within(p + d * t).y > 0);
+}
 // Идёт внутри вещества m до границы с другим или до end. Клетка за клеткой: в стенке вещества нет, и граница с ней точная.
 fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p); let block = eye.cells * eye.size; let a = -p / d; let b = (block - p) / d; let lo = min(a, b); let hi = max(a, b);
@@ -58,14 +82,19 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     else if ((here.w == 1 && m == VOID) || (here.w == 2 && m == FLOWS)) { fresh = true; }
     else {
       // На входе в клетку из стенки или снаружи – граница по грани клетки.
-      if (m == VOID && !fresh) { let w = what(p + d * t); if (w != VOID) { hit = t; flat = true; into = w; break; } }
-      let half = 0.5 * (leave - t);
+      if (m == VOID && !fresh) { let w = what(p + d * t, HARD); if (w != VOID) { hit = t; flat = true; into = w; break; } }
+      let half = 0.5 * (leave - t); var prior = -9f;
       for (var part = 0; part < 2 && hit > 1e8; part++) {
-        let from_ = t + half * f32(part); let w = what(p + d * (from_ + half));
+        let from_ = t + half * f32(part); var far = from_ + half; let deep = within(p + d * far); var w = kindOf(p + d * far, deep, m);
+        // Свету хватает и проб, а глазу край нужен ровный.
+        if (firm && gathers && w == m && m < HARD && here.z > 0) { if (prior < -8) { prior = within(p + d * from_).y; } let edge = corner(p, d, from_, far, prior, deep.y); if (edge > 0) { far = edge; w = HARD; } prior = deep.y; }
         if (w != m) {
-          var dry = from_; var wet = from_ + half;
-          for (var s = 0; s < 8; s++) { let mid = 0.5 * (dry + wet); if (what(p + d * mid) == m) { dry = mid; } else { wet = mid; } }
-          hit = wet; into = what(p + d * wet);
+          var dry = from_; var wet = far;
+          // В твёрдое входим сквозь плоскую грань: там глубина растёт ровно, и границу находит подобие треугольников (метод хорд, вариант «Иллинойс»).
+          let bare_ = firm && m < HARD && w >= HARD && (deep.x > 0) == (m == FLOWS); var one = prior; var two = deep.y; if (bare_) { if (one < -8) { one = within(p + d * dry).y; } if (two <= 0) { two = within(p + d * wet).y; } }
+          for (var s = 0; s < 6 && bare_ && one < 0 && two > 0; s++) { let mid = mix(dry, wet, -one / (two - one)); let v = within(p + d * mid).y; if (v > 0) { wet = mid; two = v; one *= 0.5; } else { dry = mid; one = v; two *= 0.5; } }
+          for (var s = 0; s < 8 && !bare_; s++) { let mid = 0.5 * (dry + wet); if (what(p + d * mid, m) == m) { dry = mid; } else { wet = mid; } }
+          hit = wet; into = what(p + d * wet, HARD);
         }
       }
       fresh = true;
@@ -85,7 +114,8 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     // Поверхность смотрит туда, где вещества меньше.
     let hard = m == HARD || into >= HARD; let buried = m == HARD && into == DARK; // buried – граница непрозрачного внутри прозрачного
     let h = eye.size * select(1f, 0.5, hard); let w = select(0u, 1u, hard);
-    for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = h; if (buried) { g[q] = darkAt(out.x - e).x - darkAt(out.x + e).x; } else { g[q] = within(out.x - e)[w] - within(out.x + e)[w]; } }
+    var own = vec4f(0); if (hard && !buried) { own = stone(out.x); }
+    if (own.w < 9 && dot(own.xyz, own.xyz) > 0.01) { g = own.xyz; } else { for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = h; if (buried) { g[q] = darkAt(out.x - e).x - darkAt(out.x + e).x; } else { g[q] = within(out.x - e)[w] - within(out.x + e)[w]; } } }
     g = normalize(g + vec3f(0, 1e-6, 0));
   }
   out.n = select(g, -g, dot(g, d) > 0); return out;

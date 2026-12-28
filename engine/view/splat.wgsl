@@ -44,14 +44,14 @@ fn claim(x: vec3f, who: i32, kind: i32) {
 }
 // Узлам вокруг: насколько они снаружи этой грани. Из острых верна та, за которую узел вышел дальше: так сходятся рёбра. Талые усредняются: таяние заглаживает.
 const OFFSET = 8f; // ноль в накопителе занят: он значит, что граней здесь нет
-fn plane(x: vec3f, n: vec3f, far: f32, melted: bool, who: i32) {
+fn plane(x: vec3f, n: vec3f, far: f32, melted: bool, who: i32, p: i32) {
   let c = vec3i(floor(x));
   for (var k = 0; k < 125; k++) {
     let q = c + vec3i(k % 5, (k / 5) % 5, k / 25) - 2; if (any(q < vec3i(0)) || any(q >= vec3i(many()))) { continue; }
     let to = vec3f(q) + 0.5 - x; if (dot(to, to) > 4.4) { continue; }
     let own = spot(vec3u(q)) + FIRM; let keeper = atomicLoad(&heap[own + OWNS]); if (keeper > 0 && keeper % i32(BODIES) != who) { continue; }
     let out = dot(to, n) - far; let i = own + 5u; let w = (1 - dot(to, to) / 4.4) * (1 - dot(to, to) / 4.4);
-    if (melted) { put(i + 1u, w); put(i + 2u, w * out); } else { atomicMax(&heap[i], i32((out + OFFSET) * ONE)); }
+    if (melted) { put(i + 1u, w); put(i + 2u, w * out); for (var a = 0u; a < 3u; a++) { put(own + TURNS + a, w * n[a]); } } else { atomicMax(&heap[i], i32(clamp((out + AWAY0) * AWAY, 0f, 4095f)) * PARTY + p); }
   }
 }
 // Как лежит тонкая жидкость вокруг частицы: нитью, плёнкой или каплей. Складываем её места по соседним клеткам и берём главные оси (Yu и Turk, 2013).
@@ -105,7 +105,7 @@ fn thread(x: vec3f) {
     let n = f.xyz / l; let far = f.w / field.size * fine; let c = vec3i(floor((g + n * (far + 0.3)) / fine));
     // Грань, прижатая к стенке, не видна: между ними нет воздуха.
     let shut = max(abs(n.x), max(abs(n.y), abs(n.z))) > 0.95 && all(c >= vec3i(0)) && all(c < vec3i(field.cells)) && room[c.x + m.x * (c.y + m.y * c.z)].x == 1;
-    if (!shut) { plane(g, n, far, l > 2.5, whose(p)); }
+    if (!shut) { plane(g, n, far, l > 2.5, whose(p), i32(p)); }
   }
   // У стенки твёрдое продолжается своим отражением: иначе поверхность не доходила бы до стенки и рвалась пятнами.
   let own = vec3i(floor(x / field.size));

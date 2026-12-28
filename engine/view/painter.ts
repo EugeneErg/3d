@@ -3,7 +3,6 @@ import shade from "./shade.wgsl";
 import world from "./world.wgsl";
 import { build } from "../device/build";
 import { BURNS } from "../laws/light";
-import { SHINES } from "../matter/looks";
 import type { Camera } from "../math/camera";
 import { densityOf } from "../world/world";
 import { Easel } from "./easel";
@@ -17,14 +16,14 @@ import { barsOf, tonesOf, type Tones } from "./tones";
 /** Рисует мир: знает порядок и складывает вместе поверхность, туман и свет. Физику только читает. */
 export class Painter {
   private readonly easel: Easel; private readonly surface: Surface; private readonly fog: Fog; private readonly glare: Glare;
-  private readonly look: GPURenderPipeline; private readonly soft: GPUSampler;
+  private readonly looks: GPURenderPipeline[]; private readonly soft: GPUSampler;
   private bars: { buffer: GPUBuffer; solids: number; all: number } | null = null;
   private scene!: Sight; private model!: Model; private tones!: Tones;
   lamp: Lamp | null = null;
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, format: GPUTextureFormat) {
     const easel = this.easel = new Easel(gpu), module = easel.sighted(world + shade + look);
-    this.look = build(gpu, "look", () => gpu.createRenderPipeline({ layout: "auto", vertex: { module, entryPoint: "vs" }, fragment: { module, entryPoint: "fs", targets: [{ format }] } }));
+    this.looks = [0, 1].map(firm => build(gpu, "look", () => gpu.createRenderPipeline({ layout: "auto", vertex: { module, entryPoint: "vs" }, fragment: { module, entryPoint: "fs", targets: [{ format }], constants: { firm } } })));
     this.glare = new Glare(easel); this.surface = new Surface(easel); this.fog = new Fog(easel);
     this.soft = gpu.createSampler({ magFilter: "linear", minFilter: "linear" });
   }
@@ -41,20 +40,20 @@ export class Painter {
   }
 
   draw(encoder: GPUCommandEncoder, camera: Camera, count: number, target = this.canvas.getCurrentTexture()): void {
-    const { easel, surface, fog, glare, scene, tones, model: { windy } } = this;
+    const { easel, surface, fog, glare, scene, tones, model: { windy, freezes } } = this, look = this.looks[Number(freezes)]!;
     surface.ready();
     const { shines, burn } = shone(this.lamp!, scene, RAYS, tones.dark);
     this.tell(camera, count, target, shines, burn);
-    const matter = { 1: { buffer: this.bars!.buffer }, 2: surface.coarse(), 3: surface.exact(), 4: fog.view(), 5: this.soft }, whole = scene.cells.map(c => Math.ceil(c / 4)), shine = glare.due();
+    const matter = { 1: { buffer: this.bars!.buffer }, 2: surface.coarse(), 3: surface.exact(), 4: fog.view(), 5: this.soft, 10: surface.planes() }, whole = scene.cells.map(c => Math.ceil(c / 4)), shine = glare.due();
     if (shine) glare.clear(encoder);
     const work = encoder.beginComputePass();
     if (windy) fog.update(work, whole);
     surface.update(work, count, whole);
     // Препятствия, которые не движутся, пересчитываем, только если сдвинулся источник.
-    if (shine) glare.update(work, matter, tones.dark ? null : shines.slice(0, 24).join());
+    if (shine) glare.update(work, matter, tones.dark ? null : shines.slice(0, 24).join(), freezes);
     work.end();
     const see = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 1] }] });
-    see.setPipeline(this.look); see.setBindGroup(0, easel.before(this.look, { ...matter, 6: glare.last() })); see.draw(3); see.end();
+    see.setPipeline(look); see.setBindGroup(0, easel.before(look, { ...matter, 6: glare.last() })); see.draw(3); see.end();
   }
 
   /** Всё, что программы картинки знают о глазе, сцене и источнике. Порядок – как в eye.wgsl. */
@@ -63,6 +62,6 @@ export class Painter {
     queue.writeBuffer(easel.field, 24, new Uint32Array([count])); queue.writeBuffer(easel.field, 32, new Float32Array(shines.slice(0, 8)));
     queue.writeBuffer(easel.eye, 0, new Float32Array([
       ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, bars!.solids, ...camera.forward, bars!.all, width, height, tones.hazes, this.model.windy ? 1 : 0, ...scene.cells, scene.size,
-      ...tones.poured, ...BURNS, tones.firm, ...burn, SHINES, ...tones.kinds, ...shines, this.glare.beat]));
+      ...tones.poured, ...BURNS, tones.firm, ...burn, 0, ...tones.kinds, ...shines, this.glare.beat]));
   }
 }

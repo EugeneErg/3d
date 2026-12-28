@@ -16,7 +16,7 @@ const HASTE = 8;
 
 /** Карта света: куда упали лучи источника, пройдя через воду и стекло, и что от него заслонено. */
 export class Glare {
-  private readonly flight: GPUComputePipeline[]; private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline[];
+  private readonly flights: GPUComputePipeline[][]; private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline[];
   private readonly rays: GPUBuffer; private readonly first: GPUBuffer; private readonly lit: GPUTexture[];
   private frames = 0; private stood = "";
   /** Сколько раз подряд копится свет. С новой сценой – заново. */
@@ -24,7 +24,7 @@ export class Glare {
 
   constructor(private readonly easel: Easel) {
     const flight = easel.sighted(world + shade + photons), both = [0, 1];
-    this.flight = both.map(task => easel.count("photons", flight, { task }));
+    this.flights = both.map(firm => both.map(task => easel.count("photons", flight, { task, firm })));
     this.nearest = both.map(down => easel.count("nearest", easel.sighted(nearest), { down }));
     this.settle = both.map(down => easel.count("settle", easel.sighted(settle), { keeps: KEEPS, down }));
     this.rays = easel.store(RAYS * RAYS * 48, GPUBufferUsage.COPY_DST); this.first = easel.store(RAYS * RAYS * 20);
@@ -40,12 +40,12 @@ export class Glare {
 
   clear(encoder: GPUCommandEncoder): void { encoder.clearBuffer(this.rays, 0, RAYS * RAYS * 24); }
 
-  /** stands – чем задано положение источника; null – препятствия движутся сами, и пересчитывать надо всегда. */
-  update(work: GPUComputePassEncoder, matter: Shelf, stands: string | null): void {
-    const past = this.last(), now = this.sheet(this.beat), rays = { buffer: this.rays }, first = { buffer: this.first }, all = { ...matter, 6: past, 7: rays, 8: first };
+  /** stands – чем задано положение источника; null – препятствия движутся сами, и пересчитывать надо всегда; firm – бывает ли твёрдое. */
+  update(work: GPUComputePassEncoder, matter: Shelf, stands: string | null, firm: boolean): void {
+    const flight = this.flights[Number(firm)]!, past = this.last(), now = this.sheet(this.beat), rays = { buffer: this.rays }, first = { buffer: this.first }, all = { ...matter, 6: past, 7: rays, 8: first };
     const fly = (pipe: GPUComputePipeline, shelf: Shelf, wide = RAYS / 8) => run(work, pipe, this.easel.before(pipe, shelf), wide, wide);
-    if (stands === null || stands !== this.stood) { this.stood = stands ?? ""; fly(this.flight[0]!, all); for (const pipe of this.nearest) fly(pipe, { 8: first }); }
-    fly(this.flight[1]!, all, RAYS / 16); for (const pipe of this.settle) fly(pipe, { 6: past, 7: rays, 8: first, 9: now });
+    if (stands === null || stands !== this.stood) { this.stood = stands ?? ""; fly(flight[0]!, all); for (const pipe of this.nearest) fly(pipe, { 8: first }); }
+    fly(flight[1]!, all, RAYS / 16); for (const pipe of this.settle) fly(pipe, { 6: past, 7: rays, 8: first, 9: now });
     this.beat++;
   }
 }

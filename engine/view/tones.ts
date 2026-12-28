@@ -1,4 +1,4 @@
-import { metallic, opaque } from "../matter/looks";
+import { metallic, opaque, shinesOf } from "../matter/looks";
 import type { Substance } from "../matter/substances";
 import type { Box } from "../world/scene";
 import type { Sight } from "./model";
@@ -9,7 +9,7 @@ export interface Tones {
   poured: number[];
   /** Преломление застывшего и его мутность. */
   firm: number; hazes: number;
-  /** По номеру вещества: цвет и 0 – прозрачное, 1 – непрозрачное, 2 – металл. */
+  /** По номеру вещества: цвет и 0 – прозрачное, 1 – непрозрачное, 2 и больше – металл, сверх двух – какая доля отражения зеркальная. */
   kinds: number[];
   /** Есть ли среди подвижного непрозрачное. */
   dark: boolean;
@@ -22,7 +22,7 @@ export function tonesOf({ kinds, pours, lumps }: Sight): Tones {
     poured: [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends], hazes: of(m => m.hazes),
     // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
     firm: 1 + (bends - 1) * of(m => m.packs / m.density),
-    kinds: Array.from({ length: 8 }, (_, k) => { const m = kinds[k]; return m ? [...m.tint, metallic(m) ? 2 : opaque(m) ? 1 : 0] : [0, 0, 0, 0]; }).flat(),
+    kinds: Array.from({ length: 8 }, (_, k) => { const m = kinds[k]; return m ? [...m.tint, metallic(m) ? 2 + shinesOf(m) : opaque(m) ? 1 : 0] : [0, 0, 0, 0]; }).flat(),
     dark: metal || lumps.some(k => opaque(kinds[k]!)),
   };
 }
