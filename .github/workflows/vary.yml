@@ -1,6 +1,6 @@
 # Проверка, влияет ли число на ответ: каждый вариант из scripts/apple/vary.mjs считается отдельно.
 name: vary
-on: { push: { branches: [main], paths: ["scripts/apple/vary.mjs", "scripts/apple/weigh.js", ".github/workflows/vary.yml"] }, workflow_dispatch: {} }
+on: { push: { branches: [main], paths: ["scripts/apple/vary.mjs", "scripts/apple/vary-run.mjs", "scripts/apple/weigh.js", ".github/workflows/vary.yml"] }, workflow_dispatch: {} }
 jobs:
   vary:
     runs-on: macos-26-intel
@@ -11,4 +11,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm i --no-save playwright-core && node scripts/build-engine.mjs
-      - run: node scripts/apple/run.mjs scripts/apple/weigh.js "${{ matrix.variant }}"
+      - run: node scripts/apple/vary-run.mjs "${{ matrix.variant }}"
