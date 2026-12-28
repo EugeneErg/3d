@@ -26,14 +26,26 @@ struct PackedVec3 {
     
     PackedVec3(packed_vec<T, 3> v) : x(v.x), y(v.y), z(v.z) { }
     
-    operator vec<T, 3>() { return vec<T, 3>(x, y, z); }
-    operator packed_vec<T, 3>() { return packed_vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const thread { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const device { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const constant { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const threadgroup { return vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const thread { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const device { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const constant { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const threadgroup { return packed_vec<T, 3>(x, y, z); }
     
     T operator[](int i) const { return i ? i == 2 ? z : y : x; }
+    T operator[](int i) const device { return i ? i == 2 ? z : y : x; }
     device T& operator[](int i) device { return i ? i == 2 ? z : y : x; }
     constant T& operator[](int i) constant { return i ? i == 2 ? z : y : x; }
     thread T& operator[](int i) thread { return i ? i == 2 ? z : y : x; }
     threadgroup T& operator[](int i) threadgroup { return i ? i == 2 ? z : y : x; }
+};
+
+template<typename T, int C>
+struct PackedMatrix {
+    PackedVec3<T> columns[C];
 };
 
 template<typename T>
@@ -41,6 +53,15 @@ static __attribute__((always_inline)) vec<T, 3> __unpack(packed_vec<T, 3> packed
 
 template<typename T>
 static vec<T, 3> __unpack(PackedVec3<T> packed) { return packed; }
+
+template<typename T, int C>
+static __attribute__((always_inline)) matrix<T, C, 3> __unpack(PackedMatrix<T, C> packed)
+{
+    matrix<T, C, 3> unpacked;
+    for (int i = 0; i < C; i++)
+        unpacked[i] = vec<T, 3>(packed.columns[i]);
+    return unpacked;
+}
 
 template<typename T, typename U, typename V = conditional_t<is_scalar_v<U>, T, U>>
 static V __wgslDiv(T lhs, U rhs)
@@ -63,6 +84,17 @@ static V __wgslMod(T lhs, U rhs)
 template<typename T, unsigned N>
 static T __wgslDot(vec<T, N> lhs, vec<T, N> rhs)
 {
+    if constexpr (is_floating_point_v<T>)
+        return dot(lhs, rhs);
+    if constexpr (is_integral_v<T>) {
+        using U = make_unsigned_t<T>;
+        vec<U, N> l = vec<U, N>(lhs);
+        vec<U, N> r = vec<U, N>(rhs);
+        U result = l[0] * r[0] + l[1] * r[1];
+        if constexpr (N > 2) result += l[2] * r[2];
+        if constexpr (N > 3) result += l[3] * r[3];
+        return as_type<T>(result);
+    }
     auto result = lhs[0] * rhs[0] + lhs[1] * rhs[1];
     if constexpr (N > 2) result += lhs[2] * rhs[2];
     if constexpr (N > 3) result += lhs[3] * rhs[3];
@@ -212,9 +244,9 @@ struct __ArgumentBufferT_0_0 {
     device array<unsigned, 1>& global53 [[id(1)]];
     device array<atomic_int, 1>& global45 [[id(2)]];
     device array<vec<float, 4>, 1>& global47 [[id(3)]];
-    unsigned __global45_ArrayLength [[id(4)]];
-    unsigned __global47_ArrayLength [[id(5)]];
-    unsigned __global53_ArrayLength [[id(6)]];
+    unsigned __global53_ArrayLength [[id(4)]];
+    unsigned __global45_ArrayLength [[id(5)]];
+    unsigned __global47_ArrayLength [[id(6)]];
 };
 
 static_assert(sizeof(__ArgumentBufferT_0_0::global38) == 1920);
@@ -225,11 +257,11 @@ static_assert(sizeof(__ArgumentBufferT_0_0::global45) == 4);
 
 static_assert(sizeof(__ArgumentBufferT_0_0::global47) == 16);
 
+static_assert(sizeof(__ArgumentBufferT_0_0::__global53_ArrayLength) == 4);
+
 static_assert(sizeof(__ArgumentBufferT_0_0::__global45_ArrayLength) == 4);
 
 static_assert(sizeof(__ArgumentBufferT_0_0::__global47_ArrayLength) == 4);
-
-static_assert(sizeof(__ArgumentBufferT_0_0::__global53_ArrayLength) == 4);
 
 static __attribute__((always_inline)) __type1_Packed __pack(type1 unpacked)
 {
@@ -307,6 +339,10 @@ static type1 __unpack(__type1_Packed packed)
     return unpacked;
 }
 
+template<typename T, typename U>
+ [[clang::always_inline]] static auto __wgslAddInt(T lhs, U rhs)
+ {
+ using V = decltype(lhs + rhs); return as_type<V>(make_unsigned_t<V>(lhs) + make_unsigned_t<V>(rhs)); }
 vec<unsigned, 3> function64(const constant __type1_Packed& global38)
 {
     return __wgslDiv(((__unpack(global38.field20) + vec<unsigned, 3>(8u, 4u, 4u)) - 1u), vec<unsigned, 3>(8u, 4u, 4u));
@@ -368,20 +404,20 @@ void function54(unsigned parameter105, unsigned parameter106, float parameter107
 
 [[kernel]]  void function67(vec<unsigned, 3> parameter122 [[threadgroup_position_in_grid]], vec<unsigned, 3> parameter123 [[thread_position_in_threadgroup]], constant __ArgumentBufferT_0_0& __ArgumentBuffer_0 [[buffer(0)]])
 {
+    unsigned __global47_ArrayLength = __ArgumentBuffer_0.__global47_ArrayLength;
+    unsigned __global45_ArrayLength = __ArgumentBuffer_0.__global45_ArrayLength;
+    device array<atomic_int, 1>& global45 = __ArgumentBuffer_0.global45;
+    const constant __type1_Packed& global38 = __ArgumentBuffer_0.global38;
     unsigned __global53_ArrayLength = __ArgumentBuffer_0.__global53_ArrayLength;
     device array<unsigned, 1>& global53 = __ArgumentBuffer_0.global53;
-    const constant __type1_Packed& global38 = __ArgumentBuffer_0.global38;
     device array<vec<float, 4>, 1>& global47 = __ArgumentBuffer_0.global47;
-    unsigned __global45_ArrayLength = __ArgumentBuffer_0.__global45_ArrayLength;
-    unsigned __global47_ArrayLength = __ArgumentBuffer_0.__global47_ArrayLength;
-    device array<atomic_int, 1>& global45 = __ArgumentBuffer_0.global45;
     vec<unsigned, 3> local134 = (function66((function65(global38) + parameter122.x), global38, global53, __global53_ArrayLength) + parameter123);
     if (any((local134 >= __unpack(global38.field20)))) {
         return;
     }
     unsigned local135 = function0(local134, global38);
     float local136 = global47[__wgslMin(local135, (__wgslDiv(__global47_ArrayLength, 16u) - 1u))].w;
-    if (((local136 != 0.) || (function56(local135, global45, __global45_ArrayLength) != (int(local135) + 1)))) {
+    if (((local136 != 0.) || (function56(local135, global45, __global45_ArrayLength) != __wgslAddInt(int(local135), 1)))) {
         return;
     }
     float local137 = (float(atomic_exchange_explicit((&global45[__wgslMin(((local135 * 24u) + 4u), (__wgslDiv(__global45_ArrayLength, 4u) - 1u))]), 0, memory_order_relaxed)) / 8192.);
@@ -389,7 +425,7 @@ void function54(unsigned parameter105, unsigned parameter106, float parameter107
     float local139 = function55(local135, 6u, global45, __global45_ArrayLength);
     float local140 = 0.;
     float local141 = 0.;
-    if (((1) == 0)) {
+    if (false) {
         local140 = ((((function53(local135, 1u, global45, __global45_ArrayLength) * function20(global38)) * global38.field24) / global38.field23) / max(function21(function55(local135, 3u, global45, __global45_ArrayLength), global38), 100.));
         local141 = ((-local140) * (local139 - function55(local135, 3u, global45, __global45_ArrayLength)));
     } else {

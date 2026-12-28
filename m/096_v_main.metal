@@ -26,14 +26,26 @@ struct PackedVec3 {
     
     PackedVec3(packed_vec<T, 3> v) : x(v.x), y(v.y), z(v.z) { }
     
-    operator vec<T, 3>() { return vec<T, 3>(x, y, z); }
-    operator packed_vec<T, 3>() { return packed_vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const thread { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const device { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const constant { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const threadgroup { return vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const thread { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const device { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const constant { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const threadgroup { return packed_vec<T, 3>(x, y, z); }
     
     T operator[](int i) const { return i ? i == 2 ? z : y : x; }
+    T operator[](int i) const device { return i ? i == 2 ? z : y : x; }
     device T& operator[](int i) device { return i ? i == 2 ? z : y : x; }
     constant T& operator[](int i) constant { return i ? i == 2 ? z : y : x; }
     thread T& operator[](int i) thread { return i ? i == 2 ? z : y : x; }
     threadgroup T& operator[](int i) threadgroup { return i ? i == 2 ? z : y : x; }
+};
+
+template<typename T, int C>
+struct PackedMatrix {
+    PackedVec3<T> columns[C];
 };
 
 template<typename T>
@@ -41,6 +53,15 @@ static __attribute__((always_inline)) vec<T, 3> __unpack(packed_vec<T, 3> packed
 
 template<typename T>
 static vec<T, 3> __unpack(PackedVec3<T> packed) { return packed; }
+
+template<typename T, int C>
+static __attribute__((always_inline)) matrix<T, C, 3> __unpack(PackedMatrix<T, C> packed)
+{
+    matrix<T, C, 3> unpacked;
+    for (int i = 0; i < C; i++)
+        unpacked[i] = vec<T, 3>(packed.columns[i]);
+    return unpacked;
+}
 
 template<typename T, typename U, typename V = conditional_t<is_scalar_v<U>, T, U>>
 static V __wgslDiv(T lhs, U rhs)
@@ -142,7 +163,7 @@ unsigned function2(vec<unsigned, 3> parameter1, const constant __type0_Packed& g
 unsigned function1(vec<unsigned, 3> parameter0, const constant __type0_Packed& global31, unsigned global35)
 {
     vec<unsigned, 3> local0 = function0(global31);
-    return ((parameter0.x + (local0.x * (parameter0.y + (local0.y * parameter0.z)))) * (10u));
+    return ((parameter0.x + (local0.x * (parameter0.y + (local0.y * parameter0.z)))) * 10u);
 }
 
 float function3(unsigned parameter2, device array<atomic_int, 1>& global32, unsigned __global32_ArrayLength)
@@ -152,12 +173,12 @@ float function3(unsigned parameter2, device array<atomic_int, 1>& global32, unsi
 
 [[kernel]]  void function4(vec<unsigned, 3> parameter3 [[thread_position_in_grid]], constant __ArgumentBufferT_0_0& __ArgumentBuffer_0 [[buffer(0)]])
 {
-    device array<atomic_int, 1>& global32 = __ArgumentBuffer_0.global32;
-    const constant __type0_Packed& global31 = __ArgumentBuffer_0.global31;
-    unsigned __global32_ArrayLength = __ArgumentBuffer_0.__global32_ArrayLength;
-    device array<atomic_int, 1>& global33 = __ArgumentBuffer_0.global33;
-    texture3d<float, access::write> global40 = __ArgumentBuffer_0.global40;
     unsigned __global33_ArrayLength = __ArgumentBuffer_0.__global33_ArrayLength;
+    device array<atomic_int, 1>& global33 = __ArgumentBuffer_0.global33;
+    const constant __type0_Packed& global31 = __ArgumentBuffer_0.global31;
+    texture3d<float, access::write> global40 = __ArgumentBuffer_0.global40;
+    device array<atomic_int, 1>& global32 = __ArgumentBuffer_0.global32;
+    unsigned __global32_ArrayLength = __ArgumentBuffer_0.__global32_ArrayLength;
     if ((any((parameter3 >= function0(global31))) || (atomic_load_explicit((&global33[__wgslMin(function2(__wgslDiv(parameter3, global31.field5), global31), (__wgslDiv(__global33_ArrayLength, 4u) - 1u))]), memory_order_relaxed) == 0))) {
         return;
     }
@@ -167,7 +188,7 @@ float function3(unsigned parameter2, device array<atomic_int, 1>& global32, unsi
     if ((local3 > 0.)) {
         local2.y = max((local3 - 8.), -1.);
     }
-    if ((true)) {
+    if (true) {
         unsigned local4 = (local1 + 1u);
         float local5 = function3(local4, global32, __global32_ArrayLength);
         vec<float, 3> local6 = vec<float, 3>(function3((local4 + 1u), global32, __global32_ArrayLength), function3((local4 + 2u), global32, __global32_ArrayLength), function3((local4 + 3u), global32, __global32_ArrayLength));

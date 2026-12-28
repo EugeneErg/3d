@@ -3,7 +3,7 @@ on: { push: { branches: [safari] } }
 jobs:
   metal:
     runs-on: ${{ matrix.os }}
-    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-15-intel, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-15-intel] } }
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

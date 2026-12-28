@@ -26,14 +26,26 @@ struct PackedVec3 {
     
     PackedVec3(packed_vec<T, 3> v) : x(v.x), y(v.y), z(v.z) { }
     
-    operator vec<T, 3>() { return vec<T, 3>(x, y, z); }
-    operator packed_vec<T, 3>() { return packed_vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const thread { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const device { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const constant { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const threadgroup { return vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const thread { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const device { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const constant { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const threadgroup { return packed_vec<T, 3>(x, y, z); }
     
     T operator[](int i) const { return i ? i == 2 ? z : y : x; }
+    T operator[](int i) const device { return i ? i == 2 ? z : y : x; }
     device T& operator[](int i) device { return i ? i == 2 ? z : y : x; }
     constant T& operator[](int i) constant { return i ? i == 2 ? z : y : x; }
     thread T& operator[](int i) thread { return i ? i == 2 ? z : y : x; }
     threadgroup T& operator[](int i) threadgroup { return i ? i == 2 ? z : y : x; }
+};
+
+template<typename T, int C>
+struct PackedMatrix {
+    PackedVec3<T> columns[C];
 };
 
 template<typename T>
@@ -41,6 +53,15 @@ static __attribute__((always_inline)) vec<T, 3> __unpack(packed_vec<T, 3> packed
 
 template<typename T>
 static vec<T, 3> __unpack(PackedVec3<T> packed) { return packed; }
+
+template<typename T, int C>
+static __attribute__((always_inline)) matrix<T, C, 3> __unpack(PackedMatrix<T, C> packed)
+{
+    matrix<T, C, 3> unpacked;
+    for (int i = 0; i < C; i++)
+        unpacked[i] = vec<T, 3>(packed.columns[i]);
+    return unpacked;
+}
 
 template<typename T, typename U, typename V = conditional_t<is_scalar_v<U>, T, U>>
 static V __wgslDiv(T lhs, U rhs)
@@ -153,7 +174,7 @@ static type0 __unpack(__type0_Packed packed)
 float function0(array<float, 8> parameter0)
 {
     float local0 = 0.;
-    { volatile uint32_t __wgslEnsureForwardProgress = 0; if (!__wgslEnsureForwardProgress) for (int local1 = 0; (local1 < 8); local1++) { if (++__wgslEnsureForwardProgress == 4294967295u) break; {
+    { volatile uint32_t __wgslEnsureForwardProgress = 0; if (!__wgslEnsureForwardProgress) for (int local1 = 0; (local1 < 8); local1 += 1u) { if (++__wgslEnsureForwardProgress == 4294967295u) break; {
         local0 = (local0 + parameter0[__wgslMin(unsigned(local1), (8u - 1u))]);
     }}}
     return local0;
@@ -175,12 +196,12 @@ float function1(vec<unsigned, 3> parameter1, const constant __type0_Packed& glob
 
 [[kernel]]  void function2(vec<unsigned, 3> parameter2 [[thread_position_in_grid]], constant __ArgumentBufferT_0_0& __ArgumentBuffer_0 [[buffer(0)]])
 {
-    const device array<type2, 1>& global1 = __ArgumentBuffer_0.global1;
-    const constant __type0_Packed& global0 = __ArgumentBuffer_0.global0;
-    unsigned __global1_ArrayLength = __ArgumentBuffer_0.__global1_ArrayLength;
-    const device array<vec<float, 4>, 1>& global2 = __ArgumentBuffer_0.global2;
     texture3d<float, access::write> global3 = __ArgumentBuffer_0.global3;
+    const device array<vec<float, 4>, 1>& global2 = __ArgumentBuffer_0.global2;
     unsigned __global2_ArrayLength = __ArgumentBuffer_0.__global2_ArrayLength;
+    const constant __type0_Packed& global0 = __ArgumentBuffer_0.global0;
+    const device array<type2, 1>& global1 = __ArgumentBuffer_0.global1;
+    unsigned __global1_ArrayLength = __ArgumentBuffer_0.__global1_ArrayLength;
     if (any((parameter2 >= __unpack(global0.field0)))) {
         return;
     }
@@ -189,7 +210,7 @@ float function1(vec<unsigned, 3> parameter1, const constant __type0_Packed& glob
     vec<float, 3> local7 = ((vec<float, 3>(parameter2) + 0.5) * global0.field1);
     vec<float, 3> local8 = normalize((__unpack(global0.field5) + ((__unpack(global0.field7) - local7) * global0.field6)));
     if ((local5 > 0.)) {
-        { volatile uint32_t __wgslEnsureForwardProgress = 0; if (!__wgslEnsureForwardProgress) for (int local9 = 1; (local9 < 24); local9++) { if (++__wgslEnsureForwardProgress == 4294967295u) break; {
+        { volatile uint32_t __wgslEnsureForwardProgress = 0; if (!__wgslEnsureForwardProgress) for (int local9 = 1; (local9 < 24); local9 += 1u) { if (++__wgslEnsureForwardProgress == 4294967295u) break; {
             vec<float, 3> local10 = ((vec<float, 3>(parameter2) + 0.5) + ((local8 * float(local9)) * 1.5));
             if ((any((local10 < vec<float, 3>(0., 0., 0.))) || any((local10 >= vec<float, 3>(__unpack(global0.field0)))))) {
                 break;

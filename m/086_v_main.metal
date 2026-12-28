@@ -26,14 +26,26 @@ struct PackedVec3 {
     
     PackedVec3(packed_vec<T, 3> v) : x(v.x), y(v.y), z(v.z) { }
     
-    operator vec<T, 3>() { return vec<T, 3>(x, y, z); }
-    operator packed_vec<T, 3>() { return packed_vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const thread { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const device { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const constant { return vec<T, 3>(x, y, z); }
+    operator vec<T, 3>() const threadgroup { return vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const thread { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const device { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const constant { return packed_vec<T, 3>(x, y, z); }
+    operator packed_vec<T, 3>() const threadgroup { return packed_vec<T, 3>(x, y, z); }
     
     T operator[](int i) const { return i ? i == 2 ? z : y : x; }
+    T operator[](int i) const device { return i ? i == 2 ? z : y : x; }
     device T& operator[](int i) device { return i ? i == 2 ? z : y : x; }
     constant T& operator[](int i) constant { return i ? i == 2 ? z : y : x; }
     thread T& operator[](int i) thread { return i ? i == 2 ? z : y : x; }
     threadgroup T& operator[](int i) threadgroup { return i ? i == 2 ? z : y : x; }
+};
+
+template<typename T, int C>
+struct PackedMatrix {
+    PackedVec3<T> columns[C];
 };
 
 template<typename T, typename U, typename V = conditional_t<is_scalar_v<U>, T, U>>
@@ -48,6 +60,17 @@ static V __wgslDiv(T lhs, U rhs)
 template<typename T, unsigned N>
 static T __wgslDot(vec<T, N> lhs, vec<T, N> rhs)
 {
+    if constexpr (is_floating_point_v<T>)
+        return dot(lhs, rhs);
+    if constexpr (is_integral_v<T>) {
+        using U = make_unsigned_t<T>;
+        vec<U, N> l = vec<U, N>(lhs);
+        vec<U, N> r = vec<U, N>(rhs);
+        U result = l[0] * r[0] + l[1] * r[1];
+        if constexpr (N > 2) result += l[2] * r[2];
+        if constexpr (N > 3) result += l[3] * r[3];
+        return as_type<T>(result);
+    }
     auto result = lhs[0] * rhs[0] + lhs[1] * rhs[1];
     if constexpr (N > 2) result += lhs[2] * rhs[2];
     if constexpr (N > 3) result += lhs[3] * rhs[3];
@@ -256,6 +279,18 @@ static type0 __unpack(__type0_Packed packed)
     return unpacked;
 }
 
+template<typename T, typename U>
+ [[clang::always_inline]] static auto __wgslMulInt(T lhs, U rhs)
+ {
+ using V = decltype(lhs * rhs); return as_type<V>(make_unsigned_t<V>(lhs) * make_unsigned_t<V>(rhs)); }
+template<typename T, typename U>
+ [[clang::always_inline]] static auto __wgslAddInt(T lhs, U rhs)
+ {
+ using V = decltype(lhs + rhs); return as_type<V>(make_unsigned_t<V>(lhs) + make_unsigned_t<V>(rhs)); }
+template<typename T, typename U>
+ [[clang::always_inline]] static auto __wgslSubInt(T lhs, U rhs)
+ {
+ using V = decltype(lhs - rhs); return as_type<V>(make_unsigned_t<V>(lhs) - make_unsigned_t<V>(rhs)); }
 [[kernel]]  void function10(vec<unsigned, 3> parameter22 [[thread_position_in_grid]], constant __ArgumentBufferT_0_0& __ArgumentBuffer_0 [[buffer(0)]])
 {
     unsigned __global3_ArrayLength = __ArgumentBuffer_0.__global3_ArrayLength;
@@ -266,16 +301,16 @@ static type0 __unpack(__type0_Packed packed)
         return;
     }
     vec<int, 2> local18 = vec<int, 2>(parameter22.xy);
-    int local19 = (local17 * local17);
+    int local19 = __wgslMulInt(local17, local17);
     vec<float, 2> local20 = vec<float, 2>(1000000000., 1000000000.);
-    { volatile uint32_t __wgslEnsureForwardProgress = 0; if (!__wgslEnsureForwardProgress) for (int local21 = -6; (local21 <= 6); local21++) { if (++__wgslEnsureForwardProgress == 4294967295u) break; {
-        vec<int, 2> local22 = clamp((local18 + select(vec<int, 2>(local21, 0), vec<int, 2>(0, local21), (true))), vec<int, 2>(0, 0), vec<int, 2>((local17 - 1)));
-        int local23 = (local22.x + (local17 * local22.y));
-        vec<float, 2> local24 = select(vec<float, 2>(global3[__wgslMin(unsigned(local23), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))]), vec<float, 2>(global3[__wgslMin(unsigned((local23 + local19)), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))], global3[__wgslMin(unsigned((local23 + (2 * local19))), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))]), (true));
+    { volatile uint32_t __wgslEnsureForwardProgress = 0; if (!__wgslEnsureForwardProgress) for (int local21 = -6; (local21 <= 6); local21 += 1u) { if (++__wgslEnsureForwardProgress == 4294967295u) break; {
+        vec<int, 2> local22 = clamp(__wgslAddInt(local18, select(vec<int, 2>(local21, 0), vec<int, 2>(0, local21), (true))), vec<int, 2>(0, 0), vec<int, 2>(__wgslSubInt(local17, 1)));
+        int local23 = __wgslAddInt(local22.x, __wgslMulInt(local17, local22.y));
+        vec<float, 2> local24 = select(vec<float, 2>(global3[__wgslMin(unsigned(local23), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))]), vec<float, 2>(global3[__wgslMin(unsigned(__wgslAddInt(local23, local19)), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))], global3[__wgslMin(unsigned(__wgslAddInt(local23, __wgslMulInt(2, local19))), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))]), (true));
         local20 = vec<float, 2>(select(local20.x, min(local20.x, local24.x), (abs(local21) <= 3)), min(local20.y, local24.y));
     }}}
-    int local25 = ((local18.x + (local17 * local18.y)) + (select(1, 3, (true)) * local19));
+    int local25 = __wgslAddInt(__wgslAddInt(local18.x, __wgslMulInt(local17, local18.y)), __wgslMulInt(3, local19));
     global3[__wgslMin(unsigned(local25), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))] = local20.x;
-    global3[__wgslMin(unsigned((local25 + local19)), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))] = local20.y;
+    global3[__wgslMin(unsigned(__wgslAddInt(local25, local19)), (__wgslDiv(__global3_ArrayLength, 4u) - 1u))] = local20.y;
 }
 
