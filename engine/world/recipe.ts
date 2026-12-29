@@ -16,7 +16,7 @@ export interface Recipe {
   /** Сколько клеток комнаты вокруг сосуда и над краем. */
   around?: number; above?: number; top?: Top;
   /** Стекло: толщина и температура. Дно: из чего, толщина, температура; не сказано – тоже стекло. */
-  pane?: { thick: number; warmth?: number; /** Высота ближней стенки, если она ниже остальных, м. */ near?: number }; base?: { stuff: Substance; thick: number; warmth: number };
+  pane?: { thick: number; warmth?: number }; base?: { stuff: Substance; thick: number; warmth: number };
   /** Плита под дном, Вт/м²; давление снаружи, атм. */
   stove?: number; outside?: number;
   /** Чем поливают и что налито: вещество, его температура, глубина и ширина столба (не сказано – до стенки). */
@@ -38,7 +38,7 @@ export interface Recipe {
 export function cook(recipe: Recipe): Scene {
   const { cell: size, around = 3, above = 6, top = "open", pane = { thick: 0.006 }, base, stove = 0, outside = 1, liquid = { warmth: ROOM }, bodies = [], held, later, jet, tools = [], hurry = 1, spare = 0, view = {} } = recipe;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3;
-  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around, pane.near === undefined ? brim : Math.round(pane.near / size));
+  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around);
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
   // Порядок первых четырёх – налитое, воздух, стекло, дно – знает vessel.
   const kinds = [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
