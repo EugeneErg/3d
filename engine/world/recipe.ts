@@ -1,10 +1,13 @@
 import type { Vec3 } from "../math/vector";
+import { EDGE } from "../matter/looks";
 import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
 import type { Scene, Tool, View } from "./scene";
 import { ball, block, brick, dice, nearest, tap } from "./shapes";
 import { airOf, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
+import { ballOf, brickOf } from "../body/solid";
+import { fence, thingOf, type Yard } from "./yard";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
 export type Top = "open" | "mesh" | "lid";
@@ -22,6 +25,8 @@ export interface Recipe {
   /** Чем поливают и что налито: вещество, его температура, глубина и ширина столба (не сказано – до стенки). */
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
   bodies?: Body[];
+  /** Тела хранятся формой, а не частицами: на сколько ещё тел завести место. Воды и тепла такие сцены пока не знают. */
+  shapes?: number;
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
   held?: { body: number; down: number };
   /** Что случится само: кусок упадёт на таком-то кадре; кран течёт всё время. */
@@ -36,7 +41,7 @@ export interface Recipe {
 
 /** Собирает сцену по рецепту. */
 export function cook(recipe: Recipe): Scene {
-  const { cell: size, around = 3, above = 6, top = "open", pane = { thick: 0.006 }, base, stove = 0, outside = 1, liquid = { warmth: ROOM }, bodies = [], held, later, jet, tools = [], hurry = 1, spare = 0, view = {} } = recipe;
+  const { cell: size, around = 3, above = 6, top = "open", pane = { thick: 0.006 }, base, stove = 0, outside = 1, liquid = { warmth: ROOM }, bodies = [], held, later, jet, tools = [], hurry = 1, spare = 0, view = {}, shapes } = recipe;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3;
   const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around);
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
@@ -47,9 +52,10 @@ export function cook(recipe: Recipe): Scene {
     warmth, made: kinds.indexOf(stuff),
     ...(half ? brick(spot(at).map((v, a) => grid(v - half[a]!)) as Vec3, spot(at).map((v, a) => grid(v + half[a]!)) as Vec3, size) : ball(spot(at), radius!, size)),
   });
-  const puts = bodies.map(lay), falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
+  const puts = shapes === undefined ? bodies.map(lay) : [], falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
   const before = start.length / 6, count = (d: Drops) => d.drops.length / 6;
   // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.
+  const yard: Yard | undefined = shapes === undefined ? undefined : { things: [...fence(boxes.filter(b => b.look !== EDGE), GLASS, PANE), ...bodies.map(b => thingOf(b.half ? brickOf(b.half) : ballOf(b.radius!), b.stuff, kinds.indexOf(b.stuff), spot(b.at)))], room: shapes + bodies.length + boxes.length };
   const fast = Math.max(0, ...tools.map(t => t.kind === "air" ? 0 : t.speed)), high = (brim + above) * size, far = Math.max(...wide);
   return {
     ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },
@@ -59,7 +65,7 @@ export function cook(recipe: Recipe): Scene {
     capacity: before + puts.reduce((n, d) => n + count(d), 0) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
     start: () => start, puts, grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + puts.slice(0, held.body).reduce((n, d) => n + count(d), 0), spot, wide, high, size) : null,
     pour: (f, g) => falls && f === later!.frame ? falls : run ? { drops: run(f, g), warmth: liquid.warmth } : null,
-    boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
+    ...(yard && { yard }), boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
   };
 }
 

@@ -19,7 +19,7 @@ export class Ledger {
   toggle(): void { this.open = !this.open; if (this.open) this.ask().catch(e => say(String(e))); else $("panel").hidden = true; }
 
   private async ask(): Promise<void> {
-    const { stage } = this; if (this.asking || stage.busy || document.hidden || !stage.solver) return;
+    const { stage } = this; if (this.asking || stage.busy || document.hidden) return; if (!stage.solver) { this.note = ""; return; }
     this.asking = true;
     const from = stage.solver, { scene } = stage, a = await from.audit(), now = sum(a);
     this.asking = false;

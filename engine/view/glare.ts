@@ -2,8 +2,9 @@ import nearest from "./nearest.wgsl";
 import photons from "./photons.wgsl";
 import settle from "./settle.wgsl";
 import shade from "./shade.wgsl";
-import world from "./world.wgsl";
+import path from "./path.wgsl";
 import { PICTURE, run, type Easel, type Shelf } from "./easel";
+import type { Matter } from "./matter";
 
 /** Лучей света на сторону карты. */
 export const RAYS = 512;
@@ -18,19 +19,25 @@ const HASTE = 8;
 
 /** Карта света: куда упали лучи источника, пройдя через воду и стекло, и что от него заслонено. */
 export class Glare {
-  private readonly flights: GPUComputePipeline[][]; private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline[];
+  /** Для каждого вида мира и каждого вида программы: первое препятствие и путь света. */
+  private readonly flights = new Map<Matter, GPUComputePipeline[][]>(); private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline[];
   private readonly rays: GPUBuffer; private readonly first: GPUBuffer; private readonly lit: GPUTexture[];
   private frames = 0; private stood = ""; private lay = ""; private air = 0; private calm = 0;
   /** Сколько раз подряд копится свет. С новой сценой – заново. */
   beat = 0;
 
   constructor(private readonly easel: Easel) {
-    const flight = easel.sighted(world + shade + photons), both = [0, 1];
-    this.flights = both.map(firm => both.map(task => easel.count("photons", flight, { task, firm })));
+    const both = [0, 1];
     this.nearest = both.map(down => easel.count("nearest", easel.sighted(nearest), { down }));
     this.settle = both.map(down => easel.count("settle", easel.sighted(settle), { keeps: KEEPS, down }));
     this.rays = easel.store(RAYS * RAYS * 48, GPUBufferUsage.COPY_DST); this.first = easel.store(RAYS * RAYS * 20);
     this.lit = both.map(() => easel.gpu.createTexture({ size: [RAYS, RAYS, 2], format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
+  }
+
+  private flight(matter: Matter): GPUComputePipeline[] {
+    let all = this.flights.get(matter);
+    if (!all) { const module = this.easel.sighted(path + matter.code + shade + photons); all = matter.variants.map(v => [0, 1].map(task => this.easel.count("photons", module, { task, ...v }))); this.flights.set(matter, all); }
+    return all[matter.variant]!;
   }
 
   restart(): void { this.beat = 0; this.stood = ""; this.lay = ""; }
@@ -48,9 +55,9 @@ export class Glare {
 
   clear(encoder: GPUCommandEncoder): void { encoder.clearBuffer(this.rays, 0, RAYS * RAYS * 24); }
 
-  /** stands – чем задано положение источника; null – препятствия движутся сами, и пересчитывать надо всегда; firm – бывает ли твёрдое. */
-  update(work: GPUComputePassEncoder, matter: Shelf, stands: string | null, firm: boolean): void {
-    const flight = this.flights[Number(firm)]!, past = this.last(), now = this.sheet(this.beat), rays = { buffer: this.rays }, first = { buffer: this.first }, all = { ...matter, 6: past, 7: rays, 8: first };
+  /** stands – чем задано положение источника; null – препятствия движутся сами, и пересчитывать надо всегда. */
+  update(work: GPUComputePassEncoder, matter: Matter, bars: Shelf, stands: string | null): void {
+    const flight = this.flight(matter), past = this.last(), now = this.sheet(this.beat), rays = { buffer: this.rays }, first = { buffer: this.first }, all = { ...bars, ...matter.shelf(), 6: past, 7: rays, 8: first };
     const fly = (pipe: GPUComputePipeline, shelf: Shelf, wide = RAYS / 8) => run(work, pipe, this.easel.before(pipe, shelf), wide, wide);
     if (stands === null || stands !== this.stood) { this.stood = stands ?? ""; fly(flight[0]!, all); for (const pipe of this.nearest) fly(pipe, { 8: first }); }
     fly(flight[1]!, all, RAYS / 16); for (const pipe of this.settle) fly(pipe, { 6: past, 7: rays, 8: first, 9: now });

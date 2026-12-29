@@ -41,6 +41,8 @@ export function rim(size: Vec3, t: number, under: boolean): Box[] {
   return out;
 }
 
+/** Половина стороны площадки, на которой стоит сцена, м. Дальше – только небо. */
+export const PLATFORM = 4;
 /** Пол комнаты чуть ниже сосуда, м. */
 export const GROUND = -0.012;
 

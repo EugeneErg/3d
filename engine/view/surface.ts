@@ -5,7 +5,7 @@ import splat from "./splat.wgsl";
 import records from "../world/records.wgsl";
 import { YARD } from "../world/records";
 import { run, type Easel } from "./easel";
-import type { Model, Sight } from "./model";
+import type { Grains, Sight } from "./model";
 
 /** Поверхность вдвое мельче клеток физики: шаг частиц и есть полклетки. */
 export const FINE = 2;
@@ -20,7 +20,7 @@ export class Surface {
   private firm = false;
   private heap: GPUBuffer | null = null; private near: GPUBuffer | null = null; private crust: GPUTexture | null = null; private plane: GPUTexture | null = null; private skin: GPUTexture | null = null; private owner: GPUTexture | null = null;
   private shelves: GPUBindGroup[] = []; private skinShelf: GPUBindGroup | null = null;
-  private model!: Model; private cells: readonly number[] = [];
+  private model!: Grains; private cells: readonly number[] = [];
 
   constructor(private readonly easel: Easel) {
     this.skinPipe = easel.count("skin", easel.plain(records + skin));
@@ -30,7 +30,7 @@ export class Surface {
     });
   }
 
-  show({ cells }: Sight, model: Model): void {
+  show({ cells }: Sight, model: Grains): void {
     this.model = model; this.cells = cells; this.skin?.destroy(); this.skin = this.easel.grid(cells); this.lay();
   }
 
@@ -42,7 +42,7 @@ export class Surface {
     // Двойка – «было кадром раньше»: первый кадр очистит всё.
     const flags = new Int32Array(this.near.getMappedRange()); for (let i = 0; i < flags.length; i += YARD) flags[i] = 2; this.near.unmap();
     this.heap?.destroy(); this.heap = easel.store(many(size) * (WET + (freezes ? FIRM : 0)) * 4);
-    const [note, splat, lift] = this.pipes[Number(freezes)]!, at = (...names: (keyof Model["memory"])[]) => names.map(n => ({ buffer: memory[n] })), heap = { buffer: this.heap }, near = { buffer: this.near };
+    const [note, splat, lift] = this.pipes[Number(freezes)]!, at = (...names: (keyof Grains["memory"])[]) => names.map(n => ({ buffer: memory[n] })), heap = { buffer: this.heap }, near = { buffer: this.near };
     const drops = at("place", "mixes", "seen", "room", "shape");
     this.shelves = [easel.over(note!, heap, near, ...drops), easel.over(splat!, heap, near, ...drops), easel.over(lift!, heap, near, this.crust.createView(), this.plane.createView(), ...at("place", "shape"), this.owner.createView())];
     this.skinShelf = easel.over(this.skinPipe, ...at("seen", "room"), this.skin!.createView(), ...at("clump", "flow"), near);

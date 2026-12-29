@@ -1,6 +1,4 @@
-// Чем заполнен мир для луча. Бруски и пол – точно, вещество – из сеток физики.
-struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: преломление стекла; шероховатость, если металл; –; номер рисунка
-@group(0) @binding(1) var<storage, read> bars: array<Bar>;
+// Мир из сеток физики: жидкость и куски из частиц.
 @group(0) @binding(2) var skin: texture_3d<f32>;
 @group(0) @binding(3) var crust: texture_3d<f32>;
 @group(0) @binding(4) var haze: texture_3d<f32>;
@@ -9,7 +7,6 @@ struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: прел�
 @group(0) @binding(10) var plane: texture_3d<f32>;
 override firm: bool = true; // бывает ли в этой сцене твёрдое
 const BLOCK = 4;
-const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёрдое прозрачное и непрозрачное
 fn grains(x: vec3f) -> vec4f { return textureSampleLevel(crust, soft, x / (eye.cells * eye.size), 0); }
 // Две близкие поверхности жидкости сливаются в одну, без щели между ними (сглаженный максимум, Quilez).
 fn joined(a: f32, b: f32) -> f32 { let h = max(1 - abs(a - b), 0f); return max(a, b) + h * h * 0.25; }
@@ -43,28 +40,10 @@ fn darkAt(x: vec3f) -> vec2f {
 // near – откуда смотрим: снаружи твёрдого достаточно знать, что оно началось, а какое – спросить один раз, на самой границе.
 fn what(x: vec3f, near: u32) -> u32 { return kindOf(x, within(x), near); }
 fn kindOf(x: vec3f, w: vec2f, near: u32) -> u32 { if (w.y > 0) { if (near >= HARD && eye.dark > 0 && darkAt(x).x > 0.5) { return DARK; } return HARD; } return select(VOID, FLOWS, w.x > 0); }
-// Прозрачное твёрдое, в котором сейчас луч: лёд и стекло гасят и гнут свет каждый по-своему.
-var<private> core: u32;
 fn madeOf(x: vec3f) -> u32 { let n = vec3f(textureDimensions(crust)); return u32(textureLoad(crust, vec3i(clamp(x / (eye.cells * eye.size) * n, vec3f(0), n - 1)), 0).z); }
-fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.clears[core].w, m == HARD); }
 // Какой оно температуры.
 fn warmOf(x: vec3f) -> f32 { let n = vec3f(textureDimensions(crust)); return textureLoad(crust, vec3i(clamp(x / (eye.cells * eye.size) * n, vec3f(0), n - 1)), 0).w; }
 
-// Где луч входит в брусок и где выходит; y < x – мимо.
-fn span(low: vec3f, high: vec3f, p: vec3f, d: vec3f) -> vec2f { let a = (low - p) / d; let b = (high - p) / d; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
-fn faceOf(low: vec3f, high: vec3f, x: vec3f) -> vec3f { let q = (2 * x - low - high) / (high - low); let a = abs(q); return select(select(vec3f(0, 0, sign(q.z)), vec3f(0, sign(q.y), 0), a.y > a.z), vec3f(sign(q.x), 0, 0), a.x > max(a.y, a.z)); }
-struct Stop { t: f32, n: vec3f, which: i32 } // which: -2 – ничего, -1 – пол, дальше номер бруска
-fn stops(p: vec3f, d: vec3f) -> Stop {
-  var s = Stop(1e9, vec3f(0, 1, 0), -2);
-  if (d.y < 0 && p.y > eye.low) { let t = (eye.low - p.y) / d.y; let at = abs(p.xz + d.xz * t - eye.middle.xz); if (max(at.x, at.y) < eye.wide_) { s.t = t; s.which = -1; } }
-  for (var i = 0; i < i32(eye.solids); i++) { let q = span(bars[i].low.xyz, bars[i].high.xyz, p, d); if (q.x < q.y && q.x > -1e-4 && q.x < s.t) { s.t = max(q.x, 0f); s.which = i; } }
-  if (s.which >= 0) { s.n = faceOf(bars[s.which].low.xyz, bars[s.which].high.xyz, p + d * s.t); }
-  return s;
-}
-
-// Свет, который несёт луч: что от него осталось и что он набрал по дороге (набирает только глаз).
-var<private> left: vec3f; var<private> got: vec3f; var<private> gathers: bool;
-struct Hit { t: f32, into: u32, n: vec3f, x: vec3f }
 // Луч мог задеть угол твёрдого между двумя пробами a и b, обе снаружи. Внутри угла глубина вдоль луча сначала растёт, потом убывает: ищем, где она больше всего.
 // one и two – глубина в них, меньше нуля.
 fn corner(p: vec3f, d: vec3f, a: f32, b: f32, one: f32, two: f32) -> f32 {
@@ -128,47 +107,17 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     if (own.w < 9 && dot(own.xyz, own.xyz) > 0.01) { g = own.xyz; } else { for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = h; if (buried) { g[q] = darkAt(out.x - e).x - darkAt(out.x + e).x; } else { g[q] = within(out.x - e)[w] - within(out.x + e)[w]; } } }
     g = normalize(g + vec3f(0, 1e-6, 0));
   }
-  out.n = select(g, -g, dot(g, d) > 0); return out;
+  out.n = select(g, -g, dot(g, d) > 0); if (into == HARD) { core = madeOf(out.x - out.n * 0.3 * eye.size); } return out;
 }
-// Мутное на пути: рассеивает. Свету от источника капли почти не мешают идти вперёд, глаз видит то, что они бросили вбок.
-fn scatter(per: f32, long: f32, x: vec3f, d: vec3f, tint: vec3f, lit_: f32, milk: bool) {
-  if (!gathers) { left *= exp(-per * long * select(0.15, 0.3, milk)); return; }
-  let s = toward(x); let sent = shone(eye.glow, eye.half / s.w, 1f) * lit_; let base = 0.5 * (eye.dome + eye.floor * eye.dome) / PI;
-  var c = sent * mix(1 / (4 * PI), forward(dot(s.xyz, d), 0.8), 0.5) + base;
-  if (milk) { c = 0.8 * tint * (sent * arrived(x) * 0.5 + eye.dome) / PI; }
-  let stop = 1 - exp(-per * long); got += left * stop * c; left *= 1 - stop;
+@group(0) @binding(11) var owner: texture_3d<u32>;
+@group(0) @binding(12) var<storage, read> place: array<vec4f>;
+@group(0) @binding(13) var<storage, read> shape: array<vec4f>;
+// Цвет непрозрачного тела в точке x: по ближайшей его частице узнаём, где эта точка была, пока тело не двигалось.
+fn drawnAt(x: vec3f, plain: vec4f, which: u32) -> vec4f {
+  let n = vec3i(textureDimensions(owner)); let c = vec3i(floor(x / (eye.cells * eye.size) * vec3f(n))); var near = 9; var p = 0u;
+  for (var k = 0; k < 27; k++) { let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let l = dot(o, o); if (l >= near) { continue; } let q = textureLoad(owner, clamp(c + o, vec3i(0), n - 1), 0).x; if (q > 0) { near = l; p = q; } }
+  if (p == 0) { return plain; } p -= 1u; let turn = shape[p * 3u + 2u]; let d = x - place[p].xyz; let back = d + 2 * cross(-turn.xyz, cross(-turn.xyz, d) + turn.w * d);
+  return vec4f(grainOf(which, plain.rgb, shape[p * 3u + 1u].xyz + back, footOf(length(x - eye.at))), plain.w);
 }
-// Стёкла на отрезке пути: часть света отражают, часть гасят своей толщей. Гнуть путь плоскому листу нечем: он сдвигает его на доли толщины.
-fn panes(p: vec3f, d: vec3f, end: f32) {
-  for (var i = i32(eye.solids); i < i32(eye.boxes); i++) {
-    let b = bars[i]; let q = span(b.low.xyz, b.high.xyz, p, d); if (q.x >= q.y || q.x < 0 || q.x >= end) { continue; }
-    let x = p + d * q.x; let n = faceOf(b.low.xyz, b.high.xyz, x); let f = sheetThrows(max(-dot(n, d), 0f), b.low.w);
-    if (gathers) { let r = reflect(d, n); got += left * f * glance(x, r); }
-    left *= (1 - f) * exp(-b.eats.rgb * (min(q.y, end) - q.x));
-  }
-}
-var<private> met: u32; // во что непрозрачное упёрся луч: DARK – твёрдое, иначе жидкий металл
-struct End { x: vec3f, d: vec3f, n: vec3f, which: i32, first: f32 } // which: -3 – непрозрачное из частиц
-// Путь луча до того, на чём он кончится. Гнётся и отражается на каждой границе; из двух путей идёт по тому, где света больше.
-fn travel(from_: vec3f, dir: vec3f, bent: bool, turns: i32) -> End {
-  var p = from_; var d = dir; var m = VOID; var first = 0f; var gone = 0f;
-  for (var k = 0; k < turns; k++) {
-    let wall = stops(p, d); let h = through(p, d, m, wall.t); let end = min(h.t, wall.t);
-    if (m != VOID) { left *= exp(-select(eye.eats, eye.clears[core].rgb, m == HARD) * end); } else { panes(p, d, end); }
-    gone += end;
-    // Вещество лежит прямо на дне: воздуха между ними нет.
-    if (h.into == 9u || wall.t - h.t < 0.001) { if (first == 0) { first = gone; } return End(select(p + d * wall.t, p, wall.which == -2), d, wall.n, wall.which, first); }
-    if (first == 0) { first = gone; }
-    let one = bending(m); if (h.into == HARD) { core = madeOf(h.x - h.n * 0.3 * eye.size * select(1f, -1f, dot(h.n, d) > 0)); }
-    let two = bending(h.into); let dark = h.into != VOID && (eye.metal > 0 || h.into == DARK);
-    if (dark) { met = h.into; return End(h.x, d, h.n, -3, first); }
-    var go = d;
-    if (bent) {
-      let f = thrown(max(-dot(h.n, d), 0f), one, two); let back = reflect(d, h.n);
-      if (f > 0.5) { left *= f; go = back; }
-      else { if (gathers && k < 2) { got += left * f * glance(h.x + h.n * 0.001, back); } left *= 1 - f; go = refract(d, h.n, one / two); m = h.into; }
-    } else { m = h.into; }
-    let side = select(-1f, 1f, dot(go, h.n) > 0); p = h.x + h.n * side * 0.01 * eye.size; d = normalize(go);
-  }
-  let wall = stops(p, d); return End(select(p + d * wall.t, p, wall.which == -2), d, wall.n, wall.which, first);
-}
+// Каким глаз видит непрозрачное в точке x.
+fn faceAt(x: vec3f, n: vec3f) -> Face { let in_ = x - n * 0.3 * eye.size; let kind = u32(darkAt(in_).y); return Face(drawnAt(x, eye.kinds[kind], u32(eye.drawn[kind / 4u][kind % 4u])), warmOf(in_)); }

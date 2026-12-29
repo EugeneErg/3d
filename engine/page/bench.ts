@@ -2,6 +2,7 @@ import { LIGHTS } from "../matter/lights";
 import { SUBSTANCES, type Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import type { Hand } from "../world/world";
+import { RECORD } from "../ways/gpu/bodies/store";
 import { cook, type Top } from "../world/recipe";
 import type { Scene } from "../world/scene";
 import { calm, forge, pot, wave, type Case } from "../world/trials";
@@ -14,14 +15,14 @@ export function bench(stage: Stage, menu: Menu) {
   return {
     calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
     pot: (s: Substance, outside: number, warmth: number, stove: number, top?: Top) => cook(pot(s, outside, warmth, stove, top)),
-    hand: (h: Hand | null) => { stage.solver.hand = h; }, lead: (to: Vec3) => { stage.solver.hold!.to = to; },
+    hand: (h: Hand | null) => { stage.solver!.hand = h; }, lead: (to: Vec3) => { stage.solver!.hold!.to = to; },
     /** Инструмент сцены по номеру: коснуться точки, вести, убрать; воздух – сразу. */
-    use: (n: number, at: Vec3) => { const t = stage.scene.tools[n]!; if (t.kind === "air") stage.solver.air(t.warmth); else { stage.tool = t; stage.use(at); } }, drop: () => stage.lead(null), kin: () => stage.solver.count,
+    use: (n: number, at: Vec3) => { const t = stage.scene.tools[n]!; if (t.kind === "air") stage.solver?.air(t.warmth); else { stage.tool = t; stage.use(at); } }, drop: () => stage.lead(null), kin: () => stage.way.count,
     stop: () => { stage.busy = true; }, open: menu.open.bind(menu), 
     build: (scene: Scene, keepLook = false) => stage.build(scene, menu.light, keepLook), light: (n: number) => { menu.light = LIGHTS[n]!; },
-    audit: () => stage.solver.audit(), scene: () => stage.scene,
+    audit: () => stage.solver!.audit(), scene: () => stage.scene,
     pull: (g: Vec3, pulls: Scene["pulls"] = []) => { const { scene } = stage; scene.gravity = g; scene.pulls = pulls; scene.mesh = !g[1]; },
-    async run(n: number, part = 1) { for (let i = 0; i < n; i++) { stage.pour(); const e = gpu.createCommandEncoder(); stage.solver.frame(e, part); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
+    async run(n: number, part = 1) { for (let i = 0; i < n; i++) { stage.pour(); const e = gpu.createCommandEncoder(); stage.way.frame(e, part); gpu.queue.submit([e.finish()]); if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } },
     async draw() {
       const { width, height } = canvas, row = Math.ceil(width * 4 / 256) * 256;
       const sheet = gpu.createTexture({ size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
@@ -40,8 +41,13 @@ export function bench(stage: Stage, menu: Menu) {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
+    /** Твёрдые тела: места, скорости, живо ли. Первыми идут стенки. */
+    async things() {
+      const { bodies } = stage; if (!bodies) return []; const size = bodies.count * RECORD * 4, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder(); e.copyBufferToBuffer(bodies.body, 0, out, 0, size); gpu.queue.submit([e.finish()]);
+      await out.mapAsync(GPUMapMode.READ); const f = new Float32Array(out.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); out.destroy(); return Array.from({ length: bodies.count }, (_, k) => { const o = k * RECORD; return { fixed: !f[o + 3], at: [...f.slice(o, o + 3)], speed: [...f.slice(o + 8, o + 11)], alive: u[o + 31] === 1 }; });
+    },
     async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" | "shape" = "place") {
-      const source = stage.solver.memory[from], size = from === "place" ? stage.solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const { solver } = stage; if (!solver) throw new Error("здесь нет частиц, см. things"); const source = solver.memory[from], size = from === "place" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       const e = gpu.createCommandEncoder(); e.copyBufferToBuffer(source, 0, out, 0, size); gpu.queue.submit([e.finish()]);
       await out.mapAsync(GPUMapMode.READ); const a = Array.from(new (from === "clump" ? Int32Array : Float32Array)(out.getMappedRange())); out.destroy(); return a;
     },

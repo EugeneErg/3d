@@ -1,5 +1,6 @@
 import { BODIES, FACET, MIX } from "../../world/records";
 import type { Drops, Grip, Hand, World } from "../../world/world";
+import type { Way } from "../way";
 import type { Vec3 } from "../../math/vector";
 import { audit, type Audit } from "./auditor";
 import { Census } from "./census";
@@ -15,7 +16,7 @@ import { differs, setsAlone, unitsOf, type Units } from "./units";
 const ARM = 0.15;
 
 /** Ведёт мир во времени: из каких дел складывается шаг. Сами дела – strokes, как часто – rhythm, память, единицы и сверка – в своих файлах. */
-export class Solver {
+export class Solver implements Way {
   readonly memory: Memory;
   /** Нужно ли вести газ по клеткам: только если ему есть отчего меняться и он не улетает в пустоту. */
   windy: boolean;
@@ -49,6 +50,7 @@ export class Solver {
     this.tell(1 / 60 / this.rhythm.full);
   }
 
+  get full(): boolean { return this.count >= this.world.capacity; }
   /** Есть ли в сцене тёплое и холодное. */
   get warm(): boolean { return this.windy || this.freezes; }
   /** Есть ли здесь чему держать форму. */

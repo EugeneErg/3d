@@ -35,7 +35,7 @@ export function tonesOf({ kinds, pours, lumps }: Sight, grains: Grain[]): Tones 
   };
 }
 
-/** Бруски стенок для world.wgsl: сначала непрозрачные, потом стёкла. */
+/** Бруски стенок для path.wgsl: сначала непрозрачные, потом стёкла. */
 export function barsOf(boxes: Box[], grains: Grain[]): { data: Float32Array<ArrayBuffer>; solids: number; all: number } {
   const solid = boxes.filter(b => "tint" in b.look), clear = boxes.filter(b => !("tint" in b.look));
   const row = ({ min, max, look }: Box) => "tint" in look ? [...min, 1, ...max, look.rough, ...look.tint, 0, 0, 0, 0, nth(grains, look.grain)] : [...min, look.bends, ...max, 0, 0, 0, 0, 0, ...look.absorbs, 0];

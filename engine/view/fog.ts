@@ -1,6 +1,6 @@
 import haze from "./haze.wgsl";
 import { run, type Easel } from "./easel";
-import type { Model, Sight } from "./model";
+import type { Grains, Sight } from "./model";
 
 /** Туман по клеткам: сколько гасит метр и сколько света доходит. */
 export class Fog {
@@ -10,7 +10,7 @@ export class Fog {
 
   constructor(private readonly easel: Easel) { this.pipe = easel.count("haze", easel.plain(haze)); }
 
-  show({ cells }: Sight, { memory }: Model): void {
+  show({ cells }: Sight, { memory }: Grains): void {
     this.grid?.destroy(); this.grid = this.easel.grid(cells);
     this.shelf = this.easel.over(this.pipe, { buffer: memory.store }, { buffer: memory.room }, this.grid.createView());
   }

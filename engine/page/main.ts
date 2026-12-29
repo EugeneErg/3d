@@ -44,7 +44,7 @@ async function start(): Promise<void> {
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);
-    if (t - shown > 400) { shown = t; if (!trouble.show()) say(`${number(stage.solver.count)} частиц · ${number(1000 / detail.beat)} кадров/с${stage.solver.count >= stage.scene.capacity && stage.tool ? " · больше не поместится" : ""}${ledger.note}`); }
+    if (t - shown > 400) { shown = t; if (!trouble.show()) say(`${stage.bodies ? `${number(stage.bodies.loose)} тел` : `${number(stage.way.count)} частиц`} · ${number(1000 / detail.beat)} кадров/с${stage.way.full && stage.tool ? " · больше не поместится" : ""}${ledger.note}`); }
   };
   requestAnimationFrame(loop);
 }

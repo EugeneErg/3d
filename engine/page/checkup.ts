@@ -1,4 +1,5 @@
 import { FORM, MIX } from "../world/records";
+import { RECORD } from "../ways/gpu/bodies/store";
 import { RECIPES } from "../world/recipes";
 import type { Menu } from "./menu";
 import type { Stage } from "./stage";
@@ -13,7 +14,9 @@ async function read(gpu: GPUDevice, from: GPUBuffer): Promise<Float32Array> {
 }
 /** Сколько твёрдых частиц на месте, сколько улетело и сколько испортилось (место – не число). */
 async function state(stage: Stage): Promise<string> {
-  const { solver, gpu } = stage, place = await read(gpu, solver.memory.place), mixes = await read(gpu, solver.memory.mixes); let firm = 0, gone = 0, bad = 0;
+  const { solver, bodies, gpu } = stage;
+  if (bodies) { const b = await read(gpu, bodies.body); let gone = 0, bad = 0; for (let k = 0; k < bodies.count; k++) { const y = b[k * RECORD + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; } return `${bodies.loose} / ${gone} / ${bad}`; }
+  if (!solver) return "–"; const place = await read(gpu, solver.memory.place), mixes = await read(gpu, solver.memory.mixes); let firm = 0, gone = 0, bad = 0;
   for (let p = 0; p < solver.count; p++) { const y = place[p * 4 + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; else if (mixes[p * MIX + FORM]! > 0) firm++; }
   return `${firm} / ${gone} / ${bad}`;
 }
@@ -37,6 +40,6 @@ export async function checkup(stage: Stage, menu: Menu, trouble: Trouble): Promi
     table.push([stage.scene.name, before, after, number(all / Math.max(frame, 1), 1), number(most)]);
   }
   stage.busy = false;
-  panel("Проверка", ["Было и стало – частиц: твёрдых / улетело / испорчено.", ...(notes.length ? notes : ["Ошибок нет."]), "Пришлите снимок этого экрана."], table);
+  panel("Проверка", ["Было и стало – частиц или тел: твёрдых / улетело / испорчено.", ...(notes.length ? notes : ["Ошибок нет."]), "Пришлите снимок этого экрана."], table);
   if (!trouble.lost) menu.open(was, true); $("panel").hidden = false;
 }

@@ -1,5 +1,6 @@
 import matter from "../../laws/matter.wgsl";
-import laws from "../../laws/motion.wgsl";
+import pull from "../../laws/pull.wgsl";
+import motion from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
 import change from "../../laws/change.wgsl";
 import boiling from "../../laws/boiling.wgsl";
@@ -66,6 +67,7 @@ import audit from "./audit.wgsl";
 import census from "./census.wgsl";
 import { build } from "../../device/build";
 import { Clumps } from "./clumps";
+const laws = pull + motion;
 
 /** На сколько частей делится перенос газа за шаг: он бывает быстрее клетки за шаг. */
 export const PARTS = 4;

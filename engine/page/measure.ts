@@ -27,8 +27,8 @@ export async function measure(stage: Stage, menu: Menu): Promise<void> {
     for (const n of SIZES) {
       say(`Замер: ${number(n)} частиц…`);
       stage.build(cook(wave(n)), menu.light, true);
-      const count = await time(gpu, 60, e => stage.solver.frame(e));
-      const whole = await time(gpu, 60, e => { stage.solver.frame(e); stage.draw(e); });
+      const count = await time(gpu, 60, e => stage.way.frame(e));
+      const whole = await time(gpu, 60, e => { stage.way.frame(e); stage.draw(e); });
       const rate = 1000 / whole;
       table.push([number(n), number(count, 1), number(whole, 1), rate > 60 ? "60" : number(rate)]);
       if (rate >= 58) best = n;

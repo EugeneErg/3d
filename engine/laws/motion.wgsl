@@ -4,8 +4,7 @@
 fn pull(x: vec3f) -> vec3f {
   var g = world.gravity;
   for (var k = 0; k < 4; k++) {
-    let d = world.pulls[k].xyz - x;
-    g += world.pulls[k].w * d / pow(dot(d, d) + 0.0025, 1.5);
+    g += drawnTo(world.pulls[k], x);
   }
   return g;
 }
@@ -39,7 +38,7 @@ fn crowding(fullness: f32, inner: bool) -> f32 {
 // тогда сумма по любому кругу ровно ноль, и тяжесть не может раскрутить жидкость сама собой.
 fn height(x: vec3f) -> f32 {
   var h = -dot(world.gravity, x);
-  for (var k = 0; k < 4; k++) { let d = world.pulls[k].xyz - x; h -= world.pulls[k].w / sqrt(dot(d, d) + 0.0025); }
+  for (var k = 0; k < 4; k++) { h -= heightTo(world.pulls[k], x); }
   return h;
 }
 
