@@ -12,8 +12,22 @@
 
 namespace stiff {
 
+// Another way to break a body, tried beside the usual one (prototype/strike).
+class World;
+struct Load { Vec3 at, force; real lazy = 0; };  // in the frame of the body; inverse mass of what presses
+struct Breaker {
+  virtual bool takes(int stuff) const = 0;
+  virtual bool breaks(World& world, int body, const Load* load, int loads, real time, real approach) = 0;  // the greatest forces of a blow on a body that stays whole, how long it lasts, m/s; true if something has torn
+ protected:
+  static void cut(World& world, int piece, const Vec3* seed, int seeds);
+  static void loosen(World& world, int bond);
+};
+
 class World {
+  friend struct Breaker;
+
  public:
+  Breaker* breaker = nullptr;
   static constexpr int floatCalm = 20;  // a floating body never falls asleep: water moves it
   static constexpr int maxBodies = 26000, maxPieces = 6000, maxBonds = 12000, maxSheets = 24, maxContacts = 120000, maxStuff = 16, maxRods = 24;
 
@@ -396,7 +410,10 @@ class World {
       if (attempt == 1) break;
       if (!findBlow(dt)) break;
       recall();  // the body gives way instead of stopping the blow: replay the moment with the broken pieces
-      breakUp();
+      if (breaker && breaker->takes(body[target].stuff)) {
+        const int struck = target;
+        if (breaker->breaks(*this, struck, feel, felt, targetTime, rush)) broken++, separate(struck); else body[struck].borne = contact[targetContact].total;
+      } else breakUp();
     }
     skips = 0;
     for (int i = 0; i < bodies; i++) body[i].flown = false;
@@ -1608,7 +1625,7 @@ const Vec3 u = a.v - b.v;
       const Contact& c = contact[i];
       if ((c.a != target && c.b != target) || c.total <= 0) continue;
       real sign = c.a == target ? real(1) : real(-1);
-      feel[felt++] = {back(r, c.a == target ? c.ra : c.rb), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime)};
+      feel[felt++] = {back(r, c.a == target ? c.ra : c.rb), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime), c.a == target ? (c.b < 0 ? real(0) : body[c.b].inverseMass) : body[c.a].inverseMass};
     }
     const Contact& c = contact[targetContact];
     hit = back(r, c.a == target ? c.ra : c.rb);
@@ -2151,10 +2168,13 @@ const Vec3 u = a.v - b.v;
   int target = -1, targetContact = -1, felt = 0;
   real targetTime = 0;
   Vec3 hit;
-  struct Feel { Vec3 at, force; } feel[maxFelt];
+  Load feel[maxFelt];
   bool strained[maxBonds];
   StressSolver<maxPieces, maxBonds> stress;
 };
+
+inline void Breaker::cut(World& world, int piece, const Vec3* seed, int seeds) { world.split(piece, seed, seeds, true); }
+inline void Breaker::loosen(World& world, int bond) { world.loosen(bond); }
 
 inline void World::separate(int i) {
   static int group[maxPieces], root[maxPieces], own[maxPieces];
