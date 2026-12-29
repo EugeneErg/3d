@@ -1,5 +1,5 @@
 // Мир твёрдых тел: полки, общие для всех программ. Запись тела – body/body.wgsl.
-struct Pair { a: u32, b: u32, many: u32, blow: f32 } // blow – с какой силой они вот-вот столкнутся, Н; ноль – не удар
+struct Pair { a: u32, b: u32, many: u32, blow: f32, lasts: f32, spare: array<u32, 3> } // blow – с какой силой они вот-вот столкнутся, Н, ноль – не удар; lasts – сколько он продлится, с
 struct Pairs { many: atomic<u32>, spare: array<u32, 3>, list: array<Pair> }
 // Касание: way толкает первое тело прочь от второго. Место – точка на каждом теле в его осях, без учёта round; load и hold – накопленные толчки, Н·с. back – с какой скоростью после удара разойдутся, м/с. press – с какой силой давит в среднем за последний кадр, Н: на этой силе держится прочность, один шаг решателя слишком рваный.
 struct Touch { way: vec3f, gap: f32, one: vec3f, load: f32, two: vec3f, rubs: f32, hold: vec3f, back: f32, press: vec4f }
@@ -9,7 +9,7 @@ struct Yard { pull: vec3f, dt: f32, crumb: f32, ahead: f32, room: u32, tug: f32,
 @group(0) @binding(4) var<storage, read_write> pairs: Pairs;
 @group(0) @binding(6) var<storage, read_write> touch: array<Touch>;
 @group(0) @binding(8) var<storage, read_write> crowd: Crowd;
-// Вещество, две строки на каждое: E/(1 – ν²), прочность на разрыв, твёрдость, работа трещины; E, плотность.
+// Вещество, две строки на каждое: E/(1 – ν²), прочность на разрыв, твёрдость, работа трещины; E, плотность, показатель усталости.
 @group(0) @binding(9) var<uniform> stuff: array<vec4f, 2 * KINDS>;
 const CLOSE = 0.05; const EVEN = 0.01; // просвет, при котором тела считаем соседями, и насколько ребро должно быть лучше грани – в размерах меньшего тела
 const SPEEDS = 1048576f; const SPINS = 262144f; // дробность прибавок: до 2 км/с и 8 тысяч рад/с

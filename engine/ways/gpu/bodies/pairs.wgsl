@@ -10,6 +10,6 @@ fn beyond(a: Body, b: Body, far: f32) -> bool {
     let b = body[j]; if (b.alive == 0 || (a.light == 0 && b.light == 0)) { continue; }
     let near = nearby(a, b);
     if (distance(a.at, b.at) > a.reach + b.reach + near || beyond(a, b, b.reach + near) || beyond(b, a, a.reach + near)) { continue; }
-    let n = atomicAdd(&pairs.many, 1u); if (n < yard.room) { pairs.list[n] = Pair(i, j, 0u, 0f); }
+    let n = atomicAdd(&pairs.many, 1u); if (n < yard.room) { pairs.list[n] = Pair(i, j, 0u, 0f, 0f, array<u32, 3>()); }
   }
 }

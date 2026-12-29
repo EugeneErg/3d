@@ -1,5 +1,5 @@
 // Излом. Формы здесь можно менять. fate – что ждёт тело: где порвётся и сколько в нём запасено.
-struct Fate { plane: vec4f, long: vec2f, charge: f32, fresh: u32, spot: vec3f, spare: f32, push: vec3f, spare2: f32 } // плоскость разрыва в осях тела, докуда тело тянется по обе её стороны, м; Дж; 1 – ещё не разрезано; spot и push – куда и в какую сторону давит сильнее всего
+struct Fate { plane: vec4f, long: vec2f, charge: f32, fresh: u32, spot: vec3f, spare: f32, across: vec3f, spare2: f32 } // плоскость разрыва в осях тела, докуда тело тянется по обе её стороны, м; Дж; 1 – ещё не разрезано; spot – откуда пошла трещина: где растянуто сильнее всего, across – вдоль какой линии там растянуто одинаково
 @group(0) @binding(2) var<storage, read_write> shape: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> links: array<u32>;
 @group(0) @binding(10) var<storage, read_write> fate: array<Fate>;

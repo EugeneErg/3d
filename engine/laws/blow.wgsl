@@ -18,3 +18,12 @@ fn sharpBlow(energy: f32, long: f32, stiff: vec2f, dents: vec2f) -> Blow {
   let soft = min(dents.x, dents.y); let v = energy / soft; let corner = 1.5 * sqrt(3f) * pow(v * 2 / sqrt(3f), 0.66667);
   return crushed(energy, max(corner, 2 * sqrt(v * long)), 0.25, soft, stiffOf(stiff));
 }
+// Сколько длится удар массы m с такой силой: полпериода груза на пружине. speed – скорость сближения, light – обратная масса обоих у места удара.
+fn lastsOf(force: f32, speed: f32, light: f32) -> f32 { return PI * speed / (light * force); }
+// Насколько легко прогнуть тело толщиной thick, м/с на ньютон: удар расходится по нему изгибной волной, пластина отвечает силой 8·√(ρ·h·D) на скорость (Zener, 1941, по памяти). dense – кг/м³.
+fn sways(thick: f32, dense: f32, stiff: f32) -> f32 { return 1 / (8 * thick * thick * sqrt(dense * stiff / 12)); }
+// Что ушло в дрожь, назад не вернётся: пружина места стоит подряд с гасителем. slack – сумма sways обоих, м/с на ньютон. Меньше и отскок, и сама сила.
+fn quivered(b: Blow, speed: f32, slack: f32) -> Blow {
+  let z = b.force * slack / (2 * speed); let w = max(sqrt(abs(1 - z * z)), 0.001);
+  if (z < 1) { return Blow(b.force * exp(-z / w * atan2(w, z)), b.back * exp(-PI * z / w)); } return Blow(b.force * exp(-z / w * atanh(min(w / z, 0.999999))), 0f);
+}

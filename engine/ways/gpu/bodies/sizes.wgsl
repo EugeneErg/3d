@@ -2,7 +2,7 @@
 const RECORD = 32u;                     // чисел в записи тела, см. body/body.wgsl
 const SHAPE = 32u; const LINKS = 160u;  // места на полках у каждого тела: углов и граней; номеров на обходы и рёбра
 const EACH = 4u;                        // касаний у пары не больше
-const PAIR = 4u; const TOUCH = 20u;     // чисел в записи пары и касания, см. body.wgsl
+const PAIR = 8u; const TOUCH = 20u;     // чисел в записи пары и касания, см. body.wgsl
 const HEAD = 12u; const JOLT = 9u;       // чисел в начале crowd и дальше на каждое тело, см. crowd.wgsl
 const FATE = 16u;                       // чисел в записи излома, см. fate.wgsl
 const KINDS = 8u;                       // веществ не больше, по две строки чисел на каждое

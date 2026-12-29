@@ -11,8 +11,8 @@ import { EACH, FATE, HEAD, JOLT, KINDS, LINKS, pack, PAIR, RECORD, SHAPE, sizesO
 
 /** Мелких шагов в кадре: столько нужно, чтобы груда улеглась (ways.md: при пяти не успокаивались шесть груд из шестнадцати, при двенадцати – ни одна). */
 const STEPS = 12;
-/** Сколько раз за шаг тела договариваются о толчках и сколько – потом, без возврата захода. */
-const ROUNDS = 16, AFTER = 4;
+/** Сколько раз за шаг тела договариваются о толчках все вместе, сколько напоследок – только с неподвижным (Catto, 2024: последнее слово за тем, кто не уступит) и сколько потом, без возврата захода. */
+const ROUNDS = 12, LAST = 4, AFTER = 4;
 /** За один поиск касаний самое быстрое не должно уехать дальше этой доли самого маленького тела. */
 const HOP = 0.5;
 /** Столько ответов подряд всё стоит – мир уснул; медленнее стольких м/с – стоит. */
@@ -42,7 +42,7 @@ export class Bodies implements Way {
     const make = (size: number, usage: number = STORAGE) => { const b = gpu.createBuffer({ size, usage: usage | COPY_DST | COPY_SRC }); this.owned.push(b); return b; };
     this.yard = make(80, UNIFORM); this.body = make(room * RECORD * 4); this.shape = make(room * SHAPE * 16); this.links = make(room * LINKS * 4); this.crowdShelf = make((HEAD + room * JOLT) * 4); this.works = make(80, STORAGE | INDIRECT); this.counted = make(8);
     this.pairs = [0, 1].map(() => make(16 + many * PAIR * 4)); const touch = [0, 1].map(() => make(many * EACH * TOUCH * 4)), stuff = make(KINDS * 32, UNIFORM), fate = make(room * FATE * 4), suspect = make(room * 4), { pairs } = this;
-    gpu.queue.writeBuffer(this.crowdShelf, 8, new Uint32Array([0, seats, room])); gpu.queue.writeBuffer(stuff, 0, new Float32Array(world.kinds.slice(0, KINDS).flatMap(({ firm, packs }) => firm ? [firm.stiff / (1 - firm.thins ** 2), firm.tears, firm.dents, firm.cracks, firm.stiff, packs, 0, 0] : new Array<number>(8).fill(0))));
+    gpu.queue.writeBuffer(this.crowdShelf, 8, new Uint32Array([0, seats, room])); gpu.queue.writeBuffer(stuff, 0, new Float32Array(world.kinds.slice(0, KINDS).flatMap(({ firm, packs }) => firm ? [firm.stiff / (1 - firm.thins ** 2), firm.tears, firm.dents, firm.cracks, firm.stiff, packs, firm.tires, 0] : new Array<number>(8).fill(0))));
     const group = (layout: GPUBindGroupLayout, on: Record<number, GPUBuffer>) => gpu.createBindGroup({ layout, entries: Object.entries(on).map(([binding, buffer]) => ({ binding: Number(binding), resource: { buffer } })) });
     const common = { 0: this.yard, 1: this.body, 2: this.shape, 3: this.links, 8: this.crowdShelf, 9: stuff };
     this.touching = [0, 1].map(k => group(pipes.touching, { ...common, 4: pairs[k]!, 5: pairs[1 - k]!, 6: touch[k]!, 7: touch[1 - k]! })); this.breaking = [0, 1].map(k => group(pipes.breaking, { ...common, 4: pairs[k]!, 6: touch[k]!, 10: fate, 12: suspect })); this.counting = [0, 1].map(k => group(pipes.counting, { 0: this.yard, 4: pairs[k]!, 8: this.crowdShelf, 11: this.works }));
@@ -111,7 +111,7 @@ export class Bodies implements Way {
       for (let s = 0; s < each; s++) {
         // Уехал кто-то дальше, чем для него искали, – ищем заново. Обычно работы здесь нет: решает видеокарта.
         if (s) { count(6); on(this.touching[now]!); due(p.pairs[2]!, PAIRS); count(7); on(this.touching[now]!); due(p.meet[2]!, TOUCHES); weigh(() => due(p.sift, PAIRS)); }
-        run(p.move[0]!, all); agree(0, 1); agree(1, ROUNDS); run(p.move[2]!, all); agree(2, AFTER);
+        run(p.move[0]!, all); agree(0, 1); agree(1, ROUNDS); agree(3, LAST); run(p.move[2]!, all); agree(2, AFTER);
       }
       work.end();
     }

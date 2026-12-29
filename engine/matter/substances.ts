@@ -4,8 +4,8 @@ export interface Grain { size: [number, number, number]; varies: number; parts: 
 const blend = (g: Grain) => [0, 1, 2].map(c => g.parts.reduce((s, p) => s + p.share * p.tint[c]!, 0)) as [number, number, number];
 
 /** Как твёрдое держит удар. stiff – жёсткость (Юнг), Па; thins – во сколько тоньше становится, когда тянут (Пуассон); tears – прочность на разрыв, Па;
- * dents – твёрдость, Па: сильнее в одном месте не нажать; cracks – работа трещины, Дж/м². */
-export interface Firm { stiff: number; thins: number; tears: number; dents: number; cracks: number }
+ * dents – твёрдость, Па: сильнее в одном месте не нажать; cracks – работа трещины, Дж/м²; tires – показатель усталости: время до излома падает как нагрузка в этой степени, поэтому короткий удар держит лучше. */
+export interface Firm { stiff: number; thins: number; tears: number; dents: number; cracks: number; tires: number }
 /** Работа трещины из вязкости разрушения K, Па·√м (Irwin). */
 const cracksOf = (tough: number, stiff: number, thins: number) => tough ** 2 * (1 - thins ** 2) / stiff;
 
@@ -42,14 +42,14 @@ export interface Substance {
 /** Сколько места занимает килограмм при температуре t, м³. То же, что takes в laws/matter.wgsl. */
 export const spanOf = (m: Substance, t: number) => t < m.melts ? 1 / m.packs : (1 + m.swells * (t - m.melts)) / m.density;
 
-// Лёд: жёсткость 9,1 ГПа, прочность 1 МПа, K 0,12 МПа·√м (engineeringtoolbox; у Petrovic, 2003, разброс 0,7–3,1 МПа и 0,05–0,15). Твёрдость – по памяти.
-const ICY: Firm = { stiff: 9.1e9, thins: 0.33, tears: 1e6, dents: 1e7, cracks: cracksOf(1.2e5, 9.1e9, 0.33) };
-// Обычное стекло: 72 ГПа, 0,23, 41 МПа (Pilkington ATS-129), K 0,75 МПа·√м, Кнуп 570 (makeitfrom.com).
-const GLASSY: Firm = { stiff: 7.2e10, thins: 0.23, tears: 4.1e7, dents: 5.6e9, cracks: cracksOf(7.5e5, 7.2e10, 0.23) };
-// Гранит: 47,6 ГПа, 0,25, на изгиб 15,2 МПа – средние по десяткам гранитов (hal-01743870). Вязкость K 1,7 МПа·√м и твёрдость – по памяти.
-const STONY: Firm = { stiff: 4.76e10, thins: 0.25, tears: 1.52e7, dents: 3e9, cracks: cracksOf(1.7e6, 4.76e10, 0.25) };
-// Простая сталь S235: на разрыв от 360 МПа, HB 100–154 (fractory.com). Работа трещины 251 кДж/м² измерена у близкой S355 при 20 °C (Dzioba и Lipiec, 2019, PMC6926706).
-const STEELY: Firm = { stiff: 2e11, thins: 0.3, tears: 3.6e8, dents: 1.25e9, cracks: 2.5e5 };
+// Лёд: жёсткость 9,1 ГПа, прочность 1 МПа, K 0,12 МПа·√м (engineeringtoolbox; у Petrovic, 2003, разброс 0,7–3,1 МПа и 0,05–0,15). Твёрдость – по памяти. Усталость – из 1,6 МПа при ударе в доли миллисекунды (Lange и Ahrens, 1983).
+const ICY: Firm = { stiff: 9.1e9, thins: 0.33, tears: 1e6, dents: 1e7, cracks: cracksOf(1.2e5, 9.1e9, 0.33), tires: 21 };
+// Обычное стекло: 72 ГПа, 0,23, 41 МПа (Pilkington ATS-129), K 0,75 МПа·√м, Кнуп 570 (makeitfrom.com). Усталость 18 в воздухе при влажности 50 % (патент US 11156594).
+const GLASSY: Firm = { stiff: 7.2e10, thins: 0.23, tears: 4.1e7, dents: 5.6e9, cracks: cracksOf(7.5e5, 7.2e10, 0.23), tires: 18 };
+// Гранит: 47,6 ГПа, 0,25, на изгиб 15,2 МПа – средние по десяткам гранитов (hal-01743870). Вязкость K 1,7 МПа·√м, твёрдость и усталость – по памяти.
+const STONY: Firm = { stiff: 4.76e10, thins: 0.25, tears: 1.52e7, dents: 3e9, cracks: cracksOf(1.7e6, 4.76e10, 0.25), tires: 40 };
+// Простая сталь S235: на разрыв от 360 МПа, HB 100–154 (fractory.com). Работа трещины 251 кДж/м² измерена у близкой S355 при 20 °C (Dzioba и Lipiec, 2019, PMC6926706). Усталость – порядок величины: на короткий удар сталь крепче на десятую.
+const STEELY: Firm = { stiff: 2e11, thins: 0.3, tears: 3.6e8, dents: 1.25e9, cracks: 2.5e5, tires: 100 };
 
 // Справочные значения (CRC Handbook), по памяти. Трение твёрдых спирта, ртути и воздуха не измерено – оценка. Последнее вещество выдумано: в природе такого нет.
 export const SUBSTANCES: Substance[] = [

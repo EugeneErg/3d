@@ -28,7 +28,7 @@ export class BodyPipes {
     const make = (name: string, on: GPUBindGroupLayout, code: string, constants: Record<string, number> = {}) => maker(name, { label: name, layout: gpu.createPipelineLayout({ bindGroupLayouts: [on] }), compute: { module: gpu.createShaderModule({ code: sizes + record + crowd + body + code }), constants } });
     const touching = (name: string, code: string, constants?: Record<string, number>) => make(name, this.touching, shelf + code, constants), breaking = (name: string, code: string) => make(name, this.breaking, hull + fate + code);
     this.pairs = [0, 1, 2].map(again => touching("тела: пары", pairs, { again })); this.meet = [0, 1, 2].map(again => touching("тела: касания", blow + meet, { again }));
-    this.bear = [0, 1, 2].map(task => touching("тела: толчки", bear, { task })); this.move = [0, 1, 2, 3].map(task => touching("тела: ход", pull + move, { task }));
-    this.count = [0, 1, 2, 3, 4, 5, 6, 7].map(task => make("тела: счёт", this.counting, count, { task })); this.sift = breaking("тела: отбор", sift); this.strain = breaking("тела: прочность", crack + strain); this.split = breaking("тела: излом", split);
+    this.bear = [0, 1, 2, 3].map(task => touching("тела: толчки", bear, { task })); this.move = [0, 1, 2, 3].map(task => touching("тела: ход", pull + move, { task }));
+    this.count = [0, 1, 2, 3, 4, 5, 6, 7].map(task => make("тела: счёт", this.counting, count, { task })); this.sift = breaking("тела: отбор", sift); this.strain = breaking("тела: прочность", crack + strain); this.split = breaking("тела: излом", crack + split);
   }
 }

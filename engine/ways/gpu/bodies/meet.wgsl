@@ -11,6 +11,10 @@ fn sideOf(b: Body, at: vec3f, who: u32) -> Side {
   return Side(b, at, who);
 }
 fn corner(s: Side, k: u32) -> vec3f { return spots[s.who][k]; }
+// Толщина тела вдоль n.
+fn thick(s: Side, n: vec3f) -> f32 { var low = 1e9; var high = -1e9; for (var k = 0u; k < s.b.corners.y; k++) { let d = dot(n, corner(s, k)); low = min(low, d); high = max(high, d); } return high - low + 2 * s.b.round; }
+// Как легко толкнуть тело в точке at вдоль n, 1/кг.
+fn yields(b: Body, at: vec3f, n: vec3f) -> f32 { return b.light + dot(n, cross(eased(b, cross(at, n)), at)); }
 struct Wall { out: vec3f, far: f32 }
 fn plane(s: Side, k: u32) -> Wall { let w = walls[s.who][k]; return Wall(w.xyz, w.w); }
 fn least(s: Side, n: vec3f) -> f32 { var l = 1e9; for (var k = 0u; k < s.b.corners.y; k++) { l = min(l, dot(n, corner(s, k))); } return l; }
@@ -108,9 +112,12 @@ fn nearest(s: Side, p: vec3f) -> Near {
   for (var k = 0u; k < finds; k++) { let t = found[k]; let x = turned(a.b.turn, t.one) - t.way * a.b.round; let y = turned(b.b.turn, t.two) + t.way * b.b.round; let v = -dot(t.way, a.b.speed + cross(a.b.spin, x) - b.b.speed - cross(b.b.spin, y)); if (v > 0 && t.gap <= v * yard.ahead) { closing = max(closing, v); way = t.way; if (hits == 0) { lead = x; } long = max(long, distance(lead, x)); one += x; two += y; hits += 1; } }
   pair.blow = 0; var springs = 0f;
   if (closing > yard.tug * yard.ahead) { // медленнее – подпрыгнул бы меньше чем на один шаг: это покой
-    one /= hits; two /= hits; let light = a.b.light + b.b.light + dot(way, cross(eased(a.b, cross(one, way)), one)) + dot(way, cross(eased(b.b, cross(two, way)), two));
+    one /= hits; two /= hits; let own = vec2f(yields(a.b, one, way), yields(b.b, two, way)); let light = own.x + own.y;
     let ra = a.b.round; let rb = b.b.round; let s = stuff[u32(a.b.kind) * 2u]; let o = stuff[u32(b.b.kind) * 2u]; let energy = closing * closing / (2 * light); let stiff = vec2f(s.x, o.x); let dents = vec2f(s.z, o.z);
-    var hit = sharpBlow(energy, long, stiff, dents); if (max(ra, rb) > 0) { hit = roundBlow(energy, select(max(ra, rb), ra * rb / (ra + rb), min(ra, rb) > 0), stiff, dents); } pair.blow = hit.force; springs = hit.back;
+    var hit = sharpBlow(energy, long, stiff, dents); if (max(ra, rb) > 0) { hit = roundBlow(energy, select(max(ra, rb), ra * rb / (ra + rb), min(ra, rb) > 0), stiff, dents); }
+    // Прогиб считаем сверх того, что тело сдвинулось целиком: это уже учтено массой. Толстое и маленькое не дрожит, тонкая стенка забирает почти всё.
+    pair.lasts = lastsOf(hit.force, closing, light); let bends = vec2f(sways(thick(a, way), stuff[u32(a.b.kind) * 2u + 1u].y, s.x), sways(thick(b, way), stuff[u32(b.b.kind) * 2u + 1u].y, o.x)) - pair.lasts * own;
+    hit = quivered(hit, closing, max(bends.x, 0f) + max(bends.y, 0f)); pair.blow = hit.force; springs = hit.back;
   }
   pair.many = finds; pairs.list[id.x] = pair; atomicAdd(&crowd.jolt[pair.a * JOLT + 6u], i32(finds)); atomicAdd(&crowd.jolt[pair.b * JOLT + 6u], i32(finds));
   // Давнее касание начинает с прошлого толчка: иначе в стопке нажим каждый раз заново доходил бы донизу.
