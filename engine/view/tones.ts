@@ -35,9 +35,10 @@ export function tonesOf({ kinds, pours, lumps }: Sight, grains: Grain[]): Tones 
   };
 }
 
-/** Бруски стенок для path.wgsl: сначала непрозрачные, потом стёкла. */
+/** Бруски стенок для path.wgsl: сначала непрозрачные, потом стёкла, последним – брусок вокруг всех, с запасом в миллиметр. */
 export function barsOf(boxes: Box[], grains: Grain[]): { data: Float32Array<ArrayBuffer>; solids: number; all: number } {
   const solid = boxes.filter(b => "tint" in b.look), clear = boxes.filter(b => !("tint" in b.look));
   const row = ({ min, max, look }: Box) => "tint" in look ? [...min, 1, ...max, look.rough, ...look.tint, 0, 0, 0, 0, nth(grains, look.grain)] : [...min, look.bends, ...max, 0, 0, 0, 0, 0, ...look.absorbs, 0];
-  return { data: new Float32Array([...solid, ...clear].flatMap(row)), solids: solid.length, all: boxes.length };
+  const edge = (of: (b: Box) => readonly number[], pick: (...n: number[]) => number, off: number) => [0, 1, 2].map(a => boxes.length ? pick(...boxes.map(b => of(b)[a]!)) + off : -off), all = [...edge(b => b.min, Math.min, -0.001), 0, ...edge(b => b.max, Math.max, 0.001), ...Array<number>(9).fill(0)];
+  return { data: new Float32Array([...[...solid, ...clear].flatMap(row), ...all]), solids: solid.length, all: boxes.length };
 }

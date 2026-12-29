@@ -22,7 +22,7 @@ async function time(gpu: GPUDevice, n: number, each: (e: GPUCommandEncoder) => v
 /** Сколько частиц тянет это устройство. */
 export async function measure(stage: Stage, menu: Menu): Promise<void> {
   const { gpu, canvas } = stage, table = [["Частиц", "Счёт, мс", "С картинкой, мс", "Кадров/с"]];
-  let best = 0; stage.busy = true; $("panel").hidden = true;
+  let best = 0, next = ""; stage.busy = true; $("panel").hidden = true;
   try {
     for (const n of SIZES) {
       say(`Замер: ${number(n)} частиц…`);
@@ -31,11 +31,11 @@ export async function measure(stage: Stage, menu: Menu): Promise<void> {
       const whole = await time(gpu, 60, e => { stage.way.frame(e); stage.draw(e); });
       const rate = 1000 / whole;
       table.push([number(n), number(count, 1), number(whole, 1), rate > 60 ? "60" : number(rate)]);
-      if (rate >= 58) best = n;
+      if (rate >= 58) best = n; else next ||= ` ${number(n)} – уже ${number(rate)} кадров в секунду.`;
       if (count > 120) break;
     }
     panel("Замер", [
-      best ? `Плавно тянет ${number(best)} частиц.` : "Плавно (60 кадров) не тянет даже самое малое число.",
+      best ? `Плавно тянет ${number(best)} частиц.${next}` : "Плавно (60 кадров) не тянет даже самое малое число.",
       `Окно ${canvas.width}×${canvas.height}.`,
       "Пришлите снимок этого экрана.",
     ], table);

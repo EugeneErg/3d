@@ -3,7 +3,7 @@
 @group(0) @binding(3) var crust: texture_3d<f32>;
 @group(0) @binding(4) var haze: texture_3d<f32>;
 @group(0) @binding(5) var soft: sampler;
-@group(0) @binding(14) var hollow: texture_3d<f32>; // пустые блоки, см. hollow
+@group(0) @binding(14) var hollow: texture_3d<f32>; // однородные блоки, см. hollow
 @group(0) @binding(10) var plane: texture_3d<f32>;
 override firm: bool = true; // бывает ли в этой сцене твёрдое
 const BLOCK = 4;
@@ -22,9 +22,11 @@ fn stone(x: vec3f) -> vec4f {
   if (all > 0) { round /= all; if (round.w < sharp.w) { return round; } } return sharp;
 }
 fn solidly(sure: f32, x: vec3f) -> f32 {  if (!firm || sure <= 0) { return sure; } return min(sure, stone(x).w); }
+var<private> plain: bool; // вокруг только большая вода и воздух: частицы и грани ответа не изменят
 // Больше нуля – внутри: x – жидкости, y – твёрдого.
 fn within(x: vec3f) -> vec2f {
   let s = textureSampleLevel(skin, soft, x / (eye.cells * eye.size), 0); let big = s.x - 0.5001;
+  if (plain) { return vec2f(big, -1); }
   // Почти полная клетка пустот не имеет: щели между застывшими частицами заполнены жидким.
   let g = grains(x); return vec2f(max(joined(min(big, 0.5 - s.z), g.y), s.x - 0.75), solidly(g.x, x));
 }
@@ -52,6 +54,7 @@ fn corner(p: vec3f, d: vec3f, a: f32, b: f32, one: f32, two: f32) -> f32 {
   var lo = a; var hi = b; for (var k = 0; k < 7; k++) { let c = mix(lo, hi, 0.38); let e = mix(lo, hi, 0.62); let u = within(p + d * c).y; if (u > 0) { return c; } if (u > within(p + d * e).y) { hi = e; } else { lo = c; } }
   let t = 0.5 * (lo + hi); return select(-1f, t, within(p + d * t).y > 0);
 }
+fn gone(c: vec3i) -> bool { return any(c < vec3i(0)) || any(c >= vec3i(eye.cells)); }
 // Идёт внутри вещества m до границы с другим или до end. Клетка за клеткой: в стенке вещества нет, и граница с ней точная.
 fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p); let block = eye.cells * eye.size; let a = -p / d; let b = (block - p) / d; let lo = min(a, b); let hi = max(a, b);
@@ -59,14 +62,14 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var c = clamp(vec3i(floor((p + d * (t + 0.0001 * eye.size)) / eye.size)), vec3i(0), vec3i(eye.cells) - 1); let go = vec3i(sign(d)); let ahead = vec3f(max(go, vec3i(0)));
   var axis = select(select(2u, 1u, lo.y > lo.z), 0u, lo.x > max(lo.y, lo.z)); var fresh = t == 0; var hit = 1e9; var flat = false; var into = m;
   for (var k = 0; k < 256 && t < last; k++) {
-    // Блок пуст – сразу на его дальнюю грань.
-    if (m == VOID && textureLoad(hollow, c / BLOCK, 0).x > 0.5) {
+    // Блок весь пуст или весь из воды, в которой луч и идёт, – сразу на его дальнюю грань.
+    if (m < HARD && textureLoad(hollow, c / BLOCK, 0).x == f32(m + 1u)) {
       let low = c / BLOCK * BLOCK; let gate = (vec3f(low) + ahead * f32(BLOCK)) * eye.size; let far = (gate - p) / d; axis = select(select(2u, 1u, far.y < far.z), 0u, far.x < min(far.y, far.z));
       t = max(far[axis], t); c = clamp(vec3i(floor((p + d * t) / eye.size)), low, low + BLOCK - 1); c[axis] = select(low[axis] - 1, low[axis] + BLOCK, go[axis] > 0); fresh = true;
-      if (any(c < vec3i(0)) || any(c >= vec3i(eye.cells))) { break; } continue;
+      if (gone(c)) { if (m != VOID && t < end - 1e-4) { hit = t; flat = true; into = VOID; } break; } continue;
     }
     let gate = ((vec3f(c) + ahead) * eye.size - p) / d; let next = select(select(2u, 1u, gate.y < gate.z), 0u, gate.x < min(gate.y, gate.z)); let leave = clamp(gate[next], t, last);
-    let here = textureLoad(skin, c, 0);
+    let here = textureLoad(skin, c, 0); plain = here.w == 4;
     if (here.y > 0.5) { if (m != VOID) { hit = t; flat = true; into = VOID; break; } }
     else if ((here.w == 1 && m == VOID) || (here.w == 2 && m == FLOWS) || (here.w == 3 && m == HARD && (eye.dark == 0 || darkAt((vec3f(c) + 0.5) * eye.size).x == 0))) { fresh = true; }
     else {
@@ -94,9 +97,9 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     if (hit < 1e8) { break; }
     if (here.y > 0.5) { fresh = false; }
     axis = next; t = leave; c[next] += go[next];
-    if (any(c < vec3i(0)) || any(c >= vec3i(eye.cells))) { if (m != VOID && t < end - 1e-4) { hit = t; flat = true; into = VOID; } break; }
+    if (gone(c)) { if (m != VOID && t < end - 1e-4) { hit = t; flat = true; into = VOID; } break; }
   }
-  if (hit > 1e8) { return out; }
+  plain = false; if (hit > 1e8) { return out; }
   out.t = hit; out.into = into; out.x = p + d * hit; var g = vec3f(0);
   if (flat) { g[axis] = -sign(d[axis]); }
   else {

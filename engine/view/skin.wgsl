@@ -5,7 +5,7 @@ struct Field { cells: vec3u, size: f32 }
 @group(0) @binding(2) var<storage, read> room: array<vec4f>;
 @group(0) @binding(4) var<storage, read> clump: array<i32>; // COUNT – сколько в клетке частиц, держащих форму
 @group(0) @binding(5) var<storage, read> flow: array<vec4f>; // w – сколько всего в клетке
-@group(0) @binding(3) var skin: texture_storage_3d<rgba16float, write>; // наполненность, стенка ли, доля держащего форму, что точно во всей клетке: 1 – пусто, 2 – жидкость, 3 – твёрдое, 0 – смотреть подробно
+@group(0) @binding(3) var skin: texture_storage_3d<rgba16float, write>; // наполненность, стенка ли, доля держащего форму, что точно во всей клетке: 1 – пусто, 2 – жидкость, 3 – твёрдое, 4 – край большой воды, а брызг и твёрдого рядом нет, 0 – смотреть подробно
 @group(0) @binding(6) var<storage, read_write> near: array<i32>; // см. fine: одиннадцать на клетку
 // Какая доля вещества вокруг держит форму. Там, где больше половины, поверхность рисует оно само.
 const HALF = 4; // частиц в клетке: полная – восемь
@@ -38,7 +38,7 @@ fn firmAt(c: vec3u) -> f32 {
     let q = vec3i(c) + vec3i(k % 3, (k / 3) % 3, k / 9) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { continue; }
     let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); if (room[j].x == 1) { continue; } low = min(low, seen[j].w); high = max(high, seen[j].w); let n = clump[j * WIDTH + COUNT]; firm += n; least = min(least, n);
   }
-  var sure = 0f; if (busy == 0 && firm == 0) { if (high < 0.5) { sure = 1; } else if (low > 0.501) { sure = 2; } }
+  var sure = 0f; if (busy == 0 && firm == 0) { sure = 4; if (high < 0.5) { sure = 1; } else if (low > 0.501) { sure = 2; } }
   if (least >= HALF && !wall) { sure = 3; } // твёрдое и здесь, и во всех соседних
   textureStore(skin, c, vec4f(min(full, 1f), f32(wall), select(0f, firmAt(c), firm > 0), sure));
   if (near[own] != 0) { near[own] = busy * 2; for (var k = 1u; k < YARD; k++) { near[own + k] = 0; } }

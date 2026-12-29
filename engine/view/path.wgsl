@@ -5,14 +5,17 @@ const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёр
 // Прозрачное твёрдое, в котором сейчас луч: лёд и стекло гасят и гнут свет каждый по-своему.
 var<private> core: u32;
 fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.clears[core].w, m == HARD); }
-// Где луч входит в брусок и где выходит; y < x – мимо.
-fn span(low: vec3f, high: vec3f, p: vec3f, d: vec3f) -> vec2f { let a = (low - p) / d; let b = (high - p) / d; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
+// Где луч входит в брусок и где выходит; y < x – мимо. turn – единица на направление: делим один раз на луч, а не на каждый брусок.
+fn span(low: vec3f, high: vec3f, p: vec3f, turn: vec3f) -> vec2f { let a = (low - p) * turn; let b = (high - p) * turn; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
 fn faceOf(low: vec3f, high: vec3f, x: vec3f) -> vec3f { let q = (2 * x - low - high) / (high - low); let a = abs(q); return select(select(vec3f(0, 0, sign(q.z)), vec3f(0, sign(q.y), 0), a.y > a.z), vec3f(sign(q.x), 0, 0), a.x > max(a.y, a.z)); }
+// Задевает ли луч сосуд вообще: последним в списке лежит брусок, в который входят все. Мимо него незачем спрашивать каждого.
+fn nears(p: vec3f, turn: vec3f) -> bool { let all = bars[u32(eye.boxes)]; let q = span(all.low.xyz, all.high.xyz, p, turn); return q.x < q.y && q.y > -0.001; }
 struct Stop { t: f32, n: vec3f, which: i32 } // which: -2 – ничего, -1 – пол, дальше номер бруска
 fn stops(p: vec3f, d: vec3f) -> Stop {
   var s = Stop(1e9, vec3f(0, 1, 0), -2);
   if (d.y < 0 && p.y > eye.low) { let t = (eye.low - p.y) / d.y; let at = abs(p.xz + d.xz * t - eye.middle.xz); if (max(at.x, at.y) < eye.wide_) { s.t = t; s.which = -1; } }
-  for (var i = 0; i < i32(eye.solids); i++) { let q = span(bars[i].low.xyz, bars[i].high.xyz, p, d); if (q.x < q.y && q.x > -1e-4 && q.x < s.t) { s.t = max(q.x, 0f); s.which = i; } }
+  let turn = 1 / d; if (!nears(p, turn)) { return s; }
+  for (var i = 0; i < i32(eye.solids); i++) { let q = span(bars[i].low.xyz, bars[i].high.xyz, p, turn); if (q.x < q.y && q.x > -1e-4 && q.x < s.t) { s.t = max(q.x, 0f); s.which = i; } }
   if (s.which >= 0) { s.n = faceOf(bars[s.which].low.xyz, bars[s.which].high.xyz, p + d * s.t); }
   return s;
 }
@@ -30,8 +33,9 @@ fn scatter(per: f32, long: f32, x: vec3f, d: vec3f, tint: vec3f, lit_: f32, milk
 }
 // Стёкла на отрезке пути: часть света отражают, часть гасят своей толщей. Гнуть путь плоскому листу нечем: он сдвигает его на доли толщины.
 fn panes(p: vec3f, d: vec3f, end: f32) {
+  let turn = 1 / d; if (!nears(p, turn)) { return; }
   for (var i = i32(eye.solids); i < i32(eye.boxes); i++) {
-    let b = bars[i]; let q = span(b.low.xyz, b.high.xyz, p, d); if (q.x >= q.y || q.x < 0 || q.x >= end) { continue; }
+    let b = bars[i]; let q = span(b.low.xyz, b.high.xyz, p, turn); if (q.x >= q.y || q.x < 0 || q.x >= end) { continue; }
     let x = p + d * q.x; let n = faceOf(b.low.xyz, b.high.xyz, x); let f = sheetThrows(max(-dot(n, d), 0f), b.low.w);
     if (gathers) { let r = reflect(d, n); got += left * f * glance(x, r); }
     left *= (1 - f) * exp(-b.eats.rgb * (min(q.y, end) - q.x));

@@ -25,7 +25,7 @@ export class Easel {
   sighted(code: string): GPUShaderModule { return this.plain(eye + light + grain + code); }
 
   count(name: string, module: GPUShaderModule, constants: Record<string, number> = {}, maker: Maker = atOnce(this.gpu)): GPUComputePipeline {
-    return maker(name, { layout: "auto", compute: { module, constants } });
+    return maker(name, { label: name, layout: "auto", compute: { module, constants } });
   }
 
   store(size: number, more = 0): GPUBuffer { return this.gpu.createBuffer({ size, usage: GPUBufferUsage.STORAGE | more }); }
