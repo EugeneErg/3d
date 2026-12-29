@@ -20,8 +20,10 @@ import brace from "./brace.wgsl";
 import stamp from "./stamp.wgsl";
 import foot from "./foot.wgsl";
 import lean from "./lean.wgsl";
+import nudge from "./nudge.wgsl";
 import heed from "./heed.wgsl";
 import sway from "./sway.wgsl";
+import part from "./part.wgsl";
 import shove from "./shove.wgsl";
 import travel from "./travel.wgsl";
 
@@ -42,7 +44,7 @@ export class Clumps {
     const step = (over: Over, name: string, code: string, base = shelf, constants?: Record<string, number>) => ({ pipe: make(name, base + hull + clump + code, constants), over });
     const label_ = (task: number) => step("cells", "label", label, shelf, { task }), round = [step("touching", "bear", bear), step("table", "meet", meet)];
     this.stamp = make("stamp", shelf + hull + foot + stamp); this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace);
-    this.lean = make("lean", shelf + hull + foot + lean); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway);
+    this.lean = make("lean", shelf + hull + foot + nudge + lean); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway); this.part = make("part", hull + rim + part);
     this.shove = make("shove", shelf + hull + clump + shove);
     this.steps = [label_(0), step("table", "wipe", wipe), ...[0, 1, 2, 3].map(task => step("parts", "sort", sort, shelf, { task })), ...[1, 2, 3, 4].map(label_),
       step("parts", "link", link), step("parts", "face", face), step("parts", "heft", heft), step("table", "bulk", bulk),
@@ -56,6 +58,8 @@ export class Clumps {
   readonly brace: GPUComputePipeline;
   /** Внутри решения: давление толкает кусок, он отвечает целиком, его грани сдвигаются. */
   readonly lean: GPUComputePipeline; readonly heed: GPUComputePipeline; readonly sway: GPUComputePipeline;
+  /** После решения: вода и кусок снова врозь. */
+  readonly part: GPUComputePipeline;
   /** Что дало давление, получают частицы. Без жидкости давления нет. */
   readonly shove: GPUComputePipeline;
   static readonly table = TABLE;

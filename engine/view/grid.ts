@@ -1,4 +1,5 @@
 import grid from "./grid.wgsl";
+import only from "./grid_only.wgsl";
 import { Fog } from "./fog";
 import { Hollow } from "./hollow";
 import { FINE, Surface } from "./surface";
@@ -10,7 +11,7 @@ import { densityOf } from "../world/world";
 
 /** Мир из частиц: поверхность, туман и пустые места по клеткам. */
 export class Grid implements Matter<Grains> {
-  readonly code = grid; readonly variants = [{ firm: 0 }, { firm: 1 }];
+  readonly part = grid; readonly code = this.part + only; readonly variants = [{ firm: 0 }, { firm: 1 }];
   private readonly surface: Surface; private readonly fog: Fog; private readonly hollow: Hollow; private readonly soft: GPUSampler;
   private model!: Grains; private whole: number[] = [];
 

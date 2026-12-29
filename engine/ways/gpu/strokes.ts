@@ -1,5 +1,6 @@
 import type { World } from "../../world/world";
 import { Clumps } from "./clumps";
+import type { Firm } from "./firm";
 import type { Memory } from "./memory";
 import { PARTS, type Pipes } from "./pipes";
 
@@ -19,8 +20,8 @@ export class Strokes {
   private use(t: GPUBindGroup): void { this.pass.setBindGroup(0, t); }
   private run(pipe: GPUComputePipeline, x: number, y?: number, z?: number): void { this.pass.setPipeline(pipe); this.pass.dispatchWorkgroups(x, y, z); }
   private over(...pipes: GPUComputePipeline[]): void { for (const p of pipes) this.run(p, ...this.all); }
-  /** Запуск по списку, длину которого посчитала сама видеокарта: 0 – плитки с жидкостью, 1 – с запертым газом, 2 – касания. */
-  private listed(pipe: GPUComputePipeline, which: 0 | 1 | 2): void { this.pass.setPipeline(pipe); this.pass.dispatchWorkgroupsIndirect(this.memory.work, which * 12); }
+  /** Запуск по списку, длину которого посчитала сама видеокарта: 0 – плитки с жидкостью, 1 – с запертым газом. */
+  private listed(pipe: GPUComputePipeline, which: 0 | 1): void { this.pass.setPipeline(pipe); this.pass.dispatchWorkgroupsIndirect(this.memory.work, which * 12); }
   private enter(): void { this.use(this.memory.tasks.cells); this.over(this.pipes.enter); }
 
   begin(encoder: GPUCommandEncoder): void {
@@ -29,10 +30,10 @@ export class Strokes {
   }
   end(): void { this.pass.end(); }
 
-  /** Перенос: частицы – на сетку. */
-  spread(crowd: number): void {
+  /** Перенос: частицы – на сетку, а за ними и тот, кто держит форму, если он не из частиц. */
+  spread(crowd: number, firm: Firm | null): void {
     const { pipes: p, memory: { tasks } } = this;
-    this.use(tasks.spread); this.run(p.scatter, crowd); this.use(tasks.gas); this.over(p.settle, ...p.level);
+    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter?.(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level);
   }
 
   /** Книга: связные объёмы газа, счёт вещества, а если пора (trades) – обмен и превращение. windy – меняется ли газ. */
@@ -48,27 +49,24 @@ export class Strokes {
     if (trades) { this.use(tasks.count); this.run(p.take, crowd); }
   }
 
-  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. solid – бывают ли здесь куски. */
-  press(crowd: number, solid: boolean): void {
+  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – кто здесь держит форму. */
+  press(firm: Firm | null): void {
     const { pipes: p, memory: { tasks }, world } = this;
-    if (solid) { this.use(tasks.clumps); this.run(p.clumps.stamp, crowd); this.use(tasks.brace); this.over(p.clumps.mould); }
+    if (firm) { firm.stamp(this.pass); this.use(tasks.brace); this.over(p.clumps.mould); }
     this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.drag, p.edges);
-    if (solid) { this.use(tasks.brace); this.over(p.clumps.brace); }
+    if (firm) { this.use(tasks.brace); this.over(p.clumps.brace); }
     this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
     this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);
-    this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, solid ? crowd : 0);
-    this.use(tasks.speed); this.over(p.push, p.extend[solid ? 0 : 1]!, p.slide);
+    this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, firm);
+    this.use(tasks.speed); this.over(p.push); if (firm?.apart) { this.use(tasks.sway); this.over(p.clumps.part); this.use(tasks.speed); }
+    this.over(p.extend[firm ? 0 : 1]!, p.slide);
   }
 
   /** Частицы едут: жидкие – с сеткой, твёрдые узнают свой вес и, если что-то течёт (flows), трение о жидкость. */
   move(crowd: number, flows: boolean): void { this.use(this.memory.tasks.step); this.run(this.pipes.gather[flows ? 1 : 0]!, crowd); }
 
-  /** Куски едут целиком, касаются стенок и друг друга. */
-  pieces(crowd: number, flows: boolean): void {
-    const { pipes: p, memory: { tasks } } = this;
-    this.use(tasks.clumps); if (flows) this.run(p.clumps.shove, crowd);
-    p.clumps.move((pipe, ...n) => this.run(pipe, n[0]!, n[1], n[2]), pipe => this.listed(pipe, 2), pipe => { this.use(tasks.muster); this.run(pipe, 1); this.use(tasks.clumps); }, this.all, crowd);
-  }
+  /** Тот, кто держит форму, едет целиком и касается соседей. */
+  carry(firm: Firm, flows: boolean): void { firm.move(this.pass, flows); }
 
   /** Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной. */
   blow(): void {
@@ -80,15 +78,15 @@ export class Strokes {
   }
 
   /** Объём: где частицы легли тесно, их раздвигает тот же решатель. */
-  loosen(crowd: number): void {
+  loosen(crowd: number, firm: Firm | null): void {
     const { pipes: p, memory: { tasks }, world } = this;
     this.use(tasks.room); this.over(p.crowd); this.use(tasks.need); this.over(p.ready[1]!);
-    this.use(tasks.roomTiles); this.solve(Math.ceil(world.sweeps / 2), p.answer[1]!, 0);
-    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd);
+    this.use(tasks.roomTiles); this.solve(Math.ceil(world.sweeps / 2), p.answer[1]!, null);
+    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd); firm?.clear?.(this.pass);
   }
 
-  /** pushed – сколько пачек частиц в кусках, если давление их толкает: куски отвечают внутри решения, как и запертый газ, и для жидкости они твёрдые сразу, а не после. */
-  private solve(sweeps: number, answer: GPUComputePipeline, pushed: number): void {
+  /** pushed – кого давление толкает: он отвечает внутри решения, как и запертый газ, и для жидкости он твёрдый сразу, а не после. */
+  private solve(sweeps: number, answer: GPUComputePipeline, pushed: Firm | null): void {
     const { pipes: p, memory: { tasks } } = this;
     const reply = () => { for (const pipe of [p.weigh, answer, p.spread]) this.listed(pipe, 1); };
     for (let k = 0; k < sweeps; k++) {
@@ -96,7 +94,7 @@ export class Strokes {
       if (k % REPLY !== REPLY - 1) continue;
       reply();
       if (pushed && k + REPLY < sweeps) {
-        this.use(tasks.lean); this.run(p.clumps.lean, pushed); this.use(tasks.brace); this.run(p.clumps.heed, Clumps.table);
+        pushed.lean(this.pass); this.use(tasks.brace); this.run(p.clumps.heed, Clumps.table);
         this.use(tasks.sway); this.over(p.clumps.sway); this.use(tasks.brace); this.over(p.inflow); this.use(tasks.speedTiles);
       }
     }

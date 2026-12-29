@@ -1,10 +1,10 @@
 // Тело берёт накопленное и едет.
-override task = 0u; // 0 – тяжесть, 1 – собрать толчки, 2 – проехать шаг, 3 – перепись
+// task: 0 – тяжесть, 1 – собрать толчки, 2 – проехать шаг, 3 – перепись
 const GONE = 20f; // м ниже пола: дальше тело не нужно никому
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= crowd.room) { return; } var b = body[i]; if (b.light == 0 || b.alive == 0) { return; }
+fn moved(i: u32, task: u32) {
+  if (i >= crowd.room) { return; } var b = body[i]; if (b.light == 0 || b.alive == 0) { return; }
   if (task == 0) {
-    b.speed += (yard.pull + drawnTo(yard.pulls[0], yard.cores[0], b.at) + drawnTo(yard.pulls[1], yard.cores[1], b.at)) * yard.dt;
+    b.speed += (yard.pull + drawnTo(yard.pulls[0], yard.cores[0], b.at) + drawnTo(yard.pulls[1], yard.cores[1], b.at) + driven(i, 0u)) * yard.dt; b.spin += driven(i, 3u) * yard.dt;
     // Вращение без внешних сил: момент хранится, а не скорость, поэтому длинное тело кувыркается само (неявный шаг в осях тела, Catto, 2015, по памяти).
     let w = back(b.turn, b.spin); let I = lazyOf(b); let l = I * w; let f = yard.dt * cross(w, l);
     let J = I + yard.dt * (skewed(w) * I - skewed(l)); b.spin = turned(b.turn, w - solve(J, f));

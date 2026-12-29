@@ -17,14 +17,16 @@ const WET = 1, FIRM = 12;
 export class Surface {
   /** Три программы для сцен, где есть только жидкость, и три – где есть и твёрдое. */
   private readonly pipes: GPUComputePipeline[][];
-  private readonly skinPipe: GPUComputePipeline;
+  private readonly skinPipes: GPUComputePipeline[];
+  /** Держат форму тела, а не частицы: кожу воды рядом с ними считают иначе. */
+  private get skinPipe(): GPUComputePipeline { return this.skinPipes[Number(this.model.firmly && !this.model.freezes)]!; }
   private firm = false;
   private heap: GPUBuffer | null = null; private near: GPUBuffer | null = null; private crust: GPUTexture | null = null; private plane: GPUTexture | null = null; private skin: GPUTexture | null = null; private owner: GPUTexture | null = null;
   private shelves: GPUBindGroup[] = []; private skinShelf: GPUBindGroup | null = null;
   private model!: Grains; private cells: readonly number[] = [];
 
   constructor(private readonly easel: Easel) {
-    this.skinPipe = easel.count("skin", easel.plain(records + skin));
+    this.skinPipes = [0, 1].map(bodies => easel.count("skin", easel.plain(records + skin), { bodies }));
     this.pipes = [WET, WET + FIRM].map((SLOTS, freezes) => {
       const make = (name: string, code: string, constants = {}) => easel.count(`${name}${freezes ? " для твёрдого" : ""}`, easel.plain(records + fine + code), { SLOTS, freezes, ...constants });
       return [make("note", splat, { task: 0 }), make("splat", splat, { task: 1 }), make("crust", crust)];

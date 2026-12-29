@@ -25,7 +25,7 @@ export interface Recipe {
   /** Чем поливают и что налито: вещество, его температура, глубина и ширина столба (не сказано – до стенки). */
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
   bodies?: Body[];
-  /** Тела хранятся формой, а не частицами: на сколько осколков завести место и мельче куба с какой стороной, м, их не отделять. Воды и тепла такие сцены пока не знают. */
+  /** Тела хранятся формой, а не частицами: на сколько осколков завести место и мельче куба с какой стороной, м, их не отделять. Тепла такие сцены пока не знают. */
   shapes?: { shards: number; crumb: number };
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
   held?: { body: number; down: number };
@@ -77,10 +77,10 @@ function grainsOf({ cell: size, liquid, bodies: all, shapes, held, later, jet, t
     warmth, made: kinds.indexOf(stuff),
     ...(half ? brick(spot(at).map((v, a) => grid(v - half[a]!)) as Vec3, spot(at).map((v, a) => grid(v + half[a]!)) as Vec3, size) : ball(spot(at), radius!, size)),
   });
-  const puts = bodies.map(lay), falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
+  const puts = bodies.map(lay), falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts, at => shapes !== undefined && all.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
   const count = (d: Drops) => d.drops.length / 6, sum = (list: Drops[]) => list.reduce((n, d) => n + count(d), 0), before = start.length / 6;
   return {
-    lumps: [...new Set([...puts, ...(falls ? [falls] : [])].map(d => d.made!).concat(tools.flatMap(t => t.kind === "throw" ? [kinds.indexOf(t.stuff)] : [])))],
+    lumps: shapes ? [] : [...new Set([...puts, ...(falls ? [falls] : [])].map(d => d.made!).concat(tools.flatMap(t => t.kind === "throw" ? [kinds.indexOf(t.stuff)] : [])))],
     capacity: before + sum(puts) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
     start: () => start, puts, grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + sum(puts.slice(0, held.body)), spot, wide, high, size) : null,
     pour: (f, g) => falls && f === later!.frame ? falls : run ? { drops: run(f, g), warmth: liquid.warmth } : null,
@@ -88,17 +88,21 @@ function grainsOf({ cell: size, liquid, bodies: all, shapes, held, later, jet, t
 }
 
 /** Двор: стенки сосуда и тела, которые хранятся формой. */
-function yardOf({ bodies }: Whole, { shards, crumb }: NonNullable<Recipe["shapes"]>, { spot, kinds }: Frame, boxes: Box[]): Yard {
-  return { things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at) }))], seats: THROWN + bodies.length + boxes.length, shards, crumb };
+function yardOf({ bodies, tools }: Whole, { shards, crumb }: NonNullable<Recipe["shapes"]>, { spot, kinds }: Frame, boxes: Box[]): Yard {
+  const made = [...new Set([...bodies.map(b => b.stuff), ...tools.flatMap(t => t.kind === "throw" ? [t.stuff] : [])])].map(s => kinds.indexOf(s));
+  return { made, things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at) }))], seats: THROWN + bodies.length + boxes.length, shards, crumb };
 }
 
-/** Налитое. Там, где уже стоит кусок, его нет. */
-function poured({ depth, wide: column }: NonNullable<Recipe["liquid"]>, wide: Vec3, edge: number, size: number, puts: Drops[]): Float32Array {
+/** Внутри ли тела точка; at – от его середины. */
+const within = ({ half, radius }: Body, at: Vec3) => half ? at.every((v, a) => Math.abs(v) < half[a]!) : Math.hypot(...at) < radius!;
+
+/** Налитое. Там, где уже стоит кусок или тело (dry), его нет. */
+function poured({ depth, wide: column }: NonNullable<Recipe["liquid"]>, wide: Vec3, edge: number, size: number, puts: Drops[], dry: (at: Vec3) => boolean): Float32Array {
   if (!depth) return new Float32Array(0);
   const all = block([edge, size, edge], [edge + Math.min(wide[0], (column ?? wide[0]) + size / 2), size + depth, edge + wide[2]], size, [0, 0, 0], dice(5));
   const taken = new Set<number>(), key = (d: Float32Array, p: number) => [0, 1, 2].reduce((n, a) => n * 4096 + Math.floor(d[p + a]! * 2 / size), 0), fill: number[] = [];
   for (const { drops } of puts) for (let p = 0; p < drops.length; p += 6) taken.add(key(drops, p));
-  for (let p = 0; p < all.length; p += 6) if (!taken.has(key(all, p))) for (let k = 0; k < 6; k++) fill.push(all[p + k]!);
+  for (let p = 0; p < all.length; p += 6) if (!taken.has(key(all, p)) && !dry([all[p]!, all[p + 1]!, all[p + 2]!])) for (let k = 0; k < 6; k++) fill.push(all[p + k]!);
   return new Float32Array(fill);
 }
 

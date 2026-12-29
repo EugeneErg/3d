@@ -23,14 +23,8 @@ fn swept(p: u32, x: vec3f, c: u32, own: f32) -> f32 {
   }
   return v;
 }
-// Трение жидкости о кусок: edges оставил его на гранях, которые занял кусок. Давление он получит отдельно и целиком (shove).
-// Где ничего не течёт, edges не считали и в before лежит другое: трения там нет.
+// Где ничего не течёт, edges не считали и в before лежит другое: трения там нет. Давление кусок получит отдельно и целиком (shove).
 override wet = 1;
-fn rubbed(x: vec3f, c: u32) -> f32 {
-  if (wet == 0) { return 0f; } let s = spot(x, c); var v = 0f;
-  for (var k = 0u; k < 8u; k++) { let o = corner(k); v += share(o, s.part) * before[node(s.base + o)][c]; }
-  return v;
-}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
@@ -38,7 +32,7 @@ fn rubbed(x: vec3f, c: u32) -> f32 {
   var m = mixes[p];
   if (world.warm > 0 && stands(&m)) {
     let x = place[p].xyz; let g = pull(x) * world.dt; let density = massOf(&m) / (bulkOf(&m, denseWarmth(&m)) * world.density);
-    for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + rubbed(x, c), m.apart > 0); }
+    for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + select(0f, rubbed(x, c), wet == 1), m.apart > 0); }
     return;
   }
   mixes[p].apart = 0; dodges = true;

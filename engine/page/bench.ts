@@ -4,6 +4,7 @@ import type { Vec3 } from "../math/vector";
 import type { Hand } from "../world/world";
 import { read } from "../device/read";
 import { RECORD } from "../ways/gpu/bodies/store";
+import { Shore } from "../ways/gpu/shore/shore";
 import { Solver } from "../ways/gpu/solver";
 import { cook, type Top } from "../world/recipe";
 import type { Scene } from "../world/scene";
@@ -51,12 +52,12 @@ export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
     },
     /** Твёрдые тела: места, скорости, живо ли. Первыми идут стенки. Масса и до самой дальней точки – чтобы сверять осколки с целым. */
     async things() {
-      const { sight } = stage.way; if (!("things" in sight)) return []; const f = new Float32Array(await read(gpu, sight.things.body)), u = new Uint32Array(f.buffer);
+      const { sight } = stage.way; if (!sight.things) return []; const f = new Float32Array(await read(gpu, sight.things.body)), u = new Uint32Array(f.buffer);
       return Array.from({ length: sight.things.slots }, (_, k) => k).filter(k => u[k * RECORD + 31]).map(k => { const o = k * RECORD; return { fixed: !f[o + 3], mass: f[o + 3] ? 1 / f[o + 3]! : 0, reach: f[o + 15], kind: f[o + 23], at: [...f.slice(o, o + 3)], speed: [...f.slice(o + 8, o + 11)], alive: true }; });
     },
     /** Память ядра как есть: проверкам нужно видеть то, чего страница не показывает. */
     async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" | "shape" = "place") {
-      if (!(stage.way instanceof Solver)) throw new Error("здесь нет частиц, см. things"); const { memory, count } = stage.way, raw = await read(gpu, memory[from], from === "place" ? count * 16 : undefined); return Array.from(from === "clump" ? new Int32Array(raw) : new Float32Array(raw));
+      const water = stage.way instanceof Shore ? stage.way.solver : stage.way; if (!(water instanceof Solver)) throw new Error("здесь нет частиц, см. things"); const { memory, count } = water, raw = await read(gpu, memory[from], from === "place" ? count * 16 : undefined); return Array.from(from === "clump" ? new Int32Array(raw) : new Float32Array(raw));
     },
   };
 }

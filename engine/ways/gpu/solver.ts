@@ -10,6 +10,8 @@ import { Census } from "./census";
 import { Memory } from "./memory";
 import { parcel, ROWS } from "./parcel";
 import { passport } from "./passport";
+import type { Firm } from "./firm";
+import { Pieces } from "./pieces";
 import type { Pipes } from "./pipes";
 import { Rhythm } from "./rhythm";
 import { Strokes } from "./strokes";
@@ -38,16 +40,18 @@ export class Solver implements Way, Flows {
   private readonly given = new Array<number>(9).fill(0);
   /** Что считать в этом кадре и как часто; перепись, по которой это решается; сами дела. */
   private readonly rhythm: Rhythm; private readonly census: Census; private readonly strokes: Strokes;
+  /** Кто здесь держит форму: гости, которые живут в воде сами, или свои куски из частиц. */
+  private readonly guests: Firm | null; private readonly pieces: Pieces;
   /** За сколько секунд считается обмен. */
   private lapse = 0;
   /** Номер следующего положенного куска. Больше любого номера в таблице: там их раздают заново каждый шаг. */
   private kin = BODIES + 1;
   private time = 0;
 
-  constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly world: World & Pick<Play, "reach">) {
+  constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly world: World & Pick<Play, "reach">, guests: (memory: Memory) => Firm | null = () => null) {
     this.units = unitsOf(world); this.rhythm = new Rhythm(world);
     this.windy = world.outside > 0 && world.stove > 0 || differs(world, world.warmth); this.freezes = setsAlone(world);
-    this.memory = new Memory(gpu, pipes.layout, world, this.stiff); this.census = new Census(gpu, this.memory); this.strokes = new Strokes(pipes, this.memory, world);
+    this.memory = new Memory(gpu, pipes.layout, world, this.stiff); this.census = new Census(gpu, this.memory); this.strokes = new Strokes(pipes, this.memory, world); this.guests = guests(this.memory); this.pieces = new Pieces(pipes.clumps, this.memory, world.cells, () => Math.ceil(this.count / 64));
     this.add({ drops: world.start(), warmth: world.warmth }); for (const d of world.puts) this.add(d); this.given.fill(0);
     if (world.grip) this.hold = { ...world.grip };
     this.tell(1 / 60 / this.rhythm.full);
@@ -56,10 +60,12 @@ export class Solver implements Way, Flows {
   get full(): boolean { return this.count >= this.world.capacity; }
   /** Есть ли в сцене тёплое и холодное. */
   get warm(): boolean { return this.windy || this.freezes; }
-  /** Есть ли здесь чему держать форму. */
+  private get firm(): Firm | null { return this.guests ?? (this.freezes ? this.pieces : null); }
+  /** Есть ли здесь частицы, что держат форму. */
   private get stiff(): boolean { return this.freezes || this.world.lumps.length > 0; }
 
   readonly flows = this;
+  get firmly(): boolean { return this.firm !== null; }
   get sight() { return { grains: this }; }
   get crowd() { return { many: this.count, name: "частиц" }; }
 
@@ -99,27 +105,28 @@ export class Solver implements Way, Flows {
 
   /** Записывает кусок мира длиной в part шестидесятых секунды, не больше одной. Шаг счёта от этого не растёт. В одной отправке – один кадр. */
   frame(encoder: GPUCommandEncoder, part = 1): void {
-    const span = part / 60, crowd = Math.ceil(this.count / 64), { strokes, windy, freezes } = this;
+    const span = part / 60, crowd = Math.ceil(this.count / 64), { strokes, windy, firm } = this;
     if (this.hold) {
       const { at, to } = this.hold, way = to.map((v, a) => v - at[a]!), step = Math.min(1, ARM * span / Math.max(Math.hypot(...way), 1e-9));
       this.hold.at = at.map((v, a) => v + way[a]! * step) as Vec3;
     }
     if (this.hand || this.hold) this.rhythm.wake();
-    const { steps, flows, lapse, each, asleep } = this.rhythm.next(part, this.census.tally, this.warm); this.lapse = lapse;
+    const { steps, flows, lapse, each, asleep: still } = this.rhythm.next(part, this.census.tally, this.warm), asleep = still && !this.guests; this.lapse = lapse; // спят ли гости, вода не знает
     this.tell(span / steps, span);
     if (asleep && !lapse) return;
+    firm?.begin?.(part, steps);
     this.edition++; if (!asleep) this.layout++;
     for (let s = 0; s < (asleep ? 1 : steps); s++) {
       const trades = each || (s === 0 && lapse > 0);
       strokes.begin(encoder);
       // Сетка нужна жидкости и обмену, а раз в кадр – картинке.
-      if (flows || trades || s === 0) strokes.spread(crowd);
+      if (flows || trades || s === 0) strokes.spread(crowd, firm);
       // Книга нужна и трению жидкости; где ничего не течёт – только обмену.
       if (flows || trades) strokes.exchange(crowd, trades, windy);
-      if (flows) strokes.press(crowd, freezes);
-      if (!asleep) { strokes.move(crowd, flows); if (freezes) strokes.pieces(crowd, flows); }
+      if (flows) strokes.press(firm);
+      if (!asleep) { strokes.move(crowd, flows); if (firm) strokes.carry(firm, flows); }
       if (windy && trades) strokes.blow();
-      if (flows) strokes.loosen(crowd);
+      if (flows) strokes.loosen(crowd, firm);
       strokes.end();
     }
     this.census.take(encoder, pass => { pass.setPipeline(this.pipes.census); pass.setBindGroup(0, this.memory.tasks.census); pass.dispatchWorkgroups(crowd); });
@@ -129,6 +136,6 @@ export class Solver implements Way, Flows {
 
   private tell(dt: number, span = 0): void {
     const { time, count, warm, hand, hold, lapse } = this;
-    this.gpu.queue.writeBuffer(this.memory.world, 0, passport(this.world, this.units, { dt, lapse, time, count, warm, hand, hold, homes: this.memory.homes })); this.time += span;
+    this.gpu.queue.writeBuffer(this.memory.world, 0, passport(this.world, this.units, { dt, lapse, time, count, warm, hand, hold, homes: this.memory.homes, firm: this.guests ? 2 : this.freezes ? 1 : 0 })); this.time += span;
   }
 }

@@ -2,6 +2,7 @@ import look from "./look.wgsl";
 import shade from "./shade.wgsl";
 import path from "./path.wgsl";
 import { build } from "../device/build";
+import { Both } from "./both";
 import { BURNS } from "../laws/light";
 import { PLATFORM } from "../world/vessel";
 import { RISE, SOIL } from "../matter/lights";
@@ -18,7 +19,7 @@ import { barsOf, grainRows, grainsOf, tonesOf, type Tones } from "./tones";
 
 /** Рисует мир: знает порядок и складывает вместе вещество и свет. Физику только читает. */
 export class Painter {
-  private readonly easel: Easel; private readonly glare: Glare; private readonly grid: Grid; private readonly solids: Solids;
+  private readonly easel: Easel; private readonly glare: Glare; private readonly grid: Grid; private readonly solids: Solids; private readonly both: Both;
   /** Программы взгляда: для каждого вида мира свои, собираются, когда он впервые понадобился. */
   private readonly looks = new Map<Matter, GPURenderPipeline[]>(); private matter!: Matter;
   private bars: { buffer: GPUBuffer; solids: number; all: number } | null = null;
@@ -28,12 +29,15 @@ export class Painter {
   lamp: Lamp | null = null;
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, private readonly format: GPUTextureFormat) {
-    const easel = this.easel = new Easel(gpu); this.glare = new Glare(easel); this.grid = new Grid(easel); this.solids = new Solids(easel);
+    const easel = this.easel = new Easel(gpu); this.glare = new Glare(easel); this.grid = new Grid(easel); this.solids = new Solids(easel); this.both = new Both(this.grid, this.solids);
   }
 
-  /** Мир из частиц или мир из тел. */
-  show(scene: Sight, model: { grains: Grains } | { things: Things }): void {
-    if ("grains" in model) { this.matter = this.grid; this.model = model.grains; this.grid.show(scene, model.grains); } else { this.matter = this.solids; this.model = model.things; this.solids.show(scene, model.things); }
+  /** Мир из частиц, из тел или из тех и других. */
+  show(scene: Sight, { grains: water, things }: { grains?: Grains; things?: Things }): void {
+    if (water && things) {
+      const model = { grains: water, things, get count() { return water.count + things.count; }, get edition() { return water.edition + things.edition; }, get layout() { return water.layout + things.layout; } };
+      this.matter = this.both; this.model = model; this.both.show(scene, model);
+    } else if (water) { this.matter = this.grid; this.model = water; this.grid.show(scene, water); } else if (things) { this.matter = this.solids; this.model = things; this.solids.show(scene, things); }
     this.scene = scene; const grains = grainsOf(scene); this.grains = grainRows(grains); this.tones = tonesOf(scene, grains); this.glare.restart(); this.built = -1; this.shown = "";
     const { data, solids, all } = barsOf(scene.boxes, grains);
     this.bars?.buffer.destroy(); this.bars = { buffer: this.easel.store(data.byteLength, GPUBufferUsage.COPY_DST), solids, all };
@@ -48,7 +52,7 @@ export class Painter {
   }
   /** Собирает впрок программы для тех миров, каких на экране ещё не было. */
   async prepare(): Promise<void> {
-    for (const matter of [this.grid, this.solids]) if (!this.looks.has(matter)) { const all = await Promise.all(this.seen(matter).map(what => this.gpu.createRenderPipelineAsync(what))); if (!this.looks.has(matter)) this.looks.set(matter, all); await this.glare.prepare(matter); }
+    for (const matter of [this.grid, this.solids, this.both]) if (!this.looks.has(matter)) { const all = await Promise.all(this.seen(matter).map(what => this.gpu.createRenderPipelineAsync(what))); if (!this.looks.has(matter)) this.looks.set(matter, all); await this.glare.prepare(matter); }
   }
 
   /** to – куда рисовать, если не на экран. На экран тот же самый кадр второй раз не рисуем: он там и так остался. */

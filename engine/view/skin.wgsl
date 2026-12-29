@@ -20,6 +20,7 @@ fn firmAt(c: vec3u) -> f32 {
 }
 // Соседей смотрит каждая клетка пачки, и соседи эти почти одни и те же: читаем их один раз на всю пачку, с каймой в клетку.
 const PACK = 4; const RIM = PACK + 2; const FAR = 216; // RIM в кубе
+override bodies: bool; // твёрдое здесь – тела со своей формой, рисуют их отдельно; вода идёт сквозь них на своём уровне, см. ways/gpu/level
 var<workgroup> full_: array<f32, FAR>; var<workgroup> firm_: array<i32, FAR>; // наполненность; сколько в клетке держащих форму: NONE – клетки нет, WALLED – стенка
 const NONE = -2; const WALLED = -1;
 fn at(l: vec3i) -> i32 { return l.x + 1 + RIM * (l.y + 1 + RIM * (l.z + 1)); }
@@ -27,7 +28,8 @@ fn at(l: vec3i) -> i32 { return l.x + 1 + RIM * (l.y + 1 + RIM * (l.z + 1)); }
   let m = field.cells + 1u;
   for (var k = i32(turn); k < FAR; k += PACK * PACK * PACK) {
     let q = vec3i(pack) * PACK + vec3i(k % RIM, (k / RIM) % RIM, k / (RIM * RIM)) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { firm_[k] = NONE; continue; }
-    let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); full_[k] = seen[j].w; firm_[k] = select(clump[j * WIDTH + COUNT], WALLED, room[j].x == 1);
+    let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); full_[k] = seen[j].w;
+    firm_[k] = select(clump[j * WIDTH + COUNT], WALLED, room[j].x == 1);
   }
   workgroupBarrier(); if (any(c >= field.cells)) { return; }
   // Луч не станет вглядываться туда, где вокруг всё одинаково. Вода прилегает к стенке: в самой стенке берём то же, что рядом с ней, иначе край воды у стекла заваливался бы.
@@ -39,7 +41,7 @@ fn at(l: vec3i) -> i32 { return l.x + 1 + RIM * (l.y + 1 + RIM * (l.z + 1)); }
     if (wall) { let far = abs(o.x) + abs(o.y) + abs(o.z); if (far <= near_) { full = select(max(full, f), f, far < near_); near_ = far; } }
   }
   var sure = 0f; if (busy == 0 && firm == 0) { sure = 4; if (high < 0.5) { sure = 1; } else if (low > 0.501) { sure = 2; } }
-  if (least >= HALF && !wall) { sure = 3; } // твёрдое и здесь, и во всех соседних
-  textureStore(skin, c, vec4f(min(full, 1f), f32(wall), select(0f, firmAt(c), firm > 0), sure));
+  if (least >= HALF && !wall && !bodies) { sure = 3; } // твёрдое и здесь, и во всех соседних
+  textureStore(skin, c, vec4f(min(full, 1f), f32(wall), select(0f, firmAt(c), firm > 0 && !bodies), sure));
   if (near[own] != 0) { near[own] = busy * 2; for (var k = 1u; k < YARD; k++) { near[own + k] = 0; } }
 }

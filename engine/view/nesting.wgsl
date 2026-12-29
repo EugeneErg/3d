@@ -1,8 +1,8 @@
 // Раскладывает тела по клеткам для луча.
 override task = 0u; // 0 – вытряхнуть, 1 – разложить
-@group(0) @binding(2) var<storage, read> body: array<Body>;
-@group(0) @binding(3) var<storage, read> shape: array<vec4f>;
-@group(0) @binding(4) var<storage, read_write> nest: array<atomic<u32>>;
+@group(0) @binding(15) var<storage, read> body: array<Body>;
+@group(0) @binding(16) var<storage, read> shape: array<vec4f>;
+@group(0) @binding(17) var<storage, read_write> nest: array<atomic<u32>>;
 fn put(list: u32, i: u32) { let e = atomicAdd(&nest[0], 1u) + 1u; if (e > ENTRIES) { return; } atomicStore(&nest[LISTS + e * 2u], i); atomicStore(&nest[LISTS + e * 2u + 1u], atomicExchange(&nest[list], e)); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (task == 0) { if (id.x < LISTS) { atomicStore(&nest[id.x], 0u); } return; }

@@ -5,7 +5,7 @@
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
 // Внутри куска жидкости нет: для частиц рядом продолжаем туда скорость жидкости, иначе кусок тащил бы их за собой.
 override pieces = 1; // при правке объёма куски не в счёт: там сдвиг, а не скорость, и он верен везде
-fn sure(i: u32, a: u32) -> bool { let j = i - min(stride()[a], i); return !(pieces == 1 && filled(i) >= 0.5 && filled(j) >= 0.5) && ease[i][a] > 0 && (before[i].w == LIQUID || before[i - min(stride()[a], i)].w == LIQUID); }
+fn sure(i: u32, a: u32) -> bool { let j = i - min(stride()[a], i); return !(pieces == 1 && taken(i, a) >= COVERED) && ease[i][a] > 0 && (before[i].w == LIQUID || before[i - min(stride()[a], i)].w == LIQUID); }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
   let i = node(c); let m = vec3i(world.cells);

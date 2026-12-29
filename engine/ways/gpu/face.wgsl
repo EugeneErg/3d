@@ -6,11 +6,11 @@ const SHARP = 1f; const MELTED = 3f;
 const LAYER = 0.5; // частица занимает полклетки
 // Сколько здесь твёрдого, доля. За стенкой его столько же, сколько рядом с ней.
 var<private> whose: i32; var<private> mine: i32; // ключ своего куска: чужой, даже вплотную, – не продолжение
-fn own_(i: u32) -> f32 { let s = seat(i, mine); if (s == SEATS) { return 0f; } return f32(atomicLoad(&clump[slot(i, s * SEAT + MANY_)])); }
+fn own_(i: u32) -> f32 { let s = seat(i, mine); if (s == SEATS) { return 0f; } return f32(atomicLoad(&clump[slot(i, s * SEAT + BULK_)])); }
 fn stock(x: vec3f) -> f32 {
   let s = spot(x, 3u); let own = node(cellOf(x)); var v = 0f;
   for (var k = 0u; k < 8u; k++) { let o = corner(k); let i = node(s.base + o); v += share(o, s.part) * own_(select(i, own, room[i].x == 1)); }
-  return v / world.rest;
+  return v / (STAMP * world.rest);
 }
 fn wet(x: vec3f) -> f32 {
   let s = spot(x, 3u); let own = node(cellOf(x)); var v = 0f;

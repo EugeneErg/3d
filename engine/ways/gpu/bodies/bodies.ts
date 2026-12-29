@@ -16,6 +16,8 @@ import { Strokes } from "./strokes";
 const STEPS = 12;
 /** За один поиск касаний самое быстрое не должно уехать дальше этой доли самого маленького тела. */
 const HOP = 0.5;
+/** Столько тел ещё выгодно считать одной пачкой, см. whole.wgsl. На ответ не влияет: он тот же до бита. */
+const FEW = 64;
 /** Медленнее стольких м/с – стоит. */
 const STILL = 0.002;
 
@@ -27,6 +29,8 @@ export class Bodies implements Way {
   private readonly seats: number; private readonly crumb: number;
   /** Сколько из поставленных не закреплено, размер самого маленького и тяжесть, при которой мир засыпал. */
   private moving = 0; private least = Infinity; private tug = "";
+  /** Сколько раз за step искать касания и сколько мелких шагов после каждого поиска. */
+  private looks = 1; private each = 1;
 
   constructor(private readonly gpu: GPUDevice, pipes: BodyPipes, yard: Pick<Yard, "seats" | "shards" | "crumb">, private readonly world: Pick<World, "gravity" | "pulls" | "kinds" | "size"> & Pick<Play, "reach">) {
     this.seats = yard.seats; this.crumb = yard.crumb;
@@ -39,6 +43,8 @@ export class Bodies implements Way {
   readonly sight = { things: this };
   get body(): GPUBuffer { return this.shelves.body; }
   get shape(): GPUBuffer { return this.shelves.shape; }
+  /** Счета мира тел: сюда вода пишет, чем их ускоряет. */
+  get crowded(): GPUBuffer { return this.shelves.crowd; }
   /** Сколько мест на полках тел: свои и для осколков. Пустые места помечены alive = 0. */
   get slots(): number { return this.shelves.slots; }
 
@@ -70,16 +76,26 @@ export class Bodies implements Way {
 
   /** Записывает кусок мира длиной в part шестидесятых секунды. В одной отправке – один кадр. */
   frame(encoder: GPUCommandEncoder, part = 1): void {
-    const { census: { tally }, world: { gravity, pulls }, strokes, shelves } = this, span = part / 60, tug = [...gravity, ...pulls.flatMap(p => [...p.at, p.strength, p.radius])].join();
+    if (this.sleeps()) return;
+    this.begin(part, 1); const pass = encoder.beginComputePass(); this.step(pass); pass.end(); this.end(encoder);
+  }
+  /** Никто не движется и ничего не менялось. */
+  private sleeps(): boolean {
+    const { census: { tally }, world: { gravity, pulls } } = this, tug = [...gravity, ...pulls.flatMap(p => [...p.at, p.strength, p.radius])].join();
     // Поменяли тяжесть – всё просыпается.
     if (tug !== this.tug) { this.tug = tug; this.calm.wake(); }
-    if (this.calm.asleep(tally) || !this.count) return;
+    return this.calm.asleep(tally) || !this.count;
+  }
+  /** Кадр по частям: сначала begin, потом столько раз step, сколько обещано, потом end. Между шагами тела может толкать кто-то ещё. */
+  begin(part: number, pieces: number): void {
+    const { census: { tally }, world: { gravity, pulls } } = this, span = part / 60 / pieces, pull = Math.hypot(...gravity) + pulls.reduce((s, p) => s + p.strength / p.radius ** 2, 0), steps = Math.max(1, Math.ceil(STEPS * part / pieces));
     this.edition++; this.layout++;
-    const pull = Math.hypot(...gravity) + pulls.reduce((s, p) => s + p.strength / p.radius ** 2, 0), steps = Math.max(1, Math.ceil(STEPS * part));
-    const looks = Math.min(steps, Math.max(1, Math.ceil(fastestNow(tally, pull) * span / (HOP * this.least)))), each = Math.ceil(steps / looks);
+    const looks = this.looks = Math.min(steps, Math.max(1, Math.ceil(fastestNow(tally, pull) * span / (HOP * this.least)))), each = this.each = Math.ceil(steps / looks);
     this.tell(span / (each * looks), each + 1, pull);
-    for (let look = 0; look < looks; look++) strokes.look(encoder, each);
-    encoder.clearBuffer(shelves.crowd, 4, 4);
+  }
+  step(pass: GPUComputePassEncoder): void { for (let look = 0; look < this.looks; look++) this.strokes.look(pass, this.each, this.crowd.many <= FEW); }
+  end(encoder: GPUCommandEncoder): void {
+    const { shelves, strokes } = this; encoder.clearBuffer(shelves.crowd, 4, 4);
     this.census.take(encoder, pass => strokes.census(pass), () => encoder.copyBufferToBuffer(shelves.crowd, 0, shelves.counted, 0, 8));
   }
 

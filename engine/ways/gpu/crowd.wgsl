@@ -23,18 +23,19 @@ fn around(c: vec3u) -> f32 {
   if (any(c > world.cells)) { return; }
   let i = node(c); let full = flow[i].w;
   flow[i] = vec4f(0, 0, 0, full);
+  // Раздвигаются частицы, а твёрдое стоит: его часть грани не поддаётся. Поддавалась бы – решатель толкал бы в него воду, а оно оставалось бы на месте.
+  if (owner_(i) != 0) { let weight = weightOf(owner_(i)); for (var a = 0u; a < 3u; a++) { let w = min(taken(i, a), 1f); if (weight > 0 && weight != HEAVY && ease[i][a] > 0) { ease[i][a] = max(ease[i][a] - w / weight, 0f); } } }
   // Начинаем с прошлого ответа, как и с давлением: с нуля решатель за отведённые проходы не доходит,
   // и недосчитанный сдвиг поднимал воду против тяжести – энергия бралась из ниоткуда.
   if (before[i].w != LIQUID) { press[i] = 0; return; }
-  // Кусок держит форму сам: его частицы раздвигать нечего. Но жидкости, что попала в занятую им клетку, там не место.
-  let part = filled(i); if (part > 0.5) { ease[i].w = -crowding(1 + max(room[i].w - max(1 - part, 0f), 0f), false) * world.size / world.dt; return; }
+  // Твёрдое в наполненности уже учтено, тем же весом, что и вода: клетка на краю куска полна ровно до единицы, а вода внутри него – лишняя.
   // У поверхности клетки полны не до краёв, и это не пустота. Стягивать можно только там, где до воздуха больше двух клеток:
   // иначе теснота вокруг меряется вместе с ними, вода видит пустоту, которой нет, и раскачивает сама себя в такт волне.
   var inner = true; let v = vec3i(c);
   for (var k = 0; k < 125 && inner; k++) {
     let o = vec3i(k % 5, (k / 5) % 5, k / 25) - 2; let q = v + o;
     if (abs(o.x) + abs(o.y) + abs(o.z) > 3 || any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
-    if (gassy(before[node(vec3u(q))].w)) { inner = false; }
+    let j = node(vec3u(q)); if (gassy(before[j].w) && flow[j].w - max(room[j].w, 0f) < 0.5) { inner = false; } // сухой верх плавающего тела – не воздух
   }
   ease[i].w = -crowding(max(around(c), full + room[i].z - SCATTER), inner) * world.size / world.dt;
 }

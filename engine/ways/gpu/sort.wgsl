@@ -11,5 +11,5 @@ override task = 0; // 0, 1, 2 – чьё это место; 3 – сколько
   }
   if (mixes[p].grown == 0) { return; }
   if (task < i32(SEATS)) { let s = u32(task); if (mine < atomicLoad(&clump[slot(i, (s - 1u) * SEAT + KEY)])) { atomicMax(&clump[slot(i, s * SEAT + KEY)], mine); } return; }
-  atomicAdd(&clump[slot(i, COUNT)], 1); let s = seat(i, mine); if (s < SEATS) { atomicAdd(&clump[slot(i, s * SEAT + MANY_)], 1); }
+  atomicAdd(&clump[slot(i, COUNT)], 1); let s = seat(i, mine); if (s < SEATS) { atomicAdd(&clump[slot(i, s * SEAT + BULK_)], i32(STAMP)); }
 }

@@ -5,13 +5,13 @@ const KINDS = ["природа", "опыт", "вывод", "способ", "оп
 const list = JSON.parse(await readFile("engine/laws/numbers.json", "utf8")), bad = [], used = new Set();
 // Описания: вещества, свет и сцены сами состоят из чисел, а records – раскладка памяти. Это данные, а не законы.
 const DATA = new Set(["matter/substances.ts", "matter/lights.ts", "world/recipes.ts", "world/trials.ts", "world/maze.ts", "world/records.ts", "world/records.wgsl", "bodies/sizes.wgsl"]);
-for (const dir of ["engine/device", "engine/ways", "engine/math", "engine/matter", "engine/laws", "engine/world", "engine/ways/gpu", "engine/ways/gpu/bodies", "engine/body", "engine/view"]) for (const file of (await readdir(dir)).filter(f => /\.(wgsl|ts)$/.test(f))) {
-  const key = `${dir.endsWith("bodies") ? "bodies" : dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
+for (const dir of ["engine/device", "engine/ways", "engine/math", "engine/matter", "engine/laws", "engine/world", "engine/ways/gpu", "engine/ways/gpu/bodies", "engine/ways/gpu/shore", "engine/body", "engine/view"]) for (const file of (await readdir(dir)).filter(f => /\.(wgsl|ts)$/.test(f))) {
+  const key = `${dir.endsWith("bodies") ? "bodies" : dir.endsWith("shore") ? "shore" : dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
   if (DATA.has(key)) continue;
   // В TypeScript целые до тысячи – размеры памяти и номера, их не спрашиваем.
   const number = file.endsWith(".ts") ? /(?<![A-Za-z_0-9.])(\d+\.\d+(?:e-?\d+)?|\d+e-?\d+|\d{4,})(?![A-Za-z_0-9.])/g : /(?<![A-Za-z_0-9.])(\d+\.\d+(?:e-?\d+)?|\d+e-?\d+|\d{2,})[fu]?(?![A-Za-z_0-9.])/g;
   lines.forEach((line, i) => {
-    const code = line.replace(/\/\/.*|\/\*.*?(\*\/|$)/g, "").replace(/^\s*\*.*/, "");
+    const code = line.replace(/\/\/.*|\/\*.*?(\*\/|$)/g, "").replace(/@binding\(\d+\)/g, "").replace(/^\s*\*.*/, "");
     if (/atomicCompareExchangeWeak/.test(code)) bad.push(`${key}:${i + 1} – «сравнить и заменить»: на iPhone Safari не собирает такую программу`);
     if (/\bkg\[0u?\]|\bkind\[0u?\]/.test(code)) bad.push(`${key}:${i + 1} – «главное» вещество: ${code.trim().slice(0, 80)}`);
     // У числа с именем смысл есть всегда, каким бы простым оно ни было: имя и записываем. Номера полей и задач (…u) – не числа закона.

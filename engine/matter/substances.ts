@@ -50,6 +50,8 @@ const GLASSY: Firm = { stiff: 7.2e10, thins: 0.23, tears: 4.1e7, dents: 5.6e9, c
 const STONY: Firm = { stiff: 4.76e10, thins: 0.25, tears: 1.52e7, dents: 3e9, cracks: cracksOf(1.7e6, 4.76e10, 0.25), tires: 40 };
 // Простая сталь S235: на разрыв от 360 МПа, HB 100–154 (fractory.com). Работа трещины 251 кДж/м² измерена у близкой S355 при 20 °C (Dzioba и Lipiec, 2019, PMC6926706). Усталость – порядок величины: на короткий удар сталь крепче на десятую.
 const STEELY: Firm = { stiff: 2e11, thins: 0.3, tears: 3.6e8, dents: 1.25e9, cracks: 2.5e5, tires: 100 };
+/** Сосна. Настоящая вдоль волокон в десятки раз прочнее, чем поперёк; здесь она всюду такая, как вдоль. Жёсткость, изгиб и твёрдость – порядок из Wood Handbook, работа излома поперёк волокон около 10 кДж/м², прочность падает на 7–8 % за каждое удесятерение времени (Madison). Всё по памяти. */
+const WOODY: Firm = { stiff: 1e10, thins: 0.35, tears: 8.5e7, dents: 2.5e7, cracks: 1e4, tires: 31 };
 
 // Справочные значения (CRC Handbook), по памяти. Трение твёрдых спирта, ртути и воздуха не измерено – оценка. Последнее вещество выдумано: в природе такого нет.
 export const SUBSTANCES: Substance[] = [
@@ -77,4 +79,4 @@ export const GRANITE: Substance = { name: "Гранит", density: 2450, packs: 
 /** Светлая весенняя древесина и тёмная летняя, волокна вдоль доски. */
 const FIBRES: Grain = { size: [0.25, 0.007, 0.007], varies: 0.15, parts: [{ share: 0.7, tint: [0.68, 0.49, 0.29] }, { share: 0.3, tint: [0.46, 0.29, 0.14] }] };
 /** Сосна не плавится: в жизни она раньше обуглится. Пока горения нет, точка плавления стоит заведомо выше всего, что здесь бывает. */
-export const PINE: Substance = { name: "Сосна", density: 500, packs: 500, molar: 0.162, grips: 0.4, melts: 3000, boils: 4000, fusion: 1e5, vaporization: 1e6, heatSolid: 1600, heatLiquid: 1600, heatGas: 1600, conductsSolid: 0.13, conducts: 0.13, conductsGas: 0.02, swells: 0, tension: 0.03, wets: 40, viscosity: 1, loosens: 2e5, bends: 1.5, absorbs: [1e4, 1e4, 1e4], hazes: 0, tint: blend(FIBRES), grain: FIBRES };
+export const PINE: Substance = { name: "Сосна", density: 500, packs: 500, molar: 0.162, grips: 0.4, firm: WOODY, melts: 3000, boils: 4000, fusion: 1e5, vaporization: 1e6, heatSolid: 1600, heatLiquid: 1600, heatGas: 1600, conductsSolid: 0.13, conducts: 0.13, conductsGas: 0.02, swells: 0, tension: 0.03, wets: 40, viscosity: 1, loosens: 2e5, bends: 1.5, absorbs: [1e4, 1e4, 1e4], hazes: 0, tint: blend(FIBRES), grain: FIBRES };

@@ -2,6 +2,7 @@ import { numbersIn } from "../../../math/shared";
 import type { Substance } from "../../../matter/substances";
 import { easeOf, type Solid } from "../../../body/solid";
 import type { Thing } from "../../../world/yard";
+import crowd from "./crowd.wgsl";
 import sizes from "./sizes.wgsl";
 
 const of = numbersIn(sizes);
@@ -9,6 +10,8 @@ const of = numbersIn(sizes);
 export const RECORD = of("RECORD"), SHAPE = of("SHAPE"), LINKS = of("LINKS"), EACH = of("EACH"), PAIR = of("PAIR"), TOUCH = of("TOUCH"), HEAD = of("HEAD"), JOLT = of("JOLT"), FATE = of("FATE"), KINDS = of("KINDS");
 /** Где в записи тела обращённая масса и живо ли оно, с какого места в ней номера, а не дробные числа (body/body.wgsl); где в начале crowd – сколько пар бывало больше всего. */
 export const LIGHT = 3, ALIVE = 31, NAMES = 24, MOST = 9;
+/** С какого места среди чисел тела в crowd лежит, чем его ускоряет то, что вокруг. */
+export const DRIVES = numbersIn(crowd)("DRIVES");
 /** Сколько из полки нужно форме. */
 export const sizesOf = ({ corners, planes, rings, edges }: Solid) => ({ shape: corners.length + planes.length, links: rings.length * 2 + rings.reduce((n, r) => n + r.length, 0) + edges.length * 2 });
 

@@ -22,6 +22,8 @@ export class Memory {
   readonly clump: GPUBuffer;
   /** Сколько пачек запускать – считает сама видеокарта. */
   readonly work: GPUBuffer; readonly sums: GPUBuffer; /** Перепись, см. census. */ readonly counted: GPUBuffer;
+  /** Черновики шага: накопитель от частиц, скорость до шага и вид клетки, давление. */
+  readonly pile: GPUBuffer; readonly before: GPUBuffer; readonly press: GPUBuffer;
   /** Что стирается перед каждым шагом. */
   readonly boards: GPUBuffer[];
   readonly tasks: Record<Task, GPUBindGroup>;
@@ -39,7 +41,7 @@ export class Memory {
     this.world = make(PASSPORT_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const place = this.place = make(capacity * 16), motion = this.motion = make(capacity * ROWS * 4), mixes = this.mixes = make(capacity * MIX * 4), shape = this.shape = make(stiff ? capacity * FACET * 16 : 16);
     const room = this.room = make(nodes * 16), flow = this.flow = make(nodes * 16), store = this.store = make(nodes * CELL * 4), seen = this.seen = make(nodes * 16);
-    const book = make(nodes * PAGE * this.homes * 4), pile = make(nodes * PILE * 4), before = make(nodes * 16), ease = make(nodes * 16), press = make(nodes * 4), squeeze = make(nodes * 4);
+    const book = make(nodes * PAGE * this.homes * 4), pile = this.pile = make(nodes * PILE * 4), before = this.before = make(nodes * 16), ease = make(nodes * 16), press = this.press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4), touch = make(stiff ? touches(nodes, capacity) * 4 : 4);
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(8);

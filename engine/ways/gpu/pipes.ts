@@ -60,6 +60,7 @@ import inside from "./inside.wgsl";
 import push from "./push.wgsl";
 import slide from "./slide.wgsl";
 import gather from "./gather.wgsl";
+import rubbed from "./rubbed.wgsl";
 import travel from "./travel.wgsl";
 import hull from "./hull.wgsl";
 import crowd from "./crowd.wgsl";
@@ -68,7 +69,8 @@ import audit from "./audit.wgsl";
 import census from "./census.wgsl";
 import { build } from "../../device/build";
 import { Clumps } from "./clumps";
-const laws = pull + motion;
+/** Общее для всех программ, что знают мир. */
+export const COMMON = records + dice + layout + pull + motion + gas + matter + change + boiling;
 
 /** На сколько частей делится перенос газа за шаг: он бывает быстрее клетки за шаг. */
 export const PARTS = 4;
@@ -98,7 +100,7 @@ export class Pipes {
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (label: string, text: string, constants?: Record<string, number>) => build(gpu, label, () => gpu.createComputePipeline({
       label, layout: layoutAll,
-      compute: { module: gpu.createShaderModule({ label, code: records + dice + layout + laws + gas + matter + change + boiling + text }), entryPoint: "main", constants },
+      compute: { module: gpu.createShaderModule({ label, code: COMMON + text }), entryPoint: "main", constants },
     }));
     // Полка книги у программ для частиц и пузырей третья, у программ для клеток первая.
     const line = (n: number) => `@group(0) @binding(${n}) var<storage, read_write> book: array<atomic<i32>>;\n${book}`;
@@ -106,7 +108,7 @@ export class Pipes {
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
     this.level = [0, 1].map(twice => make("level", level, { twice })); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + drag); this.edges = make("edges", hull + edges); this.inflow = make("inflow", inflow);
-    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = [0, 1].map(wet => make("gather", travel + inside + gather, { wet }));
+    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = [0, 1].map(wet => make("gather", travel + inside + rubbed + gather, { wet }));
     this.clumps = new Clumps(make); this.crowd = make("crowd", hull + crowd); this.shift = make("shift", travel + inside + shift);
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
     this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.grown = make("grown", cell + air + grown); this.even = make("even", pockets + even);

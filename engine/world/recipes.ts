@@ -20,6 +20,14 @@ export const RECIPES: Record<string, Recipe> = {
     bodies: [GRANITE, WATER, GLASS, STEEL, GRANITE].map(pillar),
     tools: [{ title: "Бросить стальной шар", kind: "throw", stuff: STEEL, radius: 0.1, speed: 11, warmth: 293, straight: true }],
   },
+  float: {
+    name: "Вода и тела", hint: "Сосна плавает, стекло и гранит тонут. Бросьте стальной шар или качните воду пальцем.", vessel: [1.008, 0.684, 0.612], cell: 0.036, liquid: { depth: 0.306, warmth: 293 }, spare: 20, shapes: { shards: 128, crumb: 0.04 },
+    bodies: [
+      { stuff: PINE, half: [0.14, 0.05, 0.08], at: [0.2, 0.42, 0.3] }, { stuff: PINE, half: [0.05, 0.05, 0.05], at: [0.24, 0.56, 0.33] },
+      { stuff: GLASS, half: [0.07, 0.03, 0.07], at: [0.5, 0.45, 0.3] }, { stuff: GRANITE, half: [0.08, 0.08, 0.08], at: [0.82, 0.45, 0.3] },
+    ],
+    tools: [steelBall(0.05, 4), { title: "Бросить сосновый шар", kind: "throw", stuff: PINE, radius: 0.07, speed: 3, warmth: 293 }],
+  },
   water: {
     name: "Вода", hint: "Лёд, сосна и гранит падают в воду 20°.", vessel: [1.008, 0.684, 0.612], cell: 0.036, hurry: 60, liquid: { depth: 0.306, warmth: 293 }, spare: 60,
     bodies: [

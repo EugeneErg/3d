@@ -1,7 +1,7 @@
 // Мир из твёрдых тел: луч встречает их форму точно. Клетки только подсказывают, кого спросить.
-@group(0) @binding(2) var<storage, read> body: array<Body>;
-@group(0) @binding(3) var<storage, read> shape: array<vec4f>;
-@group(0) @binding(4) var<storage, read> nest: array<u32>;
+@group(0) @binding(15) var<storage, read> body: array<Body>;
+@group(0) @binding(16) var<storage, read> shape: array<vec4f>;
+@group(0) @binding(17) var<storage, read> nest: array<u32>;
 var<private> inside_: u32; // в каком теле луч, когда он в твёрдом, и какое встретил последним
 struct Way { in_: f32, out: f32, enters: vec3f, leaves: vec3f }
 // Где прямая входит в тело и где выходит, и какими гранями; in_ > out – мимо.
@@ -32,7 +32,7 @@ fn seek(p: vec3f, d: vec3f, end: f32) -> Hit {
   }
   return out;
 }
-fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
+fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p);
   if (m == VOID) {
     out = seek(p, d, end);
@@ -47,7 +47,7 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
 const SLIT = 1e-5; // м: тело, из которого луч только что вышел, второй раз не встречаем
 const PARTS = 4; // на столько отрезков делим путь в мутном: свет вдоль него разный
 // Каким глаз видит непрозрачное в точке x. Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
-fn faceAt(x: vec3f, n: vec3f) -> Face {
+fn faceOfBody(x: vec3f, n: vec3f) -> Face {
   let b = body[inside_]; let kind = u32(b.kind); let plain = eye.kinds[kind]; let which = u32(eye.drawn[kind / 4u][kind % 4u]);
   return Face(vec4f(grainOf(which, plain.rgb, back(b.turn, x - b.at), footOf(length(x - eye.at))), plain.w), 0f);
 }

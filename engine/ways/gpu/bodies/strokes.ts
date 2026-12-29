@@ -1,8 +1,6 @@
-import type { BodyPipes } from "./pipes";
+import { AFTER, LAST, ROUNDS, type BodyPipes } from "./pipes";
 import type { Shelves } from "./shelves";
 
-/** Сколько раз за шаг тела договариваются о толчках все вместе, сколько напоследок – только с неподвижным (Catto, 2024: последнее слово за тем, кто не уступит) и сколько потом, без возврата захода. */
-const ROUNDS = 12, LAST = 4, AFTER = 4;
 /** За один поиск касаний тело делится пополам не больше стольких раз подряд: из одного – до 256 кусков. */
 const SPLITS = 8;
 /** С какого байта в works лежит, сколько пачек запускать, – порядок из count.wgsl. */
@@ -18,14 +16,15 @@ export class Strokes {
 
   constructor(private readonly pipes: BodyPipes, private readonly shelves: Shelves) { this.all = Math.ceil(shelves.slots / 64); }
 
-  look(encoder: GPUCommandEncoder, steps: number): void {
-    const { pipes: p } = this; this.now = 1 - this.now; this.pass = encoder.beginComputePass();
+  /** few – тел немного: каждый шаг считаем одной пачкой. */
+  look(pass: GPUComputePassEncoder, steps: number, few: boolean): void {
+    const { pipes: p } = this; this.now = 1 - this.now; this.pass = pass;
     this.find(0); this.weigh(() => this.run(p.sift));
     for (let s = 0; s < steps; s++) {
       if (s) this.again();
+      if (few) { this.run(p.whole, 1); continue; }
       this.run(p.move[0]!); this.agree(0, 1); this.agree(1, ROUNDS); this.agree(3, LAST); this.run(p.move[2]!); this.agree(2, AFTER);
     }
-    this.pass.end();
   }
   /** Перепись: кто быстрее всех. */
   census(pass: GPUComputePassEncoder): void { this.pass = pass; this.touching(); this.run(this.pipes.move[3]!); }

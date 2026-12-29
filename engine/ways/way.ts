@@ -17,7 +17,7 @@ export interface Way {
   /** Кто здесь живёт и сколько их – для строки состояния. */
   readonly crowd: { many: number; name: string };
   /** Что показать художнику. */
-  readonly sight: { grains: Grains } | { things: Things };
+  readonly sight: { grains?: Grains; things?: Things };
   /** Что умеет только мир, где есть чему течь. */
   readonly flows?: Flows;
   /** Бросить кусок от глаза eye к точке to. */

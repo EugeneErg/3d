@@ -56,7 +56,7 @@ fn corner(p: vec3f, d: vec3f, a: f32, b: f32, one: f32, two: f32) -> f32 {
 }
 fn gone(c: vec3i) -> bool { return any(c < vec3i(0)) || any(c >= vec3i(eye.cells)); }
 // Идёт внутри вещества m до границы с другим или до end. Клетка за клеткой: в стенке вещества нет, и граница с ней точная.
-fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
+fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p); let block = eye.cells * eye.size; let a = -p / d; let b = (block - p) / d; let lo = min(a, b); let hi = max(a, b);
   var t = max(max(lo.x, max(lo.y, lo.z)), 0f); let last = min(end, min(hi.x, min(hi.y, hi.z))); if (t >= last) { return out; }
   var c = clamp(vec3i(floor((p + d * (t + 0.0001 * eye.size)) / eye.size)), vec3i(0), vec3i(eye.cells) - 1); let go = vec3i(sign(d)); let ahead = vec3f(max(go, vec3i(0)));
@@ -114,13 +114,13 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
 }
 @group(0) @binding(11) var owner: texture_3d<u32>;
 @group(0) @binding(12) var<storage, read> place: array<vec4f>;
-@group(0) @binding(13) var<storage, read> shape: array<vec4f>;
+@group(0) @binding(13) var<storage, read> facets: array<vec4f>;
 // Цвет непрозрачного тела в точке x: по ближайшей его частице узнаём, где эта точка была, пока тело не двигалось.
 fn drawnAt(x: vec3f, plain: vec4f, which: u32) -> vec4f {
   let n = vec3i(textureDimensions(owner)); let c = vec3i(floor(x / (eye.cells * eye.size) * vec3f(n))); var near = 9; var p = 0u;
   for (var k = 0; k < 27; k++) { let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let l = dot(o, o); if (l >= near) { continue; } let q = textureLoad(owner, clamp(c + o, vec3i(0), n - 1), 0).x; if (q > 0) { near = l; p = q; } }
-  if (p == 0) { return plain; } p -= 1u; let turn = shape[p * 3u + 2u]; let d = x - place[p].xyz; let back = d + 2 * cross(-turn.xyz, cross(-turn.xyz, d) + turn.w * d);
-  return vec4f(grainOf(which, plain.rgb, shape[p * 3u + 1u].xyz + back, footOf(length(x - eye.at))), plain.w);
+  if (p == 0) { return plain; } p -= 1u; let turn = facets[p * 3u + 2u]; let d = x - place[p].xyz; let back = d + 2 * cross(-turn.xyz, cross(-turn.xyz, d) + turn.w * d);
+  return vec4f(grainOf(which, plain.rgb, facets[p * 3u + 1u].xyz + back, footOf(length(x - eye.at))), plain.w);
 }
 // Каким глаз видит непрозрачное в точке x.
-fn faceAt(x: vec3f, n: vec3f) -> Face { let in_ = x - n * 0.3 * eye.size; let kind = u32(darkAt(in_).y); return Face(drawnAt(x, eye.kinds[kind], u32(eye.drawn[kind / 4u][kind % 4u])), warmOf(in_)); }
+fn faceOfGrain(x: vec3f, n: vec3f) -> Face { let in_ = x - n * 0.3 * eye.size; let kind = u32(darkAt(in_).y); return Face(drawnAt(x, eye.kinds[kind], u32(eye.drawn[kind / 4u][kind % 4u])), warmOf(in_)); }
