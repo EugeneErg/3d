@@ -27,21 +27,24 @@ class Settler {
   // close – какую долю сил разрешено оставить неуравновешенной.
   Effort settle(std::vector<Unknown>& u, const std::vector<Link*>& links, const Clock& c, D close, int looks = 60, int most = 1000) {
     size_t n = u.size(); const D heavy = c.heavy(), LAST = c.late(); Effort done; std::vector<Six> r(n), z(n), p(n), q, q4, go(n); std::vector<Block> b, b4; std::vector<Solved> own(n); std::vector<M> about(n);
+    auto late = [&](const Link* l) { return l->last || !c.fine; };
     auto sum = [&](auto& x, auto& y) { D s = 0; for (size_t i = 0; i < n; i++) s += dot(x[i], y[i]); return s; };
     bool fresh = false; int loosened = 0;
     for (;; done.looks++) {
-      even.assign(n, {}); last.assign(n, {}); b.assign(n, {}); b4.assign(n, {}); for (Link* l : links) l->look(u), l->force(l->last ? last : even), l->block(l->last ? b4 : b);
-      D whole = 0, rz = 0; for (size_t i = 0; i < n; i++) {
+      even.assign(n, {}); last.assign(n, {}); b.assign(n, {}); b4.assign(n, {}); for (Link* l : links) l->look(u), l->force(late(l) ? last : even), l->block(late(l) ? b4 : b);
+      D whole = 0, rz = 0; for (Link* l : links) whole += l->energy(); // у растянутого силы на узле гасят друг друга: мерим и против запаса
+      for (size_t i = 0; i < n; i++) {
         auto& k = u[i]; r[i] = z[i] = {}; if (k.held) continue; about[i] = k.stiff ? k.about() : M{}; Six pull = even[i] + last[i] * LAST, inert{(k.aim - k.at) * (k.mass * heavy), k.stiff ? mul(about[i], turnOf(k.aimTurn * back(k.turn))) * heavy : V{}};
         b[i].gg = b[i].gg + scaled(b4[i].gg, LAST) + one(k.mass * heavy); b[i].gs = b[i].gs + scaled(b4[i].gs, LAST); b[i].ss = b[i].ss + scaled(b4[i].ss, LAST) + scaled(about[i], heavy); own[i] = factor(b[i], k.stiff ? 6 : 3);
         r[i] = pull + inert; if (!k.stiff) r[i].spin = pull.spin = {}; z[i] = solve(own[i], r[i]); Six moves{(k.aim - k.was - k.speed * c.dt) * (k.mass * heavy), {}}; // мерим против сил, а не против хода: у летящего быстро он заслонил бы трение
         whole += dot(solve(own[i], pull), pull) + dot(solve(own[i], moves), moves); rz += dot(r[i], z[i]);
       }
-      done.left = whole > 0 ? std::sqrt(rz / whole) : 0; if (done.looks == looks || (done.left < close && !fresh && loosened == (c.fine ? 0 : LOOSENS))) return done;
+      done.left = whole > 0 ? std::sqrt(rz / whole) : 0; if (done.looks == 0 && rz > 0 && c.fine) done.left = std::max(done.left, close); // тихий разрыв в нагруженном теле мал против запаса: хоть раз двинуться надо
+      if (done.looks == looks || (done.left < close && !fresh && loosened == (c.fine ? 0 : LOOSENS))) return done;
       if (done.left < close) { if (fresh) return done; for (Link* l : links) l->loosen(); loosened++; fresh = true; continue; } fresh = false; // предел трения меняем, только когда низшая точка с прежним найдена: иначе опора и трение гоняют друг друга без конца
       D first = rz, stop = std::max(first * std::min(0.01, 100 * done.left * done.left * 0.01), close * close * whole / 4); std::fill(go.begin(), go.end(), Six{}); p = z; std::vector<Six> pull0 = r;
       for (int k = 0; k < most && rz > stop; k++, done.rounds++) {
-        q.assign(n, {}); q4.assign(n, {}); for (Link* l : links) l->resist(p, l->last ? q4 : q);
+        q.assign(n, {}); q4.assign(n, {}); for (Link* l : links) l->resist(p, late(l) ? q4 : q);
         for (size_t i = 0; i < n; i++) if (u[i].held) q[i] = {}; else { q[i] = q[i] + q4[i] * LAST; q[i].go += p[i].go * (u[i].mass * heavy); if (u[i].stiff) q[i].spin += mul(about[i], p[i].spin) * heavy; else q[i].spin = {}; }
         D a = rz / sum(p, q); for (size_t i = 0; i < n; i++) if (!u[i].held) go[i] = go[i] + p[i] * a, r[i] = r[i] + q[i] * -a, z[i] = solve(own[i], r[i]);
         D next = sum(r, z); for (size_t i = 0; i < n; i++) p[i] = z[i] + p[i] * (next / rz); rz = next;
@@ -49,7 +52,7 @@ class Settler {
       // Касание то есть, то нет, поэтому полный сдвиг может проскочить: идём по нему, пока силы ещё толкают вперёд.
       std::vector<Unknown> from = u; auto walk = [&](D a) {
         for (size_t i = 0; i < n; i++) if (!u[i].held) { u[i].at = from[i].at + go[i].go * a; if (u[i].stiff) u[i].turn = unit(turnBy(go[i].spin * a) * from[i].turn); }
-        even.assign(n, {}); last.assign(n, {}); for (Link* l : links) l->look(u), l->force(l->last ? last : even); D s = 0;
+        even.assign(n, {}); last.assign(n, {}); for (Link* l : links) l->look(u), l->force(late(l) ? last : even); D s = 0;
         for (size_t i = 0; i < n; i++) if (!u[i].held) { auto& k = u[i]; Six f = even[i] + last[i] * LAST; f.go += (k.aim - k.at) * (k.mass * heavy); if (k.stiff) f.spin += mul(about[i], turnOf(k.aimTurn * back(k.turn))) * heavy; else f.spin = {}; s += dot(f, go[i]); } return s;
       };
       D full = 0; for (size_t i = 0; i < n; i++) full += dot(go[i], pull0[i]); D lo = 0, hi = 1, flo = full, fhi = walk(1);

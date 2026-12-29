@@ -1,6 +1,6 @@
 // Поворот и разложения 3×3. Ничего о веществе.
 #pragma once
-#include "../trials/math.h"
+#include "math.h"
 struct Q { D w = 1; V v; };
 inline Q operator*(Q a, Q b) { return {a.w * b.w - dot(a.v, b.v), b.v * a.w + a.v * b.w + cross(a.v, b.v)}; }
 inline Q unit(Q q) { D l = 1 / std::sqrt(q.w * q.w + dot(q.v, q.v)); return {q.w * l, q.v * l}; }

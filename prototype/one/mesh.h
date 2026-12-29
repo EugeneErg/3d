@@ -3,7 +3,7 @@
 #include <array>
 #include <random>
 #include <vector>
-#include "../trials/math.h"
+#include "math.h"
 struct Mesh { std::vector<V> corners; std::vector<std::array<int, 4>> cells; };
 inline Mesh carve(V size, D h, bool ball, int seed) { // середина – в нуле; у шара размер – диаметр
   const D L[3] = {size.x, size.y, size.z}; int n[3]; for (int k = 0; k < 3; k++) n[k] = std::max(2, (int)std::lround(L[k] / h));

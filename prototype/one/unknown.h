@@ -13,13 +13,13 @@ struct Unknown {
   V aim; Q aimTurn; Six pushed; V whirl;                           // куда вынесла бы инерция; упругая сила в конце прошлого шага; вращение (момент импульса) в начале этого
   M about() const { M r = matrix(turn); return mul(mul(r, inertia), turned(r)); }
 };
-// Шаг времени. Упругое меняет ход средней силой начала и конца (Newmark, 1959): волна не гаснет. Касание и тяжесть – силой конца шага.
-// fine – шаг мельче самого столкновения: место идёт за средней скоростью, и работа силы в точности равна убыли хода. Иначе столкновение целиком внутри шага, и место идёт за последней скоростью: тело останавливается, а отскок даёт закон.
+// Шаг времени.
+// fine – шаг мельче самого столкновения: упругое меняет ход средней силой начала и конца (Newmark, 1959), волна не гаснет; место идёт за средней скоростью, и работа силы в точности равна убыли хода. Иначе волна и столкновение целиком внутри шага: всё берётся силой его конца (Euler), и место идёт за последней скоростью: тело останавливается, а отскок даёт закон.
 // Уравнение шага: масса·heavy·(место – aim) = упругая + late·касания.
 struct Clock { D dt; bool fine = false; D heavy() const { return 4 / (dt * dt); } D late() const { return fine ? 2 : 4; } };
 inline void launch(Unknown& u, const Clock& c, V fall) {
   u.was = u.at; u.before = u.turn; D dt = c.dt; V go = u.speed * dt, spin = u.spin * dt; u.aim = u.at + go; u.aimTurn = u.turn;
-  if (!u.held) { u.aim += (u.pushed.go * (1 / u.mass) * 0.25 + fall * (c.late() / 4)) * (dt * dt); if (u.stiff) { // без сил хранится момент импульса, а не скорость вращения: у продолговатого она гуляет
+  if (!u.held) { if (!c.fine) u.pushed = {}; u.aim += (u.pushed.go * (1 / u.mass) * 0.25 + fall * (c.late() / 4)) * (dt * dt); if (u.stiff) { // без сил хранится момент импульса, а не скорость вращения: у продолговатого она гуляет
     u.whirl = mul(u.about(), u.spin); Unknown half = u; half.turn = unit(turnBy(spin * 0.5) * u.turn); spin = mul(inverse(half.about()), u.whirl) * dt + mul(inverse(u.about()), u.pushed.spin) * (dt * dt / 4); } }
   u.at += go; if (u.stiff) u.aimTurn = unit(turnBy(spin) * u.turn), u.turn = u.aimTurn;
 }

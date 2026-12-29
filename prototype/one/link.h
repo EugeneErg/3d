@@ -3,7 +3,7 @@
 #include <vector>
 #include <array>
 #include "unknown.h"
-// Сила связи берётся одним из двух способов. Упругое – среднее между началом и концом шага: энергия цела, волна доходит. Касание – в конце шага: столкновение короче шага, и отскок ему задаёт закон, а не схема.
+// При мелком шаге упругое берётся средним между началом и концом: энергия цела, волна доходит. Касание (last) – всегда силой конца шага, а при крупном шаге так берётся всё: волну он всё равно не видит.
 struct Link {
   bool last = false, over = false;                                                             // over – отслужила, мир её уберёт
   virtual ~Link() = default;
@@ -12,6 +12,6 @@ struct Link {
   virtual void force(std::vector<Six>& f) const = 0;                                          // прибавить силу
   virtual void resist(const std::vector<Six>& go, std::vector<Six>& f) const = 0;             // прибавить, насколько сила сопротивится сдвигу go
   virtual void block(std::vector<Block>& b) const = 0;                                        // прибавить жёсткость каждого неизвестного самого по себе
-  virtual void keep(const std::vector<Unknown>& u) {}                                         // шаг принят: запомнить, что сдвинулось или порвалось
+  virtual void keep(const std::vector<Unknown>& u, D dt) {}                                      // шаг принят: запомнить, что сдвинулось или порвалось
   virtual D energy() const = 0;                                                               // запасено, Дж
 };

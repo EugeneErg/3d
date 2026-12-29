@@ -2,7 +2,7 @@
 #pragma once
 #include "hull.h"
 #include "hold.h"
-#include "../trials/matter.h"
+#include "matter.h"
 struct Shape {
   const Matter* m; Hull hull; D round = 0, size; Hold who; bool alive = true; // hull жёсткой – в её осях, у части пуст; round – радиус, если шар; size – сторона куба того же объёма
   bool held(const std::vector<Unknown>& u) const { return u[who.who[0]].held; }

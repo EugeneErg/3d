@@ -17,7 +17,7 @@ struct Touch : Link {
   V answer(V d) const { D n = dot(d, out); return out * (n * ((press > 0 && press < bears ? firm : 0) - holds)) + (d - slips * dot(d, slips)) * holds; }
   void resist(const std::vector<Six>& go, std::vector<Six>& f) const override { if (press <= 0 && most <= 0) return; V p = answer(one.go(go, r1) - two.go(go, r2)); one.push(f, r1, p); two.push(f, r2, p * -1); }
   void block(std::vector<Block>& b) const override { if (press <= 0 && most <= 0) return; M k = one_(); one.block(b, r1, k); two.block(b, r2, k); }
-  void keep(const std::vector<Unknown>& u) override { V s = slid + one.at(u) - two.at(u) - start; s = s - out * dot(s, out); V left = side * (-1 / firm); if (press <= 0) left = {}; lost += len(side) * len(s - left); slid = left; lost += bears * std::max(0., deep - bears / firm); most = rubs * press; }
+  void keep(const std::vector<Unknown>& u, D) override { V s = slid + one.at(u) - two.at(u) - start; s = s - out * dot(s, out); V left = side * (-1 / firm); if (press <= 0) left = {}; lost += len(side) * len(s - left); slid = left; lost += bears * std::max(0., deep - bears / firm); most = rubs * press; }
   D energy() const override { return press > 0 ? press * press / firm / 2 + dot(side, side) / firm / 2 : 0; }
  private:
   M one_() const { M k = outer(out, out * ((press > 0 && press < bears ? firm : 0) - holds)); for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) k.a[i][j] += holds * ((i == j) - ::at(slips, i) * ::at(slips, j)); return k; }
