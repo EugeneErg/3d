@@ -58,12 +58,12 @@ export class Painter {
     if (!to) this.shown = view;
     const target = to ?? this.canvas.getCurrentTexture(); matter.ready();
     this.tell(camera, target, shines, burn);
-    const bars = { 1: { buffer: this.bars!.buffer } }, look = this.look(), shine = glare.due(`${layout} ${source}`, edition);
-    if (shine) glare.clear(encoder);
+    const bars = { 1: { buffer: this.bars!.buffer } }, look = this.look(), turn = glare.due(`${layout} ${source}`, edition);
+    if (turn.flies) glare.clear(encoder);
     const work = encoder.beginComputePass();
     if (edition !== this.built) { this.built = edition; matter.update(work); }
     // Препятствия, которые не движутся, пересчитываем, только если сдвинулся источник.
-    if (shine) glare.update(work, matter, bars, tones.dark ? null : shines.slice(0, 24).join());
+    if (turn.flies || turn.lands) glare.update(work, matter, bars, tones.dark ? null : shines.slice(0, 24).join(), turn);
     work.end();
     const see = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 1] }] });
     see.setPipeline(look); see.setBindGroup(0, easel.before(look, { ...bars, ...matter.shelf(), ...matter.own(), 6: glare.last() })); see.draw(3); see.end();
