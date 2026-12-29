@@ -1,3 +1,8 @@
+/** Зёрна: размер вдоль трёх осей тела, м (у волокон одна сторона длинная), насколько одно светлее другого и из чего они: какая доля и какого цвета. */
+export interface Grain { size: [number, number, number]; varies: number; parts: { share: number; tint: [number, number, number] }[] }
+/** Цвет издалека, когда зёрен не разглядеть. */
+const blend = (g: Grain) => [0, 1, 2].map(c => g.parts.reduce((s, p) => s + p.share * p.tint[c]!, 0)) as [number, number, number];
+
 /** Паспорт вещества: только числа. Кривые, фазы и давление пара из них считаются. Температуры в кельвинах, остальное в СИ. */
 export interface Substance {
   name: string; density: number; molar: number;
@@ -16,6 +21,8 @@ export interface Substance {
   hazes: number;
   /** Цвет: какую долю красного, зелёного и синего отражает сама поверхность (у металла) или мутная толща. */
   tint: [number, number, number];
+  /** Рисунок твёрдого: из каких зёрен оно сложено. Не задан – одноцветное. */
+  grain?: Grain;
   /** Трение твёрдого о такое же, доля от нажима. */
   grips: number;
   /** Летучесть: множитель к давлению пара. Не задана – как в природе, 0 – не испаряется совсем (таких нет, но для опыта удобно). */
@@ -44,7 +51,13 @@ export const GLASS: Substance = { name: "Стекло", density: 2500, packs: 25
 export const AIR: Substance = { name: "Воздух", aired: 0.988, density: 870, packs: 1000, molar: 0.02896, grips: 0.1, melts: 60, boils: 78.8, fusion: 25.7e3, vaporization: 199e3, heatSolid: 1000, heatLiquid: 2000, heatGas: 1005, conductsSolid: 0.2, conducts: 0.14, conductsGas: 0.026, swells: 3e-3, tension: 0.009, wets: 0, viscosity: 1.7e-4, loosens: 1500, bends: 1.0003, absorbs: [0, 0, 0], hazes: 8, tint: [1, 1, 1] };
 export const ALUMINIUM: Substance = { name: "Алюминий", density: 2700, packs: 2700, molar: 0.02698, grips: 1.0, melts: 933.5, boils: 2743, fusion: 397e3, vaporization: 10.9e6, heatSolid: 900, heatLiquid: 1180, heatGas: 770, conductsSolid: 237, conducts: 90, conductsGas: 0.02, swells: 6.9e-5, tension: 0.86, wets: 0, viscosity: 6e-4, loosens: 16500, bends: 1.1, absorbs: [1e7, 1e7, 1e7], hazes: 0, tint: [0.91, 0.92, 0.92] };
 // Твёрдое для сцен. Числа справочные, по памяти.
-export const STEEL: Substance = { name: "Сталь", density: 7000, packs: 7800, molar: 0.05585, grips: 0.6, melts: 1750, boils: 3134, fusion: 250e3, vaporization: 6.1e6, heatSolid: 490, heatLiquid: 820, heatGas: 450, conductsSolid: 45, conducts: 35, conductsGas: 0.02, swells: 1.2e-4, tension: 1.2, wets: 130, viscosity: 1e-3, loosens: 41000, bends: 2, absorbs: [1e7, 1e7, 1e7], hazes: 0, tint: [0.56, 0.57, 0.58] };
-export const GRANITE: Substance = { name: "Гранит", density: 2450, packs: 2650, molar: 0.065, grips: 0.7, melts: 1500, boils: 3500, fusion: 3e5, vaporization: 1e7, heatSolid: 790, heatLiquid: 1400, heatGas: 800, conductsSolid: 2.8, conducts: 1.5, conductsGas: 0.02, swells: 6e-5, tension: 0.3, wets: 0, viscosity: 1, loosens: 2e5, bends: 1.54, absorbs: [1e5, 1e5, 1e5], hazes: 0, tint: [0.46, 0.33, 0.28] };
+/** Следы проката: тонкие полосы вдоль, одна чуть светлее другой. */
+const ROLLED: Grain = { size: [0.002, 0.4, 0.002], varies: 0.16, parts: [{ share: 1, tint: [0.56, 0.57, 0.58] }] };
+export const STEEL: Substance = { name: "Сталь", density: 7000, packs: 7800, molar: 0.05585, grips: 0.6, melts: 1750, boils: 3134, fusion: 250e3, vaporization: 6.1e6, heatSolid: 490, heatLiquid: 820, heatGas: 450, conductsSolid: 45, conducts: 35, conductsGas: 0.02, swells: 1.2e-4, tension: 1.2, wets: 130, viscosity: 1e-3, loosens: 41000, bends: 2, absorbs: [1e7, 1e7, 1e7], hazes: 0, tint: blend(ROLLED), grain: ROLLED };
+/** Полевой шпат, кварц и слюда. */
+const MINERALS: Grain = { size: [0.006, 0.006, 0.006], varies: 0.2, parts: [{ share: 0.62, tint: [0.62, 0.47, 0.40] }, { share: 0.29, tint: [0.52, 0.51, 0.50] }, { share: 0.09, tint: [0.06, 0.06, 0.07] }] };
+export const GRANITE: Substance = { name: "Гранит", density: 2450, packs: 2650, molar: 0.065, grips: 0.7, melts: 1500, boils: 3500, fusion: 3e5, vaporization: 1e7, heatSolid: 790, heatLiquid: 1400, heatGas: 800, conductsSolid: 2.8, conducts: 1.5, conductsGas: 0.02, swells: 6e-5, tension: 0.3, wets: 0, viscosity: 1, loosens: 2e5, bends: 1.54, absorbs: [1e5, 1e5, 1e5], hazes: 0, tint: blend(MINERALS), grain: MINERALS };
+/** Светлая весенняя древесина и тёмная летняя, волокна вдоль доски. */
+const FIBRES: Grain = { size: [0.25, 0.007, 0.007], varies: 0.15, parts: [{ share: 0.7, tint: [0.68, 0.49, 0.29] }, { share: 0.3, tint: [0.46, 0.29, 0.14] }] };
 /** Сосна не плавится: в жизни она раньше обуглится. Пока горения нет, точка плавления стоит заведомо выше всего, что здесь бывает. */
-export const PINE: Substance = { name: "Сосна", density: 500, packs: 500, molar: 0.162, grips: 0.4, melts: 3000, boils: 4000, fusion: 1e5, vaporization: 1e6, heatSolid: 1600, heatLiquid: 1600, heatGas: 1600, conductsSolid: 0.13, conducts: 0.13, conductsGas: 0.02, swells: 0, tension: 0.03, wets: 40, viscosity: 1, loosens: 2e5, bends: 1.5, absorbs: [1e4, 1e4, 1e4], hazes: 0, tint: [0.6, 0.42, 0.24] };
+export const PINE: Substance = { name: "Сосна", density: 500, packs: 500, molar: 0.162, grips: 0.4, melts: 3000, boils: 4000, fusion: 1e5, vaporization: 1e6, heatSolid: 1600, heatLiquid: 1600, heatGas: 1600, conductsSolid: 0.13, conducts: 0.13, conductsGas: 0.02, swells: 0, tension: 0.03, wets: 40, viscosity: 1, loosens: 2e5, bends: 1.5, absorbs: [1e4, 1e4, 1e4], hazes: 0, tint: blend(FIBRES), grain: FIBRES };

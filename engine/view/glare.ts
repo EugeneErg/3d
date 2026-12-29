@@ -11,6 +11,8 @@ export const RAYS = 512;
 const EACH = 2;
 /** Какая доля прошлого света остаётся на новом кадре: память глаза 0,1 с. */
 const KEEPS = Math.exp(-EACH / 60 / 0.1);
+/** За столько обновлений от прошлого света остаётся меньше сотой: если ничего не движется, дальше считать нечего. */
+const ENOUGH = Math.ceil(Math.log(100) / (EACH / 60 / 0.1));
 /** Сколько первых раз карта обновляется каждый кадр: свет новой сцены должен накопиться сразу. */
 const HASTE = 8;
 
@@ -18,7 +20,7 @@ const HASTE = 8;
 export class Glare {
   private readonly flights: GPUComputePipeline[][]; private readonly nearest: GPUComputePipeline[]; private readonly settle: GPUComputePipeline[];
   private readonly rays: GPUBuffer; private readonly first: GPUBuffer; private readonly lit: GPUTexture[];
-  private frames = 0; private stood = "";
+  private frames = 0; private stood = ""; private lay = ""; private air = 0; private calm = 0;
   /** Сколько раз подряд копится свет. С новой сценой – заново. */
   beat = 0;
 
@@ -31,9 +33,15 @@ export class Glare {
     this.lit = both.map(() => easel.gpu.createTexture({ size: [RAYS, RAYS, 2], format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
   }
 
-  restart(): void { this.beat = 0; this.stood = ""; }
-  /** Обновляем ли карту на этом кадре. */
-  due(): boolean { return this.beat < HASTE || this.frames++ % EACH === 0; }
+  restart(): void { this.beat = 0; this.stood = ""; this.lay = ""; }
+  /** Обновляем ли карту на этом кадре. lay – чем заданы источник и преграды: пока они те же, карта досчитывается и замирает. air – которое состояние воздуха: сменилось – хватит одного обновления. */
+  due(lay: string, air: number): boolean {
+    if (lay !== this.lay) { this.lay = lay; this.calm = 0; } else if (air !== this.air) this.calm = Math.min(this.calm, ENOUGH - 1);
+    this.air = air;
+    return this.calm < ENOUGH && (this.beat < HASTE || this.frames++ % EACH === 0);
+  }
+  /** Свет больше не меняется. */
+  get settled(): boolean { return this.calm >= ENOUGH; }
   private sheet(n: number): GPUTextureView { return this.lit[n % 2]!.createView({ dimension: "2d-array" }); }
   /** Последняя готовая карта. */
   last(): GPUTextureView { return this.sheet(this.beat + 1); }
@@ -46,6 +54,6 @@ export class Glare {
     const fly = (pipe: GPUComputePipeline, shelf: Shelf, wide = RAYS / 8) => run(work, pipe, this.easel.before(pipe, shelf), wide, wide);
     if (stands === null || stands !== this.stood) { this.stood = stands ?? ""; fly(flight[0]!, all); for (const pipe of this.nearest) fly(pipe, { 8: first }); }
     fly(flight[1]!, all, RAYS / 16); for (const pipe of this.settle) fly(pipe, { 6: past, 7: rays, 8: first, 9: now });
-    this.beat++;
+    this.beat++; this.calm++;
   }
 }

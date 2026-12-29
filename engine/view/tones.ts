@@ -1,5 +1,5 @@
-import { metallic, opaque, shinesOf } from "../matter/looks";
-import type { Substance } from "../matter/substances";
+import { metallic, opaque, roughOf } from "../matter/looks";
+import type { Grain, Substance } from "../matter/substances";
 import type { Box } from "../world/scene";
 import type { Sight } from "./model";
 
@@ -7,29 +7,37 @@ import type { Sight } from "./model";
 export interface Tones {
   /** Как налитое гасит свет, металл ли оно, его цвет и преломление. */
   poured: number[];
-  /** Преломление застывшего и его мутность. */
-  firm: number; hazes: number;
-  /** По номеру вещества: цвет и 0 – прозрачное, 1 – непрозрачное, 2 и больше – металл, сверх двух – какая доля отражения зеркальная. */
+  /** По номеру вещества, когда оно твёрдое: сколько красного, зелёного и синего гасит метр и как преломляет; и отдельно – сколько рассеивает. */
+  clears: number[]; hazes: number[];
+  /** По номеру вещества: цвет и 0 – прозрачное, 1 – непрозрачное, 2 и больше – металл, сверх двух – насколько он шершав. */
   kinds: number[];
+  /** Рисунок каждого вещества, по номеру; ноль – одноцветное. */
+  drawn: number[];
   /** Есть ли среди подвижного непрозрачное. */
   dark: boolean;
 }
 
-export function tonesOf({ kinds, pours, lumps }: Sight): Tones {
+/** Все рисунки сцены, без повторов: и у тел, и у стенок. */
+export const grainsOf = ({ kinds, boxes }: Sight): Grain[] => [...new Set([...kinds.map(m => m.grain), ...boxes.map(b => "tint" in b.look ? b.look.grain : undefined)])].filter(g => g !== undefined);
+const nth = (all: Grain[], g?: Grain) => g ? all.indexOf(g) + 1 : 0;
+/** Они же числами для eye.wgsl. */
+export const grainRows = (all: Grain[]): number[] => Array.from({ length: 8 }, (_, k) => { const g = all[k]; return [...(g ? [...g.size, g.varies] : [1, 1, 1, 0]), ...Array.from({ length: 4 }, (_, n) => { const p = g?.parts[n]; return p ? [...p.tint, p.share] : [0, 0, 0, 0]; }).flat()]; }).flat();
+
+export function tonesOf({ kinds, pours, lumps }: Sight, grains: Grain[]): Tones {
   const of = (f: (m: Substance) => number) => kinds.reduce((s, m, k) => s + pours[k]! * f(m), 0), rgb = (f: (m: Substance) => readonly number[]) => [0, 1, 2].map(c => of(m => f(m)[c]!));
-  const metal = kinds.some((m, k) => pours[k]! > 0 && metallic(m)), bends = of(m => m.bends);
+  const metal = kinds.some((m, k) => pours[k]! > 0 && metallic(m)), each = (none: number[], f: (m: Substance) => number[]) => Array.from({ length: 8 }, (_, k) => kinds[k] ? f(kinds[k]!) : none).flat();
   return {
-    poured: [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), bends], hazes: of(m => m.hazes),
+    poured: [...rgb(m => m.absorbs), metal ? 1 : 0, ...rgb(m => m.tint), of(m => m.bends)],
     // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
-    firm: 1 + (bends - 1) * of(m => m.packs / m.density),
-    kinds: Array.from({ length: 8 }, (_, k) => { const m = kinds[k]; return m ? [...m.tint, metallic(m) ? 2 + shinesOf(m) : opaque(m) ? 1 : 0] : [0, 0, 0, 0]; }).flat(),
+    clears: each([0, 0, 0, 1], m => [...m.absorbs, 1 + (m.bends - 1) * m.packs / m.density]), hazes: each([0], m => [m.hazes]), drawn: each([0], m => [nth(grains, m.grain)]),
+    kinds: each([0, 0, 0, 0], m => [...m.tint, metallic(m) ? 2 + roughOf(m) : opaque(m) ? 1 : 0]),
     dark: metal || lumps.some(k => opaque(kinds[k]!)),
   };
 }
 
 /** Бруски стенок для world.wgsl: сначала непрозрачные, потом стёкла. */
-export function barsOf(boxes: Box[]): { data: Float32Array<ArrayBuffer>; solids: number; all: number } {
+export function barsOf(boxes: Box[], grains: Grain[]): { data: Float32Array<ArrayBuffer>; solids: number; all: number } {
   const solid = boxes.filter(b => "tint" in b.look), clear = boxes.filter(b => !("tint" in b.look));
-  const row = ({ min, max, look }: Box) => "tint" in look ? [...min, 1, ...max, look.shines, ...look.tint, 0, 0, 0, 0, 0] : [...min, look.bends, ...max, 0, 0, 0, 0, 0, ...look.absorbs, 0];
+  const row = ({ min, max, look }: Box) => "tint" in look ? [...min, 1, ...max, look.rough, ...look.tint, 0, 0, 0, 0, nth(grains, look.grain)] : [...min, look.bends, ...max, 0, 0, 0, 0, 0, ...look.absorbs, 0];
   return { data: new Float32Array([...solid, ...clear].flatMap(row)), solids: solid.length, all: boxes.length };
 }

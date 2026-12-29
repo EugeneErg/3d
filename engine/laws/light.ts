@@ -21,8 +21,8 @@ export function arrives(light: Light, away: number, up: number): { glow: Vec3; a
   // В комнате свет ходит между стенами, пока не погаснет: шар Ульбрихта.
   const { around } = light, room = around === "sky" ? 0 : 4 * Math.PI * away * away * around.returns / (around.area * (1 - around.returns));
   const dome = sent.map((e, c) => around === "sky" ? 0.5 * e * up * (1 - through[c]!) : e * room), sheet = sent.map((e, c) => (e * up * through[c]! + dome[c]!) * 0.8 / Math.PI);
-  // К цвету света глаз привыкает на три четверти, к силе – полностью. Белый лист ложится на 0,75 от предела.
-  const eye = sheet.map(l => 1.39 / (l ** 0.75 * sheet[1]! ** 0.25));
+  // К цвету света глаз привыкает на три четверти, к силе – полностью. Белый лист виден таким, какую долю света отражает; 0,6 – с этим светом мерили кривую плёнки (eye.wgsl).
+  const eye = sheet.map(l => 0.8 * 0.6 / (l ** 0.75 * sheet[1]! ** 0.25));
   return { glow: glow.map((g, c) => g * through[c]! * eye[c]!) as Vec3, above: sent.map((e, c) => around === "sky" ? e * eye[c]! : 0) as Vec3, dome: dome.map((d, c) => d * eye[c]!) as Vec3, walls: dome.map((d, c) => around === "sky" ? 0 : d * eye[c]! / Math.PI) as Vec3, burn: WAVES.map((w, c) => 1.191e8 / w ** 5 * eye[c]!) as Vec3 };
 }
 /** Постоянная Планка на длину волны, К: 14388 мкм·К. */

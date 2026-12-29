@@ -20,10 +20,23 @@ fn light(p: vec3f, n: vec3f) -> vec3f {
 }
 fn ground(p: vec3f, d: vec3f) -> vec3f {
   // Линии плитки там, где точка экрана шире линии, сливаются в ровный цвет.
-  let foot = length(p - eye.at) * 2 * eye.lens / eye.screen.y / max(abs(normalize(p - eye.at).y), 0.05); let q = abs(fract(p.xz / eye.tile + 0.5) - 0.5) * eye.tile;
+  let foot = footOf(length(p - eye.at)) / max(abs(normalize(p - eye.at).y), 0.05); let q = abs(fract(p.xz / eye.tile + 0.5) - 0.5) * eye.tile;
   let thin = 0.012 * eye.tile; let line = max(1 - smoothstep(thin, thin + foot, q.x), 1 - smoothstep(thin, thin + foot, q.y)) * min(1f, 2 * thin / foot + 0.1);
   return light(p, vec3f(0, 1, 0)) * eye.floor * (1 - 0.35 * line) / PI;
 }
-fn solid(i: i32, p: vec3f, d: vec3f, n: vec3f) -> vec3f { if (i == -1) { return ground(p, d); } return bars[i].tint.rgb * light(p, n) / PI; }
+fn solid(i: i32, p: vec3f, d: vec3f, n: vec3f) -> vec3f { if (i == -1) { return ground(p, d); } return grainOf(u32(bars[i].eats.w), bars[i].tint.rgb, p - bars[i].low.xyz, footOf(length(p - eye.at))) * light(p, n) / PI; }
 // Короткий взгляд для отражений: пол, бруски, небо. Воду и лёд в отражении не ищет – упрощение.
+// Шершавый металл отражает не в одну сторону, а пучком (GGX: Walter и др., 2007): среднее по нескольким направлениям пучка плюс блик источника.
+fn rough_(p: vec3f, d: vec3f, n: vec3f, a: f32) -> vec3f {
+  let side = normalize(cross(n, select(vec3f(0, 1, 0), vec3f(1, 0, 0), abs(n.y) > 0.9))); let over = cross(n, side); var c = vec3f(0);
+  for (var k = 0; k < RAYS_; k++) {
+    let u = (f32(k) + 0.5) / f32(RAYS_); let wide = a * sqrt(u / (1 - u)); let turn = 2.39996 * f32(k); let h = normalize(n + wide * (side * cos(turn) + over * sin(turn)));
+    let r = reflect(d, h); c += around_(p, select(r, r - 2 * dot(r, n) * n, dot(r, n) < 0)) / f32(RAYS_);
+  }
+  let s = toward(p); let slope = dot(n, s.xyz); if (slope <= 0) { return c; } let h = normalize(s.xyz - d); let q = dot(n, h) * dot(n, h) * (a * a - 1) + 1; let see = max(-dot(n, d), 0.01);
+  return c + a * a / (PI * q * q) * 0.5 / mix(2 * slope * see, slope + see, a) * shone(eye.glow, eye.half / s.w, slope) * arrived(p + n * 4 * eye.wide / eye.rays);
+}
+const RAYS_ = 16;
+// Что вокруг, без самого источника: его блик считается отдельно.
+fn around_(p: vec3f, d: vec3f) -> vec3f { let s = stops(p, d); if (s.which == -2) { return air(d); } return solid(s.which, p + d * s.t, d, s.n); }
 fn glance(p: vec3f, d: vec3f) -> vec3f { let s = stops(p, d); if (s.which == -2) { return sky(p, d, 1e9); } return solid(s.which, p + d * s.t, d, s.n) + sky(p, d, s.t); }

@@ -16,7 +16,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid #10222e33;border-radius:10px;background:#fff;color:inherit}
 button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #f08a3c;outline-offset:2px}
-#head{position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;right:12px;font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 0 6px #fff}
+#head{position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;max-width:calc(100% - 24px);padding:8px 12px;border-radius:10px;background:#ffffffd9;font-variant-numeric:tabular-nums;pointer-events:none}
 #version{font-size:12px}#hint{margin-top:4px;font-size:14px;max-width:34em}
 #tools{position:fixed;inset:auto 0 calc(62px + env(safe-area-inset-bottom)) 0;padding:6px 12px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}#tools button{flex:none;font-size:14px;min-height:40px;padding:0 12px}#tools button[aria-pressed=true]{background:#0b5f8a}#tools button:first-child{margin-left:auto}#tools button:last-child{margin-right:auto}
 #panel{position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 24px));height:fit-content;max-height:90%;overflow:auto;padding:18px;background:#fff;border-radius:14px}

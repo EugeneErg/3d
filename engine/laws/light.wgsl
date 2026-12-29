@@ -10,10 +10,16 @@ fn thrown(slope: f32, from_: f32, to_: f32) -> f32 {
 fn sheetThrows(slope: f32, bends: f32) -> f32 { let f = thrown(slope, 1f, bends); return 2 * f / (1 + f); }
 // Освещённость от светящегося шара: яркость на телесный угол. half – синус половины его видимого поперечника.
 fn shone(glow: vec3f, half: f32, slope: f32) -> vec3f { return PI * glow * half * half * max(slope, 0f); }
-// Небо: свет, рассеянный столбом воздуха один раз. thick – сколько рассеивает весь воздух по отвесу.
-fn dome(sent: vec3f, thick: vec3f, up: f32, high: f32, turn: f32) -> vec3f {
+// Воздух на луче: солнечный свет, рассеянный к нам один раз, и тот, что уже ходил по небу, – со всех сторон поровну (around – освещённость от неба).
+// thick – сколько рассеивает весь воздух по отвесу, path – во сколько раз больше его на этом луче.
+fn haze_(sent: vec3f, around: vec3f, thick: vec3f, path: f32, high: f32, turn: f32) -> vec3f {
   let phase = 0.75 * (1 + turn * turn) / (4 * PI);
-  return sent * phase * (1 - exp(-thick / max(up, 0.02))) * exp(-thick * 0.5 / max(high, 0.02));
+  return (sent * phase * exp(-thick * 0.5 / max(high, 0.02)) + around / (2 * PI)) * (1 - exp(-thick * path));
+}
+// Небо. Ниже горизонта – земля, видная с высоты сквозь тот же воздух: чем дальше, тем голубее. rise – какая доля воздуха под нами, soil – сколько света она отражает.
+fn dome(sent: vec3f, around: vec3f, thick: vec3f, up: f32, high: f32, turn: f32, rise: f32, soil: vec3f) -> vec3f {
+  if (up >= 0) { return haze_(sent, around, thick, 1 / max(up, 0.02), high, turn); }
+  let path = rise / max(-up, 0.02); return haze_(sent, around, thick, path, high, turn) + soil / PI * (sent * high * exp(-thick / max(high, 0.02)) + around) * exp(-thick * path);
 }
 // Капля тумана шлёт свет больше вперёд (Хеньи и Гринстейн, 1941).
 fn forward(turn: f32, g: f32) -> f32 { let q = 1 + g * g - 2 * g * turn; return (1 - g * g) / (4 * PI * q * sqrt(q)); }

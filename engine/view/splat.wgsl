@@ -100,7 +100,7 @@ fn thread(x: vec3f) {
   if (!firm) { if (drop(x) > 0) { if (task == 0) { note(x); } else { thread(x); } } return; }
   if (!freezes) { return; } if (task == 0) { claim(x / field.size * f32(field.fine), whose(p), made(p)); return; }
   let g = x / field.size * f32(field.fine); let c1 = min(vec3u(x / field.size), field.cells - 1u); let m1 = field.cells + 1u; let warm = seen[c1.x + m1.x * (c1.y + m1.y * c1.z)].x; lay(g, warm);
-  let f = shape[p]; let l = length(f.xyz); let m = vec3i(field.cells) + 1; let fine = f32(field.fine);
+  let f = shape[p * FACET]; let l = length(f.xyz); let m = vec3i(field.cells) + 1; let fine = f32(field.fine);
   if (l > 0) {
     let n = f.xyz / l; let far = f.w / field.size * fine; let c = vec3i(floor((g + n * (far + 0.3)) / fine));
     // Грань, прижатая к стенке, не видна: между ними нет воздуха.

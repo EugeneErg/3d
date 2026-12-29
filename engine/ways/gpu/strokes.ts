@@ -64,9 +64,9 @@ export class Strokes {
   move(crowd: number, flows: boolean): void { this.use(this.memory.tasks.step); this.run(this.pipes.gather[flows ? 1 : 0]!, crowd); }
 
   /** Куски едут целиком, касаются стенок и друг друга. */
-  pieces(crowd: number): void {
+  pieces(crowd: number, flows: boolean): void {
     const { pipes: p, memory: { tasks } } = this;
-    this.use(tasks.clumps);
+    this.use(tasks.clumps); if (flows) this.run(p.clumps.shove, crowd);
     p.clumps.move((pipe, ...n) => this.run(pipe, n[0]!, n[1], n[2]), pipe => this.listed(pipe, 2), pipe => { this.use(tasks.muster); this.run(pipe, 1); this.use(tasks.clumps); }, this.all, crowd);
   }
 

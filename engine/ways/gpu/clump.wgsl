@@ -46,4 +46,5 @@ fn piece(p: u32) -> i32 {
 }
 // Поворот на вектор w (Родриг, через тангенс половины угла). Синус и косинус видеокарта вправе считать с ошибкой 1/2048, и кусок понемногу терял вращение;
 // здесь поворот остаётся поворотом при любой погрешности. Углы до половины радиана, поэтому тангенсу хватает трёх членов ряда.
-fn turned(v: vec3f, w: vec3f) -> vec3f { let q = dot(w, w); let h = w * (0.5 + q / 24 + q * q / 240); return v + 2 / (1 + dot(h, h)) * cross(h, v + cross(h, v)); }
+fn halfOf(w: vec3f) -> vec3f { let q = dot(w, w); return w * (0.5 + q / 24 + q * q / 240); }
+fn turned(v: vec3f, w: vec3f) -> vec3f { let h = halfOf(w); return v + 2 / (1 + dot(h, h)) * cross(h, v + cross(h, v)); }

@@ -3,10 +3,12 @@
 override last = 0; const ROUNDS = 2;
 fn jolted(i: u32, k: u32) -> f32 { return f32(atomicExchange(&clump[body(i, JOLT + k)], 0)) / JOLTS; }
 // Площадка касания – прямоугольник с тем же разбросом мест, что у касающихся частиц: половины двух его сторон. У стороны длиной 2a разброс a²/3.
+// Суммы копятся в целых с округлением наугад. Разброс не больше ошибки округления – ещё не площадка, а точка.
 fn footing(at: u32, many: f32, x: f32, y: f32) -> vec4f {
   let s = vec3f(f32(atomicLoad(&clump[at + 5u])), f32(atomicLoad(&clump[at + 6u])), f32(atomicLoad(&clump[at + 7u]))) / (many * spreads()) - vec3f(x * x, y * y, x * y);
+  let blur = (1 / spreads() + 2 * length(vec2f(x, y)) / masses()) / sqrt(many);
   let half_ = (s.x - s.y) / 2; let far = length(vec2f(half_, s.z)); let mid = (s.x + s.y) / 2; let turn = 0.5 * atan2(s.z, select(half_, 1e-9, far < 1e-9)); let way = vec2f(cos(turn), sin(turn));
-  return vec4f(way * sqrt(3 * max(mid + far, 0f)), vec2f(-way.y, way.x) * sqrt(3 * max(mid - far, 0f)));
+  return vec4f(way * sqrt(3 * max(mid + far - blur, 0f)), vec2f(-way.y, way.x) * sqrt(3 * max(mid - far - blur, 0f)));
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= BODIES || atomicLoad(&clump[body(i, MASS)]) == 0) { return; }

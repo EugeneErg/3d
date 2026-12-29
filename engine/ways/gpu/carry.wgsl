@@ -12,7 +12,9 @@
   let u = (v + cross(next, arm)) * world.size / world.dt; let s = next / world.dt;
   motion[p * 3u] = vec4f(u.x, 0, -s.z, s.y); motion[p * 3u + 1u] = vec4f(u.y, s.z, 0, -s.x); motion[p * 3u + 2u] = vec4f(u.z, -s.y, s.x, 0);
   mixes[p].apart = select(-f32(who), f32(who), weightOf(who) > 0); // с минусом – мельче клетки: свой кусок помнит, но едет с жидкостью
-  shape[p] = vec4f(turned(shape[p].xyz, w), shape[p].w);
+  shape[p * FACET] = vec4f(turned(shape[p * FACET].xyz, w), shape[p * FACET].w);
+  // Тот же поворот, что в turned, накопленный за всю жизнь тела: по нему рисунок вещества едет вместе с телом.
+  let q = vec4f(halfOf(w), 1); let was = shape[p * FACET + 2u]; shape[p * FACET + 2u] = normalize(vec4f(q.w * was.xyz + was.w * q.xyz + cross(q.xyz, was.xyz), q.w * was.w - dot(q.xyz, was.xyz)));
   // За край мира тело уходит целиком – когда ушла его середина. До тех пор его край может торчать наружу.
   let gone = room[node(cellOf((o + at + v + back) * world.size))].x == 2;
   place[p] = vec4f(select(travel(x, to - x).at, vec3f(0, GONE, 0), gone), length(u));

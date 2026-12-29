@@ -1,4 +1,4 @@
-import { BODIES, CELL, MIX, PAGE, PILE, ROW, WIDTH } from "../../world/records";
+import { BODIES, CELL, FACET, MIX, PAGE, PILE, ROW, WIDTH } from "../../world/records";
 import type { World } from "../../world/world";
 import { touches } from "./clumps";
 import { filling } from "./filling";
@@ -37,7 +37,7 @@ export class Memory {
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = (bytes: number, usage: number = storage) => { const b = gpu.createBuffer({ size: bytes, usage }); this.owned.push(b); return b; };
     this.world = make(PASSPORT_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-    const place = this.place = make(capacity * 16), motion = this.motion = make(capacity * ROWS * 4), mixes = this.mixes = make(capacity * MIX * 4), shape = this.shape = make(stiff ? capacity * 16 : 16);
+    const place = this.place = make(capacity * 16), motion = this.motion = make(capacity * ROWS * 4), mixes = this.mixes = make(capacity * MIX * 4), shape = this.shape = make(stiff ? capacity * FACET * 16 : 16);
     const room = this.room = make(nodes * 16), flow = this.flow = make(nodes * 16), store = this.store = make(nodes * CELL * 4), seen = this.seen = make(nodes * 16);
     const book = make(nodes * PAGE * this.homes * 4), pile = make(nodes * PILE * 4), before = make(nodes * 16), ease = make(nodes * 16), press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);

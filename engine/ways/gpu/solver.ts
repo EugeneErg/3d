@@ -1,4 +1,4 @@
-import { BODIES, MIX } from "../../world/records";
+import { BODIES, FACET, MIX } from "../../world/records";
 import type { Drops, Grip, Hand, World } from "../../world/world";
 import type { Vec3 } from "../../math/vector";
 import { audit, type Audit } from "./auditor";
@@ -22,6 +22,10 @@ export class Solver {
   /** Может ли здесь что-нибудь застыть. Если нет – куски не ищем. */
   freezes: boolean;
   count = 0;
+  /** Которое по счёту состояние мира. Не сменилось – перерисовывать нечего. */
+  edition = 0;
+  /** Которое по счёту расположение вещества: меняется реже, у спящего мира едут только тепло и газ. */
+  layout = 0;
   hand: Hand | null = null;
   /** Держатель: какую частицу и куда ведёт. С ней едет весь её кусок. */
   hold: Grip | null = null;
@@ -55,14 +59,14 @@ export class Solver {
     const { world, gpu, memory } = this, n = Math.min(more.drops.length / 6, world.capacity - this.count);
     if (n <= 0) return;
     const p = parcel(more, n, world, this.kin);
-    if (p.firm) {
+    if (p.facets) {
       if (!this.stiff) throw new Error("Сцена не предупредила, что в ней будут куски (lumps)");
-      this.kin++; this.freezes = true; if (more.faces) gpu.queue.writeBuffer(memory.shape, this.count * 16, more.faces, 0, n * 4);
+      this.kin++; this.freezes = true; gpu.queue.writeBuffer(memory.shape, this.count * FACET * 16, p.facets);
     }
     if (differs(world, more.warmth)) this.windy = true;
     gpu.queue.writeBuffer(memory.place, this.count * 16, p.place); gpu.queue.writeBuffer(memory.motion, this.count * ROWS * 4, p.motion); gpu.queue.writeBuffer(memory.mixes, this.count * MIX * 4, p.mixes);
     let fast = 0; for (let q = 0; q < n; q++) fast = Math.max(fast, Math.hypot(more.drops[q * 6 + 3]!, more.drops[q * 6 + 4]!, more.drops[q * 6 + 5]!));
-    this.rhythm.wake(); this.census.joined(p.firm ? 0 : n, fast); this.count += n; p.holds.forEach((v, k) => { this.given[k]! += v; });
+    this.rhythm.wake(); this.census.joined(p.firm ? 0 : n, fast); this.count += n; this.edition++; this.layout++; p.holds.forEach((v, k) => { this.given[k]! += v; });
   }
 
   /** Меняет воздух комнаты: дальше снаружи приходит уже такой. */
@@ -84,6 +88,7 @@ export class Solver {
     const { steps, flows, lapse, each, asleep } = this.rhythm.next(part, this.census.tally, this.warm); this.lapse = lapse;
     this.tell(span / steps, span);
     if (asleep && !lapse) return;
+    this.edition++; if (!asleep) this.layout++;
     for (let s = 0; s < (asleep ? 1 : steps); s++) {
       const trades = each || (s === 0 && lapse > 0);
       strokes.begin(encoder);
@@ -92,7 +97,7 @@ export class Solver {
       // Книга нужна и трению жидкости; где ничего не течёт – только обмену.
       if (flows || trades) strokes.exchange(crowd, trades, windy);
       if (flows) strokes.press(crowd, freezes);
-      if (!asleep) { strokes.move(crowd, flows); if (freezes) strokes.pieces(crowd); }
+      if (!asleep) { strokes.move(crowd, flows); if (freezes) strokes.pieces(crowd, flows); }
       if (windy && trades) strokes.blow();
       if (flows) strokes.loosen(crowd);
       strokes.end();

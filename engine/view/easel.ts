@@ -1,4 +1,5 @@
 import { build } from "../device/build";
+import grain from "./grain.wgsl";
 import light from "../laws/light.wgsl";
 import eye from "./eye.wgsl";
 
@@ -14,14 +15,14 @@ export class Easel {
   readonly field: GPUBuffer;
 
   constructor(readonly gpu: GPUDevice) {
-    this.eye = this.shared(432); this.field = this.shared(64);
+    this.eye = this.shared(608 + 32 + 640); this.field = this.shared(64);
   }
 
   private shared(size: number): GPUBuffer { return this.gpu.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); }
 
   plain(code: string): GPUShaderModule { return this.gpu.createShaderModule({ code }); }
   /** Программа, которой нужны глаз и законы света. */
-  sighted(code: string): GPUShaderModule { return this.plain(eye + light + code); }
+  sighted(code: string): GPUShaderModule { return this.plain(eye + light + grain + code); }
 
   count(name: string, module: GPUShaderModule, constants: Record<string, number> = {}): GPUComputePipeline {
     return build(this.gpu, name, () => this.gpu.createComputePipeline({ layout: "auto", compute: { module, constants } }));
@@ -29,15 +30,16 @@ export class Easel {
 
   store(size: number, more = 0): GPUBuffer { return this.gpu.createBuffer({ size, usage: GPUBufferUsage.STORAGE | more }); }
 
-  grid(size: readonly number[]): GPUTexture {
-    return this.gpu.createTexture({ size, dimension: "3d", format: PICTURE, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
+  grid(size: readonly number[], format: GPUTextureFormat = PICTURE): GPUTexture {
+    return this.gpu.createTexture({ size, dimension: "3d", format, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   }
 
   /** Нулевая полка – глаз, дальше как сказано. */
   before(pipe: GPURenderPipeline | GPUComputePipeline, shelf: Shelf): GPUBindGroup { return this.bind(pipe, { 0: { buffer: this.eye }, ...shelf }); }
   /** Нулевая полка – сетка, дальше подряд. */
   over(pipe: GPUComputePipeline, ...rest: GPUBindingResource[]): GPUBindGroup { return this.bind(pipe, { ...[{ buffer: this.field }, ...rest] }); }
-  private bind(pipe: GPURenderPipeline | GPUComputePipeline, shelf: Shelf): GPUBindGroup {
+  /** Полки как сказано. */
+  bind(pipe: GPURenderPipeline | GPUComputePipeline, shelf: Shelf): GPUBindGroup {
     return this.gpu.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: Object.entries(shelf).map(([n, resource]) => ({ binding: Number(n), resource })) });
   }
 }
