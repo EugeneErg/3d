@@ -23,7 +23,8 @@ npm run speed   # какую долю настоящего времени усп
 | `web/src/application` | Ход времени и порты `MatterEngine`, `Renderer` |
 | `web/src/infrastructure` | WebAssembly и WebGL за этими портами |
 | `web/src/ui` | Кнопки и камера |
-| `docs/` | [Устройство](docs/architecture.md), [карта физики с источниками](docs/physics-map.md) и [решения с причинами](docs/decisions.md) |
+| `engine/` | Нынешнее ядро на видеокарте |
+| `docs/` | [Справочник способов](docs/ways.md): что пробовали, плюсы и минусы; [устройство](docs/architecture.md), [карта физики с источниками](docs/physics-map.md) и [решения с причинами](docs/decisions.md) |
 | `prototype/` | «Один мир»: прежний опытный образец, из которого сюда переносятся возможности |
 
 ## Чего пока нет
