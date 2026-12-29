@@ -21,6 +21,7 @@
 | Что | Где |
 |---|---|
 | Что делаем сейчас: твёрдое тело как форма | `docs/core-bodies.md` |
+| Дальше: вода и тело, тепло, лёд | `docs/core-ice.md` |
 | Сцены старых страниц на новом ядре | `docs/core-scenes.md` |
 | Договор ядра, план | `docs/core-contract.md`, `docs/core-plan.md` |
 | Тепло и кипение | `docs/core-heat.md` |
