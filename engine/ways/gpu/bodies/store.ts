@@ -3,7 +3,9 @@ import type { Thing } from "../../../world/yard";
 
 /** Сколько чисел в записи тела, см. body/body.wgsl. */
 export const RECORD = 32;
-/** Сколько занимает форма в общих полках: чисел на углы и грани и номеров на обход граней и рёбра. */
+/** Сколько места на полках формы у каждого тела: углов и граней, номеров на обход и рёбра. То же в fate.wgsl. */
+export const SHAPE = 32, LINKS = 160;
+/** Сколько из него нужно форме. */
 export const sizesOf = ({ corners, planes, rings, edges }: Solid) => ({ shape: corners.length + planes.length, links: rings.length * 2 + rings.reduce((n, r) => n + r.length, 0) + edges.length * 2 });
 
 /** Раскладывает тело по полкам видеокарты. shape и links – с какого места в них свободно. */

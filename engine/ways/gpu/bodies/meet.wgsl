@@ -1,10 +1,19 @@
 // Где касаются два тела. Ищем одну общую ось: ту, по которой они разошлись больше всего или зашли друг в друга меньше всего (Gregorius, 2013, по памяти).
 // Осью бывает грань одного, грань другого или пара рёбер. По грани касаются площадкой: встречная грань, обрезанная сторонами этой.
+override again = false;
+const EDGE = 0.001; // кромки притуплены на миллиметр: круглее них место удара у многогранника не бывает
 const SAME = 0.1; // дальше этой доли тела касание уже другое
-struct Side { b: Body, at: vec3f } // тело и где его середина относительно первого
-fn corner(s: Side, k: u32) -> vec3f { return s.at + turned(s.b.turn, shape[s.b.corners.x + k].xyz); }
+struct Side { b: Body, at: vec3f, who: u32 } // тело, где его середина относительно первого и какое оно по счёту
+// Углы и грани обоих в общих осях: их спрашивают сотни раз, поворачиваем однажды.
+var<private> spots: array<array<vec3f, 32>, 2>; var<private> walls: array<array<vec4f, 16>, 2>;
+fn sideOf(b: Body, at: vec3f, who: u32) -> Side {
+  for (var k = 0u; k < min(b.corners.y, 32u); k++) { spots[who][k] = at + turned(b.turn, shape[b.corners.x + k].xyz); }
+  for (var k = 0u; k < min(b.planes.y, 16u); k++) { let p = shape[b.planes.x + k]; let n = turned(b.turn, p.xyz); walls[who][k] = vec4f(n, p.w + dot(n, at)); }
+  return Side(b, at, who);
+}
+fn corner(s: Side, k: u32) -> vec3f { return spots[s.who][k]; }
 struct Wall { out: vec3f, far: f32 }
-fn plane(s: Side, k: u32) -> Wall { let p = shape[s.b.planes.x + k]; let n = turned(s.b.turn, p.xyz); return Wall(n, p.w + dot(n, s.at)); }
+fn plane(s: Side, k: u32) -> Wall { let w = walls[s.who][k]; return Wall(w.xyz, w.w); }
 fn least(s: Side, n: vec3f) -> f32 { var l = 1e9; for (var k = 0u; k < s.b.corners.y; k++) { l = min(l, dot(n, corner(s, k))); } return l; }
 struct Face { gap: f32, k: u32 }
 fn faceOf(s: Side, o: Side) -> Face { var f = Face(-1e9, 0u); for (var k = 0u; k < s.b.planes.y; k++) { let w = plane(s, k); let g = least(o, w.out) - w.far; if (g > f.gap) { f = Face(g, k); } } return f; }
@@ -25,7 +34,7 @@ var<private> found: array<Touch, 4>; var<private> finds: u32;
 // n – от первого тела ко второму; x и y – точки на первом и на втором относительно середины первого, без round.
 fn put(a: Side, b: Side, n: vec3f, x: vec3f, y: vec3f, near: f32) {
   let gap = dot(n, y - x) - a.b.round - b.b.round; if (finds >= EACH || gap > near) { return; }
-  found[finds] = Touch(-n, gap, back(a.b.turn, x), 0f, back(b.b.turn, y - b.at), a.b.grips * b.b.grips, vec3f(0), 1f); finds++;
+  found[finds] = Touch(-n, gap, back(a.b.turn, x), 0f, back(b.b.turn, y - b.at), a.b.grips * b.b.grips, vec3f(0), 0f, vec4f(0)); finds++;
 }
 // Площадка: из углов обрезанной грани берём четыре – глубокий, самый дальний от него и два по разные стороны от этой прямой. Больше опор не нужно.
 fn patch_(s: Side, face: u32, o: Side, near: f32, first: bool) {
@@ -67,7 +76,7 @@ fn nearest(s: Side, p: vec3f) -> Near {
   return on;
 }
 @compute @workgroup_size(16) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= many()) { return; } var pair = pairs.list[id.x]; let a = Side(body[pair.a], vec3f(0)); let b = Side(body[pair.b], body[pair.b].at - body[pair.a].at);
+  if (id.x >= many() || (again && atomicLoad(&crowd.broke) == 0)) { return; } var pair = pairs.list[id.x]; let a = sideOf(body[pair.a], vec3f(0), 0u); let b = sideOf(body[pair.b], body[pair.b].at - body[pair.a].at, 1u);
   let near = (length(a.b.speed - b.b.speed) + yard.tug * yard.ahead) * yard.ahead + CLOSE * min(a.b.reach, b.b.reach); finds = 0u;
   if (a.b.planes.y == 0 && b.b.planes.y == 0) { let l = length(b.at); let n = select(vec3f(0, 1, 0), b.at / l, l > 1e-9); put(a, b, n, vec3f(0), b.at, near); }
   else if (a.b.planes.y == 0) { let q = nearest(b, vec3f(0)); put(a, b, -q.out, vec3f(0), q.at, near); }
@@ -90,16 +99,26 @@ fn nearest(s: Side, p: vec3f) -> Near {
       if (dot(n, n) > 0) { put(a, b, n, x, y, near); } else if (one.gap >= two.gap - EVEN * min(a.b.reach, b.b.reach)) { patch_(a, one.k, b, near, true); } else { patch_(b, two.k, a, near, false); }
     }
   }
-  pair.many = finds; pairs.list[id.x] = pair; atomicAdd(&jolt[pair.a * JOLT + 6u], i32(finds)); atomicAdd(&jolt[pair.b * JOLT + 6u], i32(finds));
+  // Столкнутся ли до следующего поиска: скорость сближения в середине касания и сколько в ней энергии.
+  var closing = 0f; var way = vec3f(0); var one = vec3f(0); var two = vec3f(0); var hits = 0f;
+  for (var k = 0u; k < finds; k++) { let t = found[k]; let x = turned(a.b.turn, t.one) - t.way * a.b.round; let y = turned(b.b.turn, t.two) + t.way * b.b.round; let v = -dot(t.way, a.b.speed + cross(a.b.spin, x) - b.b.speed - cross(b.b.spin, y)); if (v > 0 && t.gap <= v * yard.ahead) { closing = max(closing, v); way = t.way; one += x; two += y; hits += 1; } }
+  pair.blow = 0; var springs = 0f;
+  if (closing > yard.tug * yard.ahead) { // медленнее – подпрыгнул бы меньше чем на один шаг: это покой
+    one /= hits; two /= hits; let light = a.b.light + b.b.light + dot(way, cross(eased(a.b, cross(one, way)), one)) + dot(way, cross(eased(b.b, cross(two, way)), two));
+    let ra = a.b.round; let rb = b.b.round; let round = select(max(max(ra, rb), EDGE), ra * rb / (ra + rb), min(ra, rb) > 0); let s = stuff[u32(a.b.kind) * 2u]; let o = stuff[u32(b.b.kind) * 2u];
+    let hit = blowOf(closing * closing / (2 * light), round, vec2f(s.x, o.x), vec2f(s.z, o.z)); pair.blow = hit.force; springs = hit.back;
+  }
+  pair.many = finds; pairs.list[id.x] = pair; atomicAdd(&crowd.jolt[pair.a * JOLT + 6u], i32(finds)); atomicAdd(&crowd.jolt[pair.b * JOLT + 6u], i32(finds));
   // Давнее касание начинает с прошлого толчка: иначе в стопке нажим каждый раз заново доходил бы донизу.
   let before = min(atomicLoad(&past.many), yard.room); var old = before; for (var k = 0u; k < before; k++) { if (past.list[k].a == pair.a && past.list[k].b == pair.b) { old = k; break; } }
-  var given = 0u; // какие из прежних касаний уже отдали свой толчок: каждый – только одному, иначе нажим удваивался бы
+  var press = 0f; var given = 0u; // какие из прежних касаний уже отдали свой толчок: каждый – только одному, иначе нажим удваивался бы
   for (var k = 0u; k < finds; k++) {
-    var t = found[k];
-    if (old < before) {
+    var t = found[k]; if (springs > 0) { t.back = max(springs * -dot(t.way, a.b.speed + cross(a.b.spin, turned(a.b.turn, t.one)) - b.b.speed - cross(b.b.spin, turned(b.b.turn, t.two))), 0f); if (t.back < yard.tug * yard.ahead) { t.back = 0; } }
+    if (old < before && t.back == 0) {
       var far = SAME * min(a.b.reach, b.b.reach); var who = EACH; for (var j = 0u; j < past.list[old].many; j++) { if ((given & (1u << j)) != 0) { continue; } let w = touched[old * EACH + j]; let l = distance(w.one, t.one); if (l < far && dot(w.way, t.way) > 0.9) { far = l; who = j; } }
-      if (who < EACH) { given |= 1u << who; let w = touched[old * EACH + who]; t.load = w.load; t.hold = w.hold - t.way * dot(w.hold, t.way); }
+      if (who < EACH) { given |= 1u << who; let w = touched[old * EACH + who]; t.load = w.load; t.press = w.press; t.hold = w.hold - t.way * dot(w.hold, t.way); }
     }
-    touch[id.x * EACH + k] = t;
+    touch[id.x * EACH + k] = t; press += max(length(t.press), pair.blow / f32(finds));
   }
+  let heavy = i32(min(ceil(press), 1e7)); atomicAdd(&crowd.jolt[pair.a * JOLT + 7u], heavy); atomicAdd(&crowd.jolt[pair.b * JOLT + 7u], heavy);
 }

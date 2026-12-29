@@ -6,6 +6,6 @@ export interface Model { count: number; /** Которое по счёту со�
 /** Мир из частиц и клеток. */
 export interface Grains extends Model { memory: Record<"place" | "mixes" | "seen" | "flow" | "room" | "store" | "clump" | "shape", GPUBuffer>; freezes: boolean; windy: boolean }
 /** Мир из твёрдых тел. */
-export interface Things extends Model { body: GPUBuffer; shape: GPUBuffer }
+export interface Things extends Model { body: GPUBuffer; shape: GPUBuffer; /** На сколько тел там мест. */ slots: number }
 /** Что ей нужно знать о сцене: сосуд, откуда смотреть и из чего она сделана. */
 export type Sight = View & Pick<World, "cells" | "size" | "kinds" | "pours" | "dust" | "lumps">;

@@ -1,23 +1,26 @@
 // Твёрдые тела против известных ответов: собирается в отдельную страницу, см. scripts/build-tests.mjs.
 import { ballOf, brickOf, type Solid } from "../body/solid";
+import { GLASS, GRANITE, STEEL, WATER } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import { Bodies } from "../ways/gpu/bodies/bodies";
 import { BodyPipes } from "../ways/gpu/bodies/pipes";
 import { RECORD } from "../ways/gpu/bodies/store";
 import type { Thing } from "../world/yard";
 
-type State = { at: Vec3; turn: number[]; speed: Vec3; spin: Vec3; alive: number };
+/** Номер вещества в проверках. Где излом не при чём, всё стальное. */
+const KINDS = [STEEL, GLASS, GRANITE, WATER];
+type State = { at: Vec3; turn: number[]; speed: Vec3; spin: Vec3; alive: number; mass: number; reach: number; kind: number };
 async function tests(): Promise<string[]> {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }), gpu = await adapter!.requestDevice(), out: string[] = [], pipes = new BodyPipes(gpu);
-  gpu.addEventListener("uncapturederror", e => out.push(`BAD  видеокарта: ${(e as GPUUncapturedErrorEvent).error.message.slice(0, 600)}`)); gpu.addEventListener("broken", e => out.push(`BAD  программа: ${JSON.stringify((e as CustomEvent).detail).slice(0, 900)}`));
+  gpu.addEventListener("uncapturederror", e => out.length < 200 && out.push(`BAD  видеокарта: ${(e as GPUUncapturedErrorEvent).error.message.slice(0, 600)}`)); gpu.addEventListener("broken", e => out.push(`BAD  программа: ${JSON.stringify((e as CustomEvent).detail).slice(0, 900)}`));
   const say = (name: string, value: number, want: number, off: number) => out.push(`${Math.abs(value - want) <= off ? "ok  " : "BAD "} ${name}: ${value.toPrecision(4)} (надо ${want.toPrecision(4)} ± ${off})`);
   const thing = (solid: Solid, at: Vec3, more: Partial<Thing> = {}): Thing => ({ solid, kind: 0, density: 2650, grips: 0.5, at, ...more });
   const floor = (more: Partial<Thing> = {}) => thing(brickOf([4, 0.5, 4]), [0, -0.5, 0], { fixed: true, ...more });
-  const world = (things: Thing[], gravity: Vec3 = [0, -9.81, 0]) => { const w = new Bodies(gpu, pipes, 64, { gravity, pulls: [] }); for (const t of things) w.add(t); return w; };
+  const world = (things: Thing[], gravity: Vec3 = [0, -9.81, 0]) => { const w = new Bodies(gpu, pipes, 64, 192, 0.04, { gravity, pulls: [], kinds: KINDS }); for (const t of things) w.add(t); return w; };
   const run = async (w: Bodies, frames: number) => { for (let k = 0; k < frames; k++) { const e = gpu.createCommandEncoder(); w.frame(e); gpu.queue.submit([e.finish()]); if (k % 8 === 7) await gpu.queue.onSubmittedWorkDone(); } };
   const read = async (w: Bodies): Promise<State[]> => {
-    const size = w.count * RECORD * 4, b = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder(); e.copyBufferToBuffer(w.body, 0, b, 0, size); gpu.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ);
-    const f = new Float32Array(b.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); b.destroy(); return Array.from({ length: w.count }, (_, i) => { const o = i * RECORD, v = (k: number) => [f[o + k]!, f[o + k + 1]!, f[o + k + 2]!] as Vec3; return { at: v(0), turn: [...f.slice(o + 4, o + 8)], speed: v(8), spin: v(12), alive: u[o + 31]! }; });
+    const size = w.slots * RECORD * 4, b = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder(); e.copyBufferToBuffer(w.body, 0, b, 0, size); gpu.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ);
+    const f = new Float32Array(b.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); b.destroy(); return Array.from({ length: w.slots }, (_, i) => i).filter(i => u[i * RECORD + 31]).map(i => { const o = i * RECORD, v = (k: number) => [f[o + k]!, f[o + k + 1]!, f[o + k + 2]!] as Vec3; return { at: v(0), turn: [...f.slice(o + 4, o + 8)], speed: v(8), spin: v(12), alive: u[o + 31]!, mass: f[o + 3] ? 1 / f[o + 3]! : 0, reach: f[o + 15]!, kind: f[o + 23]! }; });
   };
   const len = (v: Vec3) => Math.hypot(...v), check = async (name: string, body: () => Promise<void>) => { try { await body(); } catch (e) { out.push(`BAD  ${name}: ${e}`); } };
 
@@ -31,8 +34,25 @@ async function tests(): Promise<string[]> {
   // Наклон задаём тяжестью: трение 0,5 держит до 26,57°.
   for (const [deg, slides] of [[25.5, false], [27.5, true]] as const) await check("наклон", async () => { const t = deg * Math.PI / 180, w = world([floor(), thing(brickOf([0.1, 0.03, 0.1]), [0, 0.0301, 0])], [9.81 * Math.sin(t), -9.81 * Math.cos(t), 0]); await run(w, 120); const a = (await read(w))[1]!; say(`наклон ${deg}°, скорость через 2 с, м/с`, len(a.speed), slides ? 2 * 9.81 * (Math.sin(t) - 0.5 * Math.cos(t)) : 0, slides ? 0.03 : 0.002); });
   await check("качение", async () => { const w = world([floor(), thing(ballOf(0.1), [0, 0.1, 0], { speed: [3, 0, 0] })]); await run(w, 90); const a = (await read(w))[1]!; say("шар пущен скользя, покатился: 5/7 скорости, м/с", a.speed[0], 3 * 5 / 7, 0.03); say("качение: ω·r, м/с", -a.spin[2] * 0.1, a.speed[0], 0.02); });
-  await check("удар", async () => { const w = world([thing(ballOf(0.1), [-0.5, 0, 0], { speed: [4, 0, 0], density: 7850 }), thing(brickOf([0.1, 0.35, 0.09]), [0, 0, 0])], [0, 0, 0]); const m = 7850 * 4 / 3 * Math.PI * 1e-3, M = 2650 * 8 * 0.1 * 0.35 * 0.09; await run(w, 30); const [a, b] = await read(w); say("удар без отскока: импульс", (m * a!.speed[0] + M * b!.speed[0]) / (m * 4), 1, 1e-3); say("удар: вместе, м/с", b!.speed[0], m * 4 / (m + M), 0.02); });
-  await check("быстрый", async () => { const w = world([thing(ballOf(0.03), [-3, 0.3, 0], { speed: [60, 0, 0], density: 7850 }), thing(brickOf([0.01, 1, 1]), [0, 0, 0], { fixed: true })], [0, 0, 0]); await run(w, 20); const [a] = await read(w); say("шарик 60 м/с и стекло 2 см: остался с той стороны, м", a!.at[0], -0.04, 0.002); });
+  // Отскок по Johnson (1985), посчитанный здесь заново: смятая лунка и то, что вернула упругость.
+  const rebound = (joules: number, round: number, a: number, b: number) => { const p = Math.min(KINDS[a]!.firm!.dents, KINDS[b]!.firm!.dents), E = 1 / [a, b].reduce((q, k) => q + (1 - KINDS[k]!.firm!.thins ** 2) / KINDS[k]!.firm!.stiff, 0); return Math.min(1, Math.sqrt(1.2 * Math.PI * p * round / E / (4 * round * joules / Math.PI / p) ** 0.25)); };
+  await check("удар", async () => { const w = world([thing(ballOf(0.1), [-0.5, 0, 0], { speed: [4, 0, 0], density: 7850 }), thing(brickOf([0.1, 0.35, 0.09]), [0, 0, 0])], [0, 0, 0]); const m = 7850 * 4 / 3 * Math.PI * 1e-3, M = 2650 * 8 * 0.1 * 0.35 * 0.09; await run(w, 30); const [a, b] = await read(w); say("удар: импульс", (m * a!.speed[0] + M * b!.speed[0]) / (m * 4), 1, 1e-3); say("удар: разошлись, доля скорости", (b!.speed[0] - a!.speed[0]) / 4, rebound(8 * m * M / (m + M), 0.1, 0, 0), 0.01); });
+  for (const [h, kind] of [[0.2, 0], [1, 0], [5, 0], [1, 1]] as const) await check("отскок", async () => { const w = world([floor({ kind }), thing(ballOf(0.02), [0, h + 0.02, 0], { density: 7850 })]), v = Math.sqrt(2 * 9.81 * h), m = 7850 * 4 / 3 * Math.PI * 8e-6; let up = 0; for (let k = 0; k < 90 && up <= 0; k++) { await run(w, 1); const q = (await read(w))[1]!, y = q.speed[1]; up = y > 0 ? Math.sqrt(y * y + 2 * 9.81 * (q.at[1] - 0.02)) : 0; } say(`стальной шарик с ${h} м на ${kind ? "стекло" : "сталь"}: отскок, доля скорости`, up / v, rebound(m * v * v / 2, 0.02, 0, kind), 0.03); });
+  // Доска на двух опорах с грузом посередине: ломается там, где σ = 1,5·(F·(L – w/2) + ρgbhL²/2)/(b·h²) дошло до прочности.
+  for (const [kind, name] of [[2, "гранит"], [1, "стекло"], [3, "лёд"]] as const) for (const part of [0.9, 1.1]) await check("доска", async () => {
+    const L = 0.9, b = 0.1, h = kind === 3 ? 0.06 : 0.02, wide = 0.04, rho = KINDS[kind]!.packs, own = 0.75 * rho * 9.81 * L * L / h, F = (KINDS[kind]!.firm!.tears - own) * b * h * h / 1.5 / (L - wide / 2) * part, size = 0.05, heavy: Vec3 = [0, 0, 0];
+    const w = world([floor(), ...[-1, 1].map(s => thing(brickOf([0.005, 0.1, 0.1]), [s * (L / 2 + 0.005), 0.1, 0], { fixed: true })), thing(brickOf([L / 2 + 0.05, h / 2, b / 2]), [0, 0.2 + h / 2, 0], { kind, density: rho }), thing(brickOf([wide / 2, size, size]), [0, 0.2 + h + size, 0], { density: F / 9.81 / (wide * 4 * size * size) })], heavy);
+    // Тяжесть включаем плавно: груз, упавший на доску разом, нагрузил бы её вдвое.
+    for (let t = 1; t <= 120; t++) { heavy[1] = -9.81 * t / 120; await run(w, 1); if (t % 4 === 0) await gpu.queue.onSubmittedWorkDone(); } await run(w, 60); const n = (await read(w)).filter(q => q.kind === kind).length; say(`доска, ${name}, груз ${(F / 9.81).toFixed(1)} кг – ${part} от предела: кусков`, part < 1 ? n : Math.min(n, 2), part < 1 ? 1 : 2, 0);
+  });
+  // Столб из сцены «Удар» и шар в 33 кг: сколько кусков, та же ли масса и импульс. Без тяжести и пола.
+  for (const [kind, name] of [[3, "лёд"], [1, "стекло"], [2, "гранит"], [0, "сталь"]] as const) for (const v of [1, 3, 11]) await check("столб", async () => {
+    const rho = KINDS[kind]!.packs, M = rho * 0.2 * 0.7 * 0.18, w = world([thing(ballOf(0.1), [0, 0.1, -0.4], { speed: [0, 0, v], density: 7850 }), thing(brickOf([0.1, 0.35, 0.09]), [0, 0, 0], { kind, density: rho })], [0, 0, 0]);
+    await run(w, 40); const all = await read(w), bits = all.slice(1), m = all[0]!.mass, sum = bits.reduce((s, q) => s + q.mass, 0), flows = all.reduce((s, q) => s + q.mass * q.speed[2], 0);
+    out.push(`     столб, ${name}, ${v} м/с: кусков ${bits.length}, самый большой ${(100 * Math.max(...bits.map(q => q.mass)) / M).toFixed(0)} %, самый мелкий ${(1000 * Math.min(...bits.map(q => q.mass))).toFixed(0)} г, шар дальше ${all[0]!.speed[2].toFixed(2)} м/с, быстрее всех ${Math.max(...bits.map(q => len(q.speed))).toFixed(1)}`);
+    say("  масса", sum / M, 1, 1e-4); say("  импульс", flows / (m * v), 1, 2e-3);
+  });
+  await check("быстрый", async () => { const w = world([thing(ballOf(0.03), [-3, 0.3, 0], { speed: [60, 0, 0], density: 7850 }), thing(brickOf([0.01, 1, 1]), [0, 0, 0], { fixed: true })], [0, 0, 0]); await run(w, 20); const [a] = await read(w); say("шарик 60 м/с и стекло 2 см: остался с той стороны, м", Math.max(a!.at[0], -0.04), -0.04, 0.002); });
   // Груды разные: одна могла улечься случайно. Шары не в счёт: катиться им ничто не мешает.
   for (let pile = 0; pile < 8; pile++) await check("груда", async () => {
     const s = (k: number, n: number) => (((k + pile * 40) * 0.754877666 * n) % 1) * 2 - 1, isBall = (i: number) => i > 4 && (i - 5) % 4 === 0;

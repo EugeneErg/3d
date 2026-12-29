@@ -16,7 +16,7 @@ const pillar = (stuff: Substance, i: number) => ({ stuff, half: [0.09, 0.324, 0.
 
 export const RECIPES: Record<string, Recipe> = {
   blow: {
-    name: "Удар", hint: "Гранит, лёд, стекло, сталь, гранит. Коснитесь столба: полетит стальной шар, 33 кг, 11 м/с. Ломаться тела пока не умеют.", vessel: [2.016, 1.224, 1.26], cell: 0.036, around: 1, above: 0, pane: { thick: 0.02 }, shapes: 64, view: { distance: 2.9, turn: -2.72, look: [1.15, 0.36, 0.65] },
+    name: "Удар", hint: "Гранит, лёд, стекло, сталь, гранит. Коснитесь столба: полетит стальной шар, 33 кг, 11 м/с.", vessel: [2.016, 1.224, 1.26], cell: 0.036, around: 1, above: 0, pane: { thick: 0.02 }, shapes: { shards: 256, crumb: 0.04 }, view: { distance: 2.9, turn: -2.72, look: [1.15, 0.36, 0.65] },
     bodies: [GRANITE, WATER, GLASS, STEEL, GRANITE].map(pillar),
     tools: [{ title: "Бросить стальной шар", kind: "throw", stuff: STEEL, radius: 0.1, speed: 11, warmth: 293, straight: true }],
   },

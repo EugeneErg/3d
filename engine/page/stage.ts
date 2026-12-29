@@ -38,7 +38,7 @@ export class Stage {
 
   build(scene: Scene, light: Light, keepLook = false): void {
     (this.way as Way | undefined)?.free(); this.scene = scene; this.solver = null; this.bodies = null;
-    if (scene.yard) { const all = this.way = this.bodies = new Bodies(this.gpu, this.bodyPipes, scene.yard.room, scene); for (const t of scene.yard.things) all.add(t); this.painter.show(scene, { things: all }); }
+    if (scene.yard) { const all = this.way = this.bodies = new Bodies(this.gpu, this.bodyPipes, scene.yard.seats, scene.yard.shards, scene.yard.crumb, scene); for (const t of scene.yard.things) all.add(t); this.painter.show(scene, { things: all }); }
     else { const all = this.way = this.solver = new Solver(this.gpu, this.pipes, scene); this.painter.show(scene, { grains: all }); }
     this.shine(light);
     this.frames = 0; this.owed = 0; this.flow = null;

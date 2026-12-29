@@ -7,8 +7,8 @@ import { GROUND, PLATFORM } from "./vessel";
 
 /** Твёрдое тело в мире: форма, номер вещества, плотность, трение о такое же, где стоит и как движется. fixed – стоит намертво. */
 export interface Thing { solid: Solid; kind: number; density: number; grips: number; at: Vec3; turn?: [number, number, number, number]; speed?: Vec3; spin?: Vec3; fixed?: boolean }
-/** Мир из одних твёрдых тел: что в нём стоит с начала и на сколько тел завести место. Воды и тепла такие сцены пока не знают (docs/core-bodies.md, шаги 3 и 4). */
-export interface Yard { things: Thing[]; room: number }
+/** Мир из одних твёрдых тел: что в нём стоит с начала сколько тел всего можно поставить и на сколько осколков завести место. Воды и тепла такие сцены пока не знают (docs/core-bodies.md, шаги 3 и 4). */
+export interface Yard { things: Thing[]; seats: number; shards: number; /** Мельче куба с такой стороной, м, осколков не отделяем: насколько подробно крошим. */ crumb: number }
 
 export const thingOf = (solid: Solid, stuff: Substance, kind: number, at: Vec3, more: Partial<Thing> = {}): Thing => ({ solid, kind, density: stuff.packs, grips: stuff.grips, at, ...more });
 /** Стенки и пол – те же тела, только неподвижные. */

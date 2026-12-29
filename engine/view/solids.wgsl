@@ -1,6 +1,7 @@
-// Мир из твёрдых тел: луч встречает их форму точно, без сеток.
+// Мир из твёрдых тел: луч встречает их форму точно. Клетки только подсказывают, кого спросить.
 @group(0) @binding(2) var<storage, read> body: array<Body>;
 @group(0) @binding(3) var<storage, read> shape: array<vec4f>;
+@group(0) @binding(4) var<storage, read> nest: array<u32>;
 var<private> inside_: u32; // в каком теле луч, когда он в твёрдом, и какое встретил последним
 struct Way { in_: f32, out: f32, enters: vec3f, leaves: vec3f }
 // Где прямая входит в тело и где выходит, и какими гранями; in_ > out – мимо.
@@ -14,10 +15,27 @@ fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
   }
   w.enters = turned(b.turn, w.enters); w.leaves = turned(b.turn, w.leaves); return w;
 }
+// Ближайшее тело из списка. Точка бывает уже внутри соседнего осколка: они касаются, а луч отступил от грани – тогда входим сразу.
+fn listed(head: u32, p: vec3f, d: vec3f, was: Hit) -> Hit {
+  var out = was; var e = nest[head];
+  while (e != 0) { let k = nest[LISTS + e * 2u]; let w = along_(body[k], p, d); if (w.in_ < w.out && w.out > SLIT && w.in_ < out.t) { out.t = max(w.in_, 0f); out.n = w.enters; inside_ = k; out.into = HARD; } e = nest[LISTS + e * 2u + 1u]; }
+  return out;
+}
+fn seek(p: vec3f, d: vec3f, end: f32) -> Hit {
+  var out = listed(1u, p, d, Hit(end, 9u, vec3f(0), p)); let cell = nestCell(); let turn = 1 / select(d, vec3f(1e-9), abs(d) < vec3f(1e-9));
+  let one = -p * turn; let two = (vec3f(NEST) * cell - p) * turn; let low = min(one, two); let high = max(one, two); let from_ = max(max(low.x, max(low.y, low.z)), 0f); let to = min(high.x, min(high.y, high.z)); if (from_ >= to) { return out; }
+  var c = clamp(vec3i(floor((p + d * from_) / cell)), vec3i(0), vec3i(NEST) - 1); let step = vec3i(sign(turn)); let wide = abs(turn) * cell; var next = ((vec3f(c) + max(vec3f(step), vec3f(0))) * cell - p) * turn;
+  for (var k = 0u; k < NEST.x + NEST.y + NEST.z; k++) {
+    out = listed(nestAt(vec3u(c)), p, d, out); let near = min(next.x, min(next.y, next.z)); if (out.t <= near) { break; }
+    if (next.x <= near) { c.x += step.x; next.x += wide.x; } else if (next.y <= near) { c.y += step.y; next.y += wide.y; } else { c.z += step.z; next.z += wide.z; }
+    if (any(c < vec3i(0)) || any(c >= vec3i(NEST))) { break; }
+  }
+  return out;
+}
 fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p);
   if (m == VOID) {
-    for (var k = 0u; k < u32(eye.things); k++) { let b = body[k]; if (b.alive == 0 || b.light == 0) { continue; } let w = along_(b, p, d); if (w.in_ < w.out && w.in_ >= 0 && w.in_ < out.t) { out.t = w.in_; out.n = w.enters; inside_ = k; out.into = HARD; } }
+    out = seek(p, d, end);
     if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
   } else {
     let w = along_(body[inside_], p, d); let long = clamp(w.out, 0f, end); let mist = eye.mists[core / 4u][core % 4u];
@@ -26,6 +44,7 @@ fn through(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   }
   out.x = p + d * out.t; return out;
 }
+const SLIT = 1e-5; // м: тело, из которого луч только что вышел, второй раз не встречаем
 const PARTS = 4; // на столько отрезков делим путь в мутном: свет вдоль него разный
 // Каким глаз видит непрозрачное в точке x. Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
 fn faceAt(x: vec3f, n: vec3f) -> Face {

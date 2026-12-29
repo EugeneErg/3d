@@ -27,7 +27,7 @@ export class Painter {
   lamp: Lamp | null = null;
 
   constructor(private readonly gpu: GPUDevice, private readonly canvas: GPUCanvasContext, private readonly format: GPUTextureFormat) {
-    const easel = this.easel = new Easel(gpu); this.glare = new Glare(easel); this.grid = new Grid(easel); this.solids = new Solids();
+    const easel = this.easel = new Easel(gpu); this.glare = new Glare(easel); this.grid = new Grid(easel); this.solids = new Solids(easel);
   }
 
   /** Мир из частиц или мир из тел. */
@@ -73,6 +73,6 @@ export class Painter {
     queue.writeBuffer(easel.field, 32, new Float32Array(shines.slice(0, 8)));
     queue.writeBuffer(easel.eye, 0, new Float32Array([
       ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, bars!.solids, ...camera.forward, bars!.all, width, height, RISE, matter.foggy ? 1 : 0, ...scene.cells, scene.size,
-      ...tones.poured, ...BURNS, PLATFORM, ...SOIL, matter.things, ...burn, 0, ...tones.kinds, ...tones.clears, ...tones.hazes, ...tones.drawn, ...this.grains, ...shines, this.glare.beat]));
+      ...tones.poured, ...BURNS, PLATFORM, ...SOIL, 0, ...burn, 0, ...tones.kinds, ...tones.clears, ...tones.hazes, ...tones.drawn, ...this.grains, ...shines, this.glare.beat]));
   }
 }

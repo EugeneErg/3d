@@ -9,7 +9,7 @@ import { densityOf } from "../world/world";
 
 /** Мир из частиц: поверхность, туман и пустые места по клеткам. */
 export class Grid implements Matter<Grains> {
-  readonly code = grid; readonly variants = [{ firm: 0 }, { firm: 1 }]; readonly things = 0;
+  readonly code = grid; readonly variants = [{ firm: 0 }, { firm: 1 }];
   private readonly surface: Surface; private readonly fog: Fog; private readonly hollow: Hollow; private readonly soft: GPUSampler;
   private model!: Grains; private whole: number[] = [];
 

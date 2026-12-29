@@ -25,8 +25,8 @@ export interface Recipe {
   /** Чем поливают и что налито: вещество, его температура, глубина и ширина столба (не сказано – до стенки). */
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
   bodies?: Body[];
-  /** Тела хранятся формой, а не частицами: на сколько ещё тел завести место. Воды и тепла такие сцены пока не знают. */
-  shapes?: number;
+  /** Тела хранятся формой, а не частицами: на сколько осколков завести место и мельче куба с какой стороной, м, их не отделять. Воды и тепла такие сцены пока не знают. */
+  shapes?: { shards: number; crumb: number };
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
   held?: { body: number; down: number };
   /** Что случится само: кусок упадёт на таком-то кадре; кран течёт всё время. */
@@ -40,6 +40,8 @@ export interface Recipe {
 }
 
 /** Собирает сцену по рецепту. */
+/** Сколько тел можно добросить в сцену из форм. */
+const THROWN = 64;
 export function cook(recipe: Recipe): Scene {
   const { cell: size, around = 3, above = 6, top = "open", pane = { thick: 0.006 }, base, stove = 0, outside = 1, liquid = { warmth: ROOM }, bodies = [], held, later, jet, tools = [], hurry = 1, spare = 0, view = {}, shapes } = recipe;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3;
@@ -55,7 +57,7 @@ export function cook(recipe: Recipe): Scene {
   const puts = shapes === undefined ? bodies.map(lay) : [], falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
   const before = start.length / 6, count = (d: Drops) => d.drops.length / 6;
   // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.
-  const yard: Yard | undefined = shapes === undefined ? undefined : { things: [...fence(boxes.filter(b => b.look !== EDGE), GLASS, PANE), ...bodies.map(b => thingOf(b.half ? brickOf(b.half) : ballOf(b.radius!), b.stuff, kinds.indexOf(b.stuff), spot(b.at)))], room: shapes + bodies.length + boxes.length };
+  const yard: Yard | undefined = shapes === undefined ? undefined : { things: [...fence(boxes.filter(b => b.look !== EDGE), GLASS, PANE), ...bodies.map(b => thingOf(b.half ? brickOf(b.half) : ballOf(b.radius!), b.stuff, kinds.indexOf(b.stuff), spot(b.at)))], seats: THROWN + bodies.length + boxes.length, shards: shapes.shards, crumb: shapes.crumb };
   const fast = Math.max(0, ...tools.map(t => t.kind === "air" ? 0 : t.speed)), high = (brim + above) * size, far = Math.max(...wide);
   return {
     ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },

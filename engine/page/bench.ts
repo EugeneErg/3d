@@ -41,10 +41,10 @@ export function bench(stage: Stage, menu: Menu) {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    /** Твёрдые тела: места, скорости, живо ли. Первыми идут стенки. */
+    /** Твёрдые тела: места, скорости, живо ли. Первыми идут стенки. Масса и до самой дальней точки – чтобы сверять осколки с целым. */
     async things() {
-      const { bodies } = stage; if (!bodies) return []; const size = bodies.count * RECORD * 4, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder(); e.copyBufferToBuffer(bodies.body, 0, out, 0, size); gpu.queue.submit([e.finish()]);
-      await out.mapAsync(GPUMapMode.READ); const f = new Float32Array(out.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); out.destroy(); return Array.from({ length: bodies.count }, (_, k) => { const o = k * RECORD; return { fixed: !f[o + 3], at: [...f.slice(o, o + 3)], speed: [...f.slice(o + 8, o + 11)], alive: u[o + 31] === 1 }; });
+      const { bodies } = stage; if (!bodies) return []; const size = bodies.slots * RECORD * 4, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder(); e.copyBufferToBuffer(bodies.body, 0, out, 0, size); gpu.queue.submit([e.finish()]);
+      await out.mapAsync(GPUMapMode.READ); const f = new Float32Array(out.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); out.destroy(); return Array.from({ length: bodies.slots }, (_, k) => k).filter(k => u[k * RECORD + 31]).map(k => { const o = k * RECORD; return { fixed: !f[o + 3], mass: f[o + 3] ? 1 / f[o + 3]! : 0, reach: f[o + 15], kind: f[o + 23], at: [...f.slice(o, o + 3)], speed: [...f.slice(o + 8, o + 11)], alive: u[o + 31] === 1 }; });
     },
     async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" | "shape" = "place") {
       const { solver } = stage; if (!solver) throw new Error("здесь нет частиц, см. things"); const source = solver.memory[from], size = from === "place" ? solver.count * 16 : source.size, out = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });

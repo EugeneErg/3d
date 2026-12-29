@@ -7,8 +7,8 @@ export interface Matter<M extends Model = Model> {
   readonly code: string;
   /** Постоянные для каждого вида программы и какой вид нужен сейчас. */
   readonly variants: Record<string, number>[]; readonly variant: number;
-  /** Сколько в мире отдельных твёрдых тел и бывает ли здесь туман. */
-  readonly things: number; readonly foggy: boolean;
+  /** Бывает ли здесь туман. */
+  readonly foggy: boolean;
   show(scene: Sight, model: M): void;
   /** Перед кадром: что-то могло появиться впервые. */
   ready(): void;

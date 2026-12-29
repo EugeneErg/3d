@@ -15,7 +15,7 @@ async function read(gpu: GPUDevice, from: GPUBuffer): Promise<Float32Array> {
 /** Сколько твёрдых частиц на месте, сколько улетело и сколько испортилось (место – не число). */
 async function state(stage: Stage): Promise<string> {
   const { solver, bodies, gpu } = stage;
-  if (bodies) { const b = await read(gpu, bodies.body); let gone = 0, bad = 0; for (let k = 0; k < bodies.count; k++) { const y = b[k * RECORD + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; } return `${bodies.loose} / ${gone} / ${bad}`; }
+  if (bodies) { const b = await read(gpu, bodies.body); let gone = 0, bad = 0; for (let k = 0; k < bodies.slots; k++) { const y = b[k * RECORD + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; } return `${bodies.loose} / ${gone} / ${bad}`; }
   if (!solver) return "–"; const place = await read(gpu, solver.memory.place), mixes = await read(gpu, solver.memory.mixes); let firm = 0, gone = 0, bad = 0;
   for (let p = 0; p < solver.count; p++) { const y = place[p * 4 + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; else if (mixes[p * MIX + FORM]! > 0) firm++; }
   return `${firm} / ${gone} / ${bad}`;
