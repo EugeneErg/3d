@@ -16,3 +16,6 @@
 - `./s squeeze granite .0057 .04 .08 .04 .1 .003 sg`, `./s hit glass .018 .18 .648 .216 11 .004 hv`, `./s sphere mortar .01 .1 .1 .1 6 .001 m6`.
 
 `имя.csv` – время, удлинение, напряжение; `имя.off` – форма и куски; `python3 sheet.py папка лист.png` рисует все вместе.
+
+## `speed/` – тот же закон на видеокарте, замер
+`node prototype/trials/speed/build.mjs` → `dist/strike.html`. `border`, `part`, `node`, `ball` – четыре дела одного шага, `mesh.ts` – сетка, `strike.ts` – память и порядок дел, `page.ts` – кнопка и числа.

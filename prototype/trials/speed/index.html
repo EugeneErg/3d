@@ -1,0 +1,10 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Замер удара</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1b2326; --quiet: #5d6a6f; --paper: #f3f5f4; --line: #cfd7d6; --mark: #0f6b5c; --on: #fff }
+  @media (prefers-color-scheme: dark) { :root { --ink: #e6ecea; --quiet: #9aa8a8; --paper: #14191b; --line: #2f3a3c; --mark: #58c2ab; --on: #10201c } }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.5 system-ui, sans-serif } main { max-width: 34rem; margin: 0 auto; padding: 28px 20px 48px }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 .5em } p { margin: 0 0 1em } button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 22px; border: 0; border-radius: 10px; background: var(--mark); color: var(--on) } button:disabled { opacity: .5 } button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
+  dl { margin: 24px 0; border-top: 1px solid var(--line) } dl div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line) } dt { color: var(--quiet) } dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right } #copy { background: none; color: var(--mark); padding: 0; min-height: 44px }
+</style>
+<main><h1>Замер удара</h1><p>Стальной шар бьёт в гранит. Весь удар длится 4 тысячные секунды, а здесь видно, сколько его считает эта видеокарта. Картинки нет, только числа.</p><button id="go">Начать</button><p id="say" role="status" style="margin-top:16px;color:var(--quiet)"></p><dl id="list" hidden></dl><button id="copy" hidden>Скопировать результат</button></main>
+<script>/*код*/</script></html>
