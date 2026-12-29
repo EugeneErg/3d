@@ -11,6 +11,8 @@ class Strike : public stiff::Breaker {
   stiff::real size = 0.045f;
   Outcome last;
   D spent = 0;       // Дж на трещины за всё время
+  D given = 0;       // какую долю энергии сближения самое большее истратил один удар; больше единицы – ошибка счёта
+  D energy = 0, heft = 0;  // сближение: Дж и приведённая масса, кг
   int calls = 0;
   void seed(unsigned s) { random = s; }
   Lattice<Blocks, Links> lattice;
@@ -18,15 +20,16 @@ class Strike : public stiff::Breaker {
 
   bool takes(int s) const override { return s == stuff; }
 
-  bool breaks(stiff::World& w, int body, const stiff::Load* load, int loads, stiff::real time, stiff::real approach) override {
+  bool breaks(stiff::World& w, int body, const stiff::Load* load, int loads, stiff::real time) override {
     calls++;
     last = {};
     dice(w, body);
     raise(w, body);
     if (lattice.links == 0) return false;
-    press(w, body, load, loads, time, approach);
-    last = way.run(lattice, matter);
+    if (!press(w, body, load, loads, time)) return false;
+    last = way.run(lattice, matter, energy, heft);
     spent += last.spent;
+    given = most(given, last.work / energy);
     for (int k = lattice.links - 1; k >= 0; k--) if (!lattice.link[k].whole) loosen(w, which[k]);
     return last.torn > 0;
   }
@@ -40,7 +43,7 @@ class Strike : public stiff::Breaker {
       if (w.piece[b.a].body != body) continue;
       which[lattice.links] = k;
       Link& l = lattice.link[lattice.links++];
-      l = {node[b.a], node[b.b], wide(b.centre), wide(b.normal), b.area, 0, 0};
+      l = Link{node[b.a], node[b.b], wide(b.centre), wide(b.normal), b.area, 0, 0};
       l.reach = most(dot(lattice.at[l.b] - lattice.at[l.a], l.normal), 1e-4);
       l.strength = matter.tears * luck(b) * power(tested / (l.area * l.reach), 1 / matter.spread);
     }
@@ -67,43 +70,33 @@ class Strike : public stiff::Breaker {
     const D u = (D(h & 0xffffff) + 0.5) / 16777216;
     return power(-stiff::log(stiff::real(u)), 1 / matter.spread);
   }
-  // Кто давит, тот упёрся в свой блок; и каждый блок сопротивляется разгону.
-  void press(stiff::World& w, int body, const stiff::Load* load, int loads, D time, D approach) {
+  // Кто сближался с телом, тот вдавливается; кто стоял рядом, тот опора. Возвращает, было ли сближение.
+  bool press(stiff::World& w, int body, const stiff::Load* load, int loads, D time) {
     using namespace stiff;
-    // Сила растёт и спадает синусом: к её вершине свободное тело сдвинулось на F t² (1/2π – 1/π²) / m, а вмятина в месте касания – v t / π.
-    const D lag = (1 / 6.283185307 - 1 / 9.869604401) * time * time, density = w.stuff[w.body[body].stuff].density, dent = approach * time / 3.14159265359;
-    Moments all;
+    const D density = w.stuff[w.body[body].stuff].density;
     for (int p = w.body[body].piece; p >= 0; p = w.piece[p].next) {
       Moments own;
       own.add(w.piece[p].shape);
-      all.add(w.piece[p].shape);
-      lattice.heavy[node[p]] = density * own.volume / lag;
-      lattice.swings[node[p]] = density * own.inertia().trace() / 3 / lag;
+      lattice.mass[node[p]] = density * own.volume;
+      lattice.swings[node[p]] = density * own.inertia().trace() / 3;
     }
-    const V c = wide(all.centre());
-    V force, torque;
-    D strongest = 0;
+    // Сближение погашено толчком J = heft · v, и запас его – J v / 2.
+    D fastest = 0, all = 0;
+    energy = 0;
+    for (int k = 0; k < loads; k++) fastest = most(fastest, load[k].approach), energy += load[k].stops * load[k].approach / 2, all += load[k].stops;
+    if (fastest <= 0 || energy <= 0) return false;
+    heft = 2 * energy / (fastest * fastest);
+    // Вместо кривой Герца пружина, на которой удар длится столько же.
+    const D firm = heft * (3.14159265359 / time) * (3.14159265359 / time);
+    lattice.lag = heft / firm;
     for (int k = 0; k < loads && lattice.pushes < 512; k++) {
+      if (load[k].stops <= 0) continue;
       Vec3 where;
-      const D f = length(load[k].force);
-      if (f <= 0) continue;
       const int best = struck(w, body, load[k], where);
-      const V at = wide(where), full = wide(load[k].force);
-      lattice.push[lattice.pushes++] = {node[best], at, full * (1 / f), 0, f};
-      force += full; torque += cross(at - c, full);
-      strongest = most(strongest, f);
+      const D f = length(load[k].force);
+      lattice.push[lattice.pushes++] = {node[best], wide(where), wide(load[k].force) * (1 / f), firm * load[k].stops / all, load[k].approach / fastest};
     }
-    // Подобрано так, чтобы целое жёсткое тело получило ровно те силы, что насчитал удар.
-    const Sym3 easy = inverse(all.inertia());
-    const V turn = wide(easy * Vec3{real(torque.x), real(torque.y), real(torque.z)}) * (lag / density), move = force * (lag / (density * all.volume));
-    int k = 0;
-    for (int n = 0; n < loads && k < lattice.pushes; n++) {
-      if (length(load[n].force) <= 0) continue;
-      Push& p = lattice.push[k++];
-      const D f = p.comes, soft = dent / strongest + lag * load[n].lazy;
-      p.hold = 1 / soft;
-      p.comes = f * soft + dot(move + cross(turn, p.where - c), p.way);
-    }
+    return true;
   }
   // Касание замечают заранее, пока тела ещё сближаются: сила идёт по своей линии до поверхности и там достаётся блоку.
   static int struck(const stiff::World& w, int body, const stiff::Load& load, stiff::Vec3& where) {

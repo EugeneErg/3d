@@ -14,10 +14,10 @@ namespace stiff {
 
 // Another way to break a body, tried beside the usual one (prototype/strike).
 class World;
-struct Load { Vec3 at, force; real lazy = 0; };  // in the frame of the body; inverse mass of what presses
+struct Load { Vec3 at, force; real stops = 0, approach = 0; };  // in the frame of the body; the push that has just stopped the approach, N s, and its speed, m/s
 struct Breaker {
   virtual bool takes(int stuff) const = 0;
-  virtual bool breaks(World& world, int body, const Load* load, int loads, real time, real approach) = 0;  // the greatest forces of a blow on a body that stays whole, how long it lasts, m/s; true if something has torn
+  virtual bool breaks(World& world, int body, const Load* load, int loads, real time) = 0;  // a blow on a body that stays whole and how long it lasts; true if something has torn
  protected:
   static void cut(World& world, int piece, const Vec3* seed, int seeds);
   static void loosen(World& world, int bond);
@@ -412,7 +412,7 @@ class World {
       recall();  // the body gives way instead of stopping the blow: replay the moment with the broken pieces
       if (breaker && breaker->takes(body[target].stuff)) {
         const int struck = target;
-        if (breaker->breaks(*this, struck, feel, felt, targetTime, rush)) broken++, separate(struck); else body[struck].borne = contact[targetContact].total;
+        if (breaker->breaks(*this, struck, feel, felt, targetTime)) broken++, separate(struck); else body[struck].borne = contact[targetContact].total;
       } else breakUp();
     }
     skips = 0;
@@ -1625,7 +1625,7 @@ const Vec3 u = a.v - b.v;
       const Contact& c = contact[i];
       if ((c.a != target && c.b != target) || c.total <= 0) continue;
       real sign = c.a == target ? real(1) : real(-1);
-      feel[felt++] = {back(r, c.a == target ? c.ra : c.rb), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime), c.a == target ? (c.b < 0 ? real(0) : body[c.b].inverseMass) : body[c.a].inverseMass};
+      feel[felt++] = {back(r, c.a == target ? c.ra : c.rb), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime), c.total / (1 + c.bounce), max(c.approach, 0)};
     }
     const Contact& c = contact[targetContact];
     hit = back(r, c.a == target ? c.ra : c.rb);

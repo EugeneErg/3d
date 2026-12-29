@@ -11,7 +11,7 @@ using namespace strike;
 int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   const double speed = argc > 1 ? atof(argv[1]) : 11, high = argc > 2 ? atof(argv[2]) : .32;
-  for (double size : {.06, .045, .032}) for (int run = 0; run < (size ? 3 : 1); run++) {
+  for (double size : {.06, .045}) for (int run = 0; run < (size ? (argc > 3 ? atoi(argv[3]) : 3) : 1); run++) {
     auto w = std::make_unique<stiff::World>(); auto s = std::make_unique<Strike>();
     w->open({2, 1.2f, 1});
     w->gravity.add({1, -6.371e6f, .5f}, 3.986e14f);
@@ -36,6 +36,6 @@ int main(int argc, char** argv) {
     double all = 0; for (double x : v) all += x;
     printf("%s %4.1f мм: кусков %3zu, крупные %%:", size ? "новый" : "старый", size * 1000, v.size());
     for (size_t k = 0; k < v.size() && k < 8; k++) printf(" %.1f", v[k]);
-    printf("; всего %.1f; трещины %.0f Дж; блоков %d; вызовов %d, решений %d; худший кадр %.0f мс; шар %.1f м/с\n", all, s->spent, w->pieces, s->calls, s->way.tries, worst, double(length(w->body[ball].v)));
+    printf("; всего %.1f; трещины %.0f Дж, истрачено до %.2f удара; блоков %d; вызовов %d, решений %d, шагов %.0f тыс.; не сошлось %d; худший кадр %.0f мс; шар %.1f м/с\n", all, s->spent, s->given, w->pieces, s->calls, s->way.tries, s->lattice.all / 1e3, s->lattice.stalls, worst, double(length(w->body[ball].v)));
   }
 }

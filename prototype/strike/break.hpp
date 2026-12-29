@@ -1,57 +1,84 @@
-// Порядок излома: сила растёт с нуля, рвётся связь, которой хватает и напряжения, и энергии, равновесие ищется снова. Трещина до конца удара остаётся на месте: сомкнутая давит всей гранью.
-// Leguillon, 2002: трещина начинается, когда выполнены оба условия. У конца готовой трещины напряжение острее, чем видит блок, там решает одна энергия (Griffith).
+// Порядок излома: от трещины к трещине. Между ними тело – пружина, и всё пропорционально тому, насколько продвинулся ударивший, поэтому следующая трещина находится сразу, без мелких шагов.
+// Порвалось – тело мягче, сила упала, ударивший идёт дальше, пока не истратит энергию. Трещина до конца удара остаётся на месте: сомкнутая давит всей гранью.
+// Leguillon, 2002: трещина начинается, когда хватает и напряжения, и энергии. У конца готовой трещины напряжение острее, чем видит блок, там решает одна энергия (Griffith).
 #pragma once
 #include "lattice.hpp"
 namespace strike {
-struct Outcome { D first = 0, spent = 0; int torn = 0; };  // при какой доле силы порвалась первая связь, сколько Дж ушло на трещины
+struct Outcome { D peak = 0, reached = 0, spent = 0, work = 0; int torn = 0; };  // наибольшая сила, Н; насколько продвинулся ударивший, м; Дж на трещины; Дж, что ударивший отдал сверх общего движения
 
 template <class L, int Blocks>
 class Cracking {
  public:
-  // Нагрузка в l – наибольшая за удар. Возвращается, когда рваться больше нечему. Порванные связи остаются в l; развести куски – дело того, кто позвал.
-  Outcome run(L& l, const Matter& m) {
+  // energy – сколько Дж сближения есть у удара, heft – приведённая масса, кг. Ответ в l – на метр пути ударившего. Порванные связи остаются в l; развести куски – дело того, кто позвал.
+  Outcome run(L& l, const Matter& m, D energy, D heft) {
     Outcome o;
+    if (heft > 0) for (int k = 0; k < 4; k++) l.settle(m), last(l, heft);
     l.settle(m);
+    const D whole = l.work() - l.carried();  // как упиралось целое тело
+    D gone = 0;  // отдано к последней трещине, Дж
     for (int k = 0; k < l.links; k++) refused[k] = false;
     mark(l);
     while (true) {
+      // Где энергия кончится, если больше ничего не порвётся.
+      const D rate = l.work(), felt = rate - l.carried(), left = energy - gone + rate * o.reached * o.reached / 2;
+      if (felt < 1e-3 * whole) break;  // упираться больше не во что: дальше летят куски
+      const D far = root(2 * most(left, 0) / felt);
+      if (l.force() * most(o.reached, 0) > o.peak) o.peak = l.force() * o.reached;
       int best = -1;
       D lowest = 1e30;
       for (int k = 0; k < l.links; k++) {
         if (!l.link[k].whole || refused[k]) continue;
         const Pair e = l.link[k].apart(l.shift, l.at);
         const D strained = strains(l, k, e, m);
-        if (strained > 1) continue;
+        if (strained > far) continue;
         const D need = most(strained, root(m.price * l.link[k].area / l.link[k].stored(e, m)));
         if (need < lowest) lowest = need, best = k;
       }
-      if (best < 0) break;
+      if (best < 0) {
+        if (far > o.reached) gone += rate * (far * far - o.reached * o.reached) / 2, o.reached = far;
+        o.peak = most(o.peak, l.force() * o.reached);
+        break;
+      }
       Link& s = l.link[best];
-      const D strained = strains(l, best, s.apart(l.shift, l.at), m), before = l.work();
+      const D strained = strains(l, best, s.apart(l.shift, l.at), m);
       for (int i = 0; i < l.blocks; i++) kept[i] = l.shift[i];
       s.whole = false;
       // Сколько энергии освободит разрыв, узнаём, порвав: по запасу самой связи видна только часть.
-      l.settle(m);
-      const D need = most(strained, root(m.price * s.area / most((l.work() - before) / 2, 1e-30)));
+      const bool found = l.settle(m);
+      const D need = most(strained, root(m.price * s.area / most((rate - l.work()) / 2, 1e-30)));
       tries++;
-      if (need > 1) {
-        s.whole = true; s.shut = s.stuck = false; refused[best] = true;
+      if (!found || need > far) {
+        s.mend(); refused[best] = true;
         for (int i = 0; i < l.blocks; i++) l.shift[i] = kept[i];
         continue;
       }
+      if (need > o.reached) {
+        gone += rate * (need * need - o.reached * o.reached) / 2, o.reached = need;
+      }
       o.torn++;
       o.spent += m.price * s.area;
-      if (!o.first) o.first = need;
+      if (heft > 0) {
+        const D lag = l.lag;
+        for (int i = 0; i < l.blocks; i++) kept[i] = l.shift[i];
+        last(l, heft);
+        if (!l.settle(m)) { l.lag = lag; for (int i = 0; i < l.blocks; i++) l.shift[i] = kept[i]; l.settle(m); }
+      }
       for (int k = 0; k < l.links; k++) refused[k] = false;
       mark(l);
     }
+    o.work = gone - l.carried() * o.reached * o.reached / 2;
     return o;
   }
 
   int tries = 0;
 
  private:
-  // При какой доле силы связи хватит напряжения; больше единицы – не хватит вовсе.
+  // Удар длится полпериода качания на той жёсткости, что осталась; к его вершине свободное тело сдвигается на F t² (1/2π – 1/π²) / m.
+  static void last(L& l, D heft) {
+    const D firm = l.work() - l.carried();
+    if (firm > 0) l.lag = heft / firm * (3.14159265359 / 2 - 1);
+  }
+  // На каком пути ударившего связи хватит напряжения.
   D strains(const L& l, int k, const Pair& e, const Matter& m) const {
     const D pull = l.link[k].tension(e, m);
     return pull <= 0 ? D(1e30) : tip[k] ? D(0) : l.link[k].strength / pull;
