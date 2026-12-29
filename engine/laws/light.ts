@@ -1,11 +1,11 @@
 import { FLOOR, SKY, type Light } from "../matter/lights";
+import { STEFAN } from "./nature";
 import type { Vec3 } from "../math/vector";
 
 /** Три длины волны, по которым ведём свет, мкм: красная, зелёная, синяя. */
 const WAVES: Vec3 = [0.61, 0.55, 0.465];
 /** Закон Планка, Вт/(м²·ср·мкм). Постоянные – природа. */
 const planck = (wave: number, t: number) => 1.191e8 / wave ** 5 / (Math.exp(14388 / (wave * t)) - 1);
-const STEFAN = 5.67e-8;
 
 /** Яркость поверхности источника. Цвет даёт температура, силу – мощность: у матовой лампы она меньше, чем у чёрного тела. */
 export function glowOf(light: Light): Vec3 {

@@ -1,5 +1,4 @@
 // Кусок отвечает на толчок целиком (Batty и др., 2007).
-const FINELY = 131072f;
 fn total(r: u32, k: u32) -> f32 { return f32(atomicExchange(&clump[body(r, k)], 0)) / FINELY; }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let r = id.x; if (r >= BODIES) { return; } let weight = weightOf(i32(r) + 1); if (weight == 0) { return; }

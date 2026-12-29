@@ -18,7 +18,7 @@ override task = 0;
     // Пустота и воздух, который уходит в щель, сколько места ни дай, ничего не просят: воду держит только сжатый газ.
     let free = vented(i) || absolute(q) < 1; let need = select(volumeOf(held_(i), absolute(q)), volume, free);
     keep(i, LAST, q); keep(i, PRESS, q);
-    keep(i, WANT, clamp(volume - need, -0.3 * volume, 0.3 * volume) * 0.25 * world.size / world.dt);
+    keep(i, WANT, clamp(volume - need, -0.3 * volume, 0.3 * volume) * GENTLY * world.size / world.dt);
   } else { keep(i, PRESS, 0); }
   atomicStore(&pile[i * PILE + INFLUX], 0); atomicStore(&pile[i * PILE + GIVE], 0);
 }

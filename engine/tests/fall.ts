@@ -74,8 +74,9 @@ async function tests(): Promise<string[]> {
     // Каждый метр трещины даёт два метра новой поверхности. Платить за них может только то, что пропало из движения.
     const cracks = (await skin(w, kind) - 2 * (0.2 * 0.7 + 0.2 * 0.18 + 0.7 * 0.18)) / 2 * KINDS[kind]!.firm!.cracks, left = all.reduce((s, q) => s + q.mass * len(q.speed) ** 2 / 2, 0), lost = m * v * v / 2 - left;
     if (bits.length > 1) out.push(`${cracks <= lost ? "ok  " : "BAD "}   энергия: из движения ушло ${lost.toFixed(0)} Дж, трещины взяли ${cracks.toFixed(1)}`);
-    // Ветвей – на сколько хватает запаса изгиба (laws/crack.wgsl): у стекла их десятки, у льда и гранита почти нет.
-    if (v === 11 && kind !== 4) say("  кусков", bits.length, kind === 1 ? 30 : 3, kind === 1 ? 20 : 2);
+    // Ветвится трещина за счёт запаса изгиба: три опоры, прочность σ при таком ударе, U = σ²·V/18E. Каждая ветвь стоит в 11 раз дороже спокойной трещины (laws/crack.wgsl).
+    if (v === 11 && kind !== 4) { const { tears, stiff, tires, cracks: price } = KINDS[kind]!.firm!, lasts = 5e-4, held = tears * (2 / lasts / Math.sqrt(2 / Math.PI / tires)) ** (1 / tires), stock = held ** 2 * 0.2 * 0.7 * 0.18 / 18 / stiff, one = 0.2 * 0.18 * price, forks = Math.max(0, cracks - one) * 11;
+      say("  на ветви ушло, доля запаса изгиба", forks / stock, 0.5, 0.5); say("  стекло рассыпалось, остальное надвое", Number(bits.length > 10), Number(kind === 1), 0); }
     if (v <= 5 && kind === 1) say("  такой удар стекло держит: кусков", bits.length, 1, 0);
     if (v === 11) say("  раскололся с одного удара", Number(bits.length > 1), Number(kind !== 4), 0);
     say("  масса", sum / M, 1, 1e-4); say("  импульс", flows / (m * v), 1, 2e-3);

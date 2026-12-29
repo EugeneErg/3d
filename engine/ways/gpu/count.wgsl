@@ -4,7 +4,7 @@
   if (p >= world.count) { return; }
   var m = mixes[p];
   if (massOf(&m) <= 0) { return; }
-  if (place[p].y < -500) {
+  if (left_(place[p])) {
     for (var k = 0u; k < world.kinds; k++) { outward(k, fair(m.kg[k] / kgUnit() / f32(COARSE), p + k)); }
     outward(HEAT, fair(m.heat / world.joule / f32(COARSE), p)); mixes[p] = Mix(); return;
   }

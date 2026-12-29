@@ -1,6 +1,7 @@
 import haze from "./haze.wgsl";
 import { run, type Easel } from "./easel";
-import type { Grains, Sight } from "./model";
+import type { Grains } from "../ways/sight";
+import type { Sight } from "./model";
 
 /** Туман по клеткам: сколько гасит метр и сколько света доходит. */
 export class Fog {

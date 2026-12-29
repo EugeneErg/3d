@@ -1,11 +1,11 @@
 // Сторож: в законах, счёте, мире и картинке не бывает числа без записи, откуда оно. Список – engine/laws/numbers.json.
 // Вид: «природа» – постоянная; «опыт» – измеренная формула; «вывод» – следует из формулы; «способ» – свойство счёта, на ответ не влияет; «описание» – так устроена комната, камера или рука, а не закон; «костыль» – меняет ответ, а источника нет, его надо убрать; «на глаз» – источника нет, а влияет ли, не проверено (проверять: scripts/vary.mjs).
 import { readFile, readdir } from "node:fs/promises";
-const KINDS = ["природа", "опыт", "вывод", "способ", "описание", "костыль", "на глаз"], PLAIN = new Set(["0.5", "0.25", "1.5", "0.33333", "27", "24"]);
+const KINDS = ["природа", "опыт", "вывод", "способ", "описание", "костыль", "на глаз"], PLAIN = new Set(["0.5", "0.33333", "27", "24"]);
 const list = JSON.parse(await readFile("engine/laws/numbers.json", "utf8")), bad = [], used = new Set();
 // Описания: вещества, свет и сцены сами состоят из чисел, а records – раскладка памяти. Это данные, а не законы.
 const DATA = new Set(["matter/substances.ts", "matter/lights.ts", "world/recipes.ts", "world/trials.ts", "world/maze.ts", "world/records.ts", "world/records.wgsl", "bodies/sizes.wgsl"]);
-for (const dir of ["engine/math", "engine/matter", "engine/laws", "engine/world", "engine/ways/gpu", "engine/ways/gpu/bodies", "engine/body", "engine/view"]) for (const file of (await readdir(dir)).filter(f => /\.(wgsl|ts)$/.test(f))) {
+for (const dir of ["engine/device", "engine/ways", "engine/math", "engine/matter", "engine/laws", "engine/world", "engine/ways/gpu", "engine/ways/gpu/bodies", "engine/body", "engine/view"]) for (const file of (await readdir(dir)).filter(f => /\.(wgsl|ts)$/.test(f))) {
   const key = `${dir.endsWith("bodies") ? "bodies" : dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
   if (DATA.has(key)) continue;
   // В TypeScript целые до тысячи – размеры памяти и номера, их не спрашиваем.

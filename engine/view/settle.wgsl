@@ -20,6 +20,6 @@ var<workgroup> near_: array<vec3u, FAR>; var<workgroup> far_: array<vec3u, FAR>;
   if (!down) { let i = (own + all) * 6; for (var k = 0; k < 3; k++) { heap[i + k] = near[k]; heap[i + 3 + k] = far[k]; } return; }
   // Вес окна 8 × 8, лучей четверть: 64 / 4 = 16. Первые кадры – простое среднее всех, что были.
   let part = min(keeps, eye.beat / (eye.beat + 1));
-  textureStore(map, c, 0, vec4f(mix(vec3f(near) / (16 * 1024), textureLoad(was, c, 0, 0).rgb, part), first[own + 3 * all]));
-  textureStore(map, c, 1, vec4f(mix(vec3f(far) / (16 * 1024), textureLoad(was, c, 1, 0).rgb, part), first[own]));
+  textureStore(map, c, 0, vec4f(mix(vec3f(near) / (16 * BEAM), textureLoad(was, c, 0, 0).rgb, part), first[own + 3 * all]));
+  textureStore(map, c, 1, vec4f(mix(vec3f(far) / (16 * BEAM), textureLoad(was, c, 1, 0).rgb, part), first[own]));
 }

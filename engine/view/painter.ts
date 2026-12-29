@@ -11,7 +11,8 @@ import { Glare, RAYS } from "./glare";
 import { shone, type Lamp } from "./lamp";
 import { Grid } from "./grid";
 import type { Matter } from "./matter";
-import type { Grains, Model, Sight, Things } from "./model";
+import type { Grains, Model, Things } from "../ways/sight";
+import type { Sight } from "./model";
 import { Solids } from "./solids";
 import { barsOf, grainRows, grainsOf, tonesOf, type Tones } from "./tones";
 

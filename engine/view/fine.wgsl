@@ -14,3 +14,4 @@ const AWAY = 512f; const AWAY0 = 4f; const PARTY = 524288;
 fn many() -> vec3u { return field.cells * field.fine; }
 fn spot(c: vec3u) -> u32 { let n = many(); return (c.x + n.x * (c.y + n.y * c.z)) * SLOTS; }
 fn yard(c: vec3u) -> u32 { return (c.x + field.cells.x * (c.y + field.cells.y * c.z)) * YARD; }
+const OFFSET = 8f; // сдвиг расстояния до тонкой жидкости: ноль в накопителе занят, он значит, что здесь ничего нет

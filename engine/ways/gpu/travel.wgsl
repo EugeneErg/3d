@@ -23,6 +23,5 @@ fn travel(start: vec3f, way: vec3f) -> Trip {
   }
   return t;
 }
-// За краем мира частицы больше нет: её уносит далеко, а массу снимает warm.
-const GONE = -1000f;
+// За краем мира частицы больше нет: её уносит далеко, а массу снимает count.
 fn settleAt(x: vec3f) -> vec3f { return select(x, vec3f(0, GONE, 0), room[node(cellOf(x))].x == 2); }

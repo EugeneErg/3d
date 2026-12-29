@@ -1,4 +1,4 @@
-import type { Grains, Things } from "../view/model";
+import type { Grains, Things } from "./sight";
 import type { Vec3 } from "../math/vector";
 import type { Throw } from "../world/acts";
 import type { Drops, Grip, Hand } from "../world/world";
@@ -10,7 +10,7 @@ export interface Health { firm: number; gone: number; bad: number; /** Скол�
 /** Способ вести мир. Кто пользуется, не знает, частицы внутри или тела. */
 export interface Way {
   readonly count: number;
-  /** Которое по счёту состояние мира и которое расположение вещества, см. view/model. */
+  /** Которое по счёту состояние мира и которое расположение вещества, см. sight. */
   readonly edition: number; readonly layout: number;
   /** Больше не поместится. */
   readonly full: boolean;

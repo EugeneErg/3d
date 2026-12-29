@@ -29,6 +29,7 @@ struct Eye {
   walls: vec3f, beat: f32,     // яркость стен комнаты, если мы не под небом; номер кадра
 }
 @group(0) @binding(0) var<uniform> eye: Eye;
+const BEAM = 1024f; // дробность света в накопителе карты: пишет photons, читает settle
 const BEHIND = 48f; // на сколько полуклеток карты света надо быть глубже препятствия, чтобы считаться за ним: наклонная поверхность за шесть клеток уходит глубже себя самой
 fn ray(uv: vec2f) -> vec3f { let q = vec2f(uv.x * 2 - 1, 1 - uv.y * 2); return eye.ahead + eye.right * q.x * eye.lens * eye.aspect + eye.up * q.y * eye.lens; }
 fn sheet(i: u32) -> vec4f { return vec4f(f32(i & 1u) * 4 - 1, f32(i >> 1u) * 4 - 1, 0, 1); }

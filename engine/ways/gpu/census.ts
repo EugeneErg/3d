@@ -1,6 +1,23 @@
 /** Что насчитала видеокарта: сколько частиц течёт, как быстра самая быстрая, м/с, на каком кадре спросили и сколько кадров с тех пор прошло. */
 export interface Tally { flowing: number; fastest: number; asked: number; age: number }
 
+/** Как быстро может ехать самое быстрое сейчас: пока ответ шёл, всё могло разогнаться, но не быстрее, чем падая с ускорением pull. */
+export const fastestNow = ({ fastest, age }: Tally, pull: number): number => fastest + pull * (age + 1) / 60;
+
+/** Уснул ли мир: столько ответов переписи подряд никто не двигался быстрее still, м/с. Считаем ответы, а не кадры: пока ответа нет, спать рано. */
+export class Calm {
+  private quiet = 0; private heard = 0;
+  constructor(private readonly still: number) {}
+  /** Кто-то вмешался. */
+  wake(): void { this.quiet = 0; }
+  /** Пришла ли тишина. busy – есть дела, при которых спать нельзя, даже если всё стоит. */
+  asleep({ fastest, asked }: Tally, busy = false): boolean {
+    if (busy || fastest > this.still) this.quiet = 0; else if (asked > this.heard) this.quiet++;
+    this.heard = asked; return this.quiet > DOZE;
+  }
+}
+const DOZE = 10;
+
 /** Перепись населения мира. Видеокарта считает, ответ приходит через кадр-другой: ждать его нельзя, поэтому помним, насколько он старый. */
 export class Census {
   private last: Pick<Tally, "flowing" | "fastest"> = { flowing: 0, fastest: 0 }; private taken = 0; private frame = 0; private busy = false; private gone = false;

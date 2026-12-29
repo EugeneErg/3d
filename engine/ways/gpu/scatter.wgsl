@@ -9,7 +9,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
 
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
-  if (p >= world.count || place[p].y < -500) { return; }
+  if (p >= world.count || left_(place[p])) { return; }
   var m = mixes[p]; if (massOf(&m) <= 0) { return; }
   let x = place[p].xyz; let one = world.whole / world.rest;
   // Движение взвешиваем массой, наполненность – объёмом: у смеси они не пропорциональны.

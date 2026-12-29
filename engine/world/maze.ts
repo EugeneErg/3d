@@ -2,7 +2,7 @@ import type { Vec3 } from "../math/vector";
 import { AIR, DYED, GLASS } from "../matter/substances";
 import type { Box, Scene } from "./scene";
 import { dice, tap } from "./shapes";
-import { airOf, PER_CELL, ROOM, usual } from "./usual";
+import { airOf, PER_CELL, ROOM, EARTH, usual } from "./usual";
 import { lookOf, PAINT } from "../matter/looks";
 import { GROUND, OUTSIDE, PANE, WALL } from "./vessel";
 
@@ -50,7 +50,7 @@ export function maze(seed: number): Scene {
   const capacity = 15000, jet = tap([2.5 * size, (N * P - 0.05) * size, (near + deep) / 2], 0.065, 2.1, size);
   const kinds = [DYED, AIR, GLASS];
   return {
-    ...usual(), name: "Лабиринт", kinds, air: airOf(kinds), pours: [1, 0, 0], warmth: ROOM, cells, size, solid, made, heats, thick: [0, 0, size], gravity: [0, -9.81, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes, floor: GROUND,
+    ...usual(), name: "Лабиринт", kinds, air: airOf(kinds), pours: [1, 0, 0], warmth: ROOM, cells, size, solid, made, heats, thick: [0, 0, size], gravity: [0, -EARTH, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes, floor: GROUND,
     look: [cells[0] * size / 2, (N * P + 1) * size / 2, deep / 2], distance: 2.9, turn: 0.22, tilt: 0.1,
     start: () => new Float32Array(0),
     pour: (f, g) => ({ drops: jet(f, g), warmth: ROOM }),

@@ -4,7 +4,8 @@ import { Hollow } from "./hollow";
 import { FINE, Surface } from "./surface";
 import type { Easel, Shelf } from "./easel";
 import type { Matter } from "./matter";
-import type { Grains, Sight } from "./model";
+import type { Grains } from "../ways/sight";
+import type { Sight } from "./model";
 import { densityOf } from "../world/world";
 
 /** Мир из частиц: поверхность, туман и пустые места по клеткам. */

@@ -5,7 +5,8 @@ import splat from "./splat.wgsl";
 import records from "../world/records.wgsl";
 import { YARD } from "../world/records";
 import { run, type Easel } from "./easel";
-import type { Grains, Sight } from "./model";
+import type { Grains } from "../ways/sight";
+import type { Sight } from "./model";
 
 /** Поверхность вдвое мельче клеток физики: шаг частиц и есть полклетки. */
 export const FINE = 2;

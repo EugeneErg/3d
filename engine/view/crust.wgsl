@@ -5,7 +5,6 @@
 @group(0) @binding(6) var<storage, read> shape: array<vec4f>;
 @group(0) @binding(7) var owner: texture_storage_3d<r32uint, write>; // чья это грань: номер частицы плюс один
 const SURE = 1.5; // где у узла есть грань, решает она, а частицы лишь говорят, что твёрдое рядом
-const OFFSET = 8f; // ноль в накопителе занят: он значит, что здесь ничего нет
 fn got(i: u32) -> f32 { return f32(atomicExchange(&heap[i], 0)) / ONE; }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= many()) || atomicLoad(&near[yard(c / field.fine)]) == 0) { return; }

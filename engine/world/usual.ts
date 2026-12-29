@@ -1,5 +1,7 @@
 import type { Substance } from "../matter/substances";
 
+/** Тяжесть на Земле, м/с². */
+export const EARTH = 9.81;
 /** Комнатная температура, К. */
 export const ROOM = 293;
 /** Частиц в полной клетке: по две вдоль каждой стороны. */

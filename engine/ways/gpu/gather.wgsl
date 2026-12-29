@@ -33,7 +33,7 @@ fn rubbed(x: vec3f, c: u32) -> f32 {
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
-  if (p >= world.count || place[p].y < -500) { return; }
+  if (p >= world.count || left_(place[p])) { return; }
   // Твёрдое едет целым куском: его повезёт carry. Здесь оно только узнало, как его толкнули.
   var m = mixes[p];
   if (world.warm > 0 && stands(&m)) {

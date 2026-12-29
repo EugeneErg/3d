@@ -50,8 +50,7 @@ fn spot(x: vec3f, axis: u32) -> Spot {
 }
 fn corner(k: u32) -> vec3u { return vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u); }
 fn share(o: vec3u, f: vec3f) -> f32 { let w = mix(1 - f, f, vec3f(o)); return w.x * w.y * w.z; }
-// Случай от нуля до единицы для числа v (PCG; Jarzynski и Olano, 2020). Им округляют малое, чтобы оно не терялось раз за разом в одну сторону.
-fn chance(v: f32, seed: u32) -> f32 {
-  let s = (bitcast<u32>(v) ^ (seed * 2654435761u)) * 747796405u + 2891336453u; let q = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
-  return f32(((q >> 22u) ^ q) >> 16u) / 65536f;
-}
+// Случай от нуля до единицы для числа v Им округляют малое, чтобы оно не терялось раз за разом в одну сторону.
+fn chance(v: f32, seed: u32) -> f32 { return f32(shuffled(bitcast<u32>(v) ^ (seed * 2654435761u)) >> 16u) / 65536f; }
+// Дробное целым так, чтобы в среднем сошлось: дробная часть – вероятность округлить вверх.
+fn evened(v: f32, seed: u32) -> i32 { return i32(floor(v + chance(v, seed))); }

@@ -1,4 +1,4 @@
-import { cross, dot, sub, unit } from "../math/camera";
+import { cross, dot, sub } from "../math/camera";
 import type { Vec3 } from "../math/vector";
 
 /** Плоскость: наружу смотрит out, тело там, где out·x ≤ far. */
@@ -57,5 +57,3 @@ export function bulkOf({ corners, rings }: Convex): Bulk {
 
 /** Рёбра: каждое один раз. */
 export const edgesOf = ({ rings }: Convex): [number, number][] => rings.flatMap(r => r.map((a, k): [number, number] => [a, r[(k + 1) % r.length]!])).filter(([a, b]) => a < b);
-/** Плоскость через точку. */
-export const planeAt = (out: Vec3, at: Vec3): Plane => { const n = unit(out); return { out: n, far: dot(n, at) }; };

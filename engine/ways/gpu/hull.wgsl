@@ -35,3 +35,4 @@ fn eased(r: u32, v: vec3f) -> vec3f {
   let d = vector(r, LAZY); let e = vector(r, LAZY + 3u); // e: xy, yz, zx
   return vec3f(d.x * v.x + e.x * v.y + e.z * v.z, e.x * v.x + d.y * v.y + e.y * v.z, e.z * v.x + e.y * v.y + d.z * v.z);
 }
+const FINELY = 131072f; // дробность толчка, который давление даёт куску внутри решения: складывает lean, читает heed

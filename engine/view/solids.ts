@@ -1,9 +1,10 @@
-import { numbersIn } from "../device/shared";
+import { numbersIn } from "../math/shared";
 import record from "../body/body.wgsl";
 import type { Easel, Shelf } from "./easel";
 import { run } from "./easel";
 import type { Matter } from "./matter";
-import type { Sight, Things } from "./model";
+import type { Things } from "../ways/sight";
+import type { Sight } from "./model";
 import nest from "./nest.wgsl";
 import nesting from "./nesting.wgsl";
 import solids from "./solids.wgsl";

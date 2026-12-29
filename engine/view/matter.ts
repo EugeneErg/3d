@@ -1,5 +1,6 @@
 import type { Shelf } from "./easel";
-import type { Model, Sight } from "./model";
+import type { Model } from "../ways/sight";
+import type { Sight } from "./model";
 
 /** Из чего сложен мир – для луча. Художник ведёт луч и не знает, сетки это или тела: спрашивает through из code. */
 export interface Matter<M extends Model = Model> {

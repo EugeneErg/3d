@@ -4,6 +4,7 @@ import motion from "../../laws/motion.wgsl";
 import gas from "../../laws/gas.wgsl";
 import change from "../../laws/change.wgsl";
 import boiling from "../../laws/boiling.wgsl";
+import dice from "../../math/dice.wgsl";
 import records from "../../world/records.wgsl";
 import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
@@ -71,7 +72,6 @@ const laws = pull + motion;
 
 /** На сколько частей делится перенос газа за шаг: он бывает быстрее клетки за шаг. */
 export const PARTS = 4;
-/** Сколько мест в счёте сверки: жидкость, газ, стенки, плёнка, туман. */
 /** Готовые программы видеокарты. Собираются один раз на все сцены. */
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
@@ -98,7 +98,7 @@ export class Pipes {
     const layoutAll = gpu.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (label: string, text: string, constants?: Record<string, number>) => build(gpu, label, () => gpu.createComputePipeline({
       label, layout: layoutAll,
-      compute: { module: gpu.createShaderModule({ label, code: records + layout + laws + gas + matter + change + boiling + text }), entryPoint: "main", constants },
+      compute: { module: gpu.createShaderModule({ label, code: records + dice + layout + laws + gas + matter + change + boiling + text }), entryPoint: "main", constants },
     }));
     // Полка книги у программ для частиц и пузырей третья, у программ для клеток первая.
     const line = (n: number) => `@group(0) @binding(${n}) var<storage, read_write> book: array<atomic<i32>>;\n${book}`;

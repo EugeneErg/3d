@@ -1,9 +1,9 @@
 import type { Vec3 } from "../math/vector";
 import { EDGE } from "../matter/looks";
 import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
-import type { Scene, Tool, View } from "./scene";
+import type { Box, Scene, Tool, View } from "./scene";
 import { ball, block, brick, dice, nearest, tap } from "./shapes";
-import { airOf, PER_CELL, ROOM, usual } from "./usual";
+import { airOf, EARTH, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
 import { ballOf, brickOf } from "../body/solid";
@@ -39,36 +39,57 @@ export interface Recipe {
   view?: Partial<Omit<View, "boxes" | "floor">>;
 }
 
-/** Собирает сцену по рецепту. */
 /** Сколько тел можно добросить в сцену из форм. */
 const THROWN = 64;
+/** Что рецепт не сказал. */
+const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
+type Whole = Recipe & Required<Pick<Recipe, keyof typeof plain>>;
+/** Где в мире то, о чём рецепт говорит от угла сосуда: внутренность, м, отступ до неё и номер каждого вещества. */
+interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec3; kinds: Substance[] }
+
+/** Собирает сцену по рецепту. */
 export function cook(recipe: Recipe): Scene {
-  const { cell: size, around = 3, above = 6, top = "open", pane = { thick: 0.006 }, base, stove = 0, outside = 1, liquid = { warmth: ROOM }, bodies = [], held, later, jet, tools = [], hurry = 1, spare = 0, view = {}, shapes } = recipe;
-  const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3;
+  const all: Whole = { ...plain, ...recipe }, { cell: size, around, above, top, pane, base, stove, outside, liquid, tools, hurry, view } = all;
+  const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3, high = (brim + above) * size;
   const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around);
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
-  // Порядок первых четырёх – налитое, воздух, стекло, дно – знает vessel.
-  const kinds = [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
-  const spot = (v: Vec3): Vec3 => [v[0] + edge, v[1] + size, v[2] + edge], grid = (v: number) => Math.round(v * 2 / size) * size / 2; // края куска – на полуклетках: столько занимает частица
+  const kinds = kindsOf(all), frame: Frame = { wide, edge, high, kinds, spot: v => [v[0] + edge, v[1] + size, v[2] + edge] };
+  // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.
+  const fast = Math.max(0, ...tools.map(t => t.kind === "air" ? 0 : t.speed)), far = Math.max(...wide);
+  return {
+    ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },
+    kinds, air: airOf(kinds), pours: kinds.map((_, k) => k ? 0 : 1), thick: kinds.map((_, k) => k === PANE ? pane.thick : k === BASE && base ? base.thick : 0), warmth: liquid.warmth, stove, outside, mesh: top === "mesh", gap: top === "lid" && outside > 0,
+    cells, size, solid, made, heats, gravity: [0, -EARTH, 0], topSpeed: recipe.topSpeed ?? Math.sqrt(fast ** 2 + 2 * EARTH * high), sweeps: recipe.sweeps ?? 40,
+    ...grainsOf(all, frame), ...(recipe.shapes && { yard: yardOf(all, recipe.shapes, frame, boxes) }),
+    boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
+  };
+}
+
+/** Все вещества сцены. Порядок первых четырёх – налитое, воздух, стекло, дно – знает vessel. */
+function kindsOf({ liquid, base, bodies, later, tools }: Whole): Substance[] {
+  return [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
+}
+
+/** Всё, что в сцене из частиц: налитое, куски, что упадёт и потечёт само и на сколько частиц завести место. Тела-формы сюда не входят. */
+function grainsOf({ cell: size, liquid, bodies: all, shapes, held, later, jet, tools, spare }: Whole, { wide, edge, high, spot, kinds }: Frame): Pick<Scene, "lumps" | "capacity" | "start" | "puts" | "grip" | "pour"> {
+  const bodies = shapes ? [] : all, grid = (v: number) => Math.round(v * 2 / size) * size / 2; // края куска – на полуклетках: столько занимает частица
   const lay = ({ stuff, half, radius, at, warmth = ROOM }: Body): Drops => ({
     warmth, made: kinds.indexOf(stuff),
     ...(half ? brick(spot(at).map((v, a) => grid(v - half[a]!)) as Vec3, spot(at).map((v, a) => grid(v + half[a]!)) as Vec3, size) : ball(spot(at), radius!, size)),
   });
-  const puts = shapes === undefined ? bodies.map(lay) : [], falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
-  const before = start.length / 6, count = (d: Drops) => d.drops.length / 6;
-  // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.
-  const yard: Yard | undefined = shapes === undefined ? undefined : { things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at) }))], seats: THROWN + bodies.length + boxes.length, shards: shapes.shards, crumb: shapes.crumb };
-  const fast = Math.max(0, ...tools.map(t => t.kind === "air" ? 0 : t.speed)), high = (brim + above) * size, far = Math.max(...wide);
+  const puts = bodies.map(lay), falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
+  const count = (d: Drops) => d.drops.length / 6, sum = (list: Drops[]) => list.reduce((n, d) => n + count(d), 0), before = start.length / 6;
   return {
-    ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },
-    kinds, air: airOf(kinds), pours: kinds.map((_, k) => k ? 0 : 1), thick: kinds.map((_, k) => k === PANE ? pane.thick : k === BASE && base ? base.thick : 0), warmth: liquid.warmth, stove, outside, mesh: top === "mesh", gap: top === "lid" && outside > 0,
-    cells, size, solid, made, heats, gravity: [0, -9.81, 0], topSpeed: recipe.topSpeed ?? Math.sqrt(fast ** 2 + 2 * 9.81 * high), sweeps: recipe.sweeps ?? 40,
     lumps: [...new Set([...puts, ...(falls ? [falls] : [])].map(d => d.made!).concat(tools.flatMap(t => t.kind === "throw" ? [kinds.indexOf(t.stuff)] : [])))],
-    capacity: before + puts.reduce((n, d) => n + count(d), 0) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
-    start: () => start, puts, grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + puts.slice(0, held.body).reduce((n, d) => n + count(d), 0), spot, wide, high, size) : null,
+    capacity: before + sum(puts) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
+    start: () => start, puts, grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + sum(puts.slice(0, held.body)), spot, wide, high, size) : null,
     pour: (f, g) => falls && f === later!.frame ? falls : run ? { drops: run(f, g), warmth: liquid.warmth } : null,
-    ...(yard && { yard }), boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
   };
+}
+
+/** Двор: стенки сосуда и тела, которые хранятся формой. */
+function yardOf({ bodies }: Whole, { shards, crumb }: NonNullable<Recipe["shapes"]>, { spot, kinds }: Frame, boxes: Box[]): Yard {
+  return { things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at) }))], seats: THROWN + bodies.length + boxes.length, shards, crumb };
 }
 
 /** Налитое. Там, где уже стоит кусок, его нет. */

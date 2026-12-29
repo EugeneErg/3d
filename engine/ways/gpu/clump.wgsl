@@ -34,13 +34,12 @@ fn walls(c: vec3u) -> i32 {
   return n;
 }
 // Округляет случайно: в среднем ровно v.
-fn even_(v: f32, seed: u32) -> i32 { return i32(floor(v + chance(v, seed))); }
 // Частица помнит номер своего куска с прошлого шага. Ключ – он же плюс один; единица – только что застыла и ничья.
 fn key(p: u32) -> i32 { return i32(abs(mixes[p].apart)) + 1; }
 fn seat(i: u32, k: i32) -> u32 { for (var s = 0u; s < SEATS; s++) { if (atomicLoad(&clump[slot(i, s * SEAT + KEY)]) == k) { return s; } } return SEATS; }
 // Кусок, которому принадлежит частица; пусто – она течёт.
 fn piece(p: u32) -> i32 {
-  if (p >= world.count || place[p].y < -500) { return 0; }
+  if (p >= world.count || left_(place[p])) { return 0; }
   var m = mixes[p]; if (!stands(&m)) { return 0; }
   let i = node(cellOf(place[p].xyz)); let s = seat(i, key(p)); if (s == SEATS) { return 0; } return seated(i, s);
 }
@@ -48,3 +47,4 @@ fn piece(p: u32) -> i32 {
 // здесь поворот остаётся поворотом при любой погрешности. Углы до половины радиана, поэтому тангенсу хватает трёх членов ряда.
 fn halfOf(w: vec3f) -> vec3f { let q = dot(w, w); return w * (0.5 + q / 24 + q * q / 240); }
 fn turned(v: vec3f, w: vec3f) -> vec3f { let h = halfOf(w); return v + 2 / (1 + dot(h, h)) * cross(h, v + cross(h, v)); }
+const BESIDE = 0.36; // дальше вбок, в клетках, грань уже не этой частицы: полдиагонали её стороны

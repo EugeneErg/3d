@@ -4,10 +4,9 @@ override who = 0u;
 @group(0) @binding(4) var<storage, read_write> mixes: array<Mix>;
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>;
 fn note(home: u32, m: ptr<function, Mix>, seed: u32) {
-  for (var k = 0u; k < world.kinds; k++) { atomicAdd(&sums[home * 9u + k], luck((*m).kg[k] / world.sumKg, seed + k)); }
-  atomicAdd(&sums[home * 9u + HEAT], luck((*m).heat / world.sumJoule, seed));
+  for (var k = 0u; k < world.kinds; k++) { atomicAdd(&sums[home * 9u + k], evened((*m).kg[k] / world.sumKg, seed + k)); }
+  atomicAdd(&sums[home * 9u + HEAT], evened((*m).heat / world.sumJoule, seed));
 }
-fn luck(v: f32, seed: u32) -> i32 { return i32(floor(v + chance(v, seed))); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) n: vec3u) {
   let i = id.x + id.y * n.x * 64u; var m: Mix;
   if (who == 0u) { if (i < world.count) { m = mixes[i]; note(0u, &m, i); } return; }

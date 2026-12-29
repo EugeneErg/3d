@@ -1,5 +1,5 @@
 // Частицы складывают в корень куска массу, импульс, момент и то, как масса разнесена.
-fn put(r: u32, k: u32, v: f32, p: u32) { atomicAdd(&clump[body(r, k)], even_(v, p + k)); }
+fn put(r: u32, k: u32, v: f32, p: u32) { atomicAdd(&clump[body(r, k)], evened(v, p + k)); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x; let who = piece(p); if (who <= 0) { return; }
   let r = u32(who - 1); var m = mixes[p]; let kg = massOf(&m) / world.whole * world.rest; let x = place[p].xyz / world.size - origin(r);

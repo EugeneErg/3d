@@ -3,7 +3,6 @@
 @group(0) @binding(4) var<storage, read_write> press: array<f32>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-const FINELY = 131072f;
 // Насколько давление перед гранью больше, чем за ней.
 fn drop(c: vec3u, i: u32, a: u32) -> f32 {
   if (c[a] == 0u) { return 0f; } let j = i - stride()[a]; let wall = before[j].w == SOLID; if (wall == (before[i].w == SOLID)) { return select(press[j] - press[i], 0f, wall); }
@@ -13,7 +12,7 @@ fn drop(c: vec3u, i: u32, a: u32) -> f32 {
   return clamp(press[select(j, i, wall)], 0f, max(deeper, 0f)) * select(-1f, 1f, wall);
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; if (p >= world.count || place[p].y < -500 || mixes[p].apart <= 0) { return; }
+  let p = id.x; if (p >= world.count || left_(place[p]) || mixes[p].apart <= 0) { return; }
   let who = i32(mixes[p].apart); if (weightOf(who) == HEAVY) { return; } let r = u32(who - 1); let x = place[p].xyz; let far = x / world.size - origin(r) - vector(r, COM); var push = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
     let s = spot(x, a);

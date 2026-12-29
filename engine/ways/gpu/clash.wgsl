@@ -1,7 +1,6 @@
 // Где кусок касается другого куска. Каждая частица поверхности ищет чужую грань напротив себя: просвет – расстояние до неё минус то, насколько частица сама туда выступает.
 @group(0) @binding(7) var<storage, read_write> shape: array<vec4f>;
 const HALF = 0.25; // частица – кубик в полклетки
-const BESIDE = 0.36; // дальше вбок грань уже не её: полдиагонали стороны
 const NEAR_ = 1f; const SAME = 0.9;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x; let who = piece(p); if (who <= 0) { return; } let had = atomicExchange(&touch[note(p, WITH)], 0) > 0; if (weightOf(who) == 0) { return; }

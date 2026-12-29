@@ -3,7 +3,6 @@
 @group(0) @binding(7) var<storage, read_write> heap: array<atomic<u32>>; // по шесть на клетку карты: два слоя, три цвета
 @group(0) @binding(8) var<storage, read_write> first: array<f32>; // см. nearest
 override task: u32;
-const ONE = 1024f;
 fn start(id: vec2u, from_: vec2f, jog: vec2f) -> array<vec3f, 2> {
   let q = ((vec2f(id) + 0.5 + jog) / eye.rays * 2 - 1) * eye.wide; let o = eye.middle + eye.side * q.x + eye.over * q.y;
   let d = normalize((eye.side * q.x + eye.over * q.y) * eye.near - eye.to - (eye.side * from_.x + eye.over * from_.y) * eye.half);
@@ -11,7 +10,7 @@ fn start(id: vec2u, from_: vec2f, jog: vec2f) -> array<vec3f, 2> {
 }
 fn lay(q: vec2i, layer: u32, c: vec3f) {
   if (any(q < vec2i(0)) || any(q >= vec2i(i32(eye.rays)))) { return; }
-  let i = (u32(q.x) + u32(eye.rays) * u32(q.y)) * 6u + layer * 3u; for (var k = 0u; k < 3u; k++) { atomicAdd(&heap[i + k], u32(c[k] * ONE + 0.5)); }
+  let i = (u32(q.x) + u32(eye.rays) * u32(q.y)) * 6u + layer * 3u; for (var k = 0u; k < 3u; k++) { atomicAdd(&heap[i + k], u32(c[k] * BEAM + 0.5)); }
 }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   let n = u32(eye.rays); if (id.x >= n || id.y >= n) { return; } let i = id.x + n * id.y; left = vec3f(1); gathers = false;

@@ -27,10 +27,10 @@ fn between(one: f32, two: f32) -> f32 {
 // У поверхности клетка полна не до краёв, и это не пустота.
 // Насколько заполнение одной клетки (восемь частиц) случайно отличается от настоящего в покое. Число принято, а не выведено.
 const SCATTER = 1f;
-const SOFT = 0.03;
+const SOFT = 0.03; const GENTLY = 0.25; // какую часть тесноты снимаем за шаг: частицы раздвигаются, а не отскакивают
 fn crowding(fullness: f32, inner: bool) -> f32 {
   // Чем меньше ошибка, тем мягче поправка: ниже сотых долей это уже шум частиц.
-  let miss = clamp(fullness - 1, -0.3, 4); let c = miss * 0.25 * abs(miss) / (abs(miss) + SOFT);
+  let miss = clamp(fullness - 1, -0.3, 4); let c = miss * GENTLY * abs(miss) / (abs(miss) + SOFT);
   return select(max(c, 0f), c, inner);
 }
 

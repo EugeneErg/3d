@@ -23,3 +23,4 @@ fn goes(b: Body) -> f32 { return (length(b.speed) + length(b.spin) * b.reach + y
 // Насколько близкими считаем двоих: на сколько они могут сблизиться и ещё малость. С неподвижным – ровно столько, сколько телу позволено проехать.
 fn nearby(a: Body, b: Body) -> f32 { return (length(a.speed - b.speed) + length(a.spin) * a.reach + length(b.spin) * b.reach + yard.tug * yard.ahead) * yard.ahead + CLOSE * min(a.reach, b.reach); }
 fn many() -> u32 { return min(atomicLoad(&pairs.many), yard.room); }
+const PI = 3.14159265;

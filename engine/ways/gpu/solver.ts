@@ -1,5 +1,5 @@
 import { read } from "../../device/read";
-import { BODIES, FACET, FORM, MIX } from "../../world/records";
+import { BODIES, FACET, FORM, GONE, MIX } from "../../world/records";
 import { thrown, type Throw } from "../../world/acts";
 import type { Drops, Grip, Hand, World } from "../../world/world";
 import type { Flows, Health, Way } from "../way";
@@ -18,8 +18,6 @@ import { differs, setsAlone, unitsOf, type Units } from "./units";
 /** Как быстро держатель ведёт кусок, м/с. */
 const ARM = 0.15;
 
-/** Ниже этого, м, частица считается ушедшей из мира. */
-const GONE = -9;
 /** Ведёт мир во времени: из каких дел складывается шаг. Сами дела – strokes, как часто – rhythm, память, единицы и сверка – в своих файлах. */
 export class Solver implements Way, Flows {
   readonly memory: Memory;
@@ -69,7 +67,7 @@ export class Solver implements Way, Flows {
 
   async health(): Promise<Health> {
     const { gpu, memory, count } = this, place = new Float32Array(await read(gpu, memory.place)), mixes = new Float32Array(await read(gpu, memory.mixes)), h = { firm: 0, gone: 0, bad: 0, lost: 0 };
-    for (let p = 0; p < count; p++) { const y = place[p * 4 + 1]!; if (Number.isNaN(y)) h.bad++; else if (y < GONE) h.gone++; else if (mixes[p * MIX + FORM]! > 0) h.firm++; }
+    for (let p = 0; p < count; p++) { const y = place[p * 4 + 1]!; if (Number.isNaN(y)) h.bad++; else if (y < GONE / 2) h.gone++; else if (mixes[p * MIX + FORM]! > 0) h.firm++; }
     return h;
   }
   /** Частиц десятки тысяч: такую запись не переслать. */

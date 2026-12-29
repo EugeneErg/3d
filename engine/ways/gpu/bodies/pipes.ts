@@ -14,6 +14,7 @@ import move from "./move.wgsl";
 import pairs from "./pairs.wgsl";
 import sift from "./sift.wgsl";
 import shelf from "./shelf.wgsl";
+import dice from "../../../math/dice.wgsl";
 import split from "./split.wgsl";
 import sizes from "./sizes.wgsl";
 import strain from "./strain.wgsl";
@@ -29,6 +30,6 @@ export class BodyPipes {
     const touching = (name: string, code: string, constants?: Record<string, number>) => make(name, this.touching, shelf + code, constants), breaking = (name: string, code: string) => make(name, this.breaking, hull + fate + code);
     this.pairs = [0, 1, 2].map(again => touching("тела: пары", pairs, { again })); this.meet = [0, 1, 2].map(again => touching("тела: касания", blow + meet, { again }));
     this.bear = [0, 1, 2, 3].map(task => touching("тела: толчки", bear, { task })); this.move = [0, 1, 2, 3].map(task => touching("тела: ход", pull + move, { task }));
-    this.count = [0, 1, 2, 3, 4, 5, 6, 7].map(task => make("тела: счёт", this.counting, count, { task })); this.sift = breaking("тела: отбор", sift); this.strain = breaking("тела: прочность", crack + strain); this.split = breaking("тела: излом", crack + split);
+    this.count = [0, 1, 2, 3, 4, 5, 6, 7].map(task => make("тела: счёт", this.counting, count, { task })); this.sift = breaking("тела: отбор", sift); this.strain = breaking("тела: прочность", crack + strain); this.split = breaking("тела: излом", crack + dice + split);
   }
 }

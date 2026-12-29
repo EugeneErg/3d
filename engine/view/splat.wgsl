@@ -43,7 +43,6 @@ fn claim(x: vec3f, who: i32, kind: i32) {
   }
 }
 // Узлам вокруг: насколько они снаружи этой грани. Из острых верна та, за которую узел вышел дальше: так сходятся рёбра. Талые усредняются: таяние заглаживает.
-const OFFSET = 8f; // ноль в накопителе занят: он значит, что граней здесь нет
 fn plane(x: vec3f, n: vec3f, far: f32, melted: bool, who: i32, p: i32) {
   let c = vec3i(floor(x));
   for (var k = 0; k < 125; k++) {
@@ -97,7 +96,7 @@ fn thread(x: vec3f) {
   } } }
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; if (p >= field.count || place[p].y < -500) { return; }
+  let p = id.x; if (p >= field.count || left_(place[p])) { return; }
   let x = place[p].xyz; let firm = mixes[p * MIX + FORM] > 0;
   if (!firm) { if (drop(x) > 0) { if (task == 0) { note(x); } else { thread(x); } } return; }
   if (!freezes) { return; } if (task == 0) { claim(x / field.size * f32(field.fine), whose(p), made(p)); return; }
