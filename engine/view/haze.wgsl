@@ -13,10 +13,12 @@ fn stops(c: vec3u) -> f32 {
   let kg = max(sum(cells[i].grain.kg), 0f) / (field.size * field.size * field.size); if (kg <= 1e-7) { return 0f; }
   return 1.5 * kg / (field.density * max(pow(kg / (field.dust * 4.19 * field.density), 0.33333), 1e-7));
 }
+// Сколько света в среднем по самой клетке: у входа весь, к выходу убывает.
+fn within(stops: f32) -> f32 { return select(1 - 0.5 * stops, (1 - exp(-stops)) / stops, stops > 0.001); }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= field.cells)) { return; }
   let own = stops(c); var way = 0f; let x = (vec3f(c) + 0.5) * field.size; let d = normalize(field.to + (field.middle - x) * field.near);
   if (own > 0) { for (var k = 1; k < 24; k++) { let q = vec3f(c) + 0.5 + d * f32(k) * 1.5; if (any(q < vec3f(0)) || any(q >= vec3f(field.cells))) { break; } way += stops(vec3u(q)); } }
   // Вбок капли отклоняют мало, вперёд много.
-  textureStore(haze, c, vec4f(own, exp(-0.15 * 1.5 * field.size * (way + 0.3 * own)), 0, 0));
+  textureStore(haze, c, vec4f(own, exp(-0.15 * 1.5 * field.size * way) * within(0.15 * field.size * own), 0, 0));
 }

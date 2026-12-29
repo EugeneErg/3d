@@ -1,3 +1,4 @@
+import { ahead, type Maker } from "../device/build";
 import nearest from "./nearest.wgsl";
 import photons from "./photons.wgsl";
 import settle from "./settle.wgsl";
@@ -35,10 +36,11 @@ export class Glare {
   }
 
   private flight(matter: Matter): GPUComputePipeline[] {
-    let all = this.flights.get(matter);
-    if (!all) { const module = this.easel.sighted(path + matter.code + shade + photons); all = matter.variants.map(v => [0, 1].map(task => this.easel.count("photons", module, { task, ...v }))); this.flights.set(matter, all); }
-    return all[matter.variant]!;
+    let all = this.flights.get(matter); if (!all) { all = this.flown(matter); this.flights.set(matter, all); } return all[matter.variant]!;
   }
+  private flown(matter: Matter, maker?: Maker): GPUComputePipeline[][] { const module = this.easel.sighted(path + matter.code + shade + photons); return matter.variants.map(v => [0, 1].map(task => this.easel.count("photons", module, { task, ...v }, maker))); }
+  /** Собирает программы для такого мира впрок. */
+  async prepare(matter: Matter): Promise<void> { const all = await ahead(this.easel.gpu, make => this.flown(matter, make)); if (!this.flights.has(matter)) this.flights.set(matter, all); }
 
   restart(): void { this.beat = 0; this.stood = ""; this.lay = ""; }
   /** Обновляем ли карту на этом кадре. lay – чем заданы источник и преграды: пока они те же, карта досчитывается и замирает. air – которое состояние воздуха: сменилось – хватит одного обновления. */

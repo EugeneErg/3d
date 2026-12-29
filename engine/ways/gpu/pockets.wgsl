@@ -19,8 +19,12 @@ fn root(start: i32) -> i32 {
   for (var k = 0; k < 4096 && v > 0; k++) { let n = label(u32(v - 1)); if (n == v) { break; } v = n; }
   return v;
 }
-// Насколько верим измеренному месту: у маленького пузыря клетки считаются слишком грубо.
-fn trusted(volume: f32) -> f32 { return smoothstep(100f, 600f, volume); }
+// Насколько верим давлению, измеренному по занятому месту. Место считаем клетками, ошибка – одна частица на каждую клетку поверхности; у объёма V, похожего на шар, их 4,84·V^(2/3).
+// Доверие – как у двух приборов с разной точностью: второй – вес воды, который давление в кармане может изменить не больше чем на её глубину.
+fn trusted(volume: f32) -> f32 {
+  let miss = 4.84 / (world.rest * pow(max(volume, 1f), 0.33333)) * max(world.outside, 0.001) * ATMOSPHERE;
+  let deep = world.density * length(world.gravity) * f32(max(world.cells.x, max(world.cells.y, world.cells.z))) * world.size; return deep * deep / (deep * deep + miss * miss);
+}
 // Соседи: 0..2 назад, 3..5 вперёд. Где соседа нет, возвращает саму клетку.
 fn beside(c: vec3u, i: u32, k: u32) -> u32 {
   let a = k % 3u; let st = stride()[a];

@@ -22,6 +22,7 @@ struct World {
   kind: array<Kind, 8>,
   air: array<vec4f, 2>, // доли молекул каждого вещества в воздухе снаружи
   hold: vec4f, // куда держатель ведёт частицу и её номер плюс один; 0 – держателя нет
+  cores: vec4f, // радиусы притягивающих шаров, м
   homes: vec4u, // x – сколько страниц в книге у клетки: одна для текучего, вторая – где бывает твёрдое
 }
 const DRY = -1f; // и ниже: DRY минус доля клетки, что занял кусок
@@ -32,6 +33,7 @@ const AIR = 0f; const LIQUID = 1f; const SOLID = 2f; const OUTSIDE = 3f;
 
 // Узлов на один больше, чем клеток: грани клетки лежат в узлах i и i+1.
 fn node(c: vec3u) -> u32 { let m = world.cells + 1u; return c.x + m.x * (c.y + m.y * c.z); }
+fn cellAt(i: u32) -> vec3u { let m = world.cells + 1u; return vec3u(i % m.x, (i / m.x) % m.y, i / (m.x * m.y)); }
 fn stride() -> vec3u { let m = world.cells + 1u; return vec3u(1u, m.x, m.x * m.y); }
 fn gassy(kind: f32) -> bool { return kind == AIR || kind == OUTSIDE; }
 fn cellOf(x: vec3f) -> vec3u { return vec3u(clamp(x / world.size, vec3f(0), vec3f(world.cells) - 0.001)); }

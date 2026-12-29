@@ -2,8 +2,9 @@
 // делится между ними поровну (Tonge и др., 2012): сумма толчков тогда верна, и стопка не взрывается. Толчок накоплен и может убавиться, но не потянуть.
 override task = 0u; // 0 – вернуть прошлые толчки, 1 – толчки шага, 2 – без возврата захода: он сдвинул тела, а скорости добавить не должен; здесь же отскок
 const FRAME = 1 / 60f; // за сколько секунд усредняем силу
+const OVER = 1.9; // проходы делаем с запасом: масса, поделенная между касаниями поровну, сходится при любом меньше двух (верхняя релаксация)
 const EASY = 0.02; const SLOWLY = 1f;
-fn lazy(b: Body, i: u32, arm: vec3f, way: vec3f) -> f32 { if (b.light == 0) { return 0f; } return f32(atomicLoad(&crowd.jolt[i * JOLT + 6u])) * (b.light + dot(way, cross(eased(b, cross(arm, way)), arm))); }
+fn lazy(b: Body, i: u32, arm: vec3f, way: vec3f) -> f32 { if (b.light == 0) { return 0f; } return max(f32(atomicLoad(&crowd.jolt[i * JOLT + 6u])) / OVER, 1f) * (b.light + dot(way, cross(eased(b, cross(arm, way)), arm))); }
 fn give(b: Body, i: u32, arm: vec3f, hit: vec3f) { if (b.light == 0) { return; } let v = hit * b.light; let w = eased(b, cross(arm, hit)); for (var k = 0u; k < 3u; k++) { atomicAdd(&crowd.jolt[i * JOLT + k], i32(round(v[k] * SPEEDS))); atomicAdd(&crowd.jolt[i * JOLT + 3u + k], i32(round(w[k] * SPINS))); } }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x / EACH; if (p >= many()) { return; } let pair = pairs.list[p]; if (id.x % EACH >= pair.many) { return; } var t = touch[id.x]; let a = body[pair.a]; let b = body[pair.b]; let n = t.way;

@@ -31,12 +31,12 @@ fn thins(m: ptr<function, Mix>, t: f32) -> f32 {
 // p – давление газа у поверхности, own – доля в нём своего пара, part – доля вещества в самой жидкости (закон Рауля).
 // supply – как быстро газ отводит пар, м/с: так же, как тепло (Льюис).
 fn leaving(k: u32, t: f32, p: f32, own: f32, part: f32, supply: f32) -> f32 {
-  let here = part * vapour(k, t); let there = p * own; let molar = world.kind[k].molar;
-  var rate = 0f;
-  if (p > 1) { rate = supply * p * molar / (MOLAR_GAS * t) * log((max(p - there, 0.02 * p)) / max(p - here, 0.02 * p)); }
-  // Чужой газ не мешает, когда давление пара выше общего: предел Герца – Кнудсена.
-  if (here > p) { rate += 0.04 * (here - p) * sqrt(molar / (6.283 * MOLAR_GAS * t)); }
-  return rate;
+  let here = part * vapour(k, t); let there = p * own; let molar = world.kind[k].molar; let slip = 0.04 * sqrt(molar / (6.283 * MOLAR_GAS * t)); if (p <= 1) { return slip * (here - there); }
+  // Два сопротивления подряд: сквозь саму поверхность (Герц – Кнудсен) и сквозь чужой газ над ней (Стефан). Давление пара q у самой поверхности – то, при котором оба пропускают поровну.
+  // Первое с q убывает, второе растёт, поэтому делим отрезок пополам: ни предела, ни случая «почти кипит» отдельно не нужно.
+  let carries = supply * p * molar / (MOLAR_GAS * t); var low = min(here, min(there, 0.999999 * p)); var high = min(max(here, min(there, p)), 0.999999 * p); if (here >= p && carries <= 0) { return slip * (here - p); }
+  for (var n = 0; n < 16; n++) { let q = 0.5 * (low + high); if (slip * (here - q) > carries * log((p - min(there, 0.999999 * p)) / (p - q))) { low = q; } else { high = q; } }
+  return slip * (here - 0.5 * (low + high));
 }
 // Вязкость при температуре t: чем теплее, тем легче молекулам сорваться с места (Андраде).
 fn viscosityAt(k: u32, t: f32) -> f32 { let m = world.kind[k]; return m.viscosity * exp(clamp(m.loosens / MOLAR_GAS * (1 / t - 1 / m.boils), -20f, 20f)); }

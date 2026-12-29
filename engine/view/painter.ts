@@ -40,12 +40,14 @@ export class Painter {
   }
 
   private look(): GPURenderPipeline {
-    const { gpu, easel, matter, format } = this; let all = this.looks.get(matter);
-    if (!all) {
-      const module = easel.sighted(path + matter.code + shade + look);
-      all = matter.variants.map(constants => build(gpu, "look", () => gpu.createRenderPipeline({ layout: "auto", vertex: { module, entryPoint: "vs" }, fragment: { module, entryPoint: "fs", targets: [{ format }], constants } }))); this.looks.set(matter, all);
-    }
-    return all[matter.variant]!;
+    const { gpu, matter } = this; let all = this.looks.get(matter); if (!all) { all = this.seen(matter).map(what => build(gpu, "look", () => gpu.createRenderPipeline(what))); this.looks.set(matter, all); } return all[matter.variant]!;
+  }
+  private seen(matter: Matter): GPURenderPipelineDescriptor[] {
+    const module = this.easel.sighted(path + matter.code + shade + look); return matter.variants.map(constants => ({ layout: "auto", vertex: { module, entryPoint: "vs" }, fragment: { module, entryPoint: "fs", targets: [{ format: this.format }], constants } }));
+  }
+  /** Собирает впрок программы для тех миров, каких на экране ещё не было. */
+  async prepare(): Promise<void> {
+    for (const matter of [this.grid, this.solids]) if (!this.looks.has(matter)) { const all = await Promise.all(this.seen(matter).map(what => this.gpu.createRenderPipelineAsync(what))); if (!this.looks.has(matter)) this.looks.set(matter, all); await this.glare.prepare(matter); }
   }
 
   /** to – куда рисовать, если не на экран. На экран тот же самый кадр второй раз не рисуем: он там и так остался. */

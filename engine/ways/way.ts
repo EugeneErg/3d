@@ -1,11 +1,36 @@
-/** Способ вести мир. Странице всё равно, частицы внутри или тела. */
+import type { Grains, Things } from "../view/model";
+import type { Vec3 } from "../math/vector";
+import type { Throw } from "../world/acts";
+import type { Drops, Grip, Hand } from "../world/world";
+import type { Audit } from "./gpu/auditor";
+
+/** Всё ли в порядке с жителями мира: сколько твёрдых на месте, сколько улетело за край, у скольких место – уже не число. */
+export interface Health { firm: number; gone: number; bad: number; /** Скольким соседям не хватило места: их касаний мир не видел. */ lost: number }
+
+/** Способ вести мир. Кто пользуется, не знает, частицы внутри или тела. */
 export interface Way {
   readonly count: number;
   /** Которое по счёту состояние мира и которое расположение вещества, см. view/model. */
   readonly edition: number; readonly layout: number;
   /** Больше не поместится. */
   readonly full: boolean;
+  /** Кто здесь живёт и сколько их – для строки состояния. */
+  readonly crowd: { many: number; name: string };
+  /** Что показать художнику. */
+  readonly sight: { grains: Grains } | { things: Things };
+  /** Что умеет только мир, где есть чему течь. */
+  readonly flows?: Flows;
+  /** Бросить кусок от глаза eye к точке to. */
+  toss(tool: Throw, eye: Vec3, to: Vec3): void;
+  health(): Promise<Health>;
+  /** Состояние одной записью, чтобы переслать; пусто – слишком велико, его повторяют по записи действий. load ставит обратно в такую же сцену. */
+  save(): Promise<Uint8Array<ArrayBuffer> | null>; load(state: Uint8Array): void;
   /** Записывает кусок мира длиной в part шестидесятых секунды, не больше одной. В одной отправке – один кадр. */
   frame(encoder: GPUCommandEncoder, part?: number): void;
   free(): void;
+}
+/** Долить, поменять воздух, толкнуть рукой, вести держателем, свести книгу. */
+export interface Flows {
+  add(more: Drops): void; air(warmth: number): void; audit(): Promise<Audit>;
+  hand: Hand | null; readonly hold: Grip | null; readonly warm: boolean;
 }

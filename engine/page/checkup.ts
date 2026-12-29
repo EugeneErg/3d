@@ -1,5 +1,3 @@
-import { FORM, MIX } from "../world/records";
-import { RECORD } from "../ways/gpu/bodies/store";
 import { RECIPES } from "../world/recipes";
 import type { Menu } from "./menu";
 import type { Stage } from "./stage";
@@ -7,19 +5,8 @@ import type { Trouble } from "./trouble";
 import { $, number, panel, say } from "./ui";
 
 const FRAMES = 90;
-/** Читает числа из памяти видеокарты. */
-async function read(gpu: GPUDevice, from: GPUBuffer): Promise<Float32Array> {
-  const out = gpu.createBuffer({ size: from.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder();
-  e.copyBufferToBuffer(from, 0, out, 0, from.size); gpu.queue.submit([e.finish()]); await out.mapAsync(GPUMapMode.READ); const a = new Float32Array(out.getMappedRange().slice(0)); out.destroy(); return a;
-}
-/** Сколько твёрдых частиц на месте, сколько улетело и сколько испортилось (место – не число). */
-async function state(stage: Stage): Promise<string> {
-  const { solver, bodies, gpu } = stage;
-  if (bodies) { const b = await read(gpu, bodies.body); let gone = 0, bad = 0; for (let k = 0; k < bodies.slots; k++) { const y = b[k * RECORD + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; } return `${bodies.loose} / ${gone} / ${bad}`; }
-  if (!solver) return "–"; const place = await read(gpu, solver.memory.place), mixes = await read(gpu, solver.memory.mixes); let firm = 0, gone = 0, bad = 0;
-  for (let p = 0; p < solver.count; p++) { const y = place[p * 4 + 1]!; if (Number.isNaN(y)) bad++; else if (y < -9) gone++; else if (mixes[p * MIX + FORM]! > 0) firm++; }
-  return `${firm} / ${gone} / ${bad}`;
-}
+/** Сколько твёрдых на месте, сколько улетело и сколько испортилось (место – не число). */
+async function state(stage: Stage): Promise<string> { const { firm, gone, bad } = await stage.way.health(); return `${firm} / ${gone} / ${bad}`; }
 
 /** Самопроверка на этом устройстве: каждая сцена идёт полторы секунды мира. Видно, где видеокарта ошиблась первой. */
 export async function checkup(stage: Stage, menu: Menu, trouble: Trouble): Promise<void> {

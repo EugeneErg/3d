@@ -1,4 +1,4 @@
-import { build } from "../device/build";
+import { atOnce, type Maker } from "../device/build";
 import grain from "./grain.wgsl";
 import light from "../laws/light.wgsl";
 import eye from "./eye.wgsl";
@@ -24,8 +24,8 @@ export class Easel {
   /** Программа, которой нужны глаз и законы света. */
   sighted(code: string): GPUShaderModule { return this.plain(eye + light + grain + code); }
 
-  count(name: string, module: GPUShaderModule, constants: Record<string, number> = {}): GPUComputePipeline {
-    return build(this.gpu, name, () => this.gpu.createComputePipeline({ layout: "auto", compute: { module, constants } }));
+  count(name: string, module: GPUShaderModule, constants: Record<string, number> = {}, maker: Maker = atOnce(this.gpu)): GPUComputePipeline {
+    return maker(name, { layout: "auto", compute: { module, constants } });
   }
 
   store(size: number, more = 0): GPUBuffer { return this.gpu.createBuffer({ size, usage: GPUBufferUsage.STORAGE | more }); }

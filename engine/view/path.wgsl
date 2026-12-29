@@ -22,10 +22,10 @@ struct Hit { t: f32, into: u32, n: vec3f, x: vec3f } // into: 9 – ничего
 var<private> left: vec3f; var<private> got: vec3f; var<private> gathers: bool;
 // Мутное на пути: рассеивает. Свету от источника капли почти не мешают идти вперёд, глаз видит то, что они бросили вбок.
 fn scatter(per: f32, long: f32, x: vec3f, d: vec3f, tint: vec3f, lit_: f32, milk: bool) {
-  if (!gathers) { left *= exp(-per * long * select(0.15, 0.3, milk)); return; }
+  if (!gathers) { left *= exp(-per * long * 0.15); return; }
   let s = toward(x); let sent = shone(eye.glow, eye.half / s.w, 1f) * lit_; let base = 0.5 * (eye.dome + eye.floor * eye.dome) / PI;
-  var c = sent * mix(1 / (4 * PI), forward(dot(s.xyz, d), 0.8), 0.5) + base;
-  if (milk) { c = 0.8 * tint * (sent * arrived(x) * 0.5 + eye.dome) / PI; }
+  var c = sent * mix(1 / (4 * PI), forward(dot(s.xyz, d), 0.85), 0.5) + base;
+  if (milk) { c = tint * (sent * arrived(x) * 0.5 + eye.dome) / PI; }
   let stop = 1 - exp(-per * long); got += left * stop * c; left *= 1 - stop;
 }
 // Стёкла на отрезке пути: часть света отражают, часть гасят своей толщей. Гнуть путь плоскому листу нечем: он сдвигает его на доли толщины.

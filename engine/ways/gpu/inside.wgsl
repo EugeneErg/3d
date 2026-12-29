@@ -6,5 +6,6 @@ fn inside(x: vec3f) -> f32 {
     let o = corner(k); let i = node(s.base + o); let w = share(o, s.part);
     if (room[i].x != 1) { sum += w * seen[i].w; n += w; }
   }
-  return smoothstep(0.4, 0.5, sum / max(n, 0.0001));
+  // Наполненность сосчитана по частицам: одной больше или меньше – вот её точность. На столько ниже поверхности частица уже сама по себе.
+  return smoothstep(0.5 - 1 / world.rest, 0.5, sum / max(n, 0.0001));
 }

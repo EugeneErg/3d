@@ -1,4 +1,4 @@
 // Сколько кого в мире. Места для тел поделены: первые seats занимает страница, дальше – осколки, их ставит сама видеокарта.
-struct Crowd { shards: atomic<u32>, fastest: atomic<i32>, guests: u32, seats: u32, room: u32, broke: atomic<u32>, suspects: atomic<u32>, due: atomic<u32>, jolt: array<atomic<i32>> }
-const JOLT = 8u; // на тело: прибавка скорости, вращения, сколько касаний и с какой силой они давят все вместе, Н
-// broke – что-то раскололось, suspects – у скольких надо считать прочность, due – сколько её не выдержало; всё за один поиск касаний
+struct Crowd { shards: atomic<u32>, fastest: atomic<i32>, guests: u32, seats: u32, room: u32, broke: atomic<u32>, suspects: atomic<u32>, due: atomic<u32>, strayed: atomic<u32>, most: atomic<u32>, spare: vec2u, jolt: array<atomic<i32>> }
+// jolt – на тело: прибавка скорости, вращения, сколько касаний и с какой силой они давят все вместе, Н, и сколько ему ещё можно проехать до следующего поиска, мкм
+// broke – что-то раскололось, suspects – у скольких надо считать прочность, due – сколько её не выдержало; всё за один поиск касаний. strayed – кто-то уехал дальше, чем для него искали; most – сколько пар соседей было больше всего за всё время

@@ -39,8 +39,8 @@ export interface Drops { drops: Float32Array; warmth: number; /** Номер в�
 /** За какую частицу держат кусок, где она, куда её ведут и каков кусок в полразмера. */
 export interface Grip { who: number; at: Vec3; to: Vec3; half: Vec3; /** Докуда его можно увести. */ low: Vec3; high: Vec3 }
 
-/** strength – масса, умноженная на постоянную тяготения, м³/с². */
-export interface Pull { at: Vec3; strength: number }
+/** Притягивающий шар: strength – масса, умноженная на постоянную тяготения, м³/с²; radius – его радиус, м. */
+export interface Pull { at: Vec3; strength: number; radius: number }
 
 /** Рука: где, с какой скоростью и радиусом, куда вытянута (единичный вектор) и сколько ньютонов на кубометр: тяжёлое сдвинуть труднее. */
 export interface Hand { at: Vec3; speed: Vec3; radius: number; way: Vec3; force: number }

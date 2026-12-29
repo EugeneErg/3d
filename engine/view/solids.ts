@@ -1,3 +1,4 @@
+import { numbersIn } from "../device/shared";
 import record from "../body/body.wgsl";
 import type { Easel, Shelf } from "./easel";
 import { run } from "./easel";
@@ -8,7 +9,7 @@ import nesting from "./nesting.wgsl";
 import solids from "./solids.wgsl";
 
 /** Полка клеток, байт: заголовки списков и записи по два числа, см. nest.wgsl. */
-const LISTS = 2 + 32 * 20 * 20, NEST = (LISTS + 65536 * 2) * 4;
+const of = numbersIn(nest), LISTS = 2 + of("WIDE") * of("HIGH") * of("DEEP"), NEST = (LISTS + (of("ENTRIES") + 1) * 2) * 4;
 
 /** Мир из твёрдых тел: луч встречает саму форму. Строим только список, кто в какой клетке. */
 export class Solids implements Matter<Things> {

@@ -4,7 +4,7 @@
 fn pull(x: vec3f) -> vec3f {
   var g = world.gravity;
   for (var k = 0; k < 4; k++) {
-    g += drawnTo(world.pulls[k], x);
+    g += drawnTo(world.pulls[k], world.cores[k], x);
   }
   return g;
 }
@@ -38,12 +38,14 @@ fn crowding(fullness: f32, inner: bool) -> f32 {
 // тогда сумма по любому кругу ровно ноль, и тяжесть не может раскрутить жидкость сама собой.
 fn height(x: vec3f) -> f32 {
   var h = -dot(world.gravity, x);
-  for (var k = 0; k < 4; k++) { h -= heightTo(world.pulls[k], x); }
+  for (var k = 0; k < 4; k++) { h -= heightTo(world.pulls[k], world.cores[k], x); }
   return h;
 }
 
-// Мелкие пузыри в жидкости (меньше клетки) идут против тяжести. Davies и Taylor, поперечник 1 см. Без тяжести стоят.
-fn rise(g: vec3f) -> vec3f { let a = length(g); return -g / max(a, 0.000001) * 0.707 * sqrt(a * 0.01); }
+// Мелкие пузыри в жидкости (меньше клетки) идут против тяжести. От 2 мм до 2 см они сплющены, и скорость от размера не зависит: её задают натяжение и вес (Harmathy, 1960). Без тяжести стоят.
+fn rise(g: vec3f) -> vec3f { let a = length(g); return -g / max(a, 0.000001) * 1.53 * pow(a * world.tension / world.density, 0.25); }
+// Их поперечник: крупнее натяжение не удержит, пузырь распадётся (длина Лапласа, 2√(σ/ρg)).
+fn bubble(g: vec3f) -> f32 { return 2 * sqrt(world.tension / (world.density * max(length(g), 0.001))); }
 
 // Вихри мельче клетки: они есть, но сетка их не видит. Они перемешивают движение, как вязкость (Smagorinsky, 1963).
 // 0,17 – не подгонка: выводится из закона Колмогорова (Lilly, 1967). strain – насколько соседние слои расходятся, 1/с.

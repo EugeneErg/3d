@@ -1,4 +1,5 @@
 import { bench } from "./bench";
+import { offer } from "./copy";
 import { Detail } from "./detail";
 import { Ledger } from "./ledger";
 import { measure } from "./measure";
@@ -32,8 +33,9 @@ async function start(): Promise<void> {
     all.forEach(b => { b.disabled = false; });
   };
   $("measure").onclick = alone(() => measure(stage, menu)); $("check").onclick = alone(() => checkup(stage, menu, trouble));
+  $("copy").onclick = () => { menu.show(false); offer(stage, menu, trouble, detail.beat).catch(e => say(String(e))); };
   tools(stage); menu.open("wave");
-  Object.assign(globalThis, { bench: bench(stage, menu) });
+  Object.assign(globalThis, { bench: bench(stage, menu, trouble) });
 
   let flying = 0, shown = 0;
   const loop = () => {
@@ -44,9 +46,10 @@ async function start(): Promise<void> {
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);
-    if (t - shown > 400) { shown = t; if (!trouble.show()) say(`${stage.bodies ? `${number(stage.bodies.loose)} тел` : `${number(stage.way.count)} частиц`} · ${number(1000 / detail.beat)} кадров/с${stage.way.full && stage.tool ? " · больше не поместится" : ""}${ledger.note}`); }
+    if (t - shown > 400) { shown = t; if (!trouble.show()) say(`${number(stage.way.crowd.many)} ${stage.way.crowd.name} · ${number(1000 / detail.beat)} кадров/с${stage.way.full && stage.tool ? " · больше не поместится" : ""}${ledger.note}`); }
   };
   requestAnimationFrame(loop);
+  gpu.queue.onSubmittedWorkDone().then(() => stage.prepare()).catch(() => { /* соберутся, когда понадобятся */ });
 }
 
 start().catch(e => { say(""); panel("Не запустилось", [e instanceof Error ? e.message : String(e), navigator.userAgent, "Пришлите снимок этого экрана."]); });

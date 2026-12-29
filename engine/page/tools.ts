@@ -14,7 +14,7 @@ export function tools(stage: Stage): void {
     hands.push(make("Рука", b => { stage.tool = null; only(hands, b); }));
     for (const t of list) {
       if (t.kind !== "air") hands.push(make(t.title, b => { stage.tool = t; only(hands, b); }));
-      else airs.push(make(t.title, b => { const on = b.getAttribute("aria-pressed") !== "true"; stage.solver?.air(on ? t.warmth : ROOM); only(airs, on ? b : undefined); }));
+      else airs.push(make(t.title, b => { const on = b.getAttribute("aria-pressed") !== "true"; stage.air(on ? t.warmth : ROOM); only(airs, on ? b : undefined); }));
     }
     only(hands, hands[0]); only(airs);
   });

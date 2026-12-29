@@ -83,7 +83,9 @@ fn thread(x: vec3f) {
   if (n <= 0) { return; } m /= n; d = d / n - m * m; e = e / n - m * m.yzx;
   let t = axes(d, e); let spread = sqrt(max(t.l, vec3f(0))); let long = min(vec3f(1), 3.464 * spread); // так широка полоса с таким разбросом; шире окна не видно
   // Во сколько раз воды меньше, чем места, по которому она раскидана. Лишнее снимаем с тонких сторон: нить тоньшает, но не рвётся.
-  let full = clamp(n / 8 / max(long.x * long.y * long.z, 1e-6), 0f, 1f); var a = max(1.9 * spread, vec3f(0.05)); let thin = 1 / (a * a); a *= pow(vec3f(full), thin / (thin.x + thin.y + thin.z));
+  let full = clamp(n / 8 / max(long.x * long.y * long.z, 1e-6), 0f, 1f); 
+  // Полутолщина ровного тела по разбросу: у полосы √3, у нити √4, у капли √5 – корень из числа тонких сторон плюс два.
+  let slim = dot(vec3f(1), 1 - long); var a = max(sqrt(2 + max(slim, 1f)) * spread, vec3f(0.05)); let thin = 1 / (a * a); a *= pow(vec3f(full), thin / (thin.x + thin.y + thin.z));
   // Тоньше шага узлов не нарисовать: плёнку – полшага в каждую сторону, нить – наискосок, каплю – до угла.
   let wide = dot(vec3f(1), select(vec3f(0), vec3f(1), a > vec3f(0.6))); a = max(a, vec3f(select(select(0.435, 0.355, wide > 0.5), 0.25, wide > 1.5)));
   let fine = f32(field.fine); let at = (x / field.size + t.v * ((transpose(t.v) * m) * (1 - long))) * fine; a *= fine; let small = min(a.x, min(a.y, a.z));

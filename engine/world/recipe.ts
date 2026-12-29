@@ -7,7 +7,7 @@ import { airOf, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
 import { ballOf, brickOf } from "../body/solid";
-import { fence, thingOf, type Yard } from "./yard";
+import { fence, type Yard } from "./yard";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
 export type Top = "open" | "mesh" | "lid";
@@ -57,7 +57,7 @@ export function cook(recipe: Recipe): Scene {
   const puts = shapes === undefined ? bodies.map(lay) : [], falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
   const before = start.length / 6, count = (d: Drops) => d.drops.length / 6;
   // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.
-  const yard: Yard | undefined = shapes === undefined ? undefined : { things: [...fence(boxes.filter(b => b.look !== EDGE), GLASS, PANE), ...bodies.map(b => thingOf(b.half ? brickOf(b.half) : ballOf(b.radius!), b.stuff, kinds.indexOf(b.stuff), spot(b.at)))], seats: THROWN + bodies.length + boxes.length, shards: shapes.shards, crumb: shapes.crumb };
+  const yard: Yard | undefined = shapes === undefined ? undefined : { things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at) }))], seats: THROWN + bodies.length + boxes.length, shards: shapes.shards, crumb: shapes.crumb };
   const fast = Math.max(0, ...tools.map(t => t.kind === "air" ? 0 : t.speed)), high = (brim + above) * size, far = Math.max(...wide);
   return {
     ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },

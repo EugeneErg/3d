@@ -1,6 +1,9 @@
-import { BODIES, FACET, MIX } from "../../world/records";
+import { read } from "../../device/read";
+import { BODIES, FACET, FORM, MIX } from "../../world/records";
+import { thrown, type Throw } from "../../world/acts";
 import type { Drops, Grip, Hand, World } from "../../world/world";
-import type { Way } from "../way";
+import type { Flows, Health, Way } from "../way";
+import type { Play } from "../../world/scene";
 import type { Vec3 } from "../../math/vector";
 import { audit, type Audit } from "./auditor";
 import { Census } from "./census";
@@ -15,8 +18,10 @@ import { differs, setsAlone, unitsOf, type Units } from "./units";
 /** Как быстро держатель ведёт кусок, м/с. */
 const ARM = 0.15;
 
+/** Ниже этого, м, частица считается ушедшей из мира. */
+const GONE = -9;
 /** Ведёт мир во времени: из каких дел складывается шаг. Сами дела – strokes, как часто – rhythm, память, единицы и сверка – в своих файлах. */
-export class Solver implements Way {
+export class Solver implements Way, Flows {
   readonly memory: Memory;
   /** Нужно ли вести газ по клеткам: только если ему есть отчего меняться и он не улетает в пустоту. */
   windy: boolean;
@@ -41,7 +46,7 @@ export class Solver implements Way {
   private kin = BODIES + 1;
   private time = 0;
 
-  constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly world: World) {
+  constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly world: World & Pick<Play, "reach">) {
     this.units = unitsOf(world); this.rhythm = new Rhythm(world);
     this.windy = world.outside > 0 && world.stove > 0 || differs(world, world.warmth); this.freezes = setsAlone(world);
     this.memory = new Memory(gpu, pipes.layout, world, this.stiff); this.census = new Census(gpu, this.memory); this.strokes = new Strokes(pipes, this.memory, world);
@@ -55,6 +60,21 @@ export class Solver implements Way {
   get warm(): boolean { return this.windy || this.freezes; }
   /** Есть ли здесь чему держать форму. */
   private get stiff(): boolean { return this.freezes || this.world.lumps.length > 0; }
+
+  readonly flows = this;
+  get sight() { return { grains: this }; }
+  get crowd() { return { many: this.count, name: "частиц" }; }
+
+  toss(tool: Throw, eye: Vec3, to: Vec3): void { this.add(thrown(tool, this.world, eye, to)); }
+
+  async health(): Promise<Health> {
+    const { gpu, memory, count } = this, place = new Float32Array(await read(gpu, memory.place)), mixes = new Float32Array(await read(gpu, memory.mixes)), h = { firm: 0, gone: 0, bad: 0, lost: 0 };
+    for (let p = 0; p < count; p++) { const y = place[p * 4 + 1]!; if (Number.isNaN(y)) h.bad++; else if (y < GONE) h.gone++; else if (mixes[p * MIX + FORM]! > 0) h.firm++; }
+    return h;
+  }
+  /** Частиц десятки тысяч: такую запись не переслать. */
+  async save(): Promise<null> { return null; }
+  load(): never { throw new Error("Мир из частиц повторяют по записи действий"); }
 
   /** Добавляет вещество. Не поместится – войдёт сколько есть места. */
   add(more: Drops): void {

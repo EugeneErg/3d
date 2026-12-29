@@ -7,12 +7,12 @@ fn spun(b: Body, v: vec3f) -> vec3f { return vec3f(b.ease.x * v.x + b.skew.x * v
 fn axisOf(b: Body, off: vec3f) -> vec3f { var v = normalize(vec3f(1, 0.8, 0.6) - off * dot(off, vec3f(1, 0.8, 0.6))); for (var k = 0; k < 24; k++) { var w = spun(b, v); w -= off * dot(w, off); v = normalize(w); } return v; }
 @compute @workgroup_size(4) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= atomicLoad(&crowd.suspects)) { return; } let i = suspect[id.x]; let b = body[i];
-  var loads = 0u; var force = vec3f(0); var twist = vec3f(0); let n = many();
+  var loads = 0u; var spot_ = 0u; var force = vec3f(0); var twist = vec3f(0); let n = many();
   for (var p = 0u; p < n; p++) {
     let pair = pairs.list[p]; if (pair.many == 0 || (pair.a != i && pair.b != i)) { continue; } let first = pair.a == i;
     for (var k = 0u; k < pair.many && loads < LOADS; k++) {
       let t = touch[p * EACH + k]; let shock = pair.blow / f32(pair.many); let push = select(t.press.xyz, t.way * shock, shock > length(t.press)) * select(-1f, 1f, first);
-      at[loads] = select(t.two, t.one, first); by[loads] = back(b.turn, push); force += by[loads]; twist += cross(at[loads], by[loads]); loads++;
+      at[loads] = select(t.two, t.one, first); by[loads] = back(b.turn, push); if (length(by[loads]) > length(by[spot_])) { spot_ = loads; } force += by[loads]; twist += cross(at[loads], by[loads]); loads++;
     }
   }
   if (loads == 0) { return; }
@@ -37,5 +37,5 @@ fn axisOf(b: Body, off: vec3f) -> vec3f { var v = normalize(vec3f(1, 0.8, 0.6) -
     if (peak > most) { most = peak; joules = sum; where_ = vec4f(n, spot); ends = vec2f(spot - low, high - spot); cost = wound * s.w; }
   }
   // Рвётся, когда растяжение дошло до прочности и запасённого хватает заплатить за трещину (Griffith, 1920). Сила росла с нуля, поэтому запас – тот, что был в этот миг, а не в конце удара.
-  if (most > s.y && joules >= cost) { fate[i] = Fate(where_, ends, max(joules * s.y * s.y / (most * most), cost), 1u); atomicAdd(&crowd.due, 1u); }
+  if (most > s.y && joules >= cost) { fate[i] = Fate(where_, ends, max(joules * s.y * s.y / (most * most), cost), 1u, at[spot_], 0f, normalize(by[spot_]), 0f); atomicAdd(&crowd.due, 1u); }
 }

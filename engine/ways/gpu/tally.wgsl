@@ -8,8 +8,8 @@
   if (me != LIQUID) { seen[i].x = t; }
   seen[i].y = amount;
   if (me == LIQUID) {
-    // Удар длится меньше, чем растёт пузырь, поэтому пару и пузырям важно давление, среднее за двадцатую секунды.
-    let p = absolute(press[i]); room[i].y = select(mix(room[i].y, p, min(world.dt / 0.05, 1f)), p, room[i].y == 0);
+    // Давление от шага к шагу рваное: таков решатель. Пару и пузырям даём среднее за кадр.
+    let p = absolute(press[i]); room[i].y = select(mix(room[i].y, p, min(world.dt * 60, 1f)), p, room[i].y == 0);
   } else { room[i].y = 0; }
   room[i].z = select(0f, volumeOf(amount, room[i].y), who == NONE && me == LIQUID);
   if (me == AIR && who == 0) { press[i] = 0; }
