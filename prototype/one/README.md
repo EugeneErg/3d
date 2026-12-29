@@ -24,3 +24,4 @@
 Откуда числа веществ – [`docs/matters.md`](../../docs/matters.md).
 
 `g++ -O3 -march=native -std=c++20 tests/rest.cpp -o rest && ./rest` – покой; `tests/press.cpp` – растянуть и сжать, `tests/blow.cpp` – удар; строка запуска в начале файла. `tests/picture.py` рисует форму из `.off`.
+`tests/tile.cpp` – шарик в стекло, `tests/film.cpp` – запись удара до покоя, `show/` – страница, которая её показывает.

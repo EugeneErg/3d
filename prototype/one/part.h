@@ -7,13 +7,13 @@
 struct Part : Link {
   std::array<int, 4> at; std::array<V, 4> slope; D volume, bulk; const Law& law; // slope – как доля угла меняется по месту в покое; bulk – жёсткость на объём
   D norm = 0;                                                                     // если объёмом отвечает Swell: каким он нашёл объём вокруг. Часть лишь не даёт себе от него отстать, иначе соседи меняются объёмом и выворачиваются
-  M back = one(); D flowed = 0, heat = 0;                                         // back – обратная к тому, как часть утекла; сколько всего; тепло, Дж
+  M back = one(); Past past; D heat = 0;                                         // back – обратная к тому, как часть утекла; что помнит вещество; тепло, Дж
   Part(std::array<int, 4> at, const std::array<V, 4>& rest, const Law& law, D bulk) : at(at), bulk(bulk), law(law) {
     M e = columns(rest[1] - rest[0], rest[2] - rest[0], rest[3] - rest[0]), i = inverse(e); volume = det(e) / 6; slope[0] = {}; for (int k = 0; k < 3; k++) slope[k + 1] = {i.a[k][0], i.a[k][1], i.a[k][2]}, slope[0] = slope[0] - slope[k + 1];
   }
   void look(const std::vector<Unknown>& u) override {
     F = {}; for (int k = 1; k < 4; k++) F = F + outer(u[at[k]].at - u[at[0]].at, slope[k]); split(mul(F, back), U, s, W); for (D& x : s) x = std::max(x, FLAT);
-    V e{std::log(s[0]), std::log(s[1]), std::log(s[2])}; swell = e.x + e.y + e.z; now = law.ask(e - V{1, 1, 1} * (swell / 3), flowed); V t = now.pull + V{1, 1, 1} * (bulk * (swell - norm)), g{t.x / s[0], t.y / s[1], t.z / s[2]};
+    V e{std::log(s[0]), std::log(s[1]), std::log(s[2])}; swell = e.x + e.y + e.z; now = law.ask(e - V{1, 1, 1} * (swell / 3), past); V t = now.pull + V{1, 1, 1} * (bulk * (swell - norm)), g{t.x / s[0], t.y / s[1], t.z / s[2]};
     M p; for (int k = 0; k < 3; k++) p.a[k][k] = ::at(g, k); P = mul(mul(mul(U, p), turned(W)), turned(back));
     M h; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) h.a[i][j] = (now.slope.a[i][j] + bulk - (i == j ? ::at(t, i) : 0)) / (s[i] * s[j]);
     D q[3]; M v; axes(h, q, v); for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) { main.a[i][j] = 0; for (int k = 0; k < 3; k++) main.a[i][j] += std::max(q[k], 0.) * v.a[i][k] * v.a[j][k]; }
@@ -26,7 +26,7 @@ struct Part : Link {
   void resist(const std::vector<Six>& go, std::vector<Six>& f) const override { M d; for (int k = 0; k < 4; k++) d = d + outer(go[at[k]].go, slope[k]); d = change(d); for (int k = 0; k < 4; k++) f[at[k]].go += mul(d, slope[k]) * volume; }
   void block(std::vector<Block>& b) const override { for (int k = 0; k < 4; k++) for (int c = 0; c < 3; c++) { V e; ::at(e, c) = 1; V r = mul(change(outer(e, slope[k])), slope[k]) * volume; for (int i = 0; i < 3; i++) b[at[k]].gg.a[i][c] += ::at(r, i); } }
   void keep(const std::vector<Unknown>&, D) override { // течение остаётся: новая форма покоя
-    if (now.flowed <= 0) return; M e; for (int k = 0; k < 3; k++) e.a[k][k] = std::exp(::at(now.kept, k) + swell / 3); back = mul(inverse(F), mul(mul(U, e), turned(W))); back = scaled(back, std::pow(det(back), -1. / 3)); flowed += now.flowed; heat += now.heat * volume; // течение объёма не меняет
+    if (now.flowed <= 0) return; M e; for (int k = 0; k < 3; k++) e.a[k][k] = std::exp(::at(now.kept, k) + swell / 3); back = mul(inverse(F), mul(mul(U, e), turned(W))); back = scaled(back, std::pow(det(back), -1. / 3)); past.flowed += now.flowed; heat += now.heat * volume; // течение объёма не меняет
   }
   D energy() const override { return volume * (now.energy + bulk * (swell - norm) * (swell - norm) / 2); }
  private:

@@ -21,21 +21,23 @@ class Contacts {
       auto& mine = old[key(p)]; D held = 0; for (int k : mine) held += was[k].press / mine.size();
       const D small = std::min(a.size, b.size), many = (D)m.spots.size(), real = 1 / (yields(a) + yields(b)) * small / many;
       const D firm = a.who.stiff && b.who.stiff ? std::min(real, std::max(SHARP * std::max(a.mass(u), b.mass(u)) / (dt * dt * many), held / (SINKS * small))) : real;
-      size_t begin = all.size(); D spare = 0; int fresh = 0; std::vector<D> bore;
+      size_t begin = all.size(); D spare = 0; int fresh = 0; std::vector<const Touch*> bore;
       for (auto& s : m.spots) {
         Touch t; t.one = a.hold(u, s.one); t.two = b.hold(u, s.two); t.out = m.out; t.firm = firm; t.bears = std::min(dents(a), dents(b)) * small * small / many; t.rubs = std::min(a.m->rubs, b.m->rubs); // пара разных веществ: берём меньшее, долг – таблица измеренных пар
-        int best = -1; D least = 0.1 * small; for (int k : mine) if (!taken(was[k])) { D d = len(was[k].one.at(u) - s.one); if (d < least) least = d, best = k; }
-        if (best >= 0) { Touch& w = was[best]; bore.push_back(w.press); t.slid = (w.slid - m.out * dot(w.slid, m.out)) * (w.firm / firm); t.most = w.most; w.firm = -1; } else bore.push_back(-1), fresh++;
+        int best = -1; D least = 0.1 * small; for (int k : mine) if (!taken(was[k])) { D d = len(was[k].one.spot(u) - s.one); if (d < least) least = d, best = k; }
+        if (best >= 0) { Touch& w = was[best]; bore.push_back(&w); t.slid = (w.slid - m.out * dot(w.slid, m.out)) * (w.firm / firm); t.most = w.most; w.taken = true; } else bore.push_back(nullptr), fresh++;
         all.push_back(t); from.push_back(p);
       }
       // Опоры сменились, а сила между телами – нет: что держали пропавшие, делят новые, но не больше, чем сами вдавлены.
-      for (int k : mine) if (!taken(was[k])) spare += was[k].press; for (size_t k = 0; k < bore.size(); k++) { Touch& t = all[begin + k]; D deep = -dot(m.spots[k].one - m.spots[k].two, m.out); if (deep > 0) t.owed = (bore[k] >= 0 ? deep - bore[k] / firm : std::max(0., deep - spare / fresh / firm)) * std::max(0., 1 - dt / EASES); } // сила продолжается с того, на чём остановилась
+      for (int k : mine) if (!taken(was[k])) spare += was[k].press; for (size_t k = 0; k < bore.size(); k++) { Touch& t = all[begin + k]; D deep = -dot(m.spots[k].one - m.spots[k].two, m.out); const Touch* w = bore[k];
+        // Прошлую вмятину продолжаем вместе с её силой. Захват прибавляется, только если его дала новая форма, а не недосчитанный шаг: иначе тело по капле тонуло бы.
+        if (deep > 0) t.owed = (w ? w->owed + w->press * (1 / w->firm - 1 / firm) + std::max(0., deep - w->owed - w->deep) : std::max(0., deep - spare / fresh / firm)) * std::max(0., 1 - dt / EASES); }
     }
   }
  private:
   std::vector<Pair> from; std::vector<Hull> hull; std::vector<Box> box; std::vector<D> reach; std::vector<int> who; // чьё касание; где чья форма; на сколько она успеет сдвинуться за шаг
   static long long key(Pair p) { return (long long)p[0] << 32 | p[1]; }
-  static bool taken(const Touch& t) { return t.firm < 0; }
+  static bool taken(const Touch& t) { return t.taken; }
   // Мнётся местом касания только жёсткая форма из металла. Часть течёт сама, камень крошится сам: второй раз эту работу не берём.
   static D dents(const Shape& s) { return s.who.stiff && s.m->flows() ? s.m->dents : NEVER; }
   // Податливость, 1/Па. Жёсткая форма мнётся у касания сама (Hertz). Часть уже гнётся сеткой: её касание должно быть твёрже её самой, иначе у тела вырастает мягкая корка.

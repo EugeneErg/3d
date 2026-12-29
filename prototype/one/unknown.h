@@ -8,7 +8,7 @@ inline Six operator*(Six a, D s) { return {a.go * s, a.spin * s}; }
 inline D dot(Six a, Six b) { return dot(a.go, b.go) + dot(a.spin, b.spin); }
 struct Block { M gg, gs, ss; };                   // жёсткость одного неизвестного: сдвиг–сдвиг, сдвиг–поворот, поворот–поворот
 struct Unknown {
-  D mass = 0; M inertia; bool stiff = false, held = false; // stiff – жёсткая форма; held – ведёт рука: место задано, силы его не двигают
+  D mass = 0; M inertia; bool stiff = false, held = false; int flock = -1; // stiff – жёсткая форма; flock – с какими точками составляет одно тело; held – ведёт рука: место задано, силы его не двигают
   V at, speed, was; Q turn, before; V spin;                 // место сейчас и в начале шага
   V aim; Q aimTurn; Six pushed; V whirl;                           // куда вынесла бы инерция; упругая сила в конце прошлого шага; вращение (момент импульса) в начале этого
   M about() const { M r = matrix(turn); return mul(mul(r, inertia), turned(r)); }
@@ -21,7 +21,7 @@ inline void launch(Unknown& u, const Clock& c, V fall) {
   u.was = u.at; u.before = u.turn; D dt = c.dt; V go = u.speed * dt, spin = u.spin * dt; u.aim = u.at + go; u.aimTurn = u.turn;
   if (!u.held) { if (!c.fine) u.pushed = {}; u.aim += (u.pushed.go * (1 / u.mass) * 0.25 + fall * (c.late() / 4)) * (dt * dt); if (u.stiff) { // без сил хранится момент импульса, а не скорость вращения: у продолговатого она гуляет
     u.whirl = mul(u.about(), u.spin); Unknown half = u; half.turn = unit(turnBy(spin * 0.5) * u.turn); spin = mul(inverse(half.about()), u.whirl) * dt + mul(inverse(u.about()), u.pushed.spin) * (dt * dt / 4); } }
-  u.at += go; if (u.stiff) u.aimTurn = unit(turnBy(spin) * u.turn), u.turn = u.aimTurn;
+  u.at = u.held ? u.at + go : u.aim; if (u.stiff) u.aimTurn = unit(turnBy(spin) * u.turn), u.turn = u.aimTurn;
 }
 // even – упругая сила в конце шага. Силу касаний берём из того, куда тело пришло: сама она в жёстком касании от ошибки в микрон скачет на тысячи ньютонов.
 inline void land(Unknown& u, const Clock& c, V fall, Six even) {

@@ -12,7 +12,7 @@ struct Shape {
     Hull h = hull; auto& k = u[who.who[0]]; M r = matrix(k.turn); for (V& c : h.corners) c = k.at + mul(r, c); return h;
   }
   Hold hold(const std::vector<Unknown>& u, V p) const {
-    Hold h = who; if (h.stiff) { auto& k = u[h.who[0]]; h.arm = mul(turned(matrix(k.turn)), p - k.at); return h; }
+    Hold h = who; if (h.stiff) { auto& k = u[h.who[0]]; if (round > 0) { h.round = true; h.from = k.turn; h.arm = p - k.at; return h; } h.arm = mul(turned(matrix(k.turn)), p - k.at); return h; }
     V o = u[h.who[0]].at, x = mul(inverse(columns(u[h.who[1]].at - o, u[h.who[2]].at - o, u[h.who[3]].at - o)), p - o);
     h.share[0] = 1 - x.x - x.y - x.z; h.share[1] = x.x; h.share[2] = x.y; h.share[3] = x.z; return h;
   }

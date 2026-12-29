@@ -21,7 +21,22 @@ inline Six solve(const Solved& s, Six r) {
   return {{x[0], x[1], x[2]}, s.n > 3 ? V{x[3], x[4], x[5]} : V{}};
 }
 constexpr int LOOSENS = 4; // при мелком шаге предел трения берём с прошлого: он отстаёт на микросекунды
+// Тело из точек целиком. Соседи держат точку в тысячи раз крепче, чем её же вес, и поправка «каждая точка сама» не замечает, что тело падает. Поэтому к ней прибавляем общую: сдвиг и поворот всего тела. При мелком шаге не нужно: там вес точки сравним с тем, как её держат.
+class Flocks {
+  struct Whole { D mass = 0; V mid; M light; Six sum; }; std::vector<Whole> all;  // light – обратный момент инерции
+ public:
+  void gather(const std::vector<Unknown>& u, D heavy) {
+    all.clear(); auto each = [&](auto act) { for (auto& k : u) if (k.flock >= 0 && !k.held) act(k, all[k.flock]); }; int most = -1; for (auto& k : u) most = std::max(most, k.flock); all.resize(most + 1); std::vector<M> spread(most + 1);
+    each([](const Unknown& k, Whole& w) { w.mass += k.mass; w.mid += k.at * k.mass; }); for (auto& w : all) if (w.mass > 0) w.mid = w.mid * (1 / w.mass);
+    each([&](const Unknown& k, Whole& w) { V r = k.at - w.mid; spread[k.flock] = spread[k.flock] + one(dot(r, r) * k.mass) + outer(r, r * -k.mass); }); for (size_t i = 0; i < all.size(); i++) if (all[i].mass > 0) all[i].light = scaled(inverse(spread[i]), 1 / heavy), all[i].mass *= heavy;
+  }
+  void add(const std::vector<Unknown>& u, const std::vector<Six>& r, std::vector<Six>& z) {
+    for (auto& w : all) w.sum = {}; for (size_t i = 0; i < u.size(); i++) if (u[i].flock >= 0 && !u[i].held) { auto& w = all[u[i].flock]; w.sum.go += r[i].go; w.sum.spin += cross(u[i].at - w.mid, r[i].go); }
+    for (auto& w : all) if (w.mass > 0) w.sum = {w.sum.go * (1 / w.mass), mul(w.light, w.sum.spin)}; for (size_t i = 0; i < u.size(); i++) if (u[i].flock >= 0 && !u[i].held) { auto& w = all[u[i].flock]; z[i].go += w.sum.go + cross(w.sum.spin, u[i].at - w.mid); }
+  }
+};
 class Settler {
+  Flocks flocks;
  public:
   std::vector<Six> even, last;                                                    // силы упругого и касаний в найденной форме
   // close – какую долю сил разрешено оставить неуравновешенной.
@@ -37,8 +52,9 @@ class Settler {
         auto& k = u[i]; r[i] = z[i] = {}; if (k.held) continue; about[i] = k.stiff ? k.about() : M{}; Six pull = even[i] + last[i] * LAST, inert{(k.aim - k.at) * (k.mass * heavy), k.stiff ? mul(about[i], turnOf(k.aimTurn * back(k.turn))) * heavy : V{}};
         b[i].gg = b[i].gg + scaled(b4[i].gg, LAST) + one(k.mass * heavy); b[i].gs = b[i].gs + scaled(b4[i].gs, LAST); b[i].ss = b[i].ss + scaled(b4[i].ss, LAST) + scaled(about[i], heavy); own[i] = factor(b[i], k.stiff ? 6 : 3);
         r[i] = pull + inert; if (!k.stiff) r[i].spin = pull.spin = {}; z[i] = solve(own[i], r[i]); Six moves{(k.aim - k.was - k.speed * c.dt) * (k.mass * heavy), {}}; // мерим против сил, а не против хода: у летящего быстро он заслонил бы трение
-        whole += dot(solve(own[i], pull), pull) + dot(solve(own[i], moves), moves); rz += dot(r[i], z[i]);
+        whole += dot(solve(own[i], pull), pull) + dot(solve(own[i], moves), moves);
       }
+      if (!c.fine) flocks.gather(u, heavy), flocks.add(u, r, z); rz = sum(r, z);
       done.left = whole > 0 ? std::sqrt(rz / whole) : 0; if (done.looks == 0 && rz > 0 && c.fine) done.left = std::max(done.left, close); // тихий разрыв в нагруженном теле мал против запаса: хоть раз двинуться надо
       if (done.looks == looks || (done.left < close && !fresh && loosened == (c.fine ? 0 : LOOSENS))) return done;
       if (done.left < close) { if (fresh) return done; for (Link* l : links) l->loosen(); loosened++; fresh = true; continue; } fresh = false; // предел трения меняем, только когда низшая точка с прежним найдена: иначе опора и трение гоняют друг друга без конца
@@ -47,7 +63,7 @@ class Settler {
         q.assign(n, {}); q4.assign(n, {}); for (Link* l : links) l->resist(p, late(l) ? q4 : q);
         for (size_t i = 0; i < n; i++) if (u[i].held) q[i] = {}; else { q[i] = q[i] + q4[i] * LAST; q[i].go += p[i].go * (u[i].mass * heavy); if (u[i].stiff) q[i].spin += mul(about[i], p[i].spin) * heavy; else q[i].spin = {}; }
         D a = rz / sum(p, q); for (size_t i = 0; i < n; i++) if (!u[i].held) go[i] = go[i] + p[i] * a, r[i] = r[i] + q[i] * -a, z[i] = solve(own[i], r[i]);
-        D next = sum(r, z); for (size_t i = 0; i < n; i++) p[i] = z[i] + p[i] * (next / rz); rz = next;
+        if (!c.fine) flocks.add(u, r, z); D next = sum(r, z); for (size_t i = 0; i < n; i++) p[i] = z[i] + p[i] * (next / rz); rz = next;
       }
       // Касание то есть, то нет, поэтому полный сдвиг может проскочить: идём по нему, пока силы ещё толкают вперёд.
       std::vector<Unknown> from = u; auto walk = [&](D a) {

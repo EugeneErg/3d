@@ -1,0 +1,18 @@
+// Картинка: треугольники, их тень и пол. Что это за тело, не знает.
+import code from "./paint.wgsl";
+const EACH = 16; // байт на вершину: место и цвет
+export class Paint {
+  private readonly pipes: GPURenderPipeline[]; private readonly eye: GPUBuffer; private readonly group: GPUBindGroup; private readonly context: GPUCanvasContext; private mesh?: GPUBuffer; private depth?: GPUTexture; private blend?: GPUTexture; private readonly format = navigator.gpu.getPreferredCanvasFormat();
+  constructor(private readonly gpu: GPUDevice, private readonly canvas: HTMLCanvasElement) {
+    const { format } = this, module = gpu.createShaderModule({ code }); this.context = canvas.getContext("webgpu")!; this.context.configure({ device: gpu, format, alphaMode: "opaque" });
+    const own = gpu.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} }] }), layout = gpu.createPipelineLayout({ bindGroupLayouts: [own] }), buffers: GPUVertexBufferLayout[] = [{ arrayStride: EACH, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }, { shaderLocation: 1, offset: 12, format: "unorm8x4" }] }];
+    this.pipes = ([["ground", "plane"], ["shade", "dark"], ["body", "solid"]] as const).map(([v, f]) => gpu.createRenderPipeline({ layout, vertex: { module, entryPoint: v, buffers: v === "ground" ? [] : buffers }, fragment: { module, entryPoint: f, targets: [{ format, ...(f === "dark" ? { blend: { color: { srcFactor: "constant", dstFactor: "one-minus-constant" }, alpha: {} } as GPUBlendState } : {}) }] }, primitive: { topology: v === "ground" ? "triangle-strip" : "triangle-list" }, depthStencil: { format: "depth24plus-stencil8", depthWriteEnabled: f !== "dark", depthCompare: "less-equal", ...(f === "dark" ? { stencilFront: { compare: "equal", passOp: "increment-clamp" }, stencilBack: { compare: "equal", passOp: "increment-clamp" } } as object : {}) }, multisample: { count: 4 } }));
+    this.eye = gpu.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); this.group = gpu.createBindGroup({ layout: own, entries: [{ binding: 0, resource: { buffer: this.eye } }] });
+  }
+  draw(mesh: ArrayBuffer, many: number, view: Float32Array): void {
+    const { gpu, canvas, format } = this, bytes = many * EACH; if (!this.mesh || this.mesh.size < bytes) { this.mesh?.destroy(); this.mesh = gpu.createBuffer({ size: Math.ceil(bytes * 1.5 / 4) * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); } gpu.queue.writeBuffer(this.mesh, 0, mesh, 0, bytes); const e = new Float32Array(20); e.set(view); e.set([-0.48, 0.77, -0.42, 0], 16); gpu.queue.writeBuffer(this.eye, 0, e);
+    const size = [canvas.width, canvas.height] as const; if (this.depth?.width !== size[0] || this.depth.height !== size[1]) { this.depth?.destroy(); this.blend?.destroy(); const make = (f: GPUTextureFormat) => gpu.createTexture({ size, format: f, sampleCount: 4, usage: GPUTextureUsage.RENDER_ATTACHMENT }); this.depth = make("depth24plus-stencil8"); this.blend = make(format); }
+    const c = gpu.createCommandEncoder(), p = c.beginRenderPass({ colorAttachments: [{ view: this.blend!.createView(), resolveTarget: this.context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "discard", clearValue: [0.80, 0.83, 0.85, 1] }], depthStencilAttachment: { view: this.depth.createView(), depthLoadOp: "clear", depthStoreOp: "discard", depthClearValue: 1, stencilLoadOp: "clear", stencilStoreOp: "discard" } });
+    p.setBindGroup(0, this.group); p.setBlendConstant([0.35, 0.35, 0.35, 1]); p.setPipeline(this.pipes[0]!); p.draw(4); p.setVertexBuffer(0, this.mesh); for (const k of [1, 2]) { p.setPipeline(this.pipes[k]!); p.draw(many); } p.end(); gpu.queue.submit([c.finish()]);
+  }
+}
