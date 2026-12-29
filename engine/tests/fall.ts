@@ -11,7 +11,7 @@ import type { Thing } from "../world/yard";
 /** Номер вещества в проверках. Где излом не при чём, всё стальное. */
 const LIGHTER: Substance = { ...STEEL, packs: 2650, grips: 0.5 }, HEAVY: Substance = { ...STEEL, grips: 0.5 };
 const KINDS = [LIGHTER, GLASS, GRANITE, WATER, HEAVY];
-type State = { at: Vec3; turn: number[]; speed: Vec3; spin: Vec3; alive: number; mass: number; reach: number; kind: number };
+type State = { at: Vec3; turn: number[]; speed: Vec3; spin: Vec3; alive: number; mass: number; reach: number; kind: number; faces: number; corners: number };
 async function tests(): Promise<string[]> {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }), gpu = await adapter!.requestDevice(), out: string[] = [], pipes = new BodyPipes(gpu, atOnce(gpu));
   gpu.addEventListener("uncapturederror", e => out.length < 200 && out.push(`BAD  видеокарта: ${(e as GPUUncapturedErrorEvent).error.message.slice(0, 600)}`)); gpu.addEventListener("broken", e => out.push(`BAD  программа: ${JSON.stringify((e as CustomEvent).detail).slice(0, 900)}`));
@@ -22,7 +22,7 @@ async function tests(): Promise<string[]> {
   const run = async (w: Bodies, frames: number) => { for (let k = 0; k < frames; k++) { const e = gpu.createCommandEncoder(); w.frame(e); gpu.queue.submit([e.finish()]); if (k % 8 === 7) await gpu.queue.onSubmittedWorkDone(); } };
   const read = async (w: Bodies): Promise<State[]> => {
     const size = w.slots * RECORD * 4, b = gpu.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = gpu.createCommandEncoder(); e.copyBufferToBuffer(w.body, 0, b, 0, size); gpu.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ);
-    const f = new Float32Array(b.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); b.destroy(); return Array.from({ length: w.slots }, (_, i) => i).filter(i => u[i * RECORD + 31]).map(i => { const o = i * RECORD, v = (k: number) => [f[o + k]!, f[o + k + 1]!, f[o + k + 2]!] as Vec3; return { at: v(0), turn: [...f.slice(o + 4, o + 8)], speed: v(8), spin: v(12), alive: u[o + 31]!, mass: f[o + 3] ? 1 / f[o + 3]! : 0, reach: f[o + 15]!, kind: f[o + 23]! }; });
+    const f = new Float32Array(b.getMappedRange().slice(0)), u = new Uint32Array(f.buffer); b.destroy(); return Array.from({ length: w.slots }, (_, i) => i).filter(i => u[i * RECORD + 31]).map(i => { const o = i * RECORD, v = (k: number) => [f[o + k]!, f[o + k + 1]!, f[o + k + 2]!] as Vec3; return { at: v(0), turn: [...f.slice(o + 4, o + 8)], speed: v(8), spin: v(12), alive: u[o + 31]!, mass: f[o + 3] ? 1 / f[o + 3]! : 0, reach: f[o + 15]!, kind: f[o + 23]!, faces: u[o + 27]!, corners: u[o + 25]! }; });
   };
   /** Площадь всей поверхности тел одного вещества, м²: грани складываем по их обходам. */
   const skin = async (w: Bodies, kind: number): Promise<number> => {
@@ -66,6 +66,14 @@ async function tests(): Promise<string[]> {
     // Тяжесть включаем плавно: груз, упавший на доску разом, нагрузил бы её вдвое.
     for (let t = 1; t <= 120; t++) { heavy[1] = -9.81 * t / 120; await run(w, 1); if (t % 4 === 0) await gpu.queue.onSubmittedWorkDone(); } await run(w, 60); const n = (await read(w)).filter(q => q.kind === kind).length; say(`доска, ${name}, груз ${(F / 9.81).toFixed(1)} кг – ${part} от предела: кусков`, part < 1 ? n : Math.min(n, 2), part < 1 ? 1 : 2, 0);
   });
+  // Кубик между двумя бойками колется через их линию: σ = 0,7·F/A·(1 – ширина бойка на ширину кубика), Hiramatsu и Oka, 1965 (docs/core-crack.md). Под сплошной плитой распирать нечему.
+  // Камень здесь слабый нарочно: груз остаётся посильным решателю.
+  for (const [wide, half] of [[0.02, 0.05], [0.04, 0.08], [0.08, 0.08], [0.1, 0.05]] as const) await check("пресс", async () => {
+    const tears = 3e4, plate = wide >= 2 * half, F = plate ? 2000 : tears * 4 * half * half / 0.7 / (1 - wide / 2 / half) * 1.3, weak: Substance = { ...GRANITE, firm: { ...GRANITE.firm!, tears, cracks: 1e-4 } }, heavy: Vec3 = [0, 0, 0], block = (y: number, more: Partial<Thing>) => thing(brickOf([wide / 2, 0.05, wide / 2]), [0, y, 0], more);
+    const w = world([block(-half - 0.05005, { fixed: true }), thing(brickOf([half, half, half]), [0, 0, 0], { kind: 5 }), block(half + 0.05005, { kind: 6 })], heavy, [...KINDS, weak, { ...STEEL, packs: F / 9.81 / (wide * wide * 0.1) }]);
+    let t = 0; for (let n = 1; t < 130 && n === 1; t++) { heavy[1] = -9.81 * t / 130; await run(w, 1); n = (await read(w)).filter(q => q.kind === 5).length; }
+    if (plate) say(`пресс, сплошная плита, кубик ${200 * half} см: держит, доля пути`, t / 130, 1, 0); else say(`пресс, боёк ${100 * wide} см, кубик ${200 * half} см: лопнул при доле предела`, t / 100, 1, 0.1);
+  });
   // Столб из сцены «Удар» и шар в 33 кг: сколько кусков, та же ли масса и импульс. Без тяжести и пола.
   for (const [kind, name] of [[3, "лёд"], [1, "стекло"], [2, "гранит"], [4, "сталь"]] as const) for (const v of [1, 3, 5, 8, 11]) await check("столб", async () => {
     const rho = KINDS[kind]!.packs, M = rho * 0.2 * 0.7 * 0.18, w = world([thing(ballOf(0.1), [0, 0.1, -0.4], { speed: [0, 0, v], kind: 4 }), thing(brickOf([0.1, 0.35, 0.09]), [0, 0, 0], { kind })], [0, 0, 0]);
@@ -78,6 +86,8 @@ async function tests(): Promise<string[]> {
     if (v === 11 && kind !== 4) { const { tears, stiff, tires, cracks: price } = KINDS[kind]!.firm!, lasts = 5e-4, held = tears * (2 / lasts / Math.sqrt(2 / Math.PI / tires)) ** (1 / tires), stock = held ** 2 * 0.2 * 0.7 * 0.18 / 18 / stiff, one = 0.2 * 0.18 * price, forks = Math.max(0, cracks - one) * 11;
       say("  на ветви ушло, доля запаса изгиба", forks / stock, 0.5, 0.5); say("  стекло рассыпалось, остальное надвое", Number(bits.length > 10), Number(kind === 1), 0); }
     if (v <= 5 && kind === 1) say("  такой удар стекло держит: кусков", bits.length, 1, 0);
+    // Осколки камня в среднем шестигранные с восемью-девятью углами: 6,63 и 8,93 (Domokos и другие, 2020).
+    if (bits.length > 30) { const mean = (of: (q: State) => number) => bits.reduce((s, q) => s + of(q), 0) / bits.length; say("  граней у осколка", mean(q => q.faces), 6.63, 0.8); say("  углов у осколка", mean(q => q.corners), 8.93, 1.1); }
     if (v === 11) say("  раскололся с одного удара", Number(bits.length > 1), Number(kind !== 4), 0);
     say("  масса", sum / M, 1, 1e-4); say("  импульс", flows / (m * v), 1, 2e-3);
   });
