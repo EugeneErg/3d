@@ -18,25 +18,25 @@ fn firmAt(c: vec3u) -> f32 {
   }
   return clamp(firm / max(all, 0.001), 0f, 1f);
 }
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
-  if (any(c >= field.cells)) { return; }
-  let m = field.cells + 1u; let i = c.x + m.x * (c.y + m.y * c.z);
-  var full = seen[i].w; let wall = room[i].x == 1;
-  // Вода прилегает к стенке: в самой стенке берём то же, что рядом с ней, иначе край воды у стекла заваливался бы.
-  if (wall) {
-    full = 0; var near = 9;
-    for (var k = 0; k < 27; k++) {
-      let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o; let far = abs(o.x) + abs(o.y) + abs(o.z);
-      if (far > near || any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { continue; }
-      let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); if (room[j].x == 1) { continue; }
-      full = select(max(full, seen[j].w), seen[j].w, far < near); near = far;
-    }
+// Соседей смотрит каждая клетка пачки, и соседи эти почти одни и те же: читаем их один раз на всю пачку, с каймой в клетку.
+const PACK = 4; const RIM = PACK + 2; const FAR = 216; // RIM в кубе
+var<workgroup> full_: array<f32, FAR>; var<workgroup> firm_: array<i32, FAR>; // наполненность; сколько в клетке держащих форму: NONE – клетки нет, WALLED – стенка
+const NONE = -2; const WALLED = -1;
+fn at(l: vec3i) -> i32 { return l.x + 1 + RIM * (l.y + 1 + RIM * (l.z + 1)); }
+@compute @workgroup_size(PACK, PACK, PACK) fn main(@builtin(global_invocation_id) c: vec3u, @builtin(workgroup_id) pack: vec3u, @builtin(local_invocation_id) l: vec3u, @builtin(local_invocation_index) turn: u32) {
+  let m = field.cells + 1u;
+  for (var k = i32(turn); k < FAR; k += PACK * PACK * PACK) {
+    let q = vec3i(pack) * PACK + vec3i(k % RIM, (k / RIM) % RIM, k / (RIM * RIM)) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { firm_[k] = NONE; continue; }
+    let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); full_[k] = seen[j].w; firm_[k] = select(clump[j * WIDTH + COUNT], WALLED, room[j].x == 1);
   }
-  // Луч не станет вглядываться туда, где вокруг всё одинаково.
+  workgroupBarrier(); if (any(c >= field.cells)) { return; }
+  // Луч не станет вглядываться туда, где вокруг всё одинаково. Вода прилегает к стенке: в самой стенке берём то же, что рядом с ней, иначе край воды у стекла заваливался бы.
+  let me = at(vec3i(l)); let wall = firm_[me] == WALLED; var full = select(full_[me], 0f, wall); var near_ = 9;
   let own = (c.x + field.cells.x * (c.y + field.cells.y * c.z)) * YARD; var low = 1f; var high = 0f; var firm = 0; var least = 1000; let busy = near[own] & 1;
   for (var k = 0; k < 27; k++) {
-    let q = vec3i(c) + vec3i(k % 3, (k / 3) % 3, k / 9) - 1; if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { continue; }
-    let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); if (room[j].x == 1) { continue; } low = min(low, seen[j].w); high = max(high, seen[j].w); let n = clump[j * WIDTH + COUNT]; firm += n; least = min(least, n);
+    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let i = at(vec3i(l) + o); let n = firm_[i]; if (n < 0) { continue; } let f = full_[i];
+    low = min(low, f); high = max(high, f); firm += n; least = min(least, n);
+    if (wall) { let far = abs(o.x) + abs(o.y) + abs(o.z); if (far <= near_) { full = select(max(full, f), f, far < near_); near_ = far; } }
   }
   var sure = 0f; if (busy == 0 && firm == 0) { sure = 4; if (high < 0.5) { sure = 1; } else if (low > 0.501) { sure = 2; } }
   if (least >= HALF && !wall) { sure = 3; } // твёрдое и здесь, и во всех соседних

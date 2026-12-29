@@ -8,7 +8,7 @@ import { calm, forge, pot, wave, type Case } from "../world/trials";
 /** Вопрос меню: как зовётся и из чего выбирать. Первый ответ – обычный, если не сказано иначе. */
 export interface Ask { title: string; answers: Record<string, unknown>; usual?: string }
 const ask = <T>(title: string, answers: Record<string, T>, usual?: string) => ({ title, answers, ...(usual ? { usual } : {}) });
-export const SIZES = [30_000, 60_000, 120_000, 250_000, 500_000];
+export const SIZES = [30_000, 60_000, 90_000, 120_000, 250_000, 500_000];
 export const ASKS = {
   many: ask("Частиц", Object.fromEntries(SIZES.map(n => [`${n / 1000} тыс.`, n])), "120 тыс."),
   what: ask<Substance>("Вещество", Object.fromEntries(SUBSTANCES.map(s => [s.name, s]))),

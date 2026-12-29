@@ -32,7 +32,7 @@ async function start(): Promise<void> {
     try { await work(); } catch (e) { say(String(e)); }
     all.forEach(b => { b.disabled = false; });
   };
-  $("measure").onclick = alone(() => measure(stage, menu)); $("check").onclick = alone(() => checkup(stage, menu, trouble));
+  $("measure").onclick = alone(() => measure(stage, menu, detail)); $("check").onclick = alone(() => checkup(stage, menu, trouble));
   $("copy").onclick = () => { menu.show(false); offer(stage, menu, trouble, detail.beat).catch(e => say(String(e))); };
   tools(stage); menu.open("wave");
   Object.assign(globalThis, { bench: bench(stage, menu, trouble) });
