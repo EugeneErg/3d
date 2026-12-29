@@ -18,14 +18,12 @@ fn regroup(i: u32, n: Node, names: u32) {
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x; if (i >= arrayLength(&nodes)) { return; } let n = nodes[i]; let names = arrayLength(&web) - arrayLength(&shift); if (atomicLoad(&dirty[i]) != 0) { atomicStore(&dirty[i], 0u); regroup(i, n, names); }
-  var pull: array<vec4f, MOST>; var mass: array<vec2f, MOST>;
-  for (var k = 0u; k < n.many; k++) { let g = web[names + n.from_ + k]; let f = force[n.from_ + k]; pull[g] += f; mass[g] += vec2f(speed[n.from_ + k].w, shift[n.from_ + k].w); }
+  var pull: array<vec4f, MOST>; var mass: array<f32, MOST>;
+  for (var k = 0u; k < n.many; k++) { let g = web[names + n.from_ + k]; let f = force[n.from_ + k]; pull[g] += f; mass[g] += speed[n.from_ + k].w; }
   for (var g = 0u; g < n.many; g++) {
-    if (mass[g].x == 0) { continue; } let first = n.from_ + g; var v = speed[first].xyz + pull[g].xyz * (world.dt / mass[g].x); let u = shift[first].xyz; let q = n.at + u + v * world.dt - ball.at - ball.speed * world.dt; let l = length(q);
-    if (l < world.ball) { let d = q * ((world.ball - l) / l / world.dt); v += d; let j = d * mass[g].x * FINE; atomicAdd(&ball.kick[0], i32(j.x)); atomicAdd(&ball.kick[1], i32(j.y)); atomicAdd(&ball.kick[2], i32(j.z)); }
-    pull[g] = vec4f(v, pull[g].w); mass[g].y = 0;
+    if (mass[g] == 0) { continue; } let first = n.from_ + g; var v = speed[first].xyz + pull[g].xyz * (world.dt / mass[g]); let u = shift[first].xyz; let q = n.at + u + v * world.dt - ball.at - ball.speed * world.dt; let l = length(q);
+    if (l < world.ball) { let d = q * ((world.ball - l) / l / world.dt); v += d; let j = d * mass[g] * FINE; atomicAdd(&ball.kick[0], i32(j.x)); atomicAdd(&ball.kick[1], i32(j.y)); atomicAdd(&ball.kick[2], i32(j.z)); }
+    pull[g] = vec4f(v, 0);
   }
-  for (var k = 0u; k < n.many; k++) { let g = web[names + n.from_ + k]; mass[g].y += rests(n.from_ + k); }
-  for (var k = 0u; k < n.many; k++) { let g = web[names + n.from_ + k]; let s = n.from_ + k; let v = pull[g].xyz; speed[s] = vec4f(v, speed[s].w); shift[s] = vec4f(shift[s].xyz + v * world.dt, pull[g].w / mass[g].y); }
+  for (var k = 0u; k < n.many; k++) { let g = web[names + n.from_ + k]; let s = n.from_ + k; let v = pull[g].xyz; speed[s] = vec4f(v, speed[s].w); shift[s] = vec4f(shift[s].xyz + v * world.dt, shift[s].w); }
 }
-fn rests(s: u32) -> f32 { return speed[s].w * world.spare.x; } // объём части по массе её угла
