@@ -19,6 +19,7 @@ struct Slope {
 };
 struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
+constexpr D allround = 1.5;  // среднее растяжение к пределу, до которого верен рост пор (Johnson и Cook, 1985, по памяти)
 inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power(1 + rate / unhurried, m.rushes) : 1; }  // во сколько раз крепче, когда течёт с такой скоростью, 1/с
 inline D intact(const Matter& m, D flowed) { return most(0, 1 - flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
 inline D hardened(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }
@@ -60,16 +61,18 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     for (int k = 0; k < 12; k++) {
       const D flowed = in.flowed + third * slip;
       const D rate = third * slip / passed;
-      limit = hardened(m, flowed) * holdfast * rushed(m, rate);
-      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * limit * (m.power * m.hardens / (1 + flowed * m.hardens) + m.rushes / (passed * (unhurried + rate)));
+      const D hard = hardened(m, flowed), quick = rushed(m, rate), held = m.firm + m.shares * (hard - m.firm);  // held – то, что крепнет от спешки
+      limit = (hard + held * (quick - 1)) * holdfast;
+      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * holdfast * (hard * (1 + m.shares * (quick - 1)) * m.power * m.hardens / (1 + flowed * m.hardens) + held * quick * m.rushes / (passed * (unhurried + rate)));
       rise = slope;
       if ((wrong < 0 ? -wrong : wrong) < D(1e-4) * third * limit) break;
       const D next = slip + wrong / slope; slip = next > 0 ? next : slip / 10;  // у нуля спешка меняет предел круто, и касательная проскакивает
     }
     const D keep = most(1 - stiff * slip / (mu * size), 0);
     in.flowed += third * slip;
-    // Растянутое со всех сторон рвётся раньше: поры растут. Сжатое – закрывает их (так считает и CVGM, Kanvinde и Deierlein).
-    const D pulled = -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear), grown = third * slip * power(D(2.7182818), least(D(1.5) * (pulled < 0 ? -pulled : pulled), 10));
+    // Растянутое со всех сторон рвётся раньше, но поры не успевают за волной: сильнее allround их рост не считаем, там рвёт откольная прочность tears.
+    // Поры растут. Сжатое – закрывает их (так считает и CVGM, Kanvinde и Deierlein).
+    const D pulled = -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear), grown = third * slip * power(D(2.7182818), D(1.5) * least(pulled < 0 ? -pulled : pulled, allround));
     in.pores = most(0, in.pores + (pulled > 0 ? grown : -grown));
     r.slope.way = dev * (1 / size); r.slope.shears = stiff * keep; r.slope.yields = stiff * (keep - 1 + stiff / rise);
     dev = dev * keep;

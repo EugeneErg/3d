@@ -32,7 +32,7 @@ void scatter() {  // осколки – в мир жёстких тел: там 
 }
 EXPORT void open(int kind, int way, float grain, float x, float z, int dice, float hastened) {
   const Matter row[4] = {iron, lead, rubber, granite};
-  fast = hastened; how = How(way); wide_ = how == pulled ? 0.012f : 0.015f; tall = how == pulled ? 0.08f : 0.03f; side = {x, 0, z};
+  fast = hastened; how = How(way); wide_ = how == pulled ? 0.012f : 0.015f; tall = how == pulled ? 0.065f : 0.03f; side = {x, 0, z};
   body.open(row[kind], {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, unsigned(dice));
   run.open(); gone = peak = 0; ended = false; after.here = false; low = high = Clutch{}; bed = ram = Plate{};
   if (how == pulled) body.clasp(low, {0, -1, 0}), body.clasp(high, {0, 1, 0});
