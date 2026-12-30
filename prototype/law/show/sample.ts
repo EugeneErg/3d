@@ -29,7 +29,7 @@ export class Sample {
     const x = core.travels(k) * test.across, y = core.shows(k) * test.up, broken = this.parted;
     this.torn = !!core.torn(k);
     if (!test.loads) { this.line.push([x, y]); this.peak = Math.max(this.peak, y); this.until = x; this.extra = core.extra(k); this.over = broken; return; }
-    if (!busy && !broken && !this.fallen) { this.line.push([x, y]); this.peak = Math.max(this.peak, y); this.extra = core.extra(k); }  // пока рвётся, всё звенит: сила скачет
+    if (!busy && !broken && !this.fallen) { this.line.push([x, y]); if (!(test.first && this.torn)) this.peak = Math.max(this.peak, y); this.extra = core.extra(k); }  // пока рвётся, всё звенит: сила скачет
     if (!(this.fallen ||= this.torn && y < this.peak / 10)) this.until = x;  // как у ASTM E8: до падения силы ниже десятой доли наибольшей
     this.over = broken || (!!trial.first && this.torn) || (!!trial.end && x >= trial.end);
     if (this.dropped) return;

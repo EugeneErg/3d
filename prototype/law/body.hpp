@@ -62,7 +62,7 @@ class Body {
   // Удар кончился: опоры отпустили, и поперечная волна прошла тело туда и обратно – рваться и гнуться больше не с чего.
   bool done() const { return calm > quiet; }
   D quietness() const { return quiet; }
-  void meet(Obstacle& o) { around[obstacles++] = &o; }
+  void meet(Obstacle& o) { for (int k = 0; k < skins; k++) skin[k].sunk[obstacles] = k < outer ? 0 : -1; around[obstacles++] = &o; }
   // Приклеить к захвату наружную кожу, которая смотрит в сторону way.
   void clasp(Clutch& o, V way) {
     meet(o);
@@ -130,6 +130,7 @@ class Body {
       if (most_.deep > 0 || dot(weight.at(block[0].x()), most_.normal) < 0) for (int k = 0; k < blocks; k++) block[k].moved += most_.normal * most_.deep;
     }
   }
+  int feeling() const { return opened ? skins : outer; }  // сколько точек кожи сейчас могут чего-то коснуться: скрытые – только у надорванного
   bool cracked() const { return opened > 0; }  // есть ли надорванные точки
   // Как точка надорванной грани отвечает на расхождение сейчас.
   Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) return {sideOf(s).stay.at(len(j.gap)), 0, {}}; const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(m, s.firm, block[s.a].f(), n * (1 / len(n))); }
@@ -152,14 +153,14 @@ class Body {
     return n;
   }
 
-  // Разошлось ли: опоры – захваты или плиты, всё равно – держали тело, но ни один кусок не держится сразу за две.
+  // Разошлось ли: первые две опоры – те, между которыми рвут, – держали тело, но ни один кусок не держится сразу за обе. Остальные опоры только направляют.
   bool severed() {
     static int leant[maxBlocks]; int all = 0;
     D share; pieces(share);
     for (int k = 0; k < blocks; k++) leant[k] = 0;
-    for (int k = 0; k < blocks; k++) leant[block[k].group] |= block[k].leant, all |= block[k].leant;
-    if (!(all & (all - 1))) return false;  // опора одна: делить нечего
-    for (int k = 0; k < blocks; k++) if (leant[k] & (leant[k] - 1)) return false;
+    for (int k = 0; k < blocks; k++) leant[block[k].group] |= block[k].leant & 3, all |= block[k].leant & 3;
+    if (all != 3) return false;
+    for (int k = 0; k < blocks; k++) if (leant[k] == 3) return false;
     return true;
   }
 
@@ -217,7 +218,7 @@ class Body {
         opened++; eased = true;
         a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
       }
-    }
+    }    if (a.in.tip == 0 || b.in.tip == 0) if (parted(s)) a.in.tip = wideOf(a), b.in.tip = wideOf(b);  // трещина дошла до них
   }
   V tug(const Bond& b) const { const Skin& s = skin[b.skin]; return (b.to->moved - (block[s.block].shift(s.at) - b.from)) * s.firm; }
   void cling(const Bond& b) {
@@ -229,7 +230,8 @@ class Body {
   static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
   bool press(Skin& s, int o) {
     Block& b = block[s.block];
-    const Near near = around[o]->feel(b.place(s.at));
+    Near near = around[o]->feel(b.place(s.at));
+    if (s.sunk[o] != 0) { const D in = most(near.deep, 0); s.sunk[o] = s.sunk[o] < 0 ? in : least(s.sunk[o], in); near.deep -= s.sunk[o]; }
     if (near.deep <= 0) { s.bent[o] = {}; return false; }
     leaning = true;
     V along; D holds;

@@ -77,7 +77,7 @@ class Slow {
  private:
   struct Way { V u; M3 h; };  // сдвиг блока и изменение формы – или сила и то, что тянет форму
   struct Was { V moved, v; M3 bent, df, settled; Inside in; D firm; };
-  struct Bent { V by[Skin::most_]; Skin::Met met; };
+  struct Bent { V by[Skin::most_]; D sunk[Skin::most_]; Skin::Met met; };
   bool chases = false;  // вещество распрямляется вслед за уходящей опорой и не отстаёт от неё
   int limit = patience;
   int split = 0;        // с какого деления начинать: в прошлый раз крупнее не далось
@@ -104,12 +104,12 @@ class Slow {
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
       for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k] = b.seam[k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) joint[e][j] = b.joint[j];
-      for (int k = 0; k < b.outer; k++) { Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = b.skin[k].bent[o]; t.met = b.skin[k].met; }
+      for (int k = 0; k < b.feeling(); k++) { Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = b.skin[k].bent[o], t.sunk[o] = b.skin[k].sunk[o]; t.met = b.skin[k].met; }
       book[e] = b.book; opened[e] = b.opened;
     }
   }
   void recall(Body& b, int e) {
-    for (int k = 0; k < b.outer; k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o]; b.skin[k].met = t.met; }
+    for (int k = 0; k < b.feeling(); k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; }
     for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j];
     b.book = book[e]; b.opened = opened[e];
   }

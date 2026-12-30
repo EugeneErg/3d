@@ -27,6 +27,8 @@ class After {
     world.body[id].inverseMass = 1 / ball.mass;
     round = id;
   }
+  // Кусок, в котором блок k, держит захват: дальше он стоит на месте.
+  void pin(stiff::World& world, int k) { stiff::Body& o = world.body[carrier[k]]; o.fixed = true; o.inverseMass = 0; o.inverseInertia = {}; o.v = o.w = {}; }
   // Дрожь за dt секунд – в осях летящего тела; slow – чем её считать, один на всех. Мир узнаёт новую форму, когда она успокоится.
   void live(stiff::World& world, Slow& slow, D dt) {
     if (!lively) return;

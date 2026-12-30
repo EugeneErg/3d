@@ -13,30 +13,37 @@ class Rig {
   Large* body = nullptr; Steady* run = nullptr;
   bool ended = false; D gone = 0;  // опыт кончен; на сколько машину отвели после него, м
   void open(Large& b, Steady& r, const Matter& m, D pace_, float grain, unsigned dice) {
-    body = &b; run = &r; run->open(); ended = false; gone = peak = 0; pace = pace_;
+    body = &b; run = &r; run->open(); ended = false; gone = peak = sum = count = reading = 0; pace = pace_;
     build(m, grain, dice);
   }
   // Один шаг опыта, dt – по его часам; limit – прямых шагов за вызов. true – разрыв не досчитан, звать ещё.
   virtual bool step(D dt, int limit) {
     run->go(*body, dt, limit);
+    // Датчик силы не поспевает за звоном: показывает среднее за кадр. Не нашлось равновесия – верить нечему, остаётся прежнее.
+    if (!run->slow.stuck || run->steps) { const D weight = most(run->steps, 1); sum += force() * weight; count += weight; }
     if (run->snapping) return true;
+    if (count > 0) reading = sum / count;
+    sum = count = 0;
     const D now = shows(); peak = most(peak, now);
     ended = run->parted || (loosens() && body->cracked() && now < peak / 10);  // дальше машина давила бы щебень
     return false;
   }
   virtual D travels() const = 0;                    // ход машины: по горизонтали графика
-  virtual D shows() const = 0;                      // что меряют: по вертикали
+  virtual D shows() const { return reading; }       // что меряют: по вертикали
   virtual D extra() const { return 0; }             // ещё одно число для таблицы
   virtual int slabs(Slab* out) const = 0;           // части машины, как их рисовать
   virtual const Ball* ball() const { return nullptr; }
-  virtual bool scatters() const { return true; }    // осколки падают; false – остаются в захватах
+  virtual bool stays(int) const { return true; }    // стоит ли часть машины на месте и после опыта: о неё ударяются осколки
+  virtual bool holds(int) const { return false; }   // держит ли машина этот блок и после опыта
   virtual V shift(int) const { return {}; }         // куда уведён блок вместе с захватом
   virtual D base() const { return 0.02f; }
   virtual D top() const = 0;                        // до какой высоты всё это тянется
+  virtual void finish() {}                          // опыт только что кончился
   virtual void leave(D dt) { gone = least(D(0.03), gone + dt * D(0.06)); }
 
  protected:
-  D pace = 0, peak = 0;
+  D pace = 0, peak = 0, sum = 0, count = 0, reading = 0;
+  virtual D force() const { return 0; }  // сила сейчас на исходную площадь, Па
   virtual void build(const Matter& m, float grain, unsigned dice) = 0;
   virtual bool loosens() const { return true; }
   D pushed(int obstacle, V way) const { D f = 0; for (int k = 0; k < body->touches; k++) if (body->touch[k].obstacle == obstacle) f += dot(body->touch[k].force, way); return f; }
@@ -44,16 +51,19 @@ class Rig {
 
 class Puller : public Rig {
   static constexpr float wide_ = 0.012f, tall = 0.065f;
-  Clutch low, high; bool upper[Body::maxBlocks];
+  Clutch low, high; bool upper[Body::maxBlocks], kept[Body::maxBlocks];  // какие блоки ушли с верхним захватом; какие держит хоть один
  public:
   D travels() const override { return high.moved.y / (2 * tall); }
-  D shows() const override { return body->pulled(1).y / (4 * wide_ * wide_); }
   D extra() const override { return 1 - narrow(*body, {0, 1, 0}); }
-  bool scatters() const override { return false; }
+  bool stays(int i) const override { return i == 0; }
+  bool holds(int k) const override { return kept[k]; }
   V shift(int k) const override { return {0, upper[k] ? gone : 0, 0}; }
   D top() const override { return 2 * tall + high.moved.y + gone; }
+  void finish() override {
+    D share; body->pieces(share);
+    for (int k = 0; k < body->bonds; k++) { const Bond& b = body->bond[k]; const int g = body->block[body->skin[b.skin].block].group; for (int i = 0; i < body->blocks; i++) if (body->block[i].group == g) kept[i] = true, upper[i] |= b.obstacle == 1; }
+  }
   void leave(D dt) override {
-    if (gone == 0) for (int k = 0; k < body->bonds; k++) if (const Bond& b = body->bond[k]; b.obstacle == 1) { const int g = body->block[body->skin[b.skin].block].group; for (int i = 0; i < body->blocks; i++) upper[i] |= body->block[i].group == g; }
     gone = least(D(0.02), gone + dt * D(0.04));
   }
   int slabs(Slab* out) const override {
@@ -62,9 +72,10 @@ class Puller : public Rig {
   }
  protected:
   bool loosens() const override { return false; }
+  D force() const override { return body->pulled(1).y / (4 * wide_ * wide_); }
   void build(const Matter& m, float grain, unsigned dice) override {
     body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
-    low = high = Clutch{}; high.pace = {0, pace, 0}; for (bool& u : upper) u = false;
+    low = high = Clutch{}; high.pace = {0, pace, 0}; for (int k = 0; k < Body::maxBlocks; k++) upper[k] = kept[k] = false;
     body->clasp(low, {0, -1, 0}); body->clasp(high, {0, 1, 0});
   }
 };
@@ -74,13 +85,14 @@ class Presser : public Rig {
   Plate bed, ram;
  public:
   D travels() const override { return 1 - ram.at.y / (2 * tall); }
-  D shows() const override { return pushed(1, {0, -1, 0}) / (4 * wide_ * wide_); }
+  bool stays(int i) const override { return i == 0; }
   D top() const override { return ram.at.y + gone; }
   int slabs(Slab* out) const override {
     const V o{2 * wide_, 0, 2 * wide_}, up{0, 0.02f, 0}, at{0, top(), 0};
     out[0] = {o * -1 - up, o}; out[1] = {at - o, at + o + up}; return 2;
   }
  protected:
+  D force() const override { return pushed(1, {0, -1, 0}) / (4 * wide_ * wide_); }
   void build(const Matter& m, float grain, unsigned dice) override {
     body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
     bed = ram = Plate{}; bed.normal = {0, 1, 0}; ram.at = {0, 2 * tall, 0}; ram.pace = pace; bed.slides = ram.slides = slides;
@@ -90,12 +102,12 @@ class Presser : public Rig {
 
 // Гильотина: брусок зажат между опорой и прижимом, нож идёт мимо края опоры.
 class Cutter : public Rig {
-  static constexpr float half = 0.01f, deep = 0.005f, reach = 0.04f;
+  static constexpr float half = 0.01f, deep = 0.003f, reach = 0.04f;
   static constexpr D gap = 0.0012f;  // между ножом и опорой: 6 % толщины, как ставят для мягкой стали, по памяти
-  Blade die, knife, hold;
+  Blade die, knife, hold; Plate cheek[2];  // щёки: образец – ломтик широкой плиты, вбок ему некуда
  public:
   D travels() const override { return 1 - knife.at.y / (2 * half); }
-  D shows() const override { return pushed(1, {0, -1, 0}) / (4 * half * deep); }
+  bool stays(int i) const override { return i != 1; }
   D top() const override { return 0.05f; }
   D base() const override { return 0.03f; }
   int slabs(Slab* out) const override {
@@ -107,14 +119,16 @@ class Cutter : public Rig {
   }
   bool step(D dt, int limit) override { const bool more = Rig::step(dt, limit); ended |= travels() > D(1.05); return more && !ended; }
  protected:
+  D force() const override { return pushed(1, {0, -1, 0}) / (4 * half * deep); }
   bool loosens() const override { return false; }  // сколотый край ещё не срез: режем, пока не разойдётся
   void build(const Matter& m, float grain, unsigned dice) override {
-    body->open(m, {reach, half, deep}, {{0, 0, 0}, grain, 0.012f, {0, 0, 1}}, dice);
+    body->open(m, {reach, half, deep}, {{float(gap / 2), 0, 0}, grain, 0.012f, {1, 0, 0}}, dice);
     die = knife = hold = Blade{}; die.slides = hold.slides = 0.6f;
     die.face = {0, 1, 0}; die.side = {1, 0, 0};
     knife.at = {gap, 2 * half, 0}; knife.face = {0, -1, 0}; knife.side = {-1, 0, 0}; knife.pace = {0, -pace, 0};
     hold.at = {-0.002f, 2 * half, 0}; hold.face = {0, -1, 0}; hold.side = {1, 0, 0};
-    body->meet(die); body->meet(knife); body->meet(hold);
+    body->meet(hold); body->meet(knife); body->meet(die);
+    for (int k = 0; k < 2; k++) cheek[k] = Plate{}, cheek[k].normal = {0, 0, k ? D(-1) : D(1)}, cheek[k].at = {0, 0, k ? D(deep) : -D(deep)}, cheek[k].slides = 0, body->meet(cheek[k]);
   }
 };
 

@@ -4,7 +4,8 @@
 namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
-struct Inside { M3 slack = one(); D flowed = 0, pores = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
+struct Inside { M3 slack = one(); D flowed = 0, pores = 0, tip = 0; };  // tip – м, размер блока, если рядом уже готовая трещина; 0 – её нет
+  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
 // Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль way: течёт – мягче, цепи у предела – жёстче. Па.
 struct Slope {
   D swells = 0, shears = 0, yields = 0; M3 way;
@@ -21,10 +22,12 @@ struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = fal
 
 constexpr D shut = D(1) / 3;   // сжатое сильнее этой доли предела не рвётся вовсе: поры закрыты; простой сдвиг – рвётся (Bao и Wierzbicki, 2005, по памяти)
 constexpr D allround = 1.5;  // среднее растяжение к пределу, до которого верен рост пор (Johnson и Cook, 1985, по памяти)
-inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power(1 + rate / unhurried, m.rushes) : 1; }  // во сколько раз крепче, когда течёт с такой скоростью, 1/с
+inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power((1 + rate / unhurried) / 2, m.rushes) : 1; }  // во сколько раз крепче, чем на лабораторной скорости: там – ровно 1
 inline D intact(const Matter& m, D flowed) { return most(m.stays, 1 - (1 - m.stays) * flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
 inline D hardened(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }
-inline D worked(const Matter& m, D flowed) { return hardened(m, flowed) * intact(m, flowed); }  // предел без давления: упрочнён течением или им же раскрошен
+// held – то, что крепнет от спешки: предел, а у решёток с shares = 1 и упрочнение.
+inline D held(const Matter& m, D hard) { return m.firm + m.shares * (hard - m.firm); }
+inline D worked(const Matter& m, D flowed) { const D hard = hardened(m, flowed); return (hard + held(m, hard) * (rushed(m, 0) - 1)) * intact(m, flowed); }  // предел без давления: упрочнён течением или им же раскрошен
 inline D holds(const Matter& m, D worked, D press) { return most(worked + m.leans * press, D(0.01) * m.firm); }
 // Сколько прочности на разрыв оставило течение: поры слились – ничего, зёрна сдвинулись – сколько осталось сцепления.
 inline D sound(const Matter& m, const Inside& in) { return in.pores < m.pores ? intact(m, in.flowed) : 0; }
@@ -62,9 +65,9 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     for (int k = 0; k < 12; k++) {
       const D flowed = in.flowed + third * slip;
       const D rate = third * slip / passed;
-      const D hard = hardened(m, flowed), quick = rushed(m, rate), held = m.firm + m.shares * (hard - m.firm);  // held – то, что крепнет от спешки
-      limit = (hard + held * (quick - 1)) * holdfast;
-      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * holdfast * (hard * (1 + m.shares * (quick - 1)) * m.power * m.hardens / (1 + flowed * m.hardens) + held * quick * m.rushes / (passed * (unhurried + rate)));
+      const D hard = hardened(m, flowed), quick = rushed(m, rate), keen = held(m, hard);
+      limit = (hard + keen * (quick - 1)) * holdfast;
+      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * holdfast * (hard * (1 + m.shares * (quick - 1)) * m.power * m.hardens / (1 + flowed * m.hardens) + keen * quick * m.rushes / (passed * (unhurried + rate)));
       rise = slope;
       if ((wrong < 0 ? -wrong : wrong) < D(1e-4) * third * limit) break;
       const D next = slip + wrong / slope; slip = next > 0 ? next : slip / 10;  // у нуля спешка меняет предел круто, и касательная проскакивает
@@ -87,6 +90,8 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     const M3 back = inverse(f);
     in.slack = back * left * flip(back) * (1 / even);
     r.lost = mu * size * keep * slip; r.flows = true;  // работа течения: оставшееся напряжение на утёкшее. Не весь перескок за предел: он зависит от шага
+    // У вершины трещины порваться легче: хватит, чтобы течение истратило работу трещины на каждый её квадратный метр (J Райса, 1968, для блока размером tip). Сжатое не раскрывается.
+    if (grows && in.tip > 0) in.pores += m.pores * least(1, r.lost * in.tip / m.price);
   }
   r.stress = dev * mu;
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;

@@ -28,14 +28,19 @@ EXPORT void add(int kind, int way, float grain, float pace, float fast, float x,
   b.rig->open(b.body, b.run, row[kind], pace, grain, unsigned(dice));
   b.drawing.open(b.body, false);
   stiff::Stuff s; s.density = row[kind].density; s.friction = row[kind].rubs; s.bounce = 0.1f; stuff[benches] = world.addStuff(s);
-  if (b.rig->scatters()) { Slab p[4]; const int n = b.rig->slabs(p); if (n) { const V m = (p[0].low + p[0].high) * D(.5), h = (p[0].high - p[0].low) * D(.5), c = middle(b) + m; world.addBox(steel, {c.x, c.y, c.z}, {h.x, h.y, h.z}, {}, true); } }
+Slab p[4]; const int n = b.rig->slabs(p);
+  for (int i = 0; i < n; i++) if (b.rig->stays(i)) { const V h = (p[i].high - p[i].low) * D(.5), c = middle(b) + (p[i].low + p[i].high) * D(.5); world.addBox(steel, {c.x, c.y, c.z}, {h.x, h.y, h.z}, {}, true); }
   benches++;
 }
 // Прожить dt секунд показа. Возвращает 1, пока разрыв не досчитан: звать снова, сколько позволит кадр.
 EXPORT int press(int k, float dt, int limit) {
   Bench& b = bench[k];
   if (!b.rig->ended) return b.rig->step(dt * b.fast, limit);
-  if (b.rig->scatters() && !b.after.here) { if (const Ball* o = b.rig->ball()) b.after.take(world, b.body, *o, middle(b), stuff[k], steel); else b.after.take(world, b.body, middle(b), stuff[k]); }
+  if (!b.after.here) {
+    b.rig->finish();
+    if (const Ball* o = b.rig->ball()) b.after.take(world, b.body, *o, middle(b), stuff[k], steel); else b.after.take(world, b.body, middle(b), stuff[k]);
+    for (int i = 0; i < b.body.blocks; i++) if (b.rig->holds(i)) b.after.pin(world, i);
+  }
   b.rig->leave(dt);
   return 0;
 }
@@ -58,10 +63,10 @@ EXPORT int drawCorners() {
   int c = 0;
   for (int k = 0; k < benches; k++) {
     Bench& b = bench[k]; const V at = middle(b);
-    if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) b.now.block[i] = {b.body.block[i].x() + b.rig->shift(i), b.body.block[i].f()}; if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
-    for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x.y += at.y;
+    if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) b.now.block[i] = {b.body.block[i].x(), b.body.block[i].f()}; if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
+    for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += b.rig->shift(i) + V{0, at.y, 0};
     c += b.drawing.draw(b.body, b.now, at.x, at.z, float(b.kind), 293, corner + c, room - 144 - c);
-    for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x.y -= at.y;
+    for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += (b.rig->shift(i) + V{0, at.y, 0}) * -1;
     Slab p[4]; const int n = b.rig->slabs(p);
     for (int i = 0; i < n && c + 36 <= room; i++) c += slab(corner + c, at + p[i].low, at + p[i].high, 4);
   }
