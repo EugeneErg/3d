@@ -24,11 +24,12 @@ class Body {
   bool eased = false;  // досталось ли блокам что-то от разошедшихся граней (Block::settled). У куска остаётся, даже если свои грани целы
   Ledger book;
   D haste = 1;  // во сколько раз быстрее времени едут опоры в прямом шаге, см. snap.hpp
-  D dt = 0, time = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
+  double time = 0;  // двойной точности: шаг бывает в сто миллионов раз короче опыта
+  D dt = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
   Body(const Body&) = delete; Body& operator=(const Body&) = delete;
   void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice) {
-    m = matter; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = calm = 0; book = {};
+    m = matter; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = 0; calm = 0; book = {};
     static Cells cells;
     cells.scatter(half, grain, dice);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y);
@@ -40,7 +41,7 @@ class Body {
   }
   // Стать куском другого тела: блоки группы g со всем, что они помнят. Сломанные грани становятся кожей. Шаг берём прежний: у куска связей меньше, дрожит он не быстрее.
   void take(const Body& o, int g) {
-    m = o.m; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = o.eased; time = calm = 0; book = {}; weight = o.weight; facing = o.facing;
+    m = o.m; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = o.eased; time = 0; calm = 0; book = {}; weight = o.weight; facing = o.facing;
     dt = calmest = o.calmest; quiet = o.quiet;
     static int own[maxBlocks];
     for (int k = 0; k < o.blocks; k++) { own[k] = -1; if (o.block[k].group == g) own[k] = blocks, block[blocks] = o.block[k], block[blocks].group = 0, shape[blocks++] = o.shape[k]; }
@@ -185,7 +186,7 @@ class Body {
     V n = a.back * s.normal; const D far = len(n), left = far * det(a.whole);  // left – какая доля площади осталась: силы здесь на исходную, а прочность – на нынешнюю
     n = n * (1 / far);
     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
-    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, most(a.in.pores, b.in.pores) < m.pores ? s.strength * left : 0};
+    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, s.strength * left * least(sound(m, a.in), sound(m, b.in))};
   }
   void hold(Seam& s) {
     Block &a = block[s.a], &b = block[s.b];

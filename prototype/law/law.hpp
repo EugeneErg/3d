@@ -19,8 +19,12 @@ struct Slope {
 };
 struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
-inline D worked(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }  // предел без давления, упрочнённый течением
-inline D holds(const Matter& m, D worked, D press) { return most(worked + m.leans * press, D(0.05) * m.firm); }
+inline D intact(const Matter& m, D flowed) { return most(0, 1 - flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
+inline D hardened(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }
+inline D worked(const Matter& m, D flowed) { return hardened(m, flowed) * intact(m, flowed); }  // предел без давления: упрочнён течением или им же раскрошен
+inline D holds(const Matter& m, D worked, D press) { return most(worked + m.leans * press, D(0.01) * m.firm); }
+// Сколько прочности на разрыв оставило течение: поры слились – ничего, зёрна сдвинулись – сколько осталось сцепления.
+inline D sound(const Matter& m, const Inside& in) { return in.pores < m.pores ? intact(m, in.flowed) : 0; }
 
 // Сколько упругости запасено, Дж/м³ (Gent). Для счёта не нужно, только для баланса, поэтому отдельно и с двойной точностью.
 inline double stored(const Matter& m, const M3& f, const Inside& in) {
@@ -50,10 +54,10 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   if (mu * size > third * holds(m, now, press)) {
     // Предел растёт с течением: два шага Newton по утёкшему.
     const D stiff = 2 * mu * sum / 3;
-    D slip = most(mu * size - third * holds(m, now, press), 0) / stiff, limit = now, rise = stiff;
+    D slip = most(mu * size - third * holds(m, now, press), 0) / stiff, limit = now, rise = stiff; const D holdfast = intact(m, in.flowed);  // сцепление – каким было: оно падает быстрее, чем пружинит вещество, и внутри шага его не найти
     for (int k = 0; k < 2; k++) {
       const D flowed = in.flowed + third * slip;
-      limit = worked(m, flowed);
+      limit = hardened(m, flowed) * holdfast;
       const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * limit * m.power * m.hardens / (1 + flowed * m.hardens);
       slip = most(slip + wrong / slope, 0); rise = slope;
     }
