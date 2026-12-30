@@ -1,5 +1,4 @@
-// Тело: блоки, связи между ними и опоры снаружи. Только порядок действий; как отвечает блок, связь и касание, знают они сами.
-// Прямой шаг по времени: на шаге 1 проверяем закон, а не скорость.
+// Тело: блоки, грани между ними и опоры снаружи. Только порядок действий; как отвечает блок, грань и касание, знают они сами.
 #pragma once
 #include "cells.hpp"
 #include "joint.hpp"
@@ -7,24 +6,31 @@
 namespace law {
 class Body {
  public:
-  static constexpr int maxBlocks = Cells::most, maxJoints = 24000, maxSkins = 60000;
+  static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4;
   static constexpr D firmer = 4;  // во сколько раз упор граней жёстче блока; в целом теле только гасит дрожь между блоками. Точность
   Matter m;
   Block block[maxBlocks]; int blocks = 0;
+  Seam seam[maxSeams]; int seams = 0;
   Joint joint[maxJoints]; int joints = 0;
-  Skin skin[maxSkins]; int skins = 0;
+  Skin skin[maxSkins]; int skins = 0, outer = 0;  // первые outer – наружные; дальше – скрытые грани, по две на точку грани
+  Patch patch[maxPatches]; int patches = 0;
   Obstacle* around[Skin::most_] = {}; int obstacles = 0;
   Ledger book;
   D dt = 0, time = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
   void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice) {
-    m = matter; blocks = joints = skins = obstacles = 0; time = calm = 0; book = {};
+    m = matter; blocks = seams = joints = skins = patches = obstacles = opened = 0; time = calm = 0; book = {};
     static Cells cells;
     cells.scatter(half, grain, dice);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y);
-    for (int k = 0; k < blocks; k++) for (int q = 0; q < block[k].shape.faces; q++) bind(k, block[k].shape.face[q], dice);
+    for (int k = 0; k < blocks; k++) for (int q = 0; q < block[k].shape.faces; q++) if (block[k].shape.face[q].neighbour < 0) bare(k, block[k].shape.face[q]);
+    outer = skins;
+    for (int k = 0; k < blocks; k++) for (int q = 0; q < block[k].shape.faces; q++) if (block[k].shape.face[q].neighbour > k) bind(k, block[k].shape.face[q], dice);
     pace();
+    quiet = 2 * 2 * most(half.x, most(half.y, half.z)) / root(m.shear / m.density);
   }
+  // Удар кончился: опоры отпустили, и поперечная волна прошла тело туда и обратно – рваться и гнуться больше не с чего.
+  bool done() const { return calm > quiet; }
   void meet(Obstacle& o) { around[obstacles++] = &o; }
   D energy() const {
     D e = book.all();
@@ -34,21 +40,27 @@ class Body {
   }
   void step() {
     book.springs = 0;
-    for (int k = 0; k < blocks; k++) block[k].whole = block[k].f * block[k].settled;
-    for (int k = 0; k < joints; k++) stretch(joint[k]);
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = {0, -9.81 * b.mass, 0}; }
-    for (int k = 0; k < joints; k++) hold(joint[k]);
+    strain();
+    D hurry = 1;
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = {0, -9.81 * b.mass, 0}; hurry = most(hurry, b.hurry); }
+    dt = calmest / hurry;
+    for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
     const bool touched = lean();
     calm = touched ? 0 : calm + dt;
     for (int k = 0; k < blocks; k++) block[k].move(dt);
     for (int k = 0; k < obstacles; k++) around[k]->move(dt);
     time += dt;
   }
+  bool parted(const Seam& s) const {
+    if (s.whole) return false;
+    for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead(m, s.firm)) return false;
+    return true;
+  }
   // Куски – блоки, которые ещё держатся друг за друга. Возвращает их число; share – доля самого большого.
   int pieces(D& share) {
     for (int k = 0; k < blocks; k++) block[k].group = k;
     auto find = [&](int k) { while (block[k].group != k) k = block[k].group = block[block[k].group].group; return k; };
-    for (int k = 0; k < joints; k++) if (!joint[k].dead(m)) block[find(joint[k].a)].group = find(joint[k].b);
+    for (int k = 0; k < seams; k++) if (!parted(seam[k])) block[find(seam[k].a)].group = find(seam[k].b);
     static D held[maxBlocks];
     int n = 0; D all = 0, top = 0;
     for (int k = 0; k < blocks; k++) held[k] = 0;
@@ -59,43 +71,75 @@ class Body {
   }
 
  private:
+  D calmest = 0, quiet = 0;               // шаг для тела в покое; сколько ждать после касания, с
+  int opened = 0;                         // сколько точек надорвано
   D firm() const { return (m.bulk + 4 * m.shear / 3) * firmer; }
   static D wideOf(const Block& b) { return power(b.volume, 1. / 3); }
-  void stretch(Joint& s) {
-    Block &a = block[s.a], &b = block[s.b];
-    s.gap = b.place(s.at_b) - a.place(s.at_a);
-    if (s.whole()) a.stretch(a.whole, s.gap, s.normal, s.area), b.stretch(b.whole, s.gap, s.normal, s.area);
+  V apart(const Seam& s, V at_a, V at_b) const { return block[s.b].place(at_b) - block[s.a].place(at_a); }
+  void strain() {
+    for (int k = 0; k < blocks; k++) block[k].whole = opened ? block[k].f * block[k].settled : block[k].f;
+    for (int k = 0; k < seams; k++) {
+      Seam& s = seam[k]; Block &a = block[s.a], &b = block[s.b];
+      auto stretch = [&](V gap, D area) { a.stretch(a.whole, gap, s.normal, area); b.stretch(b.whole, gap, s.normal, area); };
+      if (s.whole) { s.gap = apart(s, s.at_a, s.at_b); s.tilt = b.f - a.f; stretch(s.gap, s.area); }
+      else for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; j.gap = apart(s, j.at_a, j.at_b); if (j.whole()) stretch(j.gap, j.area); }
+    }
   }
-  void hold(Joint& s) {
-    Block &a = block[s.a], &b = block[s.b];
+  struct Side { V n, pulls; D limit; };  // нормаль сейчас; напряжение соседей на грани; сколько она держит на сдвиг
+  Side sideOf(const Seam& s) const {
+    const Block &a = block[s.a], &b = block[s.b];
     V n = a.back * s.normal; n = n * (1 / len(n));
-    V f;
-    if (s.whole()) {
-      const V pulls = (a.load * s.normal + b.load * s.normal) * 0.5;
-      const D limit = 0.5773502691896258 * ((a.firm + b.firm) / 2 + m.leans * most(0, -dot(pulls, n)));
-      bool broke;
-      f = s.hold(pulls, n, limit, a.f, broke, book);
-      if (broke) a.stretch(a.settled, inverse(a.f, det(a.f)) * s.gap, s.normal, s.area), b.stretch(b.settled, inverse(b.f, det(b.f)) * s.gap, s.normal, s.area);
-    } else f = s.open(m, n, a.f, book);
-    a.push(s.at_a, f * s.area); b.push(s.at_b, f * -s.area);
+    const V pulls = (a.load * s.normal + b.load * s.normal) * 0.5;
+    return {n, pulls, 0.5773502691896258 * ((a.firm + b.firm) / 2 + m.leans * most(0, -dot(pulls, n)))};
+  }
+  void hold(Seam& s) {
+    Block &a = block[s.a], &b = block[s.b];
+    const Side w = sideOf(s);
+    const Seam::Pull f = s.hold(w.pulls, w.n, w.limit, a.f, book);
+    a.push(s.at_a, f.force); b.push(s.at_b, f.force * -1);
+    a.pull = a.pull - f.turn * -1; b.pull = b.pull - f.turn;
+    if (!s.whole) for (int k = s.first; k < s.first + s.count; k++) joint[k].crept = s.crept + s.bent * (joint[k].at_a - s.at_a);
+  }
+  void part(Seam& s) {
+    Block &a = block[s.a], &b = block[s.b];
+    const Side w = sideOf(s);
+    for (int k = s.first; k < s.first + s.count; k++) {
+      Joint& j = joint[k];
+      const bool was = j.whole();
+      const V f = (was ? j.hold(w.pulls, w.n, s.firm, w.limit, s.strength, a.f, book) : j.open(m, w.n, s.firm, a.f, book)) * j.area;
+      a.push(j.at_a, f); b.push(j.at_b, f * -1);
+      if (was && !j.whole()) {
+        opened++;
+        a.stretch(a.settled, inverse(a.f, det(a.f)) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f, det(b.f)) * j.gap, s.normal, j.area);
+      }
+    }
   }
   bool lean() {
     bool touched = false;
-    for (int k = 0; k < skins; k++) {
-      Skin& s = skin[k];
-      if (s.joint >= 0 && !joint[s.joint].dead(m)) continue;
-      Block& b = block[s.block];
-      const V x = b.place(s.at);
-      for (int o = 0; o < obstacles; o++) {
-        const Near near = around[o]->feel(x);
-        if (near.deep <= 0) { s.bent[o] = {}; continue; }
-        const V f = press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), firm() / wideOf(b) * s.area, dt, book);
-        b.push(s.at, f);
-        around[o]->take(f * -dt);
-        touched |= o > 0;
-      }
+    for (int k = 0; k < blocks; k++) {
+      D grown = 0;
+      for (auto& row : block[k].f.a) for (D x : row) grown += x * x;
+      swell[k] = root(grown);  // во сколько раз самое большее вытянут блок
+      for (int o = 0; o < obstacles; o++) close[k][o] = around[o]->feel(block[k].x).deep > -block[k].reach * swell[k];
     }
+    for (int k = 0; k < patches; k++) {
+      const Patch& p = patch[k];
+      for (int o = 0; o < obstacles; o++) if (close[p.block][o] && around[o]->feel(block[p.block].place(p.at)).deep > -p.wide * swell[p.block])
+        for (int s = p.first; s < p.first + p.count; s++) touched |= press(skin[s], o);
+    }
+    if (opened) for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; !s.whole) for (int o = 0; o < obstacles; o++) if (close[s.a][o] || close[s.b][o])
+      for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead(m, s.firm)) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
     return touched;
+  }
+  bool close[maxBlocks][Skin::most_]; D swell[maxBlocks];
+  bool press(Skin& s, int o) {
+    Block& b = block[s.block];
+    const Near near = around[o]->feel(b.place(s.at));
+    if (near.deep <= 0) { s.bent[o] = {}; return false; }
+    const V f = law::press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book);
+    b.push(s.at, f);
+    around[o]->take(f * -dt);
+    return o > 0;
   }
   void add(Polyhedron cell, stiff::real lift) {
     Block& b = block[blocks++];
@@ -105,6 +149,7 @@ class Body {
     cell.move(c * -1);
     b.shape = cell; b.volume = all.volume; b.mass = b.volume * m.density;
     b.x = b.rest = wide(c) + V{0, lift, 0};
+    for (int v = 0; v < cell.vertices; v++) b.reach = most(b.reach, len(wide(cell.vertex[v])));
     stiff::Moments own; own.add(cell);
     // Моменты инерции → моменты второго порядка: ∫xx = (Iyy + Izz – Ixx) / 2, ∫xy = –Ixy.
     M3 i, s;
@@ -113,32 +158,68 @@ class Body {
     for (int a = 0; a < 3; a++) for (int c_ = 0; c_ < 3; c_++) s.a[a][c_] = ((a == c_ ? half : 0) - i.a[a][c_]) * m.density;
     b.lazy = inverse(s, det(s));
   }
-  // Грань соседа становится связями, наружная – кожей. Скрытая грань – тоже кожа, но спящая.
+  Skin cover(int k, V at, D area) const { return Skin{k, at, area, firm() / wideOf(block[k]) * area}; }
+  void bare(int k, const stiff::Face& a) {
+    if (patches >= maxPatches) return;
+    Patch& p = patch[patches++];
+    p = Patch{k, {}, 0, skins, 0};
+    sow(block[k].shape, a, wideOf(block[k]) * 0.3, [&](V at, D part) { if (skins < maxSkins) skin[skins++] = cover(k, at, part), p.at += at, p.count++; });
+    p.at = p.at * (1 / most(p.count, 1));
+    for (int s = p.first; s < skins; s++) p.wide = most(p.wide, len(skin[s].at - p.at));
+  }
   void bind(int k, const stiff::Face& a, unsigned& dice) {
     const int o = a.neighbour;
-    const D fine = wideOf(block[k]) * 0.3;
-    if (o < 0) { sow(block[k].shape, a, fine, [&](V p, D part) { if (skins < maxSkins) skin[skins++] = Skin{k, p, part}; }); return; }
-    if (o < k) return;
-    const D whole = sizeOf(block[k].shape, a), reach = most(len(block[o].rest - block[k].rest), 1e-4);
-    if (whole < 1e-9) return;
+    const D area = sizeOf(block[k].shape, a), reach = most(len(block[o].rest - block[k].rest), 1e-4);
+    if (area < 1e-9 || seams >= maxSeams) return;
     dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5;
-    const D strength = m.tears * power(-__builtin_log((D(dice & 0xffffff) + .5) / 16777216), 1 / m.spread) * power(1e-4 / (whole * reach), 1 / m.spread);  // Weibull: мелкое прочнее
+    const D strength = m.tears * power(-__builtin_log((D(dice & 0xffffff) + .5) / 16777216), 1 / m.spread) * power(1e-4 / (area * reach), 1 / m.spread);  // Weibull: мелкое прочнее
+    const V over = block[k].rest - block[o].rest;
+    Seam& s = seam[seams++];
+    s = Seam{k, o, {}, {}, wide(a.normal), 0, firm() / reach, strength, joints};
     sow(block[k].shape, a, 1, [&](V p, D part) {
       if (joints >= maxJoints || skins + 2 > maxSkins) return;
-      const V q = p + block[k].rest - block[o].rest;
-      skin[skins++] = Skin{k, p, part, joints}; skin[skins++] = Skin{o, q, part, joints};
-      joint[joints++] = Joint{k, o, p, q, wide(a.normal), part, firm() / reach, strength};
+      skin[skins++] = cover(k, p, part); skin[skins++] = cover(o, p + over, part);
+      joint[joints++] = Joint{p, p + over, part};
+      s.count++; s.area += part; s.at_a += p * part;
     });
+    s.at_a = s.at_a * (1 / s.area); s.at_b = s.at_a + over;
+    for (int j = s.first; j < s.first + s.count; j++) {
+      const V r = joint[j].at_a - s.at_a; const D q[3] = {r.x, r.y, r.z};
+      s.wide = most(s.wide, len(r));
+      for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) s.spread.a[u][w] += q[u] * q[w] * joint[j].area / s.area;
+    }
   }
-  // Шаг: быстрее самого быстрого дрожания блока.
+  // Шаг по времени – из самой быстрой дрожи тела: степенной метод, как в явных расчётах (Presto). Все упоры считаем прижатыми: жёстче тело не станет.
   void pace() {
-    static D shake[maxBlocks];
-    for (int k = 0; k < blocks; k++) { const M3& l = block[k].lazy; shake[k] = 2 * (m.bulk + 4 * m.shear / 3) * block[k].volume * (l.a[0][0] + l.a[1][1] + l.a[2][2]); }
-    for (int k = 0; k < joints; k++) { const Joint& s = joint[k]; const D w = 2 * s.firm * s.area; shake[s.a] += w * gives(block[s.a], s.at_a); shake[s.b] += w * gives(block[s.b], s.at_b); }
-    for (int k = 0; k < skins; k++) if (skin[k].joint < 0) shake[skin[k].block] += 2 * firm() / wideOf(block[skin[k].block]) * skin[k].area * gives(block[skin[k].block], skin[k].at);
-    D worst = 0;
-    for (int k = 0; k < blocks; k++) worst = most(worst, shake[k]);
-    dt = 1.2 / root(worst);
+    constexpr D tiny = 1e-9, safe = 0.8;  // отход от покоя, доля; запас: сжатое вещество жёстче. Точность
+    constexpr int rounds = 30;
+    unsigned dice = 1;
+    auto chance = [&] { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return D(dice & 0xffff) / 65536 - 0.5; };
+    for (int k = 0; k < blocks; k++) { block[k].v = V{chance(), chance(), chance()}; for (auto& row : block[k].df.a) for (D& x : row) x = chance() / block[k].reach; }
+    D fast = 0;
+    for (int r = 0; r < rounds; r++) {
+      D size = 0;
+      for (int k = 0; k < blocks; k++) size += 2 * block[k].moving();
+      const D scale = tiny * wideOf(block[0]) * root(blocks * block[0].mass) / root(size);
+      for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.x = b.rest + b.v * scale; b.f = one(); for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) b.f.a[i][j] += b.df.a[i][j] * scale; }
+      strain();
+      for (int k = 0; k < blocks; k++) block[k].resist(m);
+      for (int k = 0; k < seams; k++) {
+        const Seam& s = seam[k]; Block &a = block[s.a], &b = block[s.b];
+        const V pulls = (a.load * s.normal + b.load * s.normal) * (0.5 * s.area);
+        a.push(s.at_a, pulls); b.push(s.at_b, pulls * -1);
+        for (int j = s.first; j < s.first + s.count; j++) { const V f = apart(s, joint[j].at_a, joint[j].at_b) * (s.firm * joint[j].area); a.push(joint[j].at_a, f); b.push(joint[j].at_b, f * -1); }
+      }
+      for (int k = 0; k < outer; k++) { Block& b = block[skin[k].block]; b.push(skin[k].at, (b.place(skin[k].at) - skin[k].at - b.rest) * -skin[k].firm); }
+      for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.v = {}; b.df = {}; b.move(1); }
+      D now = 0;
+      for (int k = 0; k < blocks; k++) now += 2 * block[k].moving();
+      fast = root(now / size) / scale;
+      if (r + 1 < rounds) continue;
+      dt = calmest = safe * 2 / root(fast);
+    }
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.x = b.rest; b.v = {}; b.f = one(); b.df = {}; b.in = {}; b.firm = -1; b.stored = 0; }
+    book = {};
   }
 };
 }

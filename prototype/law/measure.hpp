@@ -11,9 +11,8 @@ inline D height(const Body& b) {
 // Вмятина: насколько середина верхней грани ниже её краёв, м. half – половины сторон бруска.
 inline D dent(const Body& b, V half) {
   D mid = 0, edge = 0, mids = 0, edges = 0;
-  for (int k = 0; k < b.skins; k++) {
+  for (int k = 0; k < b.outer; k++) {
     const Skin& s = b.skin[k];
-    if (s.joint >= 0) continue;
     const V r = s.at + b.block[s.block].rest;
     if (r.y < 2 * half.y * 0.999) continue;
     const D far = root(r.x * r.x + r.z * r.z) / half.x, y = b.block[s.block].place(s.at).y;

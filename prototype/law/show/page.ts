@@ -39,8 +39,9 @@ async function start(): Promise<void> {
   find("cut").onclick = () => { cut = !cut; look(one); };
   find("bare").onclick = () => { bare = !bare; find("bare").textContent = bare ? "С шарами" : "Без шаров"; };
   const labels = names.map((name) => { const p = document.createElement("p"); p.innerHTML = `<b>${name}</b><span></span>`; find("labels").append(p); return p; });
+  const spent = names.map(() => 0);  // мс счёта на каждый куб
   let speed = 10, running = false, time = 0, next = 0, dice = 77123;
-  const open = (): void => { core.open(speed, fine, rough, dice); running = false; time = next = 0; };
+  const open = (): void => { core.open(speed, fine, rough, dice); running = false; time = next = 0; spent.fill(0); };
   open();
   find("strike").onclick = () => { if (time > 0) { dice += 7919; open(); } running = true; };
   find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); open(); };
@@ -63,7 +64,7 @@ async function start(): Promise<void> {
       const from = performance.now();
       if (next <= time) next = Math.min(end, time + (time < 0.0012 ? perFrame / 8 : perFrame));
       let all = false;
-      while (!all && performance.now() - from < budget) all = names.map((_, k) => core.run(k, next, 20)).every(Boolean);
+      while (!all && performance.now() - from < budget) all = names.map((_, k) => { const t = performance.now(), there = core.run(k, next, 100); spent[k]! += performance.now() - t; return there; }).every(Boolean);
       if (all) time = next;
       if (time >= end) running = false;
     }
@@ -76,7 +77,7 @@ async function start(): Promise<void> {
       p.style.transform = `translate(-50%,0) translate(${(w / 2) * (1 + dot(d, camera.right) / far / sx)}px,${(h / 2) * (1 - dot(d, camera.up) / far / sy)}px)`;
       p.hidden = one >= 0 && one !== k;
       const n = core.pieces(k), high = core.high(k) * 1000, dent = core.dented(k) * 1000;
-      p.lastElementChild!.textContent = time === 0 ? "" : n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : `высота ${high.toFixed(0)} мм`;
+      p.lastElementChild!.innerHTML = time === 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : `высота ${high.toFixed(0)} мм`);
     });
     find("time").textContent = `${(time * 1000).toFixed(2)} мс`;
     requestAnimationFrame(frame);

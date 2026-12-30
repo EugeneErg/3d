@@ -5,6 +5,8 @@ namespace law {
 struct M3 { D a[3][3] = {}; };
 inline M3 one() { M3 m; m.a[0][0] = m.a[1][1] = m.a[2][2] = 1; return m; }
 inline M3 operator*(const M3& x, const M3& y) { M3 z; for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) z.a[i][j] += x.a[i][k] * y.a[k][j]; return z; }
+inline M3 operator*(M3 x, D by) { for (auto& row : x.a) for (D& v : row) v *= by; return x; }
+inline M3 operator-(M3 x, const M3& y) { for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) x.a[i][j] -= y.a[i][j]; return x; }
 inline M3 flip(const M3& x) { M3 z; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) z.a[i][j] = x.a[j][i]; return z; }
 inline V operator*(const M3& m, V v) { return {m.a[0][0] * v.x + m.a[0][1] * v.y + m.a[0][2] * v.z, m.a[1][0] * v.x + m.a[1][1] * v.y + m.a[1][2] * v.z, m.a[2][0] * v.x + m.a[2][1] * v.y + m.a[2][2] * v.z}; }
 inline D det(const M3& m) { return m.a[0][0] * (m.a[1][1] * m.a[2][2] - m.a[1][2] * m.a[2][1]) - m.a[0][1] * (m.a[1][0] * m.a[2][2] - m.a[1][2] * m.a[2][0]) + m.a[0][2] * (m.a[1][0] * m.a[2][1] - m.a[1][1] * m.a[2][0]); }
@@ -16,7 +18,7 @@ inline M3 inverse(const M3& m, D d) {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
 struct Inside { M3 slack = one(); D flowed = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло
-struct Reply { M3 stress; D energy = 0, lost = 0; bool flows = false; };  // Kirchhoff, Па; Дж/м³ запасено; Дж/м³ ушло в тепло
+struct Reply { M3 stress; D energy = 0, lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ запасено; Дж/м³ ушло в тепло
 
 inline D worked(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }  // предел без давления, упрочнённый течением
 inline D holds(const Matter& m, D flowed, D press) { return most(worked(m, flowed) + m.leans * press, 0.05 * m.firm); }
@@ -38,6 +40,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in) {
   for (auto& row : dev.a) for (D x : row) size += x * x;
   size = root(size);
   const D mu = m.shear * m.reach / most(m.reach - (sum - 3), 1e-3 * m.reach), press = -m.bulk * (j * j - 1) / 2;
+  r.stiffer = mu / m.shear;  // цепи у предела
   const D limit = root(D(2) / 3) * holds(m, in.flowed, press);
   if (mu * size > limit) {
     // Предел растёт с течением: два шага Newton по утёкшему.
@@ -55,9 +58,8 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in) {
     const D bent = keep * size * keep * size / 2, last = det(dev);
     D mean = 1;
     for (int k = 0; k < 4; k++) mean -= (mean * mean * mean - bent * mean + last - 1) / (3 * mean * mean - bent);
-    const D was = stored(m, sum);
     sum = 3 * mean;
-    r.lost = was - stored(m, sum); r.flows = true;
+    r.lost = holds(m, in.flowed, press) * root(D(2) / 3) * slip; r.flows = true;  // работа течения: предел на утёкшее. Не весь перескок за предел: он зависит от шага
     M3 now;
     for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) now.a[i][k] = (dev.a[i][k] + (i == k ? mean : 0)) / even;
     const M3 back = inverse(f, j);

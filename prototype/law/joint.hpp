@@ -1,43 +1,45 @@
-// Точка на грани двух блоков. Пока цела, держит напряжением самих соседей; надорвалась – законом трещины; порвана – упор и трение.
+// Грань двух блоков. Пока цела, держит напряжением самих соседей; надорвалась – законом трещины; порвана – упор и трение.
 // Так делают Radovitzky, Seagraves, Tupek и Noels (2010): жёсткий клей между блоками запер бы тело – оно мялось бы только всё целиком.
 // Надрыв – когда хватило напряжения, разрыв – когда истрачена работа трещины (Camacho и Ortiz, 1996): нужны оба.
 #pragma once
 #include "block.hpp"
 namespace law {
+inline D straining(D t, D q) { return t > 0 ? t / 2 + root(t * t / 4 + q * q) : 0; }  // наибольшее растяжение на площадке; сжатую грань разрыв не открывает
+
+// Точка грани, на которой надрыв близок или уже был.
 struct Joint {
-  int a, b;                // блоки
-  V at_a, at_b, normal;    // от a к b, в покое
-  D area, firm, strength;  // м²; Па/м; Па, именно этого места
+  V at_a, at_b;
+  D area;
+  V crept;                 // сколько расхождения уже утекло, пока цела. Повёрнуто с блоком a, как и shift
   D worn = 0, peak = 0;    // наибольшее раскрытие после надрыва, м; 0 – цела. Напряжение, при котором надорвалась
-  V gap;                   // расхождение сейчас
-  V crept, shift;          // сколько расхождения уже утекло; начало отсчёта раскрытия – чтобы сила при надрыве не прыгнула. Повёрнуты с блоком a
+  V gap, shift;            // расхождение сейчас; начало отсчёта раскрытия – чтобы сила при надрыве не прыгнула
   V slid;                  // сдвиг, от которого трение отсчитывает упругую часть
 
   bool whole() const { return worn == 0; }
-  D last(const Matter& m) const { return 2 * m.price / peak + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины
-  bool dead(const Matter& m) const { return worn > 0 && worn >= last(m); }
+  D last(const Matter& m, D firm) const { return 2 * m.price / peak + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины
+  bool dead(const Matter& m, D firm) const { return worn > 0 && worn >= last(m, firm); }
 
-  // Цела. pulls – напряжение соседей на грани a, limit – сколько держит вещество на сдвиг. broke – только что надорвалась.
-  V hold(V pulls, V n, D limit, const M3& turn, bool& broke, Ledger& book) {
-    V calms = (gap - turn * crept) * firm;  // гасит дрожь между блоками. Само – то же вещество, поэтому больше его предела не держит
+  // Цела: сила на грань a на единицу площади. pulls – напряжение соседей, limit – сколько держит вещество на сдвиг.
+  V hold(V pulls, V n, D firm, D limit, D strength, const M3& turn, Ledger& book) {
+    V calms = (gap - turn * crept) * firm;
     const D much = len(calms);
-    if (much > limit) { book.heat += area * limit * (much - limit) / firm; calms = calms * (limit / much); crept = back(turn, gap - calms * (1 / firm)); }
+    if (much > limit) { book.heat += area * limit * (much - limit) / firm; calms = calms * (limit / much); crept = inverse(turn, det(turn)) * (gap - calms * (1 / firm)); }
     const V f = pulls + calms;
-    const D t = dot(f, n), q = len(f - n * t);
-    broke = t > 0 && t / 2 + root(t * t / 4 + q * q) > strength;  // наибольшее растяжение; сжатую грань разрыв не открывает
-    if (!broke) { book.springs += area / firm / 2 * dot(calms, calms); return f; }
-    peak = root(t * t + q * q); worn = peak / firm; shift = back(turn, f * (1 / firm) - gap); slid = f * (1 / firm) - n * (t / firm);
-    book.cracks -= area / firm / 2 * (peak * peak - dot(calms, calms));  // запас упора в новом отсчёте – не новая энергия
-    book.springs += area / firm / 2 * peak * peak;
+    const D t = dot(f, n), calmed = dot(calms, calms) / firm / 2;
+    book.springs += area * calmed;
+    if (straining(t, len(f - n * t)) <= strength) return f;
+    peak = len(f); worn = peak / firm; shift = inverse(turn, det(turn)) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
+    const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
+    book.cracks -= fresh; book.springs += fresh;
     return f;
   }
-  // Надорвана: слабеет по мере раскрытия, потом упирается и трётся.
-  V open(const Matter& m, V n, const M3& turn, Ledger& book) {
+  // Слабеет по мере раскрытия, потом упирается и трётся.
+  V open(const Matter& m, V n, D firm, const M3& turn, Ledger& book) {
     const V apart = gap + turn * shift;
     const D up = dot(apart, n);
     const V side = apart - n * up;
-    if (dead(m)) return rub(m, side, up, n, book);
-    const D end = last(m), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
+    if (dead(m, firm)) return rub(m, firm, side, up, n, book);
+    const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
     if (far > worn) book.cracks += area * peak / 2 * end / (end - first) * (least(far, end) - worn), worn = far;
     const D left = least(1, most(0, first / worn * (end - worn) / (end - first))), across = up > 0 ? left : 1;
     book.springs += area * firm / 2 * (dot(side, side) * left + up * up * across);
@@ -46,14 +48,44 @@ struct Joint {
   }
 
  private:
-  static V back(const M3& turn, V v) { return inverse(turn, det(turn)) * v; }
-  V rub(const Matter& m, V side, D open, V n, Ledger& book) {
+  V rub(const Matter& m, D firm, V side, D open, V n, Ledger& book) {
     if (open >= 0) { slid = side; return {}; }
     V bent = side - slid;
     const D far = len(bent), limit = m.rubs * -open;
     if (far > limit) { book.rubbed += area * firm * limit * (far - limit); bent = bent * (limit / far); slid = side - bent; }
     book.springs += area * firm / 2 * (dot(bent, bent) + open * open);
     return bent * firm + n * (open * firm);
+  }
+};
+// Целая грань. Расхождение вдоль неё линейно: среднее и наклон заменяют все её точки.
+struct Seam {
+  int a, b;                      // блоки
+  V at_a, at_b, normal;          // середина грани в обоих блоках; нормаль от a к b, в покое
+  D area, firm, strength;        // м²; Па/м; Па, именно этого места
+  int first = 0, count = 0;      // её точки
+  D wide = 0; M3 spread;         // м до дальней точки; второй момент точек, м²
+  bool whole = true;             // false – дальше считаем по точкам
+  V gap, crept; M3 tilt, bent;   // среднее расхождение и его наклон; сколько из них уже утекло (повёрнуто с блоком a)
+
+  struct Pull { V force; M3 turn; };  // Н на середину грани a; Н·м на её наклон
+  Pull hold(V pulls, V n, D limit, const M3& turn, Ledger& book) {
+    V calms = gap - turn * crept;  // упор гасит дрожь между блоками. Сам он – то же вещество, поэтому больше его предела не держит
+    M3 leans = tilt - turn * bent, part = leans * spread;
+    D far = 0; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) far += part.a[i][j] * leans.a[i][j];
+    D much = root(dot(calms, calms) + far) * firm;
+    if (much > limit) {
+      const D keep = limit / much;
+      book.heat += area * limit * (much - limit) / firm;
+      calms = calms * keep; leans = leans * keep; part = part * keep; much = limit;
+      const M3 back = inverse(turn, det(turn));
+      crept = back * (gap - calms); bent = back * (tilt - leans);
+    }
+    book.springs += area * much * much / firm / 2;
+    // Не ближе ли к надрыву хоть одна точка, чем позволяет прочность: оценка сверху, без перебора.
+    D steep = 0; for (auto& row : leans.a) for (D x : row) steep += x * x;
+    const D more = firm * (len(calms) + root(steep) * wide), t = dot(pulls, n);
+    whole = straining(t + more, len(pulls - n * t) + more) <= strength;
+    return {(pulls + calms * firm) * area, part * (firm * area)};
   }
 };
 }

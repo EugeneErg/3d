@@ -10,12 +10,13 @@ struct Block {
   Polyhedron shape;           // в покое, от своей середины
   V x, v, rest;               // место, скорость, место в покое
   M3 f = one(), df, back;     // форма, её скорость и обратная к форме, перевёрнутая: ею поворачиваются нормали
-  D mass = 0, volume = 0;
+  D mass = 0, volume = 0, reach = 0;  // кг, м³, м до дальнего угла
   M3 lazy;                    // обратный момент второго порядка, 1/(кг м²)
   M3 settled = one();         // доля формы, доставшаяся от граней, которые уже разошлись
   M3 whole, load;           // форма вместе с расхождением на гранях; напряжение на единицу грани в покое (первое Piola)
   V force; M3 pull;           // сила и то, что тянет форму
   D firm = -1;                // предел сейчас, Па: степень считается, только когда вещество потекло
+  D hurry = 1;                // во сколько раз дрожит быстрее, чем в покое: сжатый блок тоньше, у вытянутых цепей жёсткость больше
   Inside in; D stored = 0;    // память вещества; Дж/м³ упругости
   int group = 0;              // кусок, которому принадлежит
 
@@ -38,6 +39,9 @@ struct Block {
     if (r.flows || firm < 0) firm = worked(m, in.flowed);
     back = flip(inverse(whole, det(whole)));
     load = r.stress * back;
+    D thin = 0;
+    for (auto& row : back.a) thin = most(thin, row[0] * row[0] + row[1] * row[1] + row[2] * row[2]);
+    hurry = root(thin * r.stiffer);
     force = {};
     for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) pull.a[i][j] = 0;
     const M3 p = load * flip(settled);

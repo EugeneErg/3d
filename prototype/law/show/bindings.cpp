@@ -49,7 +49,7 @@ EXPORT void open(float speed, float fine, float rough, int dice) {
 // Довести до времени until, но не больше steps шагов. Возвращает, дошли ли.
 EXPORT int run(int k, float until, int steps) {
   Body& b = body[k];
-  while (b.time < until && steps-- > 0) if (b.calm > 0.0005) coast(b, until - b.time); else b.step();
+  while (b.time < until && steps-- > 0) if (b.done()) coast(b, until - b.time); else b.step();
   return b.time >= until;
 }
 EXPORT int pieces(int k) { D share; return body[k].pieces(share); }

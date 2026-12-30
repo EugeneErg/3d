@@ -25,11 +25,13 @@ struct Ball : Obstacle {
   D energy() const override { return mass * dot(v, v) / 2; }
   void move(D dt) override { v.y -= 9.81 * dt; x += v * dt; }
 };
-// Точка на блоке, которой он чувствует опоры. bent – упругий сдвиг вдоль каждой из них, пока не заскользила.
+// Точка на блоке, которой он чувствует опоры. firm – Н/м; bent – упругий сдвиг вдоль каждой из них, пока не заскользила.
 struct Skin {
   static constexpr int most_ = 2;
-  int block; V at; D area; int joint = -1; V bent[most_];  // joint – точка на скрытой грани: чувствует, только когда связь порвана
+  int block; V at; D area, firm; V bent[most_];
 };
+// Грань, на которой лежат точки подряд: опора дальше wide от середины – точки не спрашиваем.
+struct Patch { int block; V at; D wide; int first, count; };
 // Сила на точку: упор и трение не больше rubs · упор (Coulomb).
 inline V press(const Matter& m, const Near& near, V& bent, V slip, D firm, D dt, Ledger& book) {
   const V n = near.normal;

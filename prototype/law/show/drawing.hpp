@@ -29,7 +29,7 @@ class Drawing {
   int draw(law::Body& b, float x, float z, float stuff, float heat, Corner* into, int room) {
     using namespace law;
     for (auto& row : opened) for (bool& o : row) o = false;
-    for (int s = 0; s < b.joints; s++) if (b.joint[s].dead(b.m)) { const Joint& j = b.joint[s]; part(j.a, j.b); part(j.b, j.a); }
+    for (int s = 0; s < b.seams; s++) if (const Seam& j = b.seam[s]; b.parted(j)) part(j.a, j.b), part(j.b, j.a);
     D share; b.pieces(share);
     settle(b);
     int c = 0;
