@@ -16,9 +16,10 @@ inline M3 inverse(const M3& m, D d) {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
 struct Inside { M3 slack = one(); D flowed = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло
-struct Reply { M3 stress; D energy = 0, lost = 0; };  // Kirchhoff, Па; Дж/м³ запасено; Дж/м³ ушло в тепло
+struct Reply { M3 stress; D energy = 0, lost = 0; bool flows = false; };  // Kirchhoff, Па; Дж/м³ запасено; Дж/м³ ушло в тепло
 
-inline D holds(const Matter& m, D flowed, D press) { return most(m.firm * power(1 + flowed * m.hardens, m.power) + m.leans * press, 0.05 * m.firm); }
+inline D worked(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }  // предел без давления, упрочнённый течением
+inline D holds(const Matter& m, D flowed, D press) { return most(worked(m, flowed) + m.leans * press, 0.05 * m.firm); }
 
 // Запас упругости формы, Дж/м³ (Gent). Для цепей, далёких от предела, ln берётся рядом: иначе теряются знаки.
 inline D stored(const Matter& m, D sum) { const D x = least((sum - 3) / m.reach, 0.999); return m.shear / 2 * (sum - 3) * (x < 1e-4 ? 1 + x / 2 : -__builtin_log(1 - x) / x); }
@@ -56,7 +57,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in) {
     for (int k = 0; k < 4; k++) mean -= (mean * mean * mean - bent * mean + last - 1) / (3 * mean * mean - bent);
     const D was = stored(m, sum);
     sum = 3 * mean;
-    r.lost = was - stored(m, sum);
+    r.lost = was - stored(m, sum); r.flows = true;
     M3 now;
     for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) now.a[i][k] = (dev.a[i][k] + (i == k ? mean : 0)) / even;
     const M3 back = inverse(f, j);

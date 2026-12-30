@@ -1,0 +1,51 @@
+// Разрез бруска на неровные блоки: мельче там, куда ударят. Размер – точность счёта, о веществе не знает.
+#pragma once
+#include "block.hpp"
+namespace law {
+// Напряжение под точкой удара меняется на расстоянии порядка самого расстояния, поэтому и блок растёт вместе с ним.
+struct Grain {
+  Vec3 hit; stiff::real least = 0.016f, most = 0.016f;  // м
+  static constexpr stiff::real grows = 0.45f;            // м размера на метр расстояния. Точность
+  stiff::real at(Vec3 x) const { return stiff::min(most, stiff::max(least, grows * length(x - hit))); }
+};
+class Cells {
+ public:
+  static constexpr int most = 420;
+  int count = 0; Vec3 seed[most];
+  void scatter(Vec3 half, const Grain& grain, unsigned dice) {
+    count = 0;
+    auto chance = [&] { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return stiff::real(dice & 0xffffff) / 16777216; };
+    for (int missed = 0; missed < 20000 && count < most;) {
+      Vec3 s;
+      for (int a = 0; a < 3; a++) s[a] = (chance() * 2 - 1) * half[a];
+      const stiff::real h = grain.at(s);
+      bool good = true;
+      for (int a = 0; a < 3 && good; a++) good = stiff::abs(s[a]) < half[a] - h * 0.3f;
+      for (int o = 0; o < count && good; o++) { const Vec3 d = seed[o] - s; const stiff::real apart = (h + grain.at(seed[o])) / 2; good = dot(d, d) > apart * apart; }
+      if (good) seed[count++] = s, missed = 0; else missed++;
+    }
+  }
+  Polyhedron cell(int k, Vec3 half) const {
+    Polyhedron p = Polyhedron::box(half);
+    for (int o = 0; o < count; o++) if (o != k) { const Vec3 d = seed[o] - seed[k]; const stiff::real l = length(d); if (!p.cut(d * (1 / l), dot(d, (seed[o] + seed[k]) * 0.5f) / l, o, true)) break; }
+    return p;
+  }
+};
+// Раскладывает грань на точки с площадью: треугольники веером, каждый делится на cuts².
+template <class Put> void sow(const Polyhedron& s, const stiff::Face& a, D fine, Put put) {
+  V mid; for (int c = 0; c < a.count; c++) mid += wide(s.vertex[s.loop[a.first + c]]) * (1. / a.count);
+  for (int c = 0; c < a.count; c++) {
+    const V u = wide(s.vertex[s.loop[a.first + c]]) - mid, w = wide(s.vertex[s.loop[a.first + (c + 1) % a.count]]) - mid;
+    const D area = len(cross(u, w)) / 2;
+    if (area < 1e-10) continue;
+    const int cuts = 1 + int(root(area) / fine);
+    for (int i = 0; i < cuts; i++) for (int j = 0; j < cuts - i; j++) {
+      put(mid + u * ((i + 1. / 3) / cuts) + w * ((j + 1. / 3) / cuts), area / (cuts * cuts));
+      if (j < cuts - i - 1) put(mid + u * ((i + 2. / 3) / cuts) + w * ((j + 2. / 3) / cuts), area / (cuts * cuts));
+    }
+  }
+}
+inline D sizeOf(const Polyhedron& s, const stiff::Face& a) {
+  D whole = 0; sow(s, a, 1, [&](V, D part) { whole += part; }); return whole;
+}
+}

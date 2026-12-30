@@ -10,13 +10,13 @@ import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
 
 interface Core {
   memory: WebAssembly.Memory; __wasm_call_ctors(): void;
-  open(speed: number, grain: number, dice: number): void; run(k: number, until: number, steps: number): number;
-  pieces(k: number): number; largest(k: number): number; ballSpeed(k: number): number; height(k: number): number;
+  open(speed: number, fine: number, rough: number, dice: number): void; run(k: number, until: number, steps: number): number;
+  pieces(k: number): number; largest(k: number): number; dented(k: number): number; high(k: number): number;
   corners(): number; drawCorners(): number; balls(): number; drawBalls(): number;
 }
 const names = ["Гранит", "Железо 20 °C", "Железо 1000 °C", "Резина"], stuffs: Stuff[] = [granite, iron, iron, rubber, steel];
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.6, 0.3, 0.6], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
-const end = 0.03, perFrame = 1e-4, budget = 12, grain = 0.025;  // с; с на кадр; мс счёта на кадр; м
+const end = 0.03, perFrame = 1e-4, budget = 22, fine = 0.012, rough = 0.02;  // с; с на кадр; мс счёта на кадр; м под шаром и вдали
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 async function start(): Promise<void> {
@@ -27,8 +27,8 @@ async function start(): Promise<void> {
   const renderer = new StiffRenderer(gl, canvas), camera = new OrbitCamera();
   camera.frame(scene.vessel); camera.zoom(0.68); camera.turn(0.15, 0);
   const labels = names.map((name) => { const p = document.createElement("p"); p.innerHTML = `<b>${name}</b><span></span>`; find("labels").append(p); return p; });
-  let speed = 20, running = false, time = 0, next = 0, dice = 77123;
-  const open = (): void => { core.open(speed, grain, dice); running = false; time = next = 0; };
+  let speed = 10, running = false, time = 0, next = 0, dice = 77123;
+  const open = (): void => { core.open(speed, fine, rough, dice); running = false; time = next = 0; };
   open();
   find("strike").onclick = () => { if (time > 0) { dice += 7919; open(); } running = true; };
   find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); open(); };
@@ -62,8 +62,8 @@ async function start(): Promise<void> {
     labels.forEach((p, k) => {
       const d = [0.3 + (k & 1 ? 0.13 : -0.13) - eye[0], -0.012 - eye[1], 0.3 + (k & 2 ? 0.13 : -0.13) + 0.07 - eye[2]], far = dot(d, camera.forward);
       p.style.transform = `translate(-50%,0) translate(${(w / 2) * (1 + dot(d, camera.right) / far / sx)}px,${(h / 2) * (1 - dot(d, camera.up) / far / sy)}px)`;
-      const n = core.pieces(k), high = core.height(k) * 1000;
-      p.lastElementChild!.textContent = time === 0 ? "" : n > 1 ? `кусков ${n}` : `высота ${high.toFixed(0)} мм`;
+      const n = core.pieces(k), high = core.high(k) * 1000, dent = core.dented(k) * 1000;
+      p.lastElementChild!.textContent = time === 0 ? "" : n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : `высота ${high.toFixed(0)} мм`;
     });
     find("time").textContent = `${(time * 1000).toFixed(2)} мс`;
     requestAnimationFrame(frame);

@@ -1,6 +1,7 @@
 // Четыре куба для страницы: каждый в своём мире, закон и код одни.
 #include "../../../core/include/stiff/math.hpp"
-#include "../body.hpp"
+#include "../coast.hpp"
+#include "../measure.hpp"
 #define EXPORT extern "C" __attribute__((visibility("default")))
 extern "C" double log(double x) {  // натуральный логарифм: своя библиотека не подключена
   union { double d; unsigned long long u; } v = {x};
@@ -26,18 +27,19 @@ namespace law { D power(D x, D y) { return y == 0 ? 1 : grow(y * log(x)); } }
 using namespace law;
 namespace {
 constexpr int most_ = 4;
-Body body[most_];
+Body body[most_]; Floor ground; Ball ball[most_];
 struct Corner { float at[3], normal[3], rest[3], look, heat; } corner[120000];
 struct Round { float at[3], radius, turn[4], stuff, heat; } round_[most_];
 float side[most_][2], warm[most_];
 short shared[most_][Body::maxBlocks][Polyhedron::maxVertices]; int knots[most_];  // какие углы блоков в покое – одна точка
 }
-EXPORT void open(float speed, float grain, int dice) {
+EXPORT void open(float speed, float fine, float rough, int dice) {
   const Matter row[most_] = {granite, iron, at(iron, 1273), rubber};
   for (int k = 0; k < most_; k++) {
     Body& b = body[k];
-    b.open(row[k], {0.05f, 0.05f, 0.05f}, grain, unsigned(dice));
-    b.ball.radius = 0.05; b.ball.mass = 4.08; b.ball.x = {0, 0.1501, 0}; b.ball.v = {0, -speed, 0};
+    b.open(row[k], {0.05f, 0.05f, 0.05f}, {{0, 0.05f, 0}, fine, rough}, unsigned(dice));
+    ball[k].radius = 0.05; ball[k].mass = 4.08; ball[k].x = {0, 0.1501, 0}; ball[k].v = {0, -speed, 0};
+    b.meet(ground); b.meet(ball[k]);
     side[k][0] = 0.3f + (k & 1 ? 0.13f : -0.13f); side[k][1] = 0.3f + (k & 2 ? 0.13f : -0.13f);
     warm[k] = k == 2 ? 1273 : 293;
     static V seen[Body::maxBlocks * 40];
@@ -55,18 +57,13 @@ EXPORT void open(float speed, float grain, int dice) {
 // Довести до времени until, но не больше steps шагов. Возвращает, дошли ли.
 EXPORT int run(int k, float until, int steps) {
   Body& b = body[k];
-  while (b.time < until && steps-- > 0) if (b.calm > 0.0005) b.drift(until - b.time); else b.step();
+  while (b.time < until && steps-- > 0) if (b.calm > 0.0005) coast(b, until - b.time); else b.step();
   return b.time >= until;
 }
 EXPORT int pieces(int k) { D share; return body[k].pieces(share); }
 EXPORT float largest(int k) { D share; body[k].pieces(share); return float(share); }
-EXPORT float ballSpeed(int k) { return float(body[k].ball.v.y); }
-// Высота самого куба, а не его верха над полом: он подпрыгивает.
-EXPORT float height(int k) {
-  D top = -9, low = 9; Body& b = body[k];
-  for (int i = 0; i < b.blocks; i++) for (int v = 0; v < b.block[i].shape.vertices; v++) { const D y = b.place(i, wide(b.block[i].shape.vertex[v])).y; top = most(top, y); low = least(low, y); }
-  return float(top - low);
-}
+EXPORT float high(int k) { return float(height(body[k])); }
+EXPORT float dented(int k) { return float(dent(body[k], {0.05, 0.05, 0.05})); }
 EXPORT const Corner* corners() { return corner; }
 EXPORT int drawCorners() {
   static bool open_[Body::maxBlocks][Polyhedron::maxFaces];
@@ -74,8 +71,8 @@ EXPORT int drawCorners() {
   for (int k = 0; k < most_; k++) {
     Body& b = body[k];
     for (auto& row : open_) for (bool& x : row) x = false;
-    for (int s = 0; s < b.spots; s++) if (b.dead(b.spot[s])) for (int e = 0; e < 2; e++) {
-      const int own = e ? b.spot[s].b : b.spot[s].a, other = e ? b.spot[s].a : b.spot[s].b;
+    for (int s = 0; s < b.joints; s++) if (b.joint[s].dead(b.m)) for (int e = 0; e < 2; e++) {
+      const int own = e ? b.joint[s].b : b.joint[s].a, other = e ? b.joint[s].a : b.joint[s].b;
       const Polyhedron& p = b.block[own].shape;
       for (int f = 0; f < p.faces; f++) if (p.face[f].neighbour == other) open_[own][f] = true;
     }
@@ -86,7 +83,7 @@ EXPORT int drawCorners() {
     for (int i = 0; i < b.blocks; i++) for (int v = 0; v < b.block[i].shape.vertices; v++) {
       const int o = shared[k][i][v];
       if (whose[o] < 0) whose[o] = b.block[i].group;
-      if (whose[o] == b.block[i].group) sum[o] += b.place(i, wide(b.block[i].shape.vertex[v])), many[o]++;
+      if (whose[o] == b.block[i].group) sum[o] += b.block[i].place(wide(b.block[i].shape.vertex[v])), many[o]++;
     }
     for (int i = 0; i < b.blocks; i++) {
       const Block& q = b.block[i];
@@ -98,7 +95,7 @@ EXPORT int drawCorners() {
         for (int t = 1; t + 1 < a.count; t++) for (int u = 0; u < 3; u++) { const int e = u ? t + u - 1 : 0;
           if (c >= 120000) return c;
           const int at = q.shape.loop[a.first + e], o = shared[k][i][at];
-          const V own = wide(q.shape.vertex[at]), x = whose[o] == q.group ? sum[o] * (1. / many[o]) : b.place(i, own), r = own + q.rest;
+          const V own = wide(q.shape.vertex[at]), x = whose[o] == q.group ? sum[o] * (1. / many[o]) : b.block[i].place(own), r = own + q.rest;
           corner[c++] = {{float(x.x) + side[k][0], float(x.y), float(x.z) + side[k][1]}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, float(k) + (a.neighbour >= 0 ? 0.5f : 0.f), warm[k]};
         }
       }
@@ -107,4 +104,4 @@ EXPORT int drawCorners() {
   return c;
 }
 EXPORT const Round* balls() { return round_; }
-EXPORT int drawBalls() { for (int k = 0; k < most_; k++) { const Ball& b = body[k].ball; round_[k] = {{float(b.x.x) + side[k][0], float(b.x.y), float(b.x.z) + side[k][1]}, float(b.radius), {1, 0, 0, 0}, 4, 293}; } return most_; }
+EXPORT int drawBalls() { for (int k = 0; k < most_; k++) { const Ball& b = ball[k]; round_[k] = {{float(b.x.x) + side[k][0], float(b.x.y), float(b.x.z) + side[k][1]}, float(b.radius), {1, 0, 0, 0}, 4, 293}; } return most_; }
