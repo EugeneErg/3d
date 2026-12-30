@@ -7,7 +7,7 @@
 using namespace law;
 namespace {
 constexpr int most_ = 4;
-Body body[most_]; Floor ground; Ball ball[most_];
+Large body[most_]; Floor ground; Ball ball[most_];
 Ahead ahead[most_]; After after[most_];
 stiff::World world;
 // Мир идёт впереди экрана: line – как он стоял на последних шагах, now – то, что показываем.
@@ -17,7 +17,7 @@ int kept = 0; double clock_ = 0; float speed_ = 0;  // сколько шагов
 constexpr double tick = 1. / 60;
 constexpr int room = 120000;
 Corner corner[room];
-Drawing whole[most_], half[most_];
+Drawing<> whole[most_], half[most_];
 struct Round { float at[3], radius, turn[4], stuff, heat; } round_[most_];
 V side(int k) { return {0.3f + (k & 1 ? 0.13f : -0.13f), 0, 0.3f + (k & 2 ? 0.13f : -0.13f)}; }
 // Для мира жёстких тел: плотность, трение, отскок. Рваться там нечему. Числа – прежней страницы.

@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   for (auto& s : set) {
     if (!strchr(only, s.key)) continue;
-    auto a = std::make_unique<Body>(), b = std::make_unique<Body>(); auto slow = std::make_unique<Slow>(); auto meet = std::make_unique<Meeting>();
+    auto a = std::make_unique<Large>(), b = std::make_unique<Large>(); auto slow = std::make_unique<Slow>(); auto meet = std::make_unique<Meeting>();
     const Vec3 half{.12f, .04f, .04f};
     a->open(s.m, half, {{.12f, .04f, 0}, .022f, .035f}, 77123); b->open(s.m, half, {{-.12f, .04f, 0}, .022f, .035f}, 991);
     Place pa, pb; pa.at = {-.1201f, 0, 0}; pb.at = {.1201f, aside, aside};

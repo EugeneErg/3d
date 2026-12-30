@@ -2,7 +2,8 @@
 #pragma once
 #include "../pose.hpp"
 struct Corner { float at[3], normal[3], rest[3], look, heat; };
-class Drawing {
+// blocks_ – самое большее блоков в теле.
+template <int blocks_ = law::Body::maxBlocks> class Drawing {
  public:
   // half – только задняя половина: так видно профиль вмятины и нутро.
   void open(const law::Body& b, bool half) {
@@ -47,7 +48,7 @@ class Drawing {
           const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = own + q.rest;
           V n = flat;
           if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
-          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour == -1 ? 0.f : 0.5f), heat};
+          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
         }
       }
     }
@@ -55,10 +56,10 @@ class Drawing {
   }
 
  private:
-  static constexpr int most_ = law::Body::maxBlocks * 40, sliced = -2;
-  stiff::Polyhedron shape[law::Body::maxBlocks]; bool empty[law::Body::maxBlocks];
-  short shared[law::Body::maxBlocks][stiff::Polyhedron::maxVertices]; int knots = 0;  // какие углы блоков в покое – одна точка
-  static inline bool opened[law::Body::maxBlocks][stiff::Polyhedron::maxFaces];
+  static constexpr int most_ = blocks_ * 40, sliced = -2;
+  stiff::Polyhedron shape[blocks_]; bool empty[blocks_];
+  short shared[blocks_][stiff::Polyhedron::maxVertices]; int knots = 0;  // какие углы блоков в покое – одна точка
+  static inline bool opened[blocks_][stiff::Polyhedron::maxFaces];
   static inline law::V sum[most_], lean[most_][6];
   static inline int many[most_], whose[most_];
 

@@ -6,22 +6,22 @@
 namespace law {
 class Body {
  public:
-  static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4;
+  static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4, maxTouches = 6000;  // у самого большого тела
   static constexpr D firmer = 4;  // во сколько раз упор граней жёстче блока; в целом теле только гасит дрожь между блоками. Точность
   static constexpr D dense = 0.4;  // м между точками кожи на метр блока. Точность
   static constexpr D grip = 5e9f;  // Па/м, упор не мягче этого: 1 МПа вдавливает не глубже 0,2 мм, иначе мягкое тело видно утоплено в опору. Точность
   Matter m;
-  Block block[maxBlocks]; Polyhedron shape[maxBlocks]; int blocks = 0;  // shape – в покое, от своей середины
-  Seam seam[maxSeams]; int seams = 0;
-  Joint joint[maxJoints]; int joints = 0;
-  Skin skin[maxSkins]; int skins = 0, outer = 0;  // первые outer – наружные; дальше – скрытые грани, по две на точку грани
-  Patch patch[maxPatches]; int patches = 0;
+  Block* block; Polyhedron* shape; int blocks = 0;  // shape – в покое, от своей середины
+  Seam* seam; int seams = 0;
+  Joint* joint; int joints = 0;
+  Skin* skin; int skins = 0, outer = 0;  // первые outer – наружные; дальше – скрытые грани, по две на точку грани
+  Patch* patch; int patches = 0;
   Obstacle* around[Skin::most_] = {}; int obstacles = 0;
-  static constexpr int maxTouches = 6000;
-  Touch touch[maxTouches]; int touches = 0; bool touched = false;  // кто прижат сейчас; есть ли среди опор подвижная
+  Touch* touch; int touches = 0; bool touched = false;  // кто прижат сейчас; есть ли среди опор подвижная
   Ledger book;
   D dt = 0, time = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
+  Body(const Body&) = delete; Body& operator=(const Body&) = delete;
   void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice) {
     m = matter; blocks = seams = joints = skins = patches = obstacles = opened = 0; time = calm = 0; book = {};
     static Cells cells;
@@ -32,6 +32,26 @@ class Body {
     for (int k = 0; k < blocks; k++) for (int q = 0; q < shape[k].faces; q++) if (shape[k].face[q].neighbour > k) bind(k, shape[k].face[q], dice);
     pace();
     quiet = 2 * 2 * most(half.x, most(half.y, half.z)) / root(m.shear / m.density);
+  }
+  // Стать куском другого тела: блоки группы g со всем, что они помнят. Сломанные грани становятся кожей. Шаг берём прежний: у куска связей меньше, дрожит он не быстрее.
+  void take(const Body& o, int g) {
+    m = o.m; blocks = seams = joints = skins = patches = obstacles = opened = 0; time = calm = 0; book = {}; weight = o.weight; facing = o.facing;
+    dt = calmest = o.calmest; quiet = o.quiet;
+    static int own[maxBlocks];
+    for (int k = 0; k < o.blocks; k++) { own[k] = -1; if (o.block[k].group == g) own[k] = blocks, block[blocks] = o.block[k], block[blocks].group = 0, shape[blocks++] = o.shape[k]; }
+    for (int k = 0; k < blocks; k++) for (int q = 0; q < shape[k].faces; q++) {
+      stiff::Face& a = shape[k].face[q];
+      if (a.neighbour >= 0 && (a.neighbour = own[a.neighbour]) < 0) a.fresh = true;
+      if (a.neighbour < 0) bare(k, a);
+    }
+    outer = skins;
+    for (int k = 0; k < o.seams; k++) if (const Seam& was = o.seam[k]; own[was.a] >= 0 && own[was.b] >= 0) {
+      Seam& s = seam[seams++]; s = was; s.a = own[was.a]; s.b = own[was.b]; s.first = joints;
+      for (int j = was.first; j < was.first + was.count; j++) {
+        Joint& t = joint[joints++]; t = o.joint[j]; opened += !t.whole();
+        skin[skins++] = cover(s.a, t.at_a, t.area); skin[skins++] = cover(s.b, t.at_b, t.area);
+      }
+    }
   }
   // Удар кончился: опоры отпустили, и поперечная волна прошла тело туда и обратно – рваться и гнуться больше не с чего.
   bool done() const { return calm > quiet; }
@@ -98,6 +118,10 @@ class Body {
   }
 
   D firmOf(int k) const { return most(firm() / wideOf(block[k]), grip); }  // упор кожи блока k, Па/м
+
+ protected:
+  struct Capacity { int seams, joints, skins, patches, touches; } room;
+  Body() = default;
 
  private:
   D calmest = 0, quiet = 0;               // шаг для тела в покое; сколько ждать после касания, с
@@ -167,7 +191,7 @@ class Body {
     if (opened) for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; !s.whole) for (int o = 0; o < obstacles; o++) if (close[s.a][o] || close[s.b][o])
       for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead(m, s.firm)) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
   }
-  bool close[maxBlocks][Skin::most_]; D swell[maxBlocks];
+  static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
   bool press(Skin& s, int o) {
     Block& b = block[s.block];
     const Near near = around[o]->feel(b.place(s.at));
@@ -175,7 +199,7 @@ class Body {
     V along; D holds;
     const V f = law::press(m.rubs, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book, along, holds);
     b.push(s.at, f);
-    if (touches < maxTouches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * least(1, near.deep / rough)};
+    if (touches < room.touches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * least(1, near.deep / rough)};
     around[o]->take(f * -dt);
     return around[o]->drives();
   }
@@ -199,24 +223,24 @@ class Body {
   }
   Skin cover(int k, V at, D area) const { return Skin{k, at, area, firmOf(k) * area}; }
   void bare(int k, const stiff::Face& a) {
-    if (patches >= maxPatches) return;
+    if (patches >= room.patches) return;
     Patch& p = patch[patches++];
     p = Patch{k, {}, 0, skins, 0};
-    sow(shape[k], a, wideOf(block[k]) * dense, [&](V at, D part) { if (skins < maxSkins) skin[skins++] = cover(k, at, part), p.at += at, p.count++; });
+    sow(shape[k], a, wideOf(block[k]) * dense, [&](V at, D part) { if (skins < room.skins) skin[skins++] = cover(k, at, part), p.at += at, p.count++; });
     p.at = p.at * (1 / most(p.count, 1));
     for (int s = p.first; s < skins; s++) p.wide = most(p.wide, len(skin[s].at - p.at));
   }
   void bind(int k, const stiff::Face& a, unsigned& dice) {
     const int o = a.neighbour;
     const D area = sizeOf(shape[k], a), reach = most(len(block[o].rest - block[k].rest), 1e-4);
-    if (area < 1e-9 || seams >= maxSeams) return;
+    if (area < 1e-9 || seams >= room.seams) return;
     dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5;
     const D strength = m.tears * power(-__builtin_log((D(dice & 0xffffff) + .5) / 16777216), 1 / m.spread) * power(1e-4 / (area * reach), 1 / m.spread);  // Weibull: мелкое прочнее
     const V over = block[k].rest - block[o].rest;
     Seam& s = seam[seams++];
     s = Seam{k, o, {}, {}, wide(a.normal), 0, firm() / reach, strength, joints};
     sow(shape[k], a, 1, [&](V p, D part) {
-      if (joints >= maxJoints || skins + 2 > maxSkins) return;
+      if (joints >= room.joints || skins + 2 > room.skins) return;
       skin[skins++] = cover(k, p, part); skin[skins++] = cover(o, p + over, part);
       joint[joints++] = Joint{p, p + over, part};
       s.count++; s.area += part; s.at_a += p * part;
@@ -261,4 +285,14 @@ class Body {
     book = {};
   }
 };
+// Место под тело: сколько чего поместится. Поведение от него не зависит.
+template <int blocks_, int seams_, int joints_, int skins_, int patches_, int touches_> class Room : public Body {
+ public:
+  Room() { block = b; shape = p; seam = s; joint = j; skin = k; patch = q; touch = t; room = {seams_, joints_, skins_, patches_, touches_}; }
+
+ private:
+  Block b[blocks_]; Polyhedron p[blocks_]; Seam s[seams_]; Joint j[joints_]; Skin k[skins_]; Patch q[patches_]; Touch t[touches_];
+};
+using Large = Room<Body::maxBlocks, Body::maxSeams, Body::maxJoints, Body::maxSkins, Body::maxPatches, Body::maxTouches>;
+using Small = Room<48, 220, 1200, 6000, 400, 1>;  // брусок в сорок блоков или его кусок
 }

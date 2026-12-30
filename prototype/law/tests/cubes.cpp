@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   for (auto& s : set) {
     if (!strchr(only, s.key)) continue;
-    auto b = std::make_unique<Body>(); Floor floor; Ball ball;
+    auto b = std::make_unique<Large>(); Floor floor; Ball ball;
     b->open(s.m, {.05f, .05f, .05f}, {{0, .05f, 0}, fine, rough}, dice);
     ball.mass = 4.08; ball.start = {0, .1501, 0}; ball.v = {0, -speed, 0};
     stiff::Gravity<> earth; earth.add({0, -6.371e6f, 0}, 3.982e14f); b->weight = ball.weight = {&earth, {}};

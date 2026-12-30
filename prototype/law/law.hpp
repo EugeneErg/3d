@@ -74,7 +74,9 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
   return r;
 }
-// Останется ли от такой энергии след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента.
+// Сколько Дж расколют кусок такого объёма. Измерено на кусках; мелкое крепче на килограмм.
+inline D cracking(const Matter& m, D volume) { return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3) + D(1e-9), m.steep)); }
+// Останется ли от такой энергии след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента, или расколется.
 // Мельче этого тело считаем жёстким. Точность, а не выбор вещества.
-inline bool marks(const Matter& m, D energy, D volume) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4); }
+inline bool marks(const Matter& m, D energy, D volume) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4) || energy > cracking(m, volume); }
 }

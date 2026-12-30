@@ -6,11 +6,11 @@
 using namespace law;
 namespace {
 constexpr int most_ = 3;
-Body body[most_]; Slow slow[most_]; Floor ground; Plate plate[most_];
+Large body[most_]; Slow slow[most_]; Floor ground; Plate plate[most_];
 stiff::Gravity<> gravity;
 constexpr int room = 60000;
 Corner corner[room];
-Drawing drawing[most_];
+Drawing<> drawing[most_];
 Scene now;
 V side(int k) { return {0.12f + 0.18f * k, 0, 0.3f}; }
 int slab(Corner* into, V low, V high, float stuff) {  // плита: двенадцать треугольников

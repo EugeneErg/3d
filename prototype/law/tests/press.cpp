@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   for (auto& s : set) {
     if (!strchr(only, s.key)) continue;
-    auto b = std::make_unique<Body>(); auto slow = std::make_unique<Slow>(); Floor floor; Plate plate;
+    auto b = std::make_unique<Large>(); auto slow = std::make_unique<Slow>(); Floor floor; Plate plate;
     b->open(s.m, {.05f, .05f, .05f}, {{0, .05f, 0}, grain, grain}, 77123);
     stiff::Gravity<> earth; earth.add({down.x * 6.371e6f, down.y * 6.371e6f, 0}, 3.982e14f); b->weight = {&earth, {}};
     floor.at = middle + down * D(.05); floor.normal = down * -1; plate.at = middle - down * D(.05); plate.normal = down; plate.pace = pace;

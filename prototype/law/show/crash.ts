@@ -2,7 +2,7 @@
 import binary from "../../../build/crash.wasm";
 import type { StiffScene } from "../../../web/src/domain/scene.ts";
 import type { Stuff } from "../../../web/src/domain/stiff.ts";
-import { granite, iron, lead, rubber } from "../../../web/src/domain/stiff.ts";
+import { granite, iron, lead, rubber, sand } from "../../../web/src/domain/stiff.ts";
 import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
 import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
@@ -11,9 +11,9 @@ import { walk, where } from "./stage.ts";
 interface Core {
   memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(a: number, b: number, x: number, y: number, z: number, dice: number): void;
   hurl(speed: number, across: number): void; live(seconds: number, steps: number): number; busy(): number; blows(): number; told(): number; extra(): number;
-  torn(k: number): number; crushed(k: number): number; at(k: number, axis: number): number; corners(): number; drawCorners(): number;
+  parts(k: number): number; whole(k: number): number; crumbled(): number; balls(): number; drawBalls(): number; crushed(k: number): number; at(k: number, axis: number): number; corners(): number; drawCorners(): number;
 }
-const stuffs: Stuff[] = [iron, lead, rubber, granite];
+const whole: Stuff[] = [iron, lead, rubber, granite], stuffs: Stuff[] = [...whole, ...whole.map((s) => ({ ...sand, color: s.color }))];  // вторая четвёрка – их песок
 const pulls: Record<string, readonly [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], side: [1, 0, 0], none: [0, 0, 0] };
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.96, 0.6, 0.7], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
 const share = 8;  // мс кадра, которые можно отдать удару: остальное – рисунку
@@ -42,22 +42,25 @@ async function start(): Promise<void> {
   const frame = (now: number): void => {
     const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60), pace = slow ? Number(pick("pace")) : 1;
     last = now;
-    // Удар тратит на кадр не больше share мс: считаем горстями шагов и смотрим на часы. Не уложился – время вокруг идёт медленнее, но картинка не стоит.
+    // Счёт тратит на кадр не больше share мс и ещё один такт: считаем понемногу и смотрим на часы. Не уложился – время вокруг идёт медленнее, но картинка не стоит.
     const was = core.busy() + core.blows(), t = performance.now();
     let left = dt / pace, ms = 0;
-    do { left -= core.live(left, handful); ms = performance.now() - t; } while (left > 0 && core.busy() && ms < share);
+    do { left -= core.live(left, handful); ms = performance.now() - t; } while (left > 1e-9 && ms < share);
     const hit = core.busy() + core.blows() !== was || core.busy() > 0;
     if (hit) { cost += ms; frames++; }
     worst = Math.max(worst, ms);
-    if (core.blows() > counted && !core.busy() && (after += dt) > 1.2) slow = false;  // разлетелись – дальше как в жизни
-    renderer.draw(scene, { corners: new Float32Array(core.memory.buffer, core.corners(), core.drawCorners() * 11), balls: new Float32Array(), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes, stuffs, camera);
+    if ((core.blows() > counted || core.parts(0) !== 1 || core.parts(1) !== 1) && !core.busy() && (after += dt) > 1.2) slow = false;  // разлетелись – дальше как в жизни
+    renderer.draw(scene, { corners: new Float32Array(core.memory.buffer, core.corners(), core.drawCorners() * 11), balls: new Float32Array(core.memory.buffer, core.balls(), core.drawBalls() * 10), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes, stuffs, camera);
     labels.forEach((p, k) => {
       p.style.transform = where(canvas, camera, [core.at(k, 0), core.at(k, 1) + 0.1 + 0.05 * k, core.at(k, 2)]);
-      p.textContent = core.torn(k) ? "раскололся" : `смят на ${number(core.crushed(k) * 1000, 1)} мм`;
+      const parts = core.parts(k);
+      p.hidden = !parts;
+      p.textContent = !core.whole(k) ? `${parts} ${parts % 10 === 1 && parts % 100 !== 11 ? "кусок" : parts % 10 > 1 && parts % 10 < 5 && (parts % 100 < 10 || parts % 100 > 20) ? "куска" : "кусков"}` : `смят на ${number(core.crushed(k) * 1000, 1)} мм`;
     });
-    find("time").textContent = core.blows() > counted
+    const sandy = core.crumbled() ? `. В песок ушло обломков: ${core.crumbled()}` : "";
+    find("time").textContent = (core.blows() > counted
       ? `Бросок ${thrown}: касались ${number(core.told() * 1000, 2)} мс, счёт ${cost.toFixed(0)} мс на ${frames} кадр., худший кадр ${worst.toFixed(0)} мс` + (core.busy() ? "" : `, лишней энергии ${number(core.extra() * 100, 1)} %`)
-      : `Бросок ${thrown}` + (core.torn(0) || core.torn(1) ? ": расколотое пока летает, как есть, и больше не бьётся" : "");
+      : `Бросок ${thrown}, худший кадр ${worst.toFixed(0)} мс`) + sandy;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
