@@ -1,57 +1,50 @@
-// После удара: куски и шар становятся телами мира жёстких тел. Там пол, столкновения и покой; гнуться и рваться они больше не могут.
+// После удара: куски и шар становятся телами мира жёстких тел. Там пол, столкновения и покой; рваться они больше не могут.
+// Уцелевшее целиком ещё дрожит и распрямляется в полёте: резина обязана вернуть форму.
 #pragma once
 #include "../../core/include/stiff/world.hpp"
 #include "pose.hpp"
+#include "slow.hpp"
+#include "solid.hpp"
 namespace law {
 inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
 class After {
  public:
   bool here = false;
   // Место тела в мире – place; stuff – номер его вещества.
-  void take(stiff::World& world, Body& b, V place, int stuff) {
-    static Polyhedron part[Body::maxBlocks]; static int own[Body::maxBlocks];
-    D share; b.pieces(share);
+  void take(stiff::World& world, Body& b, V place, int stuff_) {
+    D share; const int parts = b.pieces(share);
+    body = &b; stuff = stuff_; round = -1; here = true; stride = 1; lively = false;
     for (int g = 0; g < b.blocks; g++) if (b.block[g].group == g) {
-      D mass = 0; V c, p, l; M3 i; int n = 0;
-      auto each = [&](auto act) { for (int k = 0; k < b.blocks; k++) if (b.block[k].group == g) act(b.block[k], k); };
-      each([&](Block& q, int k) { own[k] = n++; mass += q.mass; c += q.x() * q.mass; p += q.v * q.mass; });
-      c = c * (1 / mass); p = p * (1 / mass);
-      each([&](Block& q, int k) {
-        // Момент импульса и инерция блока, как он сейчас изогнут: второй момент F·S·Fᵀ, скорость его – Ḟ·S·Fᵀ.
-        const M3 s = inverse(q.lazy), now = q.f() * s * flip(q.f()), turns = q.df * s * flip(q.f()); const V r = q.x() - c;
-        const D wide = now.a[0][0] + now.a[1][1] + now.a[2][2] + dot(r, r) * q.mass, at[3] = {r.x, r.y, r.z};
-        l += cross(r, q.v - p) * q.mass + V{turns.a[2][1] - turns.a[1][2], turns.a[0][2] - turns.a[2][0], turns.a[1][0] - turns.a[0][1]};
-        for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) i.a[u][w] += (u == w ? wide : 0) - now.a[u][w] - q.mass * at[u] * at[w];
-        Polyhedron& s_ = part[own[k]];
-        s_ = b.shape[k];
-        const M3 up = upturned(q.f());
-        for (int v = 0; v < s_.vertices; v++) s_.vertex[v] = narrow(r + q.f() * wide_(s_.vertex[v]));
-        for (int f = 0; f < s_.faces; f++) {
-          stiff::Face& a = s_.face[f];
-          V n_ = up * wide_(a.normal); n_ = n_ * (1 / len(n_));
-          a.normal = narrow(n_); a.distance = dot(a.normal, s_.vertex[s_.loop[a.first]]);
-          if (a.neighbour >= 0 && b.block[a.neighbour].group != g) a.neighbour = -1, a.fresh = true;
-        }
-      });
-      for (int k = 0; k < n; k++) for (int f = 0; f < part[k].faces; f++) if (int& o = part[k].face[f].neighbour; o >= 0) o = own[o];
-      const int id = world.addLump(stuff, part, n, narrow(c + place), narrow(p), narrow(inverse(i) * l));
-      each([&](Block& q, int k) { carrier[k] = id; stood[k] = {q.x() + place - wide_(world.body[id].x), q.f()}; });
+      const Solid s = solid(b, g);
+      give(world, g, s, {one(), place}, s.velocity, s.spin);
+      if (parts == 1) { strip(b, s.middle, s.velocity, s.spin); lively = trembles(); }
     }
-    round = -1; here = true; blocks = b.blocks;
   }
   // То же вместе с шаром; steel – его вещество.
-  void take(stiff::World& world, Body& b, const Ball& ball, V place, int stuff, int steel) {
-    take(world, b, place, stuff);
+  void take(stiff::World& world, Body& b, const Ball& ball, V place, int stuff_, int steel) {
+    take(world, b, place, stuff_);
     const int id = world.addBall(steel, narrow(ball.x() + place), ball.radius, narrow(ball.v));
     world.body[id].inverseMass = 1 / ball.mass;
     round = id;
   }
+  // Дрожь за dt секунд – в осях летящего тела; slow – чем её считать, один на всех. Мир узнаёт новую форму, когда она успокоится.
+  void live(stiff::World& world, Slow& slow, D dt) {
+    if (!lively) return;
+    if (!slow.quiver(*body, least(dt, stride))) { stride = least(dt, stride) / 4; return; }  // не далось: форма отстанет от полёта, но кадр не ждёт
+    stride *= 2;
+    const Solid s = solid(*body, body->block[0].group);
+    strip(*body, s.middle, s.velocity, s.spin);
+    for (int k = 0; k < body->blocks; k++) stood[k] = {body->block[k].x() - s.middle, body->block[k].f()};
+    if (trembles()) return;
+    lively = false;
+    const stiff::Body o = world.body[carrier[0]]; const M3 r = turned(o);
+    world.remove(carrier[0]);
+    give(world, body->block[0].group, s, {r, wide_(o.x) - r * s.middle}, wide_(o.v), wide_(o.w));
+  }
   // Где блоки сейчас: каждый едет на своём теле.
   void see(const stiff::World& world, V place, double time, Scene& out) const {
-    for (int k = 0; k < blocks; k++) {
-      const stiff::Body& b = world.body[carrier[k]];
-      const stiff::Mat3 r = b.q.matrix();
-      M3 turn; for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) turn.a[u][w] = r(u, w);
+    for (int k = 0; k < body->blocks; k++) {
+      const stiff::Body& b = world.body[carrier[k]]; const M3 turn = turned(b);
       out.block[k] = {wide_(b.x) - place + turn * stood[k].x, turn * stood[k].f};
     }
     if (round >= 0) out.ball = wide_(world.body[round].x) - place;
@@ -59,8 +52,36 @@ class After {
   }
 
  private:
-  static V wide_(Vec3 v) { return {v.x, v.y, v.z}; }
-  int carrier[Body::maxBlocks], round = -1, blocks = 0;
+  Body* body = nullptr; bool lively = false; D stride = 1;  // дрожит ли ещё; самый длинный шаг, который удаётся, с
+  int carrier[Body::maxBlocks], round = -1, stuff = 0;
   Pose stood[Body::maxBlocks];
+
+  static V wide_(Vec3 v) { return {v.x, v.y, v.z}; }
+  static M3 turned(const stiff::Body& b) { const stiff::Mat3 r = b.q.matrix(); M3 t; for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) t.a[u][w] = r(u, w); return t; }
+  template <class Act> static void each(Body& b, int g, Act act) { for (int k = 0; k < b.blocks; k++) if (b.block[k].group == g) act(b.block[k], k); }
+  bool trembles() const {
+    double joules = 0; D volume = 0;
+    for (int k = 0; k < body->blocks; k++) joules += body->block[k].energy(body->m), volume += body->block[k].volume;
+    return marks(body->m, D(joules), volume);
+  }
+  // Кусок g – телом в мир; at – где его оси.
+  void give(stiff::World& world, int g, const Solid& s, const Place& at, V velocity, V spin) {
+    static Polyhedron part[Body::maxBlocks]; static int own[Body::maxBlocks];
+    Body& b = *body; int n = 0;
+    each(b, g, [&](Block&, int k) { own[k] = n++; });
+    each(b, g, [&](Block& q, int k) {
+      Polyhedron& o = part[own[k]]; o = b.shape[k];
+      const M3 f = at.turn * q.f(), up = upturned(f); const V r = at.turn * (q.x() - s.middle);
+      for (int v = 0; v < o.vertices; v++) o.vertex[v] = narrow(r + f * wide_(o.vertex[v]));
+      for (int w = 0; w < o.faces; w++) {
+        stiff::Face& a = o.face[w];
+        V flat = up * wide_(a.normal); flat = flat * (1 / len(flat));
+        a.normal = narrow(flat); a.distance = dot(a.normal, o.vertex[o.loop[a.first]]);
+        if (a.neighbour >= 0) { if (b.block[a.neighbour].group != g) a.neighbour = -1, a.fresh = true; else a.neighbour = own[a.neighbour]; }
+      }
+    });
+    const int id = world.addLump(stuff, part, n, narrow(at.out(s.middle)), narrow(velocity), narrow(spin));
+    each(b, g, [&](Block& q, int k) { carrier[k] = id; const V x = at.out(q.x()) - wide_(world.body[id].x); stood[k] = {x, at.turn * q.f()}; });
+  }
 };
 }

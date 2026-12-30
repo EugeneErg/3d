@@ -7,7 +7,7 @@ body{margin:0;background:#dfe5e8;color:var(--ink);font:16px/1.35 system-ui,sans-
 main{flex:1;min-height:0;display:flex;flex-direction:column}
 #stage{position:relative;flex:1 1 0;min-height:22dvh}#view{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #side{flex:0 0 auto;display:flex;flex-direction:column;padding:6px 12px 0;background:#f3f6f7}
-#chart{flex:none;height:clamp(120px,19dvh,240px);width:100%;display:block}
+#chart[hidden]{display:none}#chart{flex:none;height:clamp(120px,19dvh,240px);width:100%}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:3px 6px;text-align:right;font-weight:400}th:first-child,td:first-child{text-align:left;padding-left:0}thead th{font-weight:650;white-space:nowrap}td:first-child{width:99%}td.real,td.ours{white-space:nowrap}
 .real{color:var(--real)}.ours{color:var(--ours);font-weight:650}tr[hidden]{display:none}
 #note{margin:4px 0 6px;font-size:13px;min-height:2.7em}
@@ -18,11 +18,7 @@ button:focus-visible,select:focus-visible{outline:2px solid #0a6fb0;outline-offs
 </style></head><body>
 <main><div id="stage"><canvas id="view" aria-label="Столбик в испытательной машине"></canvas></div>
 <section id="side"><canvas id="chart" aria-label="График: удлинение и напряжение"></canvas>
-<table><thead><tr><th></th><th class="real" id="realName">в жизни</th><th class="ours">у нас</th></tr></thead><tbody>
-<tr><td id="peakName"></td><td class="real" id="peakReal"></td><td class="ours" id="peakOurs"></td></tr>
-<tr id="untilRow"><td id="untilName"></td><td class="real" id="untilReal"></td><td class="ours" id="untilOurs"></td></tr>
-<tr id="neckRow"><td>Сужение в шейке, %</td><td class="real" id="neckReal"></td><td class="ours" id="neckOurs"></td></tr>
-</tbody></table><p id="note"></p></section></main>
+<table><thead><tr><th></th><th class="real" id="realName">в жизни</th><th class="ours">у нас</th></tr></thead><tbody id="rows"></tbody></table><p id="note"></p></section></main>
 <div id="bar"><select id="test" aria-label="Опыт"></select><select id="stuff" aria-label="Вещество"></select><button id="hold">Пауза</button><button id="fresh">Новый образец</button><span id="time"></span></div>
 <!--app-->
 </body></html>

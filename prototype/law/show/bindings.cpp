@@ -8,7 +8,7 @@ using namespace law;
 namespace {
 constexpr int most_ = 4;
 Large body[most_]; Floor ground; Ball ball[most_];
-Ahead ahead[most_]; After after[most_];
+Ahead ahead[most_]; After after[most_]; Slow slow;
 stiff::World world;
 // Мир идёт впереди экрана: line – как он стоял на последних шагах, now – то, что показываем.
 constexpr int line_ = 12;
@@ -50,12 +50,13 @@ EXPORT float foresee() {
   // Шаг – в кадр, но мир останавливается там, где очередной удар кончился: с этого мига его куски живут в мире.
   double to = clock_ + tick;
   for (int k = 0; k < most_; k++) if (!after[k].here && ahead[k].ready() && ahead[k].end() < to) to = ahead[k].end();
-  world.step(float(to - clock_));
+  const float step_ = float(to - clock_);
+  world.step(step_);
   clock_ = to;
   if (kept == line_) { for (int i = 1; i < line_; i++) for (int k = 0; k < most_; k++) line[i - 1][k] = line[i][k]; kept--; }
   for (int k = 0; k < most_; k++) {
     if (!after[k].here && ahead[k].ready() && ahead[k].end() <= clock_) after[k].take(world, body[k], ball[k], side(k), k, most_);
-    if (after[k].here) after[k].see(world, side(k), clock_, line[kept][k]); else line[kept][k].time = -1;
+    if (after[k].here) after[k].live(world, slow, step_), after[k].see(world, side(k), clock_, line[kept][k]); else line[kept][k].time = -1;
   }
   kept++;
   return float(clock_);

@@ -1,11 +1,14 @@
-/** График опыта: по горизонтали изменение длины, по вертикали сила на исходную площадь. */
+/** График опыта: ход машины и то, что меряют. */
 export type Point = readonly [number, number];
 export type Range = readonly [number, number];
 export interface Known { peak?: Range; until?: Range; curve?: readonly Point[] }  // измеренное: наибольшее напряжение, МПа; где разрушается, %; кривая
 export const number = (x: number, digits: number): string => x.toFixed(digits).replace(".", ",");
 const step = (span: number): number => { const p = 10 ** Math.floor(Math.log10(span / 4)); return [1, 2, 5, 10].map((k) => k * p).find((s) => span / s <= 5)!; };
 
-export function plot(canvas: HTMLCanvasElement, known: Known, name: string, line: readonly Point[]): void {
+/** Подписи осей: что по горизонтали и что по вертикали. */
+export interface Axes { across: string; up: string }
+
+export function plot(canvas: HTMLCanvasElement, known: Known, axes: Axes, line: readonly Point[]): void {
   const ratio = devicePixelRatio, w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d")!;
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
   g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, w, h);
@@ -17,7 +20,7 @@ export function plot(canvas: HTMLCanvasElement, known: Known, name: string, line
   for (let s = 0, d = step(high); s <= high; s += d) { g.beginPath(); g.moveTo(left, y(s)); g.lineTo(w - right, y(s)); g.stroke(); g.fillText(number(s, d < 0.1 ? 2 : d < 1 ? 1 : 0), left - 6, y(s)); }
   g.textAlign = "center"; g.textBaseline = "top";
   for (let e = 0, d = step(far); e <= far; e += d) g.fillText(number(e, d < 0.1 ? 2 : d < 1 ? 1 : 0), x(e), h - foot + 6);
-  g.textAlign = "left"; g.fillText("МПа", 6, 3); g.textAlign = "right"; g.fillText(`${name}, %`, w - right, 3);
+  g.textAlign = "left"; g.fillText(axes.up, 6, 3); g.textAlign = "right"; g.fillText(axes.across, w - right, 3);
   const thick = 5;  // точки толщины у чисел без разброса
   g.fillStyle = "rgba(196,98,16,.22)";
   if (known.peak) { const y1 = y(known.peak[1]), y0 = y(known.peak[0]); g.fillRect(left, Math.min(y1, y0 - thick), w - left - right, Math.max(thick, y0 - y1)); }

@@ -19,6 +19,7 @@ struct Slope {
 };
 struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
+constexpr D shut = D(1) / 3;   // сжатое сильнее этой доли предела не рвётся вовсе: поры закрыты; простой сдвиг – рвётся (Bao и Wierzbicki, 2005, по памяти)
 constexpr D allround = 1.5;  // среднее растяжение к пределу, до которого верен рост пор (Johnson и Cook, 1985, по памяти)
 inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power(1 + rate / unhurried, m.rushes) : 1; }  // во сколько раз крепче, когда течёт с такой скоростью, 1/с
 inline D intact(const Matter& m, D flowed) { return most(m.stays, 1 - (1 - m.stays) * flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
@@ -72,8 +73,9 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     in.flowed += third * slip;
     // Растянутое со всех сторон рвётся раньше, но поры не успевают за волной: сильнее allround их рост не считаем, там рвёт откольная прочность tears.
     // Поры растут. Сжатое – закрывает их (так считает и CVGM, Kanvinde и Deierlein).
-    const D pulled = -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear), grown = third * slip * power(D(2.7182818), D(1.5) * least(pulled < 0 ? -pulled : pulled, allround));
-    in.pores = most(0, in.pores + (pulled > 0 ? grown : -grown));
+    const D pulled = -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear); const bool grows = pulled > -shut;
+    const D grown = third * slip * power(D(2.7182818), D(1.5) * least(grows ? pulled : -pulled, allround));
+    in.pores = most(0, in.pores + (grows ? grown : -grown));
     r.slope.way = dev * (1 / size); r.slope.shears = stiff * keep; r.slope.yields = stiff * (keep - 1 + stiff / rise);
     dev = dev * keep;
     // Течение не меняет объёма: средняя часть такая, чтобы определитель остался единицей. Без этого запас упругости не убывал бы.

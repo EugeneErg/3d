@@ -8,7 +8,7 @@ class Ahead {
   Body* body = nullptr; Ball* ball = nullptr;
   void open(Body& b, Ball& a) { body = &b; ball = &a; taken = 0; since = 0; keep(); }
   bool ready() const { return body->done(); }
-  double end() const { return body->time; }  // докуда посчитано, с
+  double end() const { return take[taken - 1].time; }  // докуда посчитано, с
   void think(int steps) {
     while (steps-- > 0 && !body->done()) {
       body->step();

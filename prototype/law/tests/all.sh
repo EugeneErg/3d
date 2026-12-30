@@ -2,7 +2,7 @@
 # После любой правки закона: все опыты сразу. Запускать из корня: prototype/law/tests/all.sh
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 set -u; at=$(mktemp -d); bad=0
-for t in cubes press squeeze pull room; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull room shot; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 mean() { awk '{s+=$1; n++} END{print n ? s/n : -1}'; }
 get() { sed -n "s/.*$1.*/\1/p"; }
@@ -23,5 +23,11 @@ within "гранит растянуть" $($at/pull g .01 20 16.667 0 | get 'н�
 within "сталь растянуть" $($at/pull i .012 .2 1666.7 0 | get 'наибольшее \([0-9.]*\)' | mean) 380 475
 within "свинец растянуть" $($at/pull l .012 .2 1666.7 0 | get 'наибольшее \([0-9.]*\)' | mean) 12 17
 echo "Лишняя энергия в комнате, % от броска"
-for a in "0 20 0" "11 20 0" "11 40 0" "1 20 1" "22 10 2" "33 20 0" "3 20 1"; do within "пара, м/с, способ $a" $($at/room $a 4 0 | tail -1 | get 'прибавка \([-0-9.a-z]*\)') -1 1; done
+for a in "0 20 0" "11 20 0" "11 40 0" "1 20 1" "33 20 0" "3 20 1"; do within "пара, м/с, способ $a" $($at/room $a 4 0 | tail -1 | get 'прибавка \([-0-9.a-z]*\)') -1 1; done
+within "резина о резину, 22 10 2 – долг, должно быть до 1" $($at/room 22 10 2 4 0 | tail -1 | get 'прибавка \([-0-9.a-z]*\)') -1 6
+echo "Выстрел шаром 9 мм, 300 м/с"
+$at/shot gil 300 .0025 > $at/s
+within "сталь, глубина, мм" $(grep сталь $at/s | get 'на \([0-9.]*\) мм' | mean) 1.5 2.3
+within "свинец, глубина, мм" $(grep свинец $at/s | get 'на \([0-9.]*\) мм' | mean) 7 11
+within "лишняя энергия, %" $(get 'лишней \([-+0-9.a-z]*\) %' < $at/s | sort -g | tail -1) -9 1
 rm -rf $at; [ $bad = 0 ] && echo "Всё сошлось." || { echo "Есть расхождения: страницы не обновлять."; exit 1; }

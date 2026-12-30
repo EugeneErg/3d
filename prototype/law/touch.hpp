@@ -56,6 +56,21 @@ struct Plate : Obstacle {
   double energy() const override { return 0; }
   void move(D dt) override { at += normal * (pace * dt); }
 };
+// Нож: угол между двумя гранями, кромка скруглена. Стоит или едет сам, как пресс. Он же – опора с краем и прижим.
+struct Blade : Obstacle {
+  V at, face, side, pace; D edge = 2e-4f, slides = 0.2f;  // кромка; куда толкают её грани, перпендикулярно друг другу; м/с; радиус скругления, м; трение
+  D rubs() const override { return slides; }
+  bool drives() const override { return dot(pace, pace) > 0; }
+  Near feel(V x) const override {
+    const D a = dot(at - x, face), b = dot(at - x, side), u = edge - a, w = edge - b;  // насколько точка за каждой гранью
+    if (u > 0 && w > 0) { const D far = root(u * u + w * w); return {edge - far, (face * u + side * w) * (1 / far)}; }
+    return a < b ? Near{a, face} : Near{b, side};
+  }
+  V speed() const override { return pace; }
+  void take(V) override {}
+  double energy() const override { return 0; }
+  void move(D dt) override { at += pace * dt; }
+};
 // Захват: ничего не толкает, но не отпускает то, что к нему приклеено (Bond). Едет сам и сопротивления не замечает, как пресс.
 struct Clutch : Obstacle {
   V moved, pace;  // м; м/с

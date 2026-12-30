@@ -7,6 +7,7 @@
 #include "../../core/include/stiff/world.hpp"
 #include "crumb.hpp"
 #include "slow.hpp"
+#include "solid.hpp"
 namespace law {
 inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
 inline M3 wide(const stiff::Mat3& r) { M3 m; for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) m.a[u][w] = r(u, w); return m; }
@@ -250,7 +251,7 @@ class Yard {
   }
   // Идёт ли ещё угол в стену. Отпусти его сейчас – foresee тут же взял бы снова, и так сотню раз, теряя точность на каждом стыке.
   bool biting() const {
-    const Thing& t = thing[pair[0]]; const Body& b = t.body; Solid s; const Motion m = motion(b, t.place, b.block[0].group, &s);
+    const Thing& t = thing[pair[0]]; const Body& b = t.body; const Solid s = solid(b, b.block[0].group); const Motion m = {t.place.turn * s.velocity, t.place.turn * s.spin};
     for (int o = 0; o < b.obstacles; o++) {
       D gap = 9; V low; const Pane& p = pane[0][o];
       for (int i = 0; i < b.outer; i++) { const V x = b.block[b.skin[i].block].place(b.skin[i].at); const D d = dot(x - p.at, p.normal); if (d < gap) gap = d, low = x; }
@@ -387,32 +388,10 @@ class Yard {
     }
   }
 
-  struct Solid { D mass; V middle; M3 loose; };  // куска целиком, в осях тела; loose – обратный момент инерции
-  static Motion motion(const Body& b, const Place& at_, int g, Solid* solid = nullptr) {
-    D mass = 0; V c, p, l; M3 i;
-    for (int n = 0; n < b.blocks; n++) if (const Block& q = b.block[n]; q.group == g) mass += q.mass, c += q.x() * q.mass, p += q.v * q.mass;
-    c = c * (1 / mass); p = p * (1 / mass);
-    for (int n = 0; n < b.blocks; n++) {  // момент импульса и инерции блока, как он сейчас изогнут: второй момент F·S·Fᵀ, скорость его – Ḟ·S·Fᵀ
-      const Block& q = b.block[n];
-      if (q.group != g) continue;
-      const M3 s = inverse(q.lazy), now = q.f() * s * flip(q.f()), turns = q.df * s * flip(q.f()); const V r = q.x() - c;
-      const D all = now.a[0][0] + now.a[1][1] + now.a[2][2] + dot(r, r) * q.mass, at[3] = {r.x, r.y, r.z};
-      l += cross(r, q.v - p) * q.mass + V{turns.a[2][1] - turns.a[1][2], turns.a[0][2] - turns.a[2][0], turns.a[1][0] - turns.a[0][1]};
-      for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) i.a[u][w] += (u == w ? all : 0) - now.a[u][w] - q.mass * at[u] * at[w];
-    }
-    const M3 loose = inverse(i);
-    if (solid) *solid = {mass, c, loose};
-    return {at_.turn * p, at_.turn * (loose * l)};
-  }
-  // Вычесть из скоростей блоков движение тела целиком.
-  static void strip(Thing& t, const Motion& m) {
-    Body& b = t.body;
-    const V p = flip(t.place.turn) * m.velocity, w = flip(t.place.turn) * m.spin; const M3 turns = spinning(w);
-    D mass = 0; V c;
-    for (int n = 0; n < b.blocks; n++) mass += b.block[n].mass, c += b.block[n].x() * b.block[n].mass;
-    c = c * (1 / mass);
-    for (int n = 0; n < b.blocks; n++) { Block& q = b.block[n]; q.v = q.v - p - cross(w, q.x() - c); q.df = q.df - turns * q.f(); }
-  }
+  // Движение куска g целиком, в осях мира.
+  static Motion motion(const Body& b, const Place& at, int g) { const Solid s = solid(b, g); return {at.turn * s.velocity, at.turn * s.spin}; }
+  // Вычесть из скоростей блоков движение тела целиком. Тело здесь из одного куска.
+  static void strip(Thing& t, const Motion& m) { const M3 home = flip(t.place.turn); law::strip(t.body, solid(t.body, t.body.block[0].group).middle, home * m.velocity, home * m.spin); }
   // Сдвиг и поворот целиком перенести из блоков в место тела: сдвиги внутри остаются малыми. moves – сдвигать и само место; иначе важна только форма.
   static void centre(Thing& t, bool moves) {
     Body& b = t.body;

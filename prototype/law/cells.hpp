@@ -5,8 +5,9 @@ namespace law {
 // Напряжение под точкой удара меняется на расстоянии порядка самого расстояния, поэтому и блок растёт вместе с ним.
 struct Grain {
   Vec3 hit; stiff::real least = 0.016f, most = 0.016f;  // м
+  Vec3 along;                                            // бьют не в точку, а по линии (нож): куда она идёт, единица; ноль – в точку
   static constexpr stiff::real grows = 0.45f;            // м размера на метр расстояния. Точность
-  stiff::real at(Vec3 x) const { return stiff::min(most, stiff::max(least, grows * length(x - hit))); }
+  stiff::real at(Vec3 x) const { return stiff::min(most, stiff::max(least, grows * length(x - hit - along * dot(x - hit, along)))); }
 };
 class Cells {
  public:
