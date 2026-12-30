@@ -16,6 +16,8 @@ class Body {
   Skin skin[maxSkins]; int skins = 0, outer = 0;  // первые outer – наружные; дальше – скрытые грани, по две на точку грани
   Patch patch[maxPatches]; int patches = 0;
   Obstacle* around[Skin::most_] = {}; int obstacles = 0;
+  static constexpr int maxTouches = 6000;
+  Touch touch[maxTouches]; int touches = 0; bool touched = false;  // кто прижат сейчас; есть ли среди опор подвижная
   Ledger book;
   D dt = 0, time = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
@@ -39,19 +41,31 @@ class Body {
     for (int k = 0; k < blocks; k++) e += block[k].energy(m);
     return e;
   }
-  void step() {
+  // Все силы в этот миг. dt – шаг, за который трётся кожа; 0 – самый крупный, при котором прямой счёт ещё устойчив.
+  void forces(D step) {
     book.springs = 0;
     strain();
     D hurry = 1;
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = {0, D(-9.81) * b.mass, 0}; hurry = most(hurry, b.hurry); }
-    dt = calmest / hurry;
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = {0, alone ? 0 : D(-9.81) * b.mass, 0}; hurry = most(hurry, b.hurry); }
+    dt = step > 0 ? step : calmest / hurry;
     for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
-    const bool touched = lean();
+    lean();
+  }
+  // Прямой шаг: для ударов, где важна волна.
+  void step() {
+    forces(0);
     calm = touched ? 0 : calm + dt;
     for (int k = 0; k < blocks; k++) block[k].move(dt);
     for (int k = 0; k < obstacles; k++) around[k]->move(dt);
     time += dt;
   }
+  bool alone = false;  // ни опор, ни веса: только само вещество
+  // Касается ли подвижной опоры прямо сейчас.
+  bool met() const {
+    for (int k = 0; k < outer; k++) for (int o = 0; o < obstacles; o++) if (around[o]->drives() && around[o]->feel(block[skin[k].block].place(skin[k].at)).deep > 0) return true;
+    return false;
+  }
+  D lowest() const { D low = 9; for (int k = 0; k < outer; k++) low = least(low, block[skin[k].block].place(skin[k].at).y); return low; }
   bool parted(const Seam& s) const {
     if (s.whole) return false;
     for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead(m, s.firm)) return false;
@@ -99,7 +113,7 @@ class Body {
     const M3 turn = a.f();
     const Seam::Pull f = s.hold(w.pulls, w.n, w.limit, turn, book);
     a.push(s.at_a, f.force); b.push(s.at_b, f.force * -1);
-    a.pull = a.pull + f.turn; b.pull = b.pull - f.turn;
+    a.pull = a.pull + f.turn + f.drag; b.pull = b.pull - f.turn;
     if (!f.near) return;
     for (int k = s.first; k < s.first + s.count && s.whole; k++) {
       const V here = f.even + f.along * (joint[k].at_a - s.at_a); const D t = dot(here, w.n);
@@ -116,14 +130,16 @@ class Body {
       const bool was = j.whole();
       const V f = (was ? j.hold(w.pulls, w.n, s.firm, w.limit, s.strength, turn, book) : j.open(m, w.n, s.firm, turn, book)) * j.area;
       a.push(j.at_a, f); b.push(j.at_b, f * -1);
+      if (was) law::add(a.pull, j.tied, j.crept, j.area); else law::add(a.pull, f, j.shift, -1);
       if (was && !j.whole()) {
         opened++;
         a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
       }
     }
   }
-  bool lean() {
-    bool touched = false;
+  void lean() {
+    touched = false; touches = 0;
+    if (alone) return;
     for (int k = 0; k < blocks; k++) {
       const M3 f = block[k].f();
       swell[k] = root(dot(f, f));  // во сколько раз самое большее вытянут блок
@@ -136,17 +152,18 @@ class Body {
     }
     if (opened) for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; !s.whole) for (int o = 0; o < obstacles; o++) if (close[s.a][o] || close[s.b][o])
       for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead(m, s.firm)) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
-    return touched;
   }
   bool close[maxBlocks][Skin::most_]; D swell[maxBlocks];
   bool press(Skin& s, int o) {
     Block& b = block[s.block];
     const Near near = around[o]->feel(b.place(s.at));
     if (near.deep <= 0) { s.bent[o] = {}; return false; }
-    const V f = law::press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book);
+    V along; D holds;
+    const V f = law::press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book, along, holds);
     b.push(s.at, f);
+    if (touches < maxTouches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * least(1, near.deep / rough)};
     around[o]->take(f * -dt);
-    return o > 0;
+    return around[o]->drives();
   }
   void add(Polyhedron cell, stiff::real lift) {
     Block& b = block[blocks++];

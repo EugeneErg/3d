@@ -7,6 +7,7 @@ import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { ballSize } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
 import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
+import { walk, where } from "./stage.ts";
 
 interface Core {
   memory: WebAssembly.Memory; __wasm_call_ctors(): void;
@@ -48,18 +49,7 @@ async function start(): Promise<void> {
   find("strike").onclick = () => { if (time > -flight / pace) { dice += 7919; open(); } running = true; last = 0; };
   find<HTMLSelectElement>("pace").onchange = (e) => { pace = Number((e.target as HTMLSelectElement).value); open(); };
   find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); open(); };
-  const fingers = new Map<number, PointerEvent>();
-  canvas.onpointerdown = (e) => { fingers.set(e.pointerId, e); canvas.setPointerCapture(e.pointerId); };
-  canvas.onpointermove = (e) => {
-    const old = fingers.get(e.pointerId);
-    if (!old) return;
-    const second = [...fingers.values()].find((f) => f.pointerId !== e.pointerId);
-    if (second) camera.zoom(Math.hypot(old.clientX - second.clientX, old.clientY - second.clientY) / Math.max(1, Math.hypot(e.clientX - second.clientX, e.clientY - second.clientY)));
-    else camera.turn((e.clientX - old.clientX) * 0.006, (e.clientY - old.clientY) * 0.006);
-    fingers.set(e.pointerId, e);
-  };
-  canvas.onpointercancel = canvas.onpointerup = (e) => { fingers.delete(e.pointerId); };
-  canvas.onwheel = (e) => { e.preventDefault(); camera.zoom(Math.exp(e.deltaY * 0.001)); };
+  walk(canvas, camera);
 
   const frame = (now: number): void => {
     const from = performance.now();
@@ -81,10 +71,9 @@ async function start(): Promise<void> {
     const view = (at: number, length: number) => new Float32Array(core.memory.buffer, at, length);
     const shapes = { corners: view(core.corners(), core.drawCorners(one, one >= 0 && cut ? 1 : 0) * 11), balls: view(core.balls(), bare ? 0 : core.drawBalls(one) * ballSize), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes;
     renderer.draw(scene, shapes, stuffs, camera);
-    const w = canvas.clientWidth, h = canvas.clientHeight, [sx, sy] = camera.spread(w / h), eye = camera.position, dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
     labels.forEach((p, k) => {
-      const [x, z] = place(k), d = [x - eye[0], -0.012 - eye[1], z + 0.07 - eye[2]], far = dot(d, camera.forward);
-      p.style.transform = `translate(-50%,0) translate(${(w / 2) * (1 + dot(d, camera.right) / far / sx)}px,${(h / 2) * (1 - dot(d, camera.up) / far / sy)}px)`;
+      const [x, z] = place(k);
+      p.style.transform = where(canvas, camera, [x, -0.012, z + 0.07]);
       p.hidden = one >= 0 && one !== k;
       const n = core.pieces(k), dent = core.dented(k) * 1000;
       p.lastElementChild!.innerHTML = time <= 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : "цел");

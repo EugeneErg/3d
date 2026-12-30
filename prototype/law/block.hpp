@@ -14,6 +14,7 @@ struct Block {
   M3 lazy;                    // обратный момент второго порядка, 1/(кг м²)
   M3 settled = one();         // доля формы, доставшаяся от граней, которые уже разошлись
   Inside in;                  // память вещества
+  Slope slope;                // как ответит на малую добавку
   D mass = 0, volume = 0, reach = 0;  // кг, м³, м до дальнего угла
   D firm = 0;                 // предел сейчас, Па
   D hurry = 1;                // во сколько раз дрожит быстрее, чем в покое: сжатый блок тоньше, у вытянутых цепей жёсткость больше
@@ -27,9 +28,12 @@ struct Block {
   void push(V at, V by) { force += by; add(pull, by, at, 1); }
   // Расхождение с соседом на грани – тоже растяжение этого блока: половина его, другая половина у соседа.
   void stretch(M3& into, V gap, V normal, D area) const { add(into, gap, normal, area / (2 * volume)); }
+  // Как изменится load, если форма вместе с гранями изменится на more. Поворот самого напряжения не учтён: он нужен только у потери устойчивости.
+  M3 tangent(const M3& more) const { return slope(more * flip(back)) * back; }
   // Вещество внутри отвечает на форму. Возвращает, сколько Дж ушло в тепло.
   D resist(const Matter& m) {
     const Reply r = ask(m, whole, in, firm);
+    slope = r.slope;
     if (r.flows) firm = worked(m, in.flowed);
     back = upturned(whole);
     load = r.stress * back;

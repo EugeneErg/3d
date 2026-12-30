@@ -5,7 +5,19 @@ namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
 struct Inside { M3 slack = one(); D flowed = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло
-struct Reply { M3 stress; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
+// Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль течения way. Па.
+struct Slope {
+  D swells = 0, shears = 0, yields = 0; M3 way;
+  M3 operator()(const M3& more) const {  // more – добавка растяжения в нынешних осях
+    M3 e = (more + flip(more)) * D(0.5);
+    const D even = (e.a[0][0] + e.a[1][1] + e.a[2][2]) / 3, along = yields * dot(way, e);
+    for (int i = 0; i < 3; i++) e.a[i][i] -= even;
+    e = e * shears - way * along;
+    for (int i = 0; i < 3; i++) e.a[i][i] += 3 * swells * even;
+    return e;
+  }
+};
+struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
 inline D worked(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }  // предел без давления, упрочнённый течением
 inline D holds(const Matter& m, D worked, D press) { return most(worked + m.leans * press, D(0.05) * m.firm); }
@@ -33,18 +45,20 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   const D size = root(dot(dev, dev)), third = root(D(2) / 3);
   const D mu = m.shear * m.reach / most(m.reach - (sum - 3), D(1e-3) * m.reach), press = -m.bulk * (j * j - 1) / 2;
   r.stiffer = mu / m.shear;  // цепи у предела
+  r.slope.swells = m.bulk * j * j; r.slope.shears = 2 * mu * sum / 3;
   if (mu * size > third * holds(m, now, press)) {
     // Предел растёт с течением: два шага Newton по утёкшему.
     const D stiff = 2 * mu * sum / 3;
-    D slip = most(mu * size - third * holds(m, now, press), 0) / stiff, limit = now;
+    D slip = most(mu * size - third * holds(m, now, press), 0) / stiff, limit = now, rise = stiff;
     for (int k = 0; k < 2; k++) {
       const D flowed = in.flowed + third * slip;
       limit = worked(m, flowed);
       const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * limit * m.power * m.hardens / (1 + flowed * m.hardens);
-      slip = most(slip + wrong / slope, 0);
+      slip = most(slip + wrong / slope, 0); rise = slope;
     }
     const D keep = most(1 - stiff * slip / (mu * size), 0);
     in.flowed += third * slip;
+    r.slope.way = dev * (1 / size); r.slope.shears = stiff * keep; r.slope.yields = stiff * (keep - 1 + stiff / rise);
     dev = dev * keep;
     // Течение не меняет объёма: средняя часть такая, чтобы определитель остался единицей. Без этого запас упругости не убывал бы.
     const D bent = dot(dev, dev) / 2, last = det(dev);

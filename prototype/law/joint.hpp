@@ -12,6 +12,7 @@ struct Joint {
   D area;
   V crept;                 // сколько расхождения уже утекло, пока цела. Повёрнуто с блоком a, как и shift
   D worn = 0, peak = 0;    // наибольшее раскрытие после надрыва, м; 0 – цела. Напряжение, при котором надорвалась
+  V tied;                  // то, чем держит утёкшее или сдвинутое начало отсчёта; тянет форму блока a (как Seam::Pull::drag), Па
   V gap, shift;            // расхождение сейчас; начало отсчёта раскрытия – чтобы сила при надрыве не прыгнула
   V slid;                  // сдвиг, от которого трение отсчитывает упругую часть
 
@@ -24,6 +25,7 @@ struct Joint {
     V calms = (gap - turn * crept) * firm;
     const D much = len(calms);
     if (much > limit) { book.heat += area * limit * (much - limit) / firm; calms = calms * (limit / much); crept = inverse(turn) * (gap - calms * (1 / firm)); }
+    tied = calms;
     const V f = pulls + calms;
     const D t = dot(f, n), calmed = dot(calms, calms) / firm / 2;
     book.springs += area * calmed;
@@ -65,15 +67,17 @@ struct Seam {
   int first = 0, count = 0;      // её точки
   D wide = 0; M3 spread;         // м до дальней точки; второй момент точек, м²
   bool whole = true;             // false – какая-то точка надорвалась, дальше считаем по точкам
+  D keeps = 1;                   // какая доля упора осталась упругой
   V gap, crept; M3 tilt, bent;   // среднее расхождение и его наклон; сколько из них уже утекло (повёрнуто с блоком a)
 
-  struct Pull { V force; M3 turn; V even; M3 along; bool near; };  // Н на середину грани a; Н·м на её наклон; то же на площадь: в середине и вдоль грани; близок ли надрыв
+  struct Pull { V force; M3 turn, drag; V even; M3 along; bool near; };  // Н на середину грани a; Н·м на её наклон; Н·м на форму блока a от того, что утёкшее повёрнуто с ним: без неё тело закручивало бы само себя; то же на площадь: в середине и вдоль грани; близок ли надрыв
   Pull hold(V pulls, V n, D limit, const M3& turn, Ledger& book) {
     V calms = gap - turn * crept;  // упор гасит дрожь между блоками. Сам он – то же вещество, поэтому больше его предела не держит
     M3 leans = tilt - turn * bent, part = leans * spread;
     D much = root(dot(calms, calms) + dot(part, leans)) * firm;
+    keeps = 1;
     if (much > limit) {
-      const D keep = limit / much;
+      const D keep = keeps = limit / much;
       book.heat += area * limit * (much - limit) / firm;
       calms = calms * keep; leans = leans * keep; part = part * keep; much = limit;
       const M3 back = inverse(turn);
@@ -83,7 +87,8 @@ struct Seam {
     // Оценка сверху, без перебора точек. Близко к прочности – точки проверит тот, кто спрашивал.
     const D more = firm * (len(calms) + root(dot(leans, leans)) * wide), t = dot(pulls, n);
     const V even = pulls + calms * firm;
-    return {even * area, part * (firm * area), even, leans * firm, straining(t + more, len(pulls - n * t) + more) > strength};
+    M3 drag = part * flip(bent) * (firm * area); add(drag, calms, crept, firm * area);
+    return {even * area, part * (firm * area), drag, even, leans * firm, straining(t + more, len(pulls - n * t) + more) > strength};
   }
 };
 }
