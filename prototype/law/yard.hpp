@@ -429,13 +429,13 @@ class Yard {
     if (!any) return;
     static D got[stones_]; static V along[stones_]; for (int k = 0; k < stones; k++) got[k] = 0;
     for (int i = 0; i < world.contacts;) {
-      const stiff::Contact& c = world.contact[i]; D into = 0;
+      const stiff::Contact& c = world.contact[i]; D into = 0, bears = 0;  // bears – какая масса упирается: угол, попавший мимо середины, больше раскручивает, чем давит
       int j = i;
-      for (; j < world.contacts && world.contact[j].a == c.a && world.contact[j].b == c.b; j++) if (world.contact[j].total > 0) into = most(into, world.contact[j].approach);
+      for (; j < world.contacts && world.contact[j].a == c.a && world.contact[j].b == c.b; j++) if (const stiff::Contact& at = world.contact[j]; at.total > 0 && at.approach > into) into = at.approach, bears = at.normalMass;
       const int p = whose[c.a], q = c.b < 0 ? -1 : whose[c.b];
       if ((p >= 0 || q >= 0) && into > 0) {
-        const stiff::Body& a = world.body[c.a]; const D loose = a.inverseMass + (c.b < 0 ? 0 : world.body[c.b].inverseMass);
-        const D joules = into * into / (2 * loose), own = springy(a.stuff), other = c.b >= 0 ? springy(world.body[c.b].stuff) : walls ? wall[0].elastic : D(1e30);  // стены у комнаты одинаковые
+        const stiff::Body& a = world.body[c.a];
+        const D joules = into * into * bears / 2, own = springy(a.stuff), other = c.b >= 0 ? springy(world.body[c.b].stuff) : walls ? wall[0].elastic : D(1e30);  // стены у комнаты одинаковые
         auto feels = [&](int k, D share) { if (k >= 0 && joules * share > got[k]) got[k] = joules * share, along[k] = wide(c.normal); };
         feels(p, other / (own + other)); feels(q, own / (own + other));
       }

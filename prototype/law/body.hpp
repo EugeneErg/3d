@@ -102,7 +102,7 @@ class Body {
         for (int s = p.first; s < p.first + p.count; s++) touched |= press(skin[s], o);
     }
     if (opened) for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; !s.whole) for (int o = 0; o < obstacles; o++) if (close[s.a][o] || close[s.b][o])
-      for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead(m, s.firm)) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
+      for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead()) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
   }
   void go() { for (int k = 0; k < blocks; k++) block[k].move(dt); time += dt; }
   // Прямой шаг: для ударов, где важна волна.
@@ -136,7 +136,7 @@ class Body {
   Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) return {sideOf(s).stay.at(len(j.gap)), 0, {}}; const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(m, s.firm, block[s.a].f(), n * (1 / len(n))); }
   bool parted(const Seam& s) const {
     if (s.whole) return false;
-    for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead(m, s.firm)) return false;
+    for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead()) return false;
     return true;
   }
   // Куски – блоки, которые ещё держатся друг за друга. Возвращает их число; share – доля самого большого.
@@ -221,7 +221,8 @@ class Body {
         opened++; eased = true;
         a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
       }
-    }    if (!a.in.tip || !b.in.tip) if (parted(s)) a.in.tip = b.in.tip = true;  // трещина дошла до них
+    }    
+    if (!a.in.tip || !b.in.tip) if (parted(s)) a.in.tip = b.in.tip = true;  // трещина дошла до них
   }
   V tug(const Bond& b) const { const Skin& s = skin[b.skin]; return (b.to->moved - (block[s.block].shift(s.at) - b.from)) * s.firm; }
   void cling(const Bond& b) {

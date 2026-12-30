@@ -124,11 +124,17 @@ inline D stretching(const Matter& m) {
 }
 // Сколько Дж нужно, чтобы кусок лопнул, упёршись боком: удар прижимает его по Герцу, а сжатый с двух сторон рвётся поперёк, когда 2,8 · сила / (π · поперечник²) дойдёт до прочности (Hiramatsu и Oka, 1966).
 // Кусок считаем шаром, опору – таким же веществом. Почти вся энергия уходит в упругость у пятна, поэтому её нужно в десятки раз больше, чем запасла бы сама прочность. Проверка: гнейс, 1 см, – 47 Дж/кг, измерено 56 (Tavares и King).
+// Твёрдость: с какой силой на площадь вещество под пятном ещё держит, Па. Клин выдавливает его вбок, и чем больше трение внутри, тем труднее (Prandtl, 1921). По нашим числам: гранит 2, стекло 7 ГПа, лёд 36 МПа.
+inline D hardness(const Matter& m) {
+  const D side = (3 + 2 * m.leans) / (3 - m.leans), slope = most((side - 1) / (2 * root(side)), D(1e-3)), clings = m.firm * (side + 2) / (6 * root(side));  // tan²(45° + φ/2), tan φ, сцепление
+  return clings * (side * power(D(exact::exp(1)), D(3.14159265) * slope) - 1) / slope;
+}
 inline D pinching(const Matter& m, D volume) {
   const D wide = power(6 * volume / D(3.14159265), D(1) / 3), force = strengthOf(m, volume, D(0.5)) * D(3.14159265) * wide * wide / D(2.8);
   const D young = 9 * m.bulk * m.shear / (3 * m.bulk + m.shear), poisson = young / (2 * m.shear) - 1, firm = young / (1 - poisson * poisson) / 2 * D(4) / 3 * root(wide / 2);  // сила = firm · вмятина^1,5
+  const D crushes = force * force / (2 * D(3.14159265) * wide * hardness(m));  // не выдержало пятно – кусок мнётся в нём и тратит работу там: сила = твёрдость · π · поперечник · вмятина
   if (power(force / firm, D(2) / 3) > wide / 2) return 0;  // вмято до середины: это уже не пятно, а всё тело – его работу считает stretching
-  return D(0.4) * power(force, D(5) / 3) / power(firm, D(2) / 3);
+  return most(crushes, D(0.4) * power(force, D(5) / 3) / power(firm, D(2) / 3));
 }
 // Сколько Дж расколют кусок такого объёма. Измерено на кусках – берём измеренное, мелкое крепче на килограмм; нет – из кривой растяжения.
 inline D cracking(const Matter& m, D volume) {

@@ -26,7 +26,8 @@ struct Joint {
 
   bool whole() const { return worn == 0; }
   D last(const Matter& m, D firm) const { return 2 * m.price / most(peak, m.tears) + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины. Надорвалась под малой нагрузкой – раскроется не дальше обычного, а работы возьмёт меньше
-  bool dead(const Matter& m, D firm) const { return worn > 0 && worn >= last(m, firm); }
+  bool spent = false;      // работа трещины истрачена, берега свободны. Помним, а не сравниваем worn с last: в разных местах они округляются по-разному, и порванная грань местами числилась целой
+  bool dead() const { return spent; }
   bool strangers() const { return worn >= PLENTY; }  // берега съехали дальше самой грани: соседями больше не будут
 
   // Цела: сила на грань a на единицу площади. pulls – напряжение соседей.
@@ -38,7 +39,7 @@ struct Joint {
     if (!grasp.torn(t, len(f - n * t))) return f;
     peak = len(f - n * least(t, 0)); worn = peak / firm;
     // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга. Берега сходятся там, где разошлись: отсчёт – от нынешнего расхождения.
-    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
+    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); spent = true; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
     shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
     const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
     book.cracks -= fresh; book.springs += fresh;
@@ -46,11 +47,11 @@ struct Joint {
   }
   // Блок рядом рассечён трещиной целиком: держаться не за что. Работу она уже взяла в нём самом, здесь остаётся отдать запас.
   void sever(const Matter& m, V n, D firm, const M3& turn, Ledger& book) {
-    if (whole() || dead(m, firm)) return;
+    if (whole() || dead()) return;
     const V apart = gap + turn * shift; const D up = most(dot(apart, n), 0), end = last(m, firm), first = peak / firm;
     const V side = apart - n * dot(apart, n);
     book.cracks += area * firm / 2 * least(1, most(0, first / worn * (end - worn) / (end - first))) * (dot(side, side) + up * up);
-    worn = end; slid = side;
+    worn = end; spent = true; slid = side;
   }
   // Слабеет по мере раскрытия, потом упирается и трётся.
   V open(const Matter& m, V n, D firm, D wide, const M3& turn, Ledger& book) {
@@ -60,10 +61,10 @@ struct Joint {
     const D up = dot(apart, n);
     const V side = apart - n * up;
     off = side;
-    if (dead(m, firm) && dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return {}; }  // 2 · wide – поперечник грани
-    if (dead(m, firm)) return rub(m, firm, side, up, n, book);
+    if (dead() && dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return {}; }  // 2 · wide – поперечник грани
+    if (dead()) return rub(m, firm, side, up, n, book);
     const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
-    if (far > worn) book.cracks += area * peak / 2 * end / (end - first) * (least(far, end) - worn), worn = far;
+    if (far > worn) book.cracks += area * peak / 2 * end / (end - first) * (least(far, end) - worn), worn = far, spent = far >= end;
     const D left = least(1, most(0, first / worn * (end - worn) / (end - first))), across = up > 0 ? left : 1;
     book.springs += area * firm / 2 * (dot(side, side) * left + up * up * across);
     slid = side; presses = n * (firm * up * (across - left));
@@ -75,7 +76,7 @@ struct Joint {
     if (strangers()) return {};
     const V apart = gap + turn * shift; const D up = dot(apart, n);
     if (up < 0) return {firm, 0, {}};
-    if (dead(m, firm)) return {};
+    if (dead()) return {};
     const D end = last(m, firm), first = peak / firm, far = len(apart), left = firm * least(1, most(0, first / worn * (end - worn) / (end - first)));
     if (far < worn * D(0.99999)) return {left, 0, {}};
     return {left, left + peak / (end - first), apart * (1 / far)};
