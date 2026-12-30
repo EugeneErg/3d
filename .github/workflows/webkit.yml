@@ -1,0 +1,15 @@
+# Прогоняет замер удара в настоящем WebKit: Safari переводит программы видеокарты по-своему и ошибается не там, где Chrome.
+name: webkit
+on: { push: { branches: [main], paths: ["prototype/law/gpu/**", "scripts/apple/webkit.swift", ".github/workflows/webkit.yml"] } }
+jobs:
+  webkit:
+    runs-on: ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-26-intel] } }
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && brew install lld llvm
+      - run: CLANG="$(brew --prefix llvm)/bin/clang++" PATH="$(brew --prefix lld)/bin:$PATH" node prototype/law/show/build.mjs
+      - run: swift scripts/apple/webkit.swift dist/bench.html "return await report()"
