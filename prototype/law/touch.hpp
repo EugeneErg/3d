@@ -48,7 +48,8 @@ struct Ball : Obstacle {
 };
 // Плита, которая едет сама по себе и не замечает сопротивления: пресс.
 struct Plate : Obstacle {
-  V at, normal{0, -1, 0}; D pace = 0;  // точка на плите; куда она давит; м/с туда же
+  V at, normal{0, -1, 0}; D pace = 0, slides = 1e30f;  // точка на плите; куда она давит; м/с туда же; трение о неё
+  D rubs() const override { return slides; }
   Near feel(V x) const override { return {dot(at - x, normal), normal}; }
   V speed() const override { return normal * pace; }
   void take(V) override {}

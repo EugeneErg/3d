@@ -7,8 +7,8 @@ inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
 class After {
  public:
   bool here = false;
-  // Место тела в мире – place; stuff и steel – номера веществ куска и шара.
-  void take(stiff::World& world, Body& b, const Ball& ball, V place, int stuff, int steel) {
+  // Место тела в мире – place; stuff – номер его вещества.
+  void take(stiff::World& world, Body& b, V place, int stuff) {
     static Polyhedron part[Body::maxBlocks]; static int own[Body::maxBlocks];
     D share; b.pieces(share);
     for (int g = 0; g < b.blocks; g++) if (b.block[g].group == g) {
@@ -37,9 +37,14 @@ class After {
       const int id = world.addLump(stuff, part, n, narrow(c + place), narrow(p), narrow(inverse(i) * l));
       each([&](Block& q, int k) { carrier[k] = id; stood[k] = {q.x() + place - wide_(world.body[id].x), q.f()}; });
     }
+    round = -1; here = true; blocks = b.blocks;
+  }
+  // То же вместе с шаром; steel – его вещество.
+  void take(stiff::World& world, Body& b, const Ball& ball, V place, int stuff, int steel) {
+    take(world, b, place, stuff);
     const int id = world.addBall(steel, narrow(ball.x() + place), ball.radius, narrow(ball.v));
     world.body[id].inverseMass = 1 / ball.mass;
-    round = id; here = true; blocks = b.blocks;
+    round = id;
   }
   // Где блоки сейчас: каждый едет на своём теле.
   void see(const stiff::World& world, V place, double time, Scene& out) const {
@@ -49,7 +54,8 @@ class After {
       M3 turn; for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) turn.a[u][w] = r(u, w);
       out.block[k] = {wide_(b.x) - place + turn * stood[k].x, turn * stood[k].f};
     }
-    out.ball = wide_(world.body[round].x) - place; out.time = time;
+    if (round >= 0) out.ball = wide_(world.body[round].x) - place;
+    out.time = time;
   }
 
  private:

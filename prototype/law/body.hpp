@@ -152,12 +152,15 @@ class Body {
     return n;
   }
 
-  // Разошлось ли: захваты держат разные куски. Без захватов – распалось ли вообще.
+  // Разошлось ли: опоры – захваты или плиты, всё равно – держали тело, но ни один кусок не держится сразу за две.
   bool severed() {
-    D share; const int parts = pieces(share);
-    if (!bonds) return parts > 1;
-    for (int k = 1; k < bonds; k++) if (block[skin[bond[k].skin].block].group != block[skin[bond[0].skin].block].group && bond[k].obstacle != bond[0].obstacle) return true;
-    return false;
+    static int leant[maxBlocks]; int all = 0;
+    D share; pieces(share);
+    for (int k = 0; k < blocks; k++) leant[k] = 0;
+    for (int k = 0; k < blocks; k++) leant[block[k].group] |= block[k].leant, all |= block[k].leant;
+    if (!(all & (all - 1))) return false;  // опора одна: делить нечего
+    for (int k = 0; k < blocks; k++) if (leant[k] & (leant[k] - 1)) return false;
+    return true;
   }
 
   D firmOf(int k) const { return most(firm() / wideOf(block[k]), grip); }  // упор кожи блока k, Па/м
@@ -220,6 +223,7 @@ class Body {
   void cling(const Bond& b) {
     const Skin& s = skin[b.skin]; const V f = tug(b);
     block[s.block].push(s.at, f); book.springs += dot(f, f) / (2 * s.firm); around[b.obstacle]->take(f * -dt); leaning = true;
+    block[s.block].leant |= 1 << b.obstacle;
     if (touches < room.touches) touch[touches++] = {b.skin, b.obstacle, f, {0, 1, 0}, {}, 1, s.firm};
   }
   static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
@@ -232,6 +236,7 @@ class Body {
     const D firm = s.firm / (1 + s.firm / (around[o]->firm() * s.area));  // две пружины подряд
     const V f = law::press(least(m.rubs, around[o]->rubs()), near, s.bent[o], b.speed(s.at) - around[o]->speed() * haste, firm, dt, book, along, holds);
     b.push(s.at, f);
+    b.leant |= 1 << o;
     if (touches < room.touches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, firm * least(1, near.deep / rough)};
     around[o]->take(f * -dt);
     return around[o]->drives();
