@@ -57,12 +57,6 @@ class Cracking {
       }
       o.torn++;
       o.spent += m.price * s.area;
-      if (heft > 0) {
-        const D lag = l.lag;
-        for (int i = 0; i < l.blocks; i++) kept[i] = l.shift[i];
-        last(l, heft);
-        if (!l.settle(m)) { l.lag = lag; for (int i = 0; i < l.blocks; i++) l.shift[i] = kept[i]; l.settle(m); }
-      }
       for (int k = 0; k < l.links; k++) refused[k] = false;
       mark(l);
     }

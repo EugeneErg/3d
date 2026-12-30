@@ -11,7 +11,7 @@ using namespace strike;
 int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   const double speed = argc > 1 ? atof(argv[1]) : 11, high = argc > 2 ? atof(argv[2]) : .32;
-  for (double size : argc > 4 ? std::vector<double>{atof(argv[4])} : std::vector<double>{.06, .045}) for (int run = 0; run < (size ? (argc > 3 ? atoi(argv[3]) : 3) : 1); run++) {
+  for (double size : argc > 4 ? std::vector<double>{atof(argv[4])} : std::vector<double>{.06, .045}) for (int run = argc > 5 ? atoi(argv[5]) : 0; run < (size ? (argc > 3 ? atoi(argv[3]) : 3) : 1); run++) {
     auto w = std::make_unique<stiff::World>(); auto s = std::make_unique<Strike>();
     w->open({2, 1.2f, 1});
     w->gravity.add({1, -6.371e6f, .5f}, 3.986e14f);
