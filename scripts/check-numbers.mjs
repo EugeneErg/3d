@@ -25,9 +25,30 @@ for (const dir of ["engine/device", "engine/ways", "engine/math", "engine/matter
     }
   });
 }
+// Закон твёрдого (prototype/law): тот же список, ключ «твёрдое/файл». Целые короче четырёх знаков – размеры и номера, если у них нет имени.
+const SOLID = "prototype/law", debts = [];
+for (const file of (await readdir(SOLID)).filter(f => f.endsWith(".hpp") && f !== "exact.hpp")) {
+  const key = `твёрдое/${file}`, stuff = file === "stuffs.hpp";
+  (await readFile(`${SOLID}/${file}`, "utf8")).split("\n").forEach((line, i) => {
+    const code = line.replace(/\/\/.*/, "").replace(/#include.*/, ""), note = line.match(/\/\/\s*(.*)/)?.[1] ?? "";
+    const found = [...code.matchAll(/(?<![A-Za-z_0-9.])(\d+\.\d+(?:e-?\d+)?|\d+e-?\d+|\d{4,})f?(?![A-Za-z_0-9.])/g)].map(m => m[1]);
+    if (stuff) {  // у вещества источник стоит на той же строке
+      if (!/[=(]\s*-?\d/.test(code)) return;
+      if (!/^(опыт|память|подобрано)(:|$)/.test(note)) bad.push(`${key}:${i + 1} – у числа нет источника: ${code.trim().slice(0, 80)}`);
+      else if (!note.startsWith("опыт")) debts.push([note.match(/^[а-яё]+/)[0], `  ${key}: ${code.trim().slice(0, 60)} – ${note.replace(/^\S+ /, "")}`]);
+      return;
+    }
+    const named = [...code.matchAll(/constexpr (?:int|D|double|stiff::real) ([^;]*);/g)].flatMap(([, all]) => [...all.matchAll(/([A-Za-z_]+) = (\d+(?:\.\d+)?(?:e-?\d+)?)f?(?=\s*[,;]|$)/g)].map(m => m[1]));
+    for (const n of new Set([...found.filter(n => !PLAIN.has(n) && !named.some(name => new RegExp(`\\b${name} = ${n.replace(".", "\\.")}f?\\b`).test(code))), ...named])) {
+      const why = list[key]?.[n]; used.add(`${key} ${n}`);
+      if (!why || !KINDS.some(k => why.startsWith(k + ":"))) bad.push(`${key}:${i + 1} – число ${n} не из списка: ${code.trim().slice(0, 80)}`);
+    }
+  });
+}
 for (const [file, notes] of Object.entries(list)) for (const n of Object.keys(notes)) if (!used.has(`${file} ${n}`)) bad.push(`${file} – числа ${n} в коде уже нет, уберите из списка`);
 if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
 if (process.argv.includes("--debts")) for (const kind of ["костыль", "на глаз"]) {
   const found = Object.entries(list).flatMap(([f, notes]) => Object.entries(notes).filter(([, w]) => w.startsWith(kind + ":")).map(([n, w]) => `  ${f} ${n} – ${w.slice(kind.length + 2)}`));
   console.log(`${kind}: ${found.length}\n${found.join("\n")}`);
 }
+if (process.argv.includes("--debts")) for (const kind of ["подобрано", "память"]) { const found = debts.filter(([k]) => k === kind).map(([, w]) => w); console.log(`${kind}: ${found.length}\n${found.join("\n")}`); }

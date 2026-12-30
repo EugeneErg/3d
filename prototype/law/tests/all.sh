@@ -1,8 +1,9 @@
 #!/bin/bash
 # После любой правки закона: все опыты сразу. Запускать из корня: prototype/law/tests/all.sh
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
+node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull room shot; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull neck room shot; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
@@ -24,6 +25,10 @@ within "гранит сжать" $($at/squeeze g .01 10 0 | get 'наиболь�
 within "гранит растянуть" $($at/pull g .01 20 16.667 0 | get 'наибольшее \([0-9.]*\)' | mean) 10 15.5
 within "сталь растянуть" $($at/pull i .012 .2 1666.7 0 | get 'наибольшее \([0-9.]*\)' | mean) 380 475
 within "свинец растянуть" $($at/pull l .012 .2 1666.7 0 | get 'наибольшее \([0-9.]*\)' | mean) 12 17
+echo "Шейка, пять нарезок"
+for w in i l; do $at/neck $w 5 > $at/n$w; within "порвались, $w" $(get "порвалось \([0-9]*\)" < $at/n$w) 5 5; done
+within "сталь, удлинение, % (в жизни 28–40)" $(get "удлинение \([0-9.]*\)" < $at/ni) 28 45
+debt "свинец, удлинение, %" $(get "удлинение \([0-9.]*\)" < $at/nl) 60
 echo "Лишняя энергия в комнате, % от броска"
 for a in "0 20 0" "11 20 0" "11 40 0" "1 20 1" "33 20 0" "3 20 1"; do within "пара, м/с, способ $a" $($at/room $a 4 0 | tail -1 | get 'прибавка \([-0-9.a-z]*\)') -1 1; done
 within "резина о резину, 22 10 2" $($at/room 22 10 2 4 0 | tail -1 | get 'прибавка \([-0-9.a-z]*\)') -1 1

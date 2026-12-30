@@ -20,9 +20,9 @@ struct Slope {
 };
 struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
-// Чистый сдвиг пор не раздувает, но вытягивает и сливает их боками (Nahshon и Hutchinson, 2008): столько прибавляет он на единицу течения. Из опыта: мягкая сталь SS275 рвётся,
-// утёкши на 1,17 при T = 0,46 и на 0,87 на сдвиг (Cho и др., 2021). У Nahshon и Hutchinson для DH36 в тех же единицах 2,2. У свинца не измерено – долг.
-constexpr D smears = 1.85;
+// Чистый сдвиг пор не раздувает, но вытягивает и сливает их боками (Nahshon и Hutchinson, 2008): столько прибавляет он на единицу течения.
+// Из двух опытов на мягкой стали SS275 (Cho и др., 2021): рвётся, утёкши на 1,1739 при T = 0,4588 и на 0,8709 при T = 0,0532 (сдвиг) – поры в обоих выросли одинаково. У Nahshon и Hutchinson для DH36 вышло бы 2,2. У свинца не измерено – долг.
+constexpr D smears = 1.1739 * swelling(0.4588) / 0.8709 - swelling(0.0532);
 constexpr D allround = 1.5;  // среднее растяжение к пределу, до которого верен рост пор (Johnson и Cook, 1985, по памяти)
 inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power((1 + rate / unhurried) / 2, m.rushes) : 1; }  // во сколько раз крепче, чем на лабораторной скорости: там – ровно 1
 inline D intact(const Matter& m, D flowed) { return most(m.stays, 1 - (1 - m.stays) * flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
@@ -83,7 +83,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     // Поры растут. Сжатое – закрывает их (так считает и CVGM, Kanvinde и Deierlein).
     // Без растяжения поры не растут, сжатые закрываются так же, как росли (Rice и Tracey, точная форма – sinh, а не её хвост exp).
     const D pulled = least(allround, most(-allround, -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear)));
-    const D swell = power(D(2.7182818), D(1.5) * pulled), twist = D(7.3484692) * det(dev) / (size * size * size);  // twist – 1 при растяжении и сжатии, 0 при чистом сдвиге (Lode)
+    const D swell = power(D(exact::exp(1)), D(1.5) * pulled), twist = D(3 * exact::root(6)) * det(dev) / (size * size * size);  // twist – 1 при растяжении и сжатии, 0 при чистом сдвиге (Lode)
     const D grown = third * slip * (swell - 1 / swell + smears * most(0, 1 - twist * twist)); const bool grows = grown > 0;
     const bool cut = in.pores >= m.pores; if (!cut) in.pores = most(0, in.pores + grown);
     r.slope.way = dev * (1 / size); r.slope.shears = stiff * keep; r.slope.yields = stiff * (keep - 1 + stiff / rise);
@@ -118,7 +118,7 @@ inline D stretching(const Matter& m) {
   for (int k = 0; k < 24; k++) { const D l = (low + high) / 2; (m.shear / (1 - far(l)) * (l * l - 1 / l) < top ? low : high) = l; }
   const D x = far(low), springs = m.shear / 2 * m.reach * (x < D(1e-3) ? x : D(-__builtin_log(1 - x)));
   if (m.firm > m.tears) return springs;
-  const D flowed = m.pores / D(1.0421906);  // при простом растяжении T = 1/3: 2 sinh(1/2)
+  const D flowed = m.pores / D(swelling(1. / 3));  // при простом растяжении T = 1/3
   return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
 }
 // Сколько Дж расколют кусок такого объёма. Измерено на кусках – берём измеренное, мелкое крепче на килограмм; нет – из кривой растяжения.

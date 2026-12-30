@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include "../body.hpp"
+#include "../stuffs.hpp"
 namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
@@ -16,7 +17,7 @@ int main(int argc, char** argv) {
   constexpr float half = .03f;
   for (auto& s : set) for (unsigned dice : {77123u, 1234577u}) {
     if (!strchr(only, s.key)) continue;
-    auto b = std::make_unique<Large>(); Ball ball; ball.radius = .0045f; ball.mass = 7800 * 4.18879f * ball.radius * ball.radius * ball.radius; ball.start = {half + ball.radius + 1e-5f, half, 0}; ball.v = {-speed, 0, 0};
+    auto b = std::make_unique<Large>(); Ball ball; ball.radius = .0045f; ball.mass = iron.density * 4.18879f * ball.radius * ball.radius * ball.radius; ball.start = {half + ball.radius + 1e-5f, half, 0}; ball.v = {-speed, 0, 0};
     b->open(s.m, {half, half, half}, {{half, 0, 0}, grain, .02f}, dice); b->meet(ball);
     const double e0 = b->energy(); double worst = 0; long n = 0; D deep = 0;
     const auto t = std::chrono::steady_clock::now(); double ms = 0;

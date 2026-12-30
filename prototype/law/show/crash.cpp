@@ -2,6 +2,7 @@
 #include "host.hpp"
 #include "../yard.hpp"
 #include "drawing.hpp"
+#include "../stuffs.hpp"
 using namespace law;
 namespace {
 stiff::World world; Yard yard{world};

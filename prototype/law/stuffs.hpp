@@ -1,0 +1,80 @@
+// Вещества. У каждого числа – откуда оно; сторож (scripts/check-numbers.mjs) это проверяет.
+// Вид: «опыт» – измерено, источник назван; «память» – помню, источника нет: долг; «подобрано» – меняет ответ, а измеренного нет: долг.
+// Номер [n] – источник в docs/matters.md. Что из чего следует, считает matter.hpp.
+#pragma once
+#include "matter.hpp"
+namespace law {
+namespace gneiss {  // гранит из Чантая
+constexpr double young = 4.071e10;   // опыт: Па [4]
+constexpr double poisson = 0.23;     // опыт: [4]
+constexpr double crushed = 1.833e8;  // опыт: сжатый столбик, Па [4]
+constexpr double tough = 1.60e6;     // опыт: вязкость разрушения, Па·√м [4]
+constexpr double rubs = 0.7;         // память: трение скола
+}
+constexpr Matter granite = {
+  .shear = shearOf(gneiss::young, gneiss::poisson), .bulk = bulkOf(gneiss::young, gneiss::poisson),
+  .density = 2790,                   // опыт: кг/м³ [4]
+  .firm = firmOf(gneiss::crushed, gneiss::rubs), .leans = leansOf(gneiss::rubs),
+  .tears = 1.25e7,                   // опыт: Па [4]
+  .price = priceOf(gneiss::tough, gneiss::young, gneiss::poisson),
+  .spread = 11,                      // опыт: у другого гранита 9,6–13 [13]
+  .grinds = 0.002,                   // опыт: гранит Lac du Bonnet, сцепление стирается за 0,2 % течения (Hajiabdolmajid и др., 2002)
+  .stays = 15. / 50,                 // опыт: он же, с 50 до 15 МПа
+  .rubs = gneiss::rubs,
+  .breaks = 48.7,                    // опыт: гнейс из таблицы EDEM, ближайший к граниту; из прочности вышло бы 12
+  .weak = 2.78e-3,                   // опыт: он же, м
+  .steep = 1.82,                     // опыт: он же
+};
+namespace mild {  // сталь 1020, горячий прокат
+constexpr double young = 2.05e11;    // память: Па
+constexpr double poisson = 0.29;     // опыт: [12]
+constexpr double firm = 2.6e8;       // память: Па; справочники дают 240–275 [12]
+constexpr double strong = 7.37e8;    // опыт: кривая 737 МПа · ε^0,19 [1]
+constexpr double power = 0.19;       // опыт: она же [1]
+constexpr double narrows = 0.645;    // опыт: сужение при разрыве, 63–66 % [12]
+}
+constexpr Matter iron = {
+  .shear = shearOf(mild::young, mild::poisson), .bulk = bulkOf(mild::young, mild::poisson),
+  .density = 7870,                   // опыт: кг/м³ [12]
+  .firm = mild::firm, .hardens = hardensOf(mild::strong, mild::firm, mild::power), .power = mild::power,
+  .rushes = 0.022,                   // память: сталь A36, C у Johnson и Cook
+  .shares = 0,                       // память: решётка железа (Zerilli и Armstrong, 1987)
+  .tears = 1.4e9,                    // опыт: откольная прочность, Па; измеряли от 0,8 до 1,75 ГПа
+  .price = 1e5,                      // память: Дж/м²
+  .spread = 40,                      // память: у металлов разброс мал
+  .pores = poresOf(mild::narrows, hardensOf(mild::strong, mild::firm, mild::power), mild::power),
+  .rubs = 0.6,                       // память
+};
+namespace soft {  // чистый свинец
+constexpr double young = 1.4e10;     // память: Па; в опыте NRC 15–21 ГПа
+constexpr double poisson = 0.44;     // память
+constexpr double firm = 1.1e7;       // опыт: начало течения, Па (Callister)
+constexpr double strong = 2.64e7;    // опыт: кривая 26,4 МПа · ε^0,28 (Wong и др., 1999)
+constexpr double power = 0.28;       // опыт: она же
+}
+constexpr Matter lead = {
+  .shear = shearOf(soft::young, soft::poisson), .bulk = bulkOf(soft::young, soft::poisson),
+  .density = 11340,                  // память: кг/м³
+  .firm = soft::firm, .hardens = hardensOf(soft::strong, soft::firm, soft::power), .power = soft::power,
+  .rushes = 0.035,                   // опыт: быстрее 3·10⁻⁴ 1/с (Robinson); медленнее свинец ползёт заметнее, 0,15, – этого закон не знает
+  .shares = 1,                       // память: решётка меди и свинца (Zerilli и Armstrong, 1987)
+  .tears = 3.2e8,                    // опыт: откольная прочность, 0,32 ± 0,08 ГПа (Kanel и др., твёрдый технический свинец)
+  .price = 7.1e3,                    // память: Дж/м²
+  .spread = 40,                      // память: у металлов разброс мал
+  .pores = 1.9,                      // подобрано: чтобы рвался при растяжении. Сужения не нашёл; с 5 тянется втрое и не рвётся
+  .rubs = 0.9,                       // память
+};
+constexpr Matter rubber = {  // резина Treloar
+  .shear = 2.7e5,                    // опыт: Па, закон Gent по точкам Treloar [2]
+  .bulk = 1.7e9,                     // опыт: Па, 1 695 МПа (Copeland, 1948) [3]
+  .density = 970,                    // память: кг/м³
+  .reach = 85.9,                     // опыт: предел цепей [2]
+  .tears = 24e6 * 8.5,               // опыт: 24 МПа на исходную площадь при вытяжке в 8,5 раза, другая резина [5]; здесь – на нынешнюю
+  .price = 1e4,                      // память: Дж/м²
+  .spread = 20,                      // память
+  .rubs = 0.8,                       // память
+};
+// Для короткого удара: объём не жёстче 17 сдвигов, иначе прямой шаг мельчает впустую.
+constexpr D slack = 17;              // подобрано: сжимаемость в ударе, чтобы считать быстрее. Уйдёт, когда прямой шаг станет дешевле
+constexpr Matter brisk(Matter m) { m.bulk = m.bulk < slack * m.shear ? m.bulk : slack * m.shear; return m; }
+}

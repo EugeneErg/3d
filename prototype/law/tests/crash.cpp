@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include "../slow.hpp"
+#include "../stuffs.hpp"
 namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {

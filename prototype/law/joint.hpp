@@ -44,6 +44,14 @@ struct Joint {
     book.cracks -= fresh; book.springs += fresh;
     return f;
   }
+  // Блок рядом рассечён трещиной целиком: держаться не за что. Работу она уже взяла в нём самом, здесь остаётся отдать запас.
+  void sever(const Matter& m, V n, D firm, const M3& turn, Ledger& book) {
+    if (whole() || dead(m, firm)) return;
+    const V apart = gap + turn * shift; const D up = most(dot(apart, n), 0), end = last(m, firm), first = peak / firm;
+    const V side = apart - n * dot(apart, n);
+    book.cracks += area * firm / 2 * least(1, most(0, first / worn * (end - worn) / (end - first))) * (dot(side, side) + up * up);
+    worn = end; slid = side;
+  }
   // Слабеет по мере раскрытия, потом упирается и трётся.
   V open(const Matter& m, V n, D firm, D wide, const M3& turn, Ledger& book) {
     presses = {};

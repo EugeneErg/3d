@@ -2,6 +2,7 @@
 #include "host.hpp"
 #include "rigs.hpp"
 #include "drawing.hpp"
+#include "../stuffs.hpp"
 using namespace law;
 namespace {
 constexpr int most_ = 4, room = 90000;

@@ -209,9 +209,10 @@ class Body {
   void part(Seam& s) {
     Block &a = block[s.a], &b = block[s.b];
     const Side w = sideOf(s);
-    const M3 turn = a.f();
+    const M3 turn = a.f(); const bool cut = uncut(m, a.in) <= 0 || uncut(m, b.in) <= 0;
     for (int k = s.first; k < s.first + s.count; k++) {
       Joint& j = joint[k];
+      if (cut) j.sever(m, w.n, s.firm, turn, book);
       const bool was = j.whole();
       const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, book) : j.open(m, w.n, s.firm, s.wide, turn, book)) * j.area;
       a.push(j.at_a, f); b.push(j.at_b, f * -1);

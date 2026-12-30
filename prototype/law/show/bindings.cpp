@@ -4,6 +4,7 @@
 #include "../after.hpp"
 #include "../measure.hpp"
 #include "drawing.hpp"
+#include "../stuffs.hpp"
 using namespace law;
 namespace {
 constexpr int most_ = 4;
@@ -29,7 +30,7 @@ EXPORT void open(float speed, float fine, float rough, int dice) {
   world.open({0.6f, 0.3f, 0.6f});
   world.gravity.add({0.3f, -6.371e6f, 0.3f}, 3.982e14f);  // Земля: 9,81 м/с²
   for (int k = 0; k < most_; k++) world.addStuff(rigid(row[k].density, row[k].rubs, bounce[k]));
-  world.addStuff(rigid(7800, 0.4f, 0.35f, 0.012f));
+  world.addStuff(rigid(iron.density, 0.4f, 0.35f, 0.012f));
   clock_ = 0; kept = 0; speed_ = speed;
   for (int k = 0; k < most_; k++) {
     Body& b = body[k];

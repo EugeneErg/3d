@@ -8,12 +8,13 @@
 #include <memory>
 #include "../measure.hpp"
 #include "../slow.hpp"
+#include "../stuffs.hpp"
 namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : "ilr"; const float grain = argc > 2 ? atof(argv[2]) : .02f; const D pace = (argc > 3 ? atof(argv[3]) : 2) / 100, far = argc > 4 ? atof(argv[4]) : .3; const D dt = (argc > 5 ? atof(argv[5]) : 16.667) / 1000; const bool straight = argc > 6 && atoi(argv[6]); const int way = argc > 7 ? atoi(argv[7]) : 0;
   const V down = way == 1 ? V{1, 0, 0} : way == 2 ? V{0, 1, 0} : V{0, -1, 0}, middle{0, .05f, 0};  // «низ»: куда тянет и где пол
-  struct { char key; const char* name; Matter m; } set[] = {{'i', "железо", iron}, {'c', "железо 1000", at(iron, 1273)}, {'l', "свинец", lead}, {'r', "резина", rubber}};
+  struct { char key; const char* name; Matter m; } set[] = {{'i', "железо", iron}, {'l', "свинец", lead}, {'r', "резина", rubber}};
   setbuf(stdout, nullptr);
   for (auto& s : set) {
     if (!strchr(only, s.key)) continue;

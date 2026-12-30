@@ -1,6 +1,7 @@
 // Одна пара брусков для замера: раздаёт видеокарте начальное состояние и сама считает тот же удар на процессоре. Трещин нет: металл.
 #include "../show/host.hpp"
 #include "../meet.hpp"
+#include "../stuffs.hpp"
 using namespace law;
 namespace {
 Small body[2]; Meeting meet; D pace_;

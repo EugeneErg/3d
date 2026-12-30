@@ -3,6 +3,7 @@
 #include "../after.hpp"
 #include "../measure.hpp"
 #include "../snap.hpp"
+#include "../stuffs.hpp"
 namespace law {
 constexpr D slides = 0.2f;  // трение гладкой стальной плиты, по памяти
 struct Slab { V low, high; };
@@ -154,7 +155,7 @@ class Gun : public Rig {
  protected:
   D left = 0; bool flies = true;  // ещё не долетел
   void build(const Matter& m, float grain, unsigned dice) override {
-    shot = Ball{}; shot.radius = radius; shot.mass = 7800 * D(4.18879) * radius * radius * radius; left = sunk = 0; flies = true;
+    shot = Ball{}; shot.radius = radius; shot.mass = iron.density * D(4.18879) * radius * radius * radius; left = sunk = 0; flies = true;
     shot.start = {half + radius + ahead, half, 0}; shot.v = {-pace, 0, 0};
     body->open(brisk(m), {half, half, half}, {{half, 0, 0}, grain, 0.02f}, dice);
     body->meet(shot);
