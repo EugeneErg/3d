@@ -55,6 +55,7 @@ async function start(): Promise<void> {
       p.style.transform = where(canvas, camera, [core.at(k, 0), core.at(k, 1) + 0.1 + 0.05 * k, core.at(k, 2)]);
       const parts = core.parts(k);
       p.hidden = !parts;
+      if (core.busy()) return;  // пока идёт удар, в смятие попал бы и сам полёт
       p.textContent = core.whole(k) && core.crushed(k) < 5e-5 ? "цел" : !core.whole(k) ? `${parts} ${parts % 10 === 1 && parts % 100 !== 11 ? "кусок" : parts % 10 > 1 && parts % 10 < 5 && (parts % 100 < 10 || parts % 100 > 20) ? "куска" : "кусков"}` : `смят на ${number(core.crushed(k) * 1000, 1)} мм`;
     });
     const sandy = core.crumbled() ? `. В песок ушло обломков: ${core.crumbled()}` : "";
