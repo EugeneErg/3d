@@ -72,6 +72,7 @@ struct Body {
   int sheet = -1;      // thin metal that can be dented
   int mantle = -1;     // loose matter lying around this ball
   bool flown = false;  // its way in this step is known already
+  bool blown = false;  // has already been tried for strength in this step
   int lump = -1;       // ice made of small cells
   int calm = 0;        // frames without motion
   Vec3 place; Quat spot; int stays = 0;  // where it was, how turned, and for how many frames it has not left that

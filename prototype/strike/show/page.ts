@@ -1,5 +1,6 @@
-// Два одинаковых столба под одним ударом: слева ломает старый способ, справа новый. Полёт, касания и картинка общие.
-import binary from "../../../build/strike.wasm";
+// Два одинаковых столба под одним ударом: слева прежний мир, справа нынешний. Миры независимы, картинка и камера общие.
+import was from "../../../build/strike-was.wasm";
+import now from "../../../build/strike-now.wasm";
 import { stage } from "../../../web/src/application/stage.ts";
 import type { StiffScene } from "../../../web/src/domain/scene.ts";
 import type { StiffBody, Stuff } from "../../../web/src/domain/stiff.ts";
@@ -9,65 +10,68 @@ import { StiffEngine } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
 import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
 
-interface Fresh {
-  breakAnew(stuff: number, young: number, tears: number, tough: number, rubs: number, spread: number, size: number, seed: number): void;
-  crackWork(): number; piecesOf(stuff: number): number; largestOf(stuff: number): number;
-}
-const other: Stuff = { ...granite, name: "Гранит, новый способ" };
-const half: Vector = [0.09, 0.32, 0.12], places = [0.45, 1.15] as const, spread = 11, block = 0.045;
-const pillar = (stuff: Stuff, x: number): StiffBody => ({ stuff, shape: { kind: "box", half }, centre: [x, half[1], 0.45], temperature: 293 });
+interface Count { piecesOf(stuff: number): number; largestOf(stuff: number): number }
+const half: Vector = [0.09, 0.32, 0.12], radius = 0.1;
 const scene = {
-  kind: "stiff", title: "Удар", hint: "", vessel: [1.6, 1.1, 1.4], heatPace: 1, pools: [],
-  planets: [{ centre: [0.8, -6.371e6, 0.55], pull: 3.986e14 }], bodies: [pillar(granite, places[0]), pillar(other, places[1])],
+  kind: "stiff", title: "Удар", hint: "", vessel: [1, 1.1, 1.2], heatPace: 1, pools: [],
+  planets: [{ centre: [0.5, -6.371e6, 0.6], pull: 3.986e14 }],
+  bodies: [{ stuff: granite, shape: { kind: "box", half }, centre: [0.5, half[1], 0.45], temperature: 293 }],
 } as unknown as StiffScene;
-const ball = { radius: 0.1, speed: 11 };
+const makeBall = (centre: Vector, r: number, velocity: Vector): StiffBody => ({ stuff: steel, shape: { kind: "ball", radius: r }, centre, velocity, temperature: 293 });
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const camera = new OrbitCamera();
+let speed = 11, slow = false, high = 0;  // high – на сколько выше середины бьёт шар, м
 
-async function start(): Promise<void> {
-  const canvas = find<HTMLCanvasElement>("view"), gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+async function side(binary: Uint8Array, name: string) {
+  const canvas = find<HTMLCanvasElement>(`${name}-view`), gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
   if (!gl?.getExtension("EXT_color_buffer_float")) throw new Error("Нужен браузер с WebGL 2");
-  const engine = await StiffEngine.create(binary), inside = engine as unknown as { core: Fresh; known: Map<Stuff, number> };
-  const renderer = new StiffRenderer(gl, canvas), camera = new OrbitCamera();
-  const makeBall = (centre: Vector, radius: number, velocity: Vector): StiffBody => ({ stuff: steel, shape: { kind: "ball", radius }, centre, velocity, temperature: 293 });
-  const show = stage(scene, { tools: [], engine, clock: performance, stepsPerSlice: 1, ball, makeBall, draw: (s, view) => renderer.draw(s, engine.shapes(), engine.stuffs(), view) });
-  let seed = 77123, slow = false;
-  const open = (): void => {
-    show.load();
-    inside.core.breakAnew(inside.known.get(other)!, granite.young, granite.tensile!, granite.toughness!, granite.friction, spread, block, seed += 7919);
-  };
+  const engine = await StiffEngine.create(binary), inside = engine as unknown as { core: Count; known: Map<Stuff, number> };
+  const renderer = new StiffRenderer(gl, canvas);
+  const show = stage(scene, { tools: [], engine, clock: performance, stepsPerSlice: 1, ball: { radius, speed: 11 }, makeBall, draw: (s, view) => renderer.draw(s, engine.shapes(), engine.stuffs(), view) });
+  let worst = 0;
+  const open = (): void => { show.load(); worst = 0; };
   open();
+  return {
+    canvas, open,
+    strike: (): void => { worst = 0; engine.add(makeBall([0.5, half[1] + high, 0.45 + half[2] + radius + 0.2], radius, [0, 0, -speed])); },
+    frame: (passed: number): void => {
+      const from = performance.now();
+      show.tick(passed);
+      worst = Math.max(worst, performance.now() - from);
+      show.draw(camera);
+      const id = inside.known.get(granite)!, count = inside.core.piecesOf(id);
+      find(`${name}-text`).textContent = `${count === 1 ? "цел" : `кусков ${count}, самый большой ${Math.round(100 * inside.core.largestOf(id))} %`}; счёт до ${worst.toFixed(0)} мс`;
+    },
+  };
+}
+async function start(): Promise<void> {
+  const sides = [await side(was, "was"), await side(now, "now")];
   camera.frame(scene.vessel);
-  find("strike").onclick = () => { places.forEach((x, k) => engine.add(makeBall([x, half[1], 0.85 + 0.4 * k], ball.radius, [0, 0, -ball.speed]))); };  // мир за один шаг ломает одно тело, поэтому второй шар летит чуть позже
-  find("again").onclick = open;
+  find("strike").onclick = () => sides.forEach((s) => s.strike());
+  find("again").onclick = () => { high = (((high * 100 + 5) * 7 + 3) % 11 - 5) / 100; sides.forEach((s) => s.open()); };
   find("slow").onclick = () => { slow = !slow; find("slow").setAttribute("aria-pressed", String(slow)); };
-  const fingers = new Map<number, PointerEvent>();
-  let moved = 0;
-  canvas.onpointerdown = (e) => { if (!fingers.size) moved = 0; fingers.set(e.pointerId, e); canvas.setPointerCapture(e.pointerId); };
-  canvas.onpointermove = (e) => {
-    const was = fingers.get(e.pointerId);
-    if (!was) return;
-    const second = [...fingers.values()].find((f) => f.pointerId !== e.pointerId);
-    if (second) camera.zoom(Math.hypot(was.clientX - second.clientX, was.clientY - second.clientY) / Math.max(1, Math.hypot(e.clientX - second.clientX, e.clientY - second.clientY)));
-    else camera.turn(e.clientX - was.clientX, e.clientY - was.clientY);
-    moved += Math.hypot(e.clientX - was.clientX, e.clientY - was.clientY);
-    fingers.set(e.pointerId, e);
-  };
-  canvas.onpointercancel = canvas.onpointerup = (e) => {
-    const tap = fingers.size === 1 && moved < 8 && e.type === "pointerup";
-    fingers.delete(e.pointerId);
-    if (tap) show.strike(camera.position, camera.ray((e.clientX / canvas.clientWidth) * 2 - 1, 1 - (e.clientY / canvas.clientHeight) * 2, canvas.clientWidth / canvas.clientHeight));
-  };
-  canvas.onwheel = (e) => { e.preventDefault(); camera.zoom(Math.exp(e.deltaY * 0.001)); };
-  const tell = (stuff: Stuff): string => { const n = inside.known.get(stuff)!, count = inside.core.piecesOf(n); return count === 1 ? "цел" : `кусков ${count}, самый большой ${Math.round(100 * inside.core.largestOf(n))} %`; };
+  find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); };
+  for (const { canvas } of sides) {
+    const fingers = new Map<number, PointerEvent>();
+    canvas.onpointerdown = (e) => { fingers.set(e.pointerId, e); canvas.setPointerCapture(e.pointerId); };
+    canvas.onpointermove = (e) => {
+      const old = fingers.get(e.pointerId);
+      if (!old) return;
+      const second = [...fingers.values()].find((f) => f.pointerId !== e.pointerId);
+      if (second) camera.zoom(Math.hypot(old.clientX - second.clientX, old.clientY - second.clientY) / Math.max(1, Math.hypot(e.clientX - second.clientX, e.clientY - second.clientY)));
+      else camera.turn(e.clientX - old.clientX, e.clientY - old.clientY);
+      fingers.set(e.pointerId, e);
+    };
+    canvas.onpointercancel = canvas.onpointerup = (e) => { fingers.delete(e.pointerId); };
+    canvas.onwheel = (e) => { e.preventDefault(); camera.zoom(Math.exp(e.deltaY * 0.001)); };
+  }
   let last = performance.now();
-  const frame = (now: number): void => {
-    show.tick(((now - last) / 1000) * (slow ? 0.1 : 1));
-    last = now;
-    show.draw(camera);
-    find("old").textContent = tell(granite);
-    find("new").textContent = `${tell(other)}${inside.core.crackWork() > 0 ? `, трещины ${inside.core.crackWork().toFixed(0)} Дж` : ""}`;
+  const frame = (t: number): void => {
+    const passed = Math.min((t - last) / 1000, 0.1) * (slow ? 0.1 : 1);
+    last = t;
+    for (const s of sides) s.frame(passed);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
-start().catch((e: unknown) => { find("old").textContent = e instanceof Error ? e.message : String(e); });
+start().catch((e: unknown) => { find("was-text").textContent = e instanceof Error ? e.message : String(e); });

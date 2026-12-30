@@ -11,6 +11,7 @@ struct Contact {
   bool round;  // both sides are balls (or a wall): the normal force does not turn them
   Vec3 normal;  // from b to a
   Vec3 ra, rb;
+  Vec3 onA, onB;  // the same, but each on the surface of its own body: where the blow is felt
   real gap, friction, rolling, bounce;
   real normalMass, tangentMass, spinMass;
   real most = 1e30f;  // loose ground yields: it cannot push harder than this in one small step

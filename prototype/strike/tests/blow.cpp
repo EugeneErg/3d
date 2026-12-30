@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
     const int b = w->addBox(stone, {.6f, .32f, .5f}, {.09f, .32f, .12f}, {});
     const double whole = w->volumeOf(b);
     for (int k = 0; k < 30; k++) w->step(1 / 60.f);
-    const int ball = w->addBall(iron, {.6f, float(high), .85f}, .1f, {0, 0, -float(speed)});
+    const int ball = w->addBall(iron, {.6f, float(high), float(argc > 6 ? atof(argv[6]) : .85)}, .1f, {0, 0, -float(speed)});
     double worst = 0;
     for (int k = 0; k < 150; k++) {
       const auto t = std::chrono::steady_clock::now();

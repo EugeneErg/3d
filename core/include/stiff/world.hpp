@@ -402,21 +402,21 @@ class World {
     // Where contacts are many, as in a crowd of grains, time does not allow it.
     substeps = contacts > 6000 ? 5 : contacts > 2500 ? 8 : 12;
     skips = 0;
-    for (int attempt = 0, bent = 0; attempt < 2; attempt++) {
+    for (int bent = 0;;) {
       collide(dt);
       remember();
       solve(dt);
-      if (bent < maxSkips && overload(dt)) { bent++; attempt = -1; continue; }  // steel gives way by bending or tearing
-      if (attempt == 1) break;
+      if (bent < maxSkips && overload(dt)) { bent++; continue; }  // steel gives way by bending or tearing
       if (!findBlow(dt)) break;
       recall();  // the body gives way instead of stopping the blow: replay the moment with the broken pieces
+      body[target].blown = true;  // its pieces inherit this, so every body breaks at most once in a step and the loop ends
       if (breaker && breaker->takes(body[target].stuff)) {
         const int struck = target;
         if (breaker->breaks(*this, struck, feel, felt, targetTime)) broken++, separate(struck); else body[struck].borne = contact[targetContact].total;
       } else breakUp();
     }
     skips = 0;
-    for (int i = 0; i < bodies; i++) body[i].flown = false;
+    for (int i = 0; i < bodies; i++) body[i].flown = body[i].blown = false;
     for (int i = 0; i < heats; i++) {
       Body& b = body[heat_[i].body];
       if (!b.alive) continue;
@@ -619,7 +619,14 @@ class World {
   }
 
   // --- finding contacts -----------------------------------------------------------------------------------------
-  void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
+  // Contacts are seen a whole frame ahead, when the bodies may still be far apart: how far the point of a stands from the point of b it will meet.
+  Vec3 between(int a, int b, Vec3 normal, real gap) const {
+    if (gap <= 0) return {};
+    const Vec3 u = body[a].v - (b >= 0 ? body[b].v : Vec3{});
+    const real into = -dot(u, normal);
+    return into * frame > gap ? u * (-gap / into) : normal * gap;
+  }
+  void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap, bool onB = false) {
     for (int i = 0; i < skips; i++) if ((a == skip[i][0] && b == skip[i][1]) || (a == skip[i][1] && b == skip[i][0])) return;
     if (contacts >= maxContacts || body[a].flown || (b >= 0 && body[b].flown)) return;
     const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : s;
@@ -630,6 +637,9 @@ class World {
     c.round = body[a].ball && (b < 0 || body[b].ball);
     c.ra = at - body[a].x;
     if (b >= 0) c.rb = at - body[b].x;
+    const Vec3 apart = between(a, b, normal, gap);
+    c.onA = onB ? c.ra + apart : c.ra;
+    c.onB = onB ? c.rb : c.rb - apart;
     c.gap = gap;
     c.friction = sqrt(s.friction * t.friction);
     real r = body[a].ball ? body[a].radius : real(0);
@@ -648,11 +658,11 @@ class World {
   }
   // Two bodies need only a few points of support: the deepest one, then those farthest from the chosen.
   // Yesterday's points are preferred, so that a body at rest is held by the same points all the time.
-  struct Point { int feature; Vec3 at, normal; real gap; bool old, taken; };
+  struct Point { int feature; Vec3 at, normal; real gap; bool onB, old, taken; };
   static constexpr int maxPoints = 512;
   Point point[maxPoints];
   int points = 0;
-  void offer(int a, int b, int feature, Vec3 at, Vec3 normal, real gap) {
+  void offer(int a, int b, int feature, Vec3 at, Vec3 normal, real gap, bool onB = false) {  // onB: at lies on b, otherwise on a
     int to = points;
     if (points < maxPoints) points++;
     else {  // full: the least pressed one gives way, or a sheet of a thousand corners would sink with those that found no room
@@ -660,10 +670,10 @@ class World {
       for (int i = 1; i < points; i++) if (point[i].gap > point[to].gap) to = i;
       if (point[to].gap <= gap) return;
     }
-    point[to] = {feature, at, normal, gap, memory.find(a, b, feature) >= 0, false};
+    point[to] = {feature, at, normal, gap, onB, memory.find(a, b, feature) >= 0, false};
   }
   void choose(int a, int b, int most) {
-    if (points <= most) { for (int i = 0; i < points; i++) touch(a, b, point[i].feature, point[i].at, point[i].normal, point[i].gap); points = 0; return; }
+    if (points <= most) { for (int i = 0; i < points; i++) touch(a, b, point[i].feature, point[i].at, point[i].normal, point[i].gap, point[i].onB); points = 0; return; }
     static real apart[maxPoints];
     int next = 0;
     for (int i = 0; i < points; i++) {
@@ -673,7 +683,7 @@ class World {
     for (int k = 0; k < most; k++) {
       const Point p = point[next];
       point[next].taken = true;
-      touch(a, b, p.feature, p.at, p.normal, p.gap);
+      touch(a, b, p.feature, p.at, p.normal, p.gap, p.onB);
       real best = -1;
       for (int i = 0; i < points; i++) {
         if (point[i].taken) continue;
@@ -1239,7 +1249,7 @@ const Vec3 u = a.v - b.v;
   }
   void probe(int i, int j, int feature, Vec3 x, Vec3 n, real d, real m) {
     if (d > m || d < -real(0.05)) return;
-    if (i < j) offer(i, j, feature * 2, x - n * d, n, d); else offer(j, i, feature * 2 + 1, x, n * -1, d);
+    if (i < j) offer(i, j, feature * 2, x - n * d, n, d, true); else offer(j, i, feature * 2 + 1, x, n * -1, d);
   }
   // --- moving --------------------------------------------------------------------------------------------------
   void remember() { for (int i = 0; i < bodies; i++) kept[i] = {body[i].x, body[i].v, body[i].w, body[i].q}; }
@@ -1614,7 +1624,7 @@ const Vec3 u = a.v - b.v;
       // A crack long enough to run through also breaks it (see breakIce).
       if (body[b].lump >= 0) excess = max(excess, crackOf(force, body[b].stuff) / (real(0.35) * exp(log(v) / 3)));
       if (debug) debug(excess, c.total, time);
-      if (c.total <= body[b].borne * real(1.1)) continue;  // has already borne such a blow
+      if (body[b].blown || c.total <= body[b].borne * real(1.1)) continue;  // has already borne such a blow
       if (excess > 1 && excess > most && v > smallest) most = excess, target = b, targetContact = worst[b].contact, targetTime = time;
     }
     if (target < 0) return false;
@@ -1625,10 +1635,10 @@ const Vec3 u = a.v - b.v;
       const Contact& c = contact[i];
       if ((c.a != target && c.b != target) || c.total <= 0) continue;
       real sign = c.a == target ? real(1) : real(-1);
-      feel[felt++] = {back(r, c.a == target ? c.ra : c.rb), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime), c.total / (1 + c.bounce), max(c.approach, 0)};
+      feel[felt++] = {back(r, c.a == target ? c.onA : c.onB), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime), c.total / (1 + c.bounce), max(c.approach, 0)};
     }
     const Contact& c = contact[targetContact];
-    hit = back(r, c.a == target ? c.ra : c.rb);
+    hit = back(r, c.a == target ? c.onA : c.onB);
     const int by = c.a == target ? c.b : c.a;
     rush = c.approach;
     tip = by >= 0 && body[by].ball ? body[by].radius : real(0.05);
@@ -2015,9 +2025,9 @@ const Vec3 u = a.v - b.v;
   real cutPart[Frozen::maxCells];
   // Cuts a piece into cells around points that crowd near the blow (Voronoi).
   void shatter(int p) {
-    static Vec3 seed[32];
+    static Vec3 seed[finest];
     const Polyhedron whole = piece[p].shape;
-    int seeds = 0, want = int(clamp(piece[p].volume / smallest, 4, 28));
+    int seeds = 0, want = int(clamp(piece[p].volume / smallest, 4, finest));
     real reach = 2 * piece[p].radius;
     for (int k = 0; k < 4000 && seeds < want; k++) {
       real u = uniform(), radius = reach * u * u;
@@ -2150,6 +2160,7 @@ const Vec3 u = a.v - b.v;
   }
 
   static constexpr real smallest = real(6e-5);  // m3: a piece about 4 cm across is not cut further
+  static constexpr int finest = 100;  // blocks a struck piece is tried in: only how exact the answer is. Granite breaks alike with 60, 100 and 200; 28 leave no room away from the blow
   static constexpr real bigBall = real(0.05);
   static constexpr int maxCells = 110000, maxFelt = 256;
   static constexpr int maxSkips = 8;
