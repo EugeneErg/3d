@@ -19,7 +19,7 @@ const scene = {
 } as unknown as StiffScene;
 const makeBall = (centre: Vector, r: number, velocity: Vector): StiffBody => ({ stuff: steel, shape: { kind: "ball", radius: r }, centre, velocity, temperature: 293 });
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-const camera = new OrbitCamera();
+const camera = new OrbitCamera(), perPixel = 0.006;  // рад
 let speed = 11, slow = false, high = 0;  // high – на сколько выше середины бьёт шар, м
 
 async function side(binary: Uint8Array, name: string) {
@@ -40,13 +40,14 @@ async function side(binary: Uint8Array, name: string) {
       worst = Math.max(worst, performance.now() - from);
       show.draw(camera);
       const id = inside.known.get(granite)!, count = inside.core.piecesOf(id);
-      find(`${name}-text`).textContent = `${count === 1 ? "цел" : `кусков ${count}, самый большой ${Math.round(100 * inside.core.largestOf(id))} %`}; счёт до ${worst.toFixed(0)} мс`;
+      find(`${name}-text`).textContent = `${count === 1 ? "цел" : `кусков ${count}, самый большой ${Math.round(100 * inside.core.largestOf(id))} %`}; ${worst.toFixed(0)} мс`;
     },
   };
 }
 async function start(): Promise<void> {
   const sides = [await side(was, "was"), await side(now, "now")];
   camera.frame(scene.vessel);
+  camera.zoom(0.72);
   find("strike").onclick = () => sides.forEach((s) => s.strike());
   find("again").onclick = () => { high = (((high * 100 + 5) * 7 + 3) % 11 - 5) / 100; sides.forEach((s) => s.open()); };
   find("slow").onclick = () => { slow = !slow; find("slow").setAttribute("aria-pressed", String(slow)); };
@@ -59,7 +60,7 @@ async function start(): Promise<void> {
       if (!old) return;
       const second = [...fingers.values()].find((f) => f.pointerId !== e.pointerId);
       if (second) camera.zoom(Math.hypot(old.clientX - second.clientX, old.clientY - second.clientY) / Math.max(1, Math.hypot(e.clientX - second.clientX, e.clientY - second.clientY)));
-      else camera.turn(e.clientX - old.clientX, e.clientY - old.clientY);
+      else camera.turn((e.clientX - old.clientX) * perPixel, (e.clientY - old.clientY) * perPixel);
       fingers.set(e.pointerId, e);
     };
     canvas.onpointercancel = canvas.onpointerup = (e) => { fingers.delete(e.pointerId); };
