@@ -1,7 +1,7 @@
 // Крупный шаг: не следит за волной, а ищет, где всё уравновесится к концу шага. Закон, грани и касания – те же, что у прямого шага.
 // Так считают железо и песок крупными шагами Li и др. (Energetically Consistent Inelasticity, 2022): течение входит в сам поиск, а не после него.
 // Newton по силам; поправка – сопряжёнными направлениями, без матрицы: нужен только ответ сил на пробный сдвиг.
-// Тел может быть несколько: толкая друг друга, они ищут равновесие вместе. Трещин на этом пути ещё нет: грань, которая надорвалась бы, помечается в broke.
+// Тел может быть несколько: толкая друг друга, они ищут равновесие вместе. Новых трещин этот путь не ведёт: грань, которая надорвалась бы, помечается в broke, дальше – прямой шаг (snap.hpp). Готовые трещины держит.
 #pragma once
 #include "meet.hpp"
 namespace law {
@@ -74,7 +74,7 @@ class Slow {
 
  private:
   struct Way { V u; M3 h; };  // сдвиг блока и изменение формы – или сила и то, что тянет форму
-  struct Was { V moved, v; M3 bent, df; Inside in; D firm; };
+  struct Was { V moved, v; M3 bent, df, settled; Inside in; D firm; };
   struct Bent { V by[Skin::most_]; Skin::Met met; };
   bool chases = false;  // вещество распрямляется вслед за уходящей опорой и не отстаёт от неё
   int limit = patience;
@@ -83,8 +83,9 @@ class Slow {
   Block* at[maxAll]; D h; bool torn;
   Way go[maxAll], fix[maxAll], rest[maxAll], look_[maxAll], pull[maxAll], eased[maxAll], first[maxAll];
   M3 mass[maxAll], ease[maxAll]; D light[maxAll];
+  static inline Joint joint[most_][Body::maxJoints];  // точки готовых трещин в начале шага; нужны только внутри step
   // Что было в начале шага: каждая проба начинает отсюда.
-  Was was[maxAll]; Seam seam[most_][Body::maxSeams]; Bent bent[most_][Body::maxSkins]; Ledger book[most_];
+  Was was[maxAll]; Seam seam[most_][Body::maxSeams]; Bent bent[most_][Body::maxSkins]; Ledger book[most_]; int opened[most_];
 
   void take(Body* const* list, int count, Meeting* m) {
     bodies = count; meet = m; n = 0; took = tried = parts = 0; left = 0; broke = stuck = false;
@@ -97,29 +98,31 @@ class Slow {
   }
   void drive(D dt) { for (int e = 0; e < bodies; e++) for (int k = 0; k < body[e]->obstacles; k++) body[e]->around[k]->move(dt); }
   void keep() {
-    for (int k = 0; k < n; k++) { const Block& q = *at[k]; was[k] = {q.moved, q.v, q.bent, q.df, q.in, q.firm}; }
+    for (int k = 0; k < n; k++) { const Block& q = *at[k]; was[k] = {q.moved, q.v, q.bent, q.df, q.settled, q.in, q.firm}; }
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
-      for (int k = 0; k < b.seams; k++) seam[e][k] = b.seam[k];
+      for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k] = b.seam[k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) joint[e][j] = b.joint[j];
       for (int k = 0; k < b.outer; k++) { Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = b.skin[k].bent[o]; t.met = b.skin[k].met; }
-      book[e] = b.book;
+      book[e] = b.book; opened[e] = b.opened;
     }
   }
   void recall(Body& b, int e) {
     for (int k = 0; k < b.outer; k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o]; b.skin[k].met = t.met; }
-    b.book = book[e];
+    for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j];
+    b.book = book[e]; b.opened = opened[e];
   }
   // Вернуть всё, как было до попытки.
   void back(D dt) {
-    for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved; q.bent = w.bent; q.v = w.v; q.df = w.df; q.in = w.in; q.firm = w.firm; }
+    for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved; q.bent = w.bent; q.v = w.v; q.df = w.df; q.in = w.in; q.firm = w.firm; q.settled = w.settled; }
     for (int e = 0; e < bodies; e++) { Body& b = *body[e]; for (int k = 0; k < b.seams; k++) b.seam[k] = seam[e][k]; recall(b, e); b.time -= dt; }
     drive(-dt);
   }
   // Не уравновесилось – значит, за шаг слишком многое изменилось: начинаем его заново двумя половинами.
+  // То же, если что-то надорвалось: миг надрыва ищем делением пополам и на нём останавливаемся.
   void go_(D dt, int depth) {
-    if (stuck) return;
+    if (stuck || broke) return;
     if (depth >= split) {
-      if (attempt(dt)) { parts++; return; }
+      if (attempt(dt) && (!torn || depth == halves)) { parts++; broke = torn; return; }
       back(dt);
     }
     if (depth == halves || tried > limit) { stuck = true; return; }
@@ -132,7 +135,9 @@ class Slow {
     D now = look();
     // Догадка – всё движется, как раньше. Если силы тянут против неё, вещество уже не течёт, а пружинит обратно: тогда вернее «стоит». Летящим телам эта догадка не годится.
     if (!meet && !(now < 0.2f) && !(both(rest, go) > 0)) { for (int k = 0; k < n; k++) go[k] = {}; now = look(); }
+    D far = 1e9;  // остаток три поправки назад: не убыл вдвое – этот шаг слишком крупный, дальше только трата
     for (int r = 0; r < rounds && now > close && tried <= limit; r++, took++) {
+      if (r % 3 == 0) { if (now > far / 2) break; far = now; }
       solve();
       // Поправку берём целиком, если вдоль неё равновесие не проскочили слишком далеко. Сама неуравновешенность мерой не годится:
       // когда плита отрывается, она сначала растёт.
@@ -150,16 +155,15 @@ class Slow {
     }
     for (int e = 0; e < bodies; e++) body[e]->time += dt;
     const bool fine = now <= close;  // не число – тоже нет
-    if (fine) left = most(left, now), broke |= torn;
+    if (fine) left = most(left, now);
     return fine;
   }
   // Силы при нынешней пробе. Возвращает долю неуравновешенного.
   D look() {
-    for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved + go[k].u; q.bent = w.bent + go[k].h; q.v = go[k].u * (1 / h); q.df = go[k].h * (1 / h); q.in = w.in; q.firm = w.firm; }
+    for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved + go[k].u; q.bent = w.bent + go[k].h; q.v = go[k].u * (1 / h); q.df = go[k].h * (1 / h); q.in = w.in; q.firm = w.firm; q.settled = w.settled; }
     torn = false;
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
-      for (int k = 0; k < b.seams; k++) { b.seam[k].crept = seam[e][k].crept; b.seam[k].bent = seam[e][k].bent; }
       recall(b, e);
       b.forces(h);
       for (int k = 0; k < b.seams; k++) if (!b.seam[k].whole && seam[e][k].whole) torn = true, b.seam[k].whole = true;  // надорвалась бы сейчас. Старые трещины не заживают
@@ -191,23 +195,31 @@ class Slow {
     static V gap[Body::maxSeams];
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e]; const Way* p = p_ + from[e]; Way* out = out_ + from[e]; const M3* own = mass + from[e];
-      for (int k = 0; k < b.blocks; k++) whole[k] = p[k].h;
+      for (int k = 0; k < b.blocks; k++) whole[k] = b.opened ? p[k].h * b.block[k].settled : p[k].h;
       for (int k = 0; k < b.seams; k++) {
         const Seam& s = b.seam[k];
+        if (!s.whole) {
+          for (int i = s.first; i < s.first + s.count; i++) if (const Joint& j = b.joint[i]; j.whole()) {
+            const V g = p[s.b].u + p[s.b].h * j.at_b - p[s.a].u - p[s.a].h * j.at_a;
+            b.block[s.a].stretch(whole[s.a], g, s.normal, j.area); b.block[s.b].stretch(whole[s.b], g, s.normal, j.area);
+          }
+          continue;
+        }
         const V g = gap[k] = p[s.b].u + p[s.b].h * s.at_b - p[s.a].u - p[s.a].h * s.at_a;
         b.block[s.a].stretch(whole[s.a], g, s.normal, s.area); b.block[s.b].stretch(whole[s.b], g, s.normal, s.area);
       }
       for (int k = 0; k < b.blocks; k++) {
         const Block& q = b.block[k];
         load[k] = q.tangent(whole[k]);
-        out[k] = {p[k].u * (q.mass / (h * h)), load[k] * q.volume + p[k].h * own[k] * (1 / (h * h))};
+        out[k] = {p[k].u * (q.mass / (h * h)), (b.opened ? load[k] * flip(q.settled) : load[k]) * q.volume + p[k].h * own[k] * (1 / (h * h))};
       }
       for (int k = 0; k < b.seams; k++) {
         const Seam& s = b.seam[k];
-        const D firm = s.firm * s.keeps;
-        const V calm = (gap[k] - p[s.a].h * s.crept) * (firm * s.area), f = (load[s.a] * s.normal + load[s.b] * s.normal) * (s.area / 2) + calm;
-        const M3 turn = (p[s.b].h - p[s.a].h - p[s.a].h * s.bent) * s.spread * (firm * s.area);
-        out[s.a].h = out[s.a].h - turn * flip(s.bent); add(out[s.a].h, calm, s.crept, -1);
+        if (!s.whole) { rift(b, s, p, load, out); continue; }
+        V calm = gap[k]; M3 turn = p[s.b].h - p[s.a].h;
+        s.answer(calm, turn);
+        const V f = ((load[s.a] * s.normal + load[s.b] * s.normal) * D(0.5) + calm) * s.area;
+        turn = turn * s.spread * s.area;
         push(out[s.a], s.at_a, f * -1); push(out[s.b], s.at_b, f);
         out[s.a].h = out[s.a].h - turn; out[s.b].h = out[s.b].h + turn;
       }
@@ -222,6 +234,17 @@ class Slow {
       push(out_[i], g.at_a, f); push(out_[j], g.at_b, meet->turn[g.body] * f * -1);
     }
   }
+  // Надорванная грань отвечает по точкам: целая держит вместе с соседями, раскрытая слабее, разошедшаяся не держит совсем.
+  static void rift(const Body& b, const Seam& s, const Way* p, const M3* load, Way* out) {
+    for (int k = s.first; k < s.first + s.count; k++) {
+      const Joint& j = b.joint[k];
+      const Joint::Slack w = b.slack(s, j);
+      if (w.firm == 0) continue;
+      V f = w(p[s.b].u + p[s.b].h * j.at_b - p[s.a].u - p[s.a].h * j.at_a) * j.area;
+      if (j.whole()) f += (load[s.a] * s.normal + load[s.b] * s.normal) * (j.area / 2);
+      push(out[s.a], j.at_a, f * -1); push(out[s.b], j.at_b, f);
+    }
+  }
   // Упор пружинит вдоль нормали, трение – поперёк; туда, куда скользит, не пружинит.
   static V stiffly(V d, V normal, V along, D firm, D side) { const V up = normal * dot(d, normal), r = d - up; return up * firm + (r - along * dot(r, along)) * side; }
   static void push(Way& w, V at, V f) { w.u += f; add(w.h, f, at, 1); }
@@ -233,7 +256,8 @@ class Slow {
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
       for (int k = 0; k < b.seams; k++) {
-        const Seam& s = b.seam[k]; const D firm = s.firm * s.keeps * s.area;
+        const Seam& s = b.seam[k]; const D firm = s.bears * s.area;
+        if (!s.whole) { for (int j = s.first; j < s.first + s.count; j++) { const Joint& t = b.joint[j]; const D f = b.slack(s, t).firm * t.area; lean(from[e] + s.a, t.at_a, f); lean(from[e] + s.b, t.at_b, f); } continue; }
         for (int side = 0; side < 2; side++) {
           const int i = side ? s.b : s.a, g = from[e] + i; const Slope& o = b.block[i].slope;
           lean(g, side ? s.at_b : s.at_a, firm);

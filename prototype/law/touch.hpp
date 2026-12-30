@@ -55,6 +55,15 @@ struct Plate : Obstacle {
   double energy() const override { return 0; }
   void move(D dt) override { at += normal * (pace * dt); }
 };
+// Захват: ничего не толкает, но не отпускает то, что к нему приклеено (Bond). Едет сам и сопротивления не замечает, как пресс.
+struct Clutch : Obstacle {
+  V moved, pace;  // м; м/с
+  Near feel(V) const override { return {D(-1e9), {}}; }
+  V speed() const override { return pace; }
+  void take(V) override {}
+  double energy() const override { return 0; }
+  void move(D dt) override { moved += pace * dt; }
+};
 // Поверхности шероховатые: сперва касаются вершины неровностей, и упор нарастает плавно. Без этого тяжёлое тело стояло бы на долях микрона.
 constexpr D rough = 1e-5f;  // м, обточенная сталь, по памяти: долг
 struct Touch { int skin, obstacle; V force, normal, along; D holds, firm; };  // кто сейчас прижат; куда скользит и какая доля упругого сдвига осталась (1 – не скользит); жёсткость упора сейчас, Н/м
@@ -65,8 +74,10 @@ struct Skin {
   // skew – поправка глубины: касание начинается с нуля и не прыгает, когда точка переходит на соседний блок. Иначе энергия бралась бы из ничего.
   struct Met { V bent, out; int block = -1, face = 0; D skew = 0; } met;
 };
+// Точка кожи, приклеенная к опоре: держит и на сжатие, и на отрыв, и на сдвиг. from – насколько точка уже была сдвинута, когда приклеили: сдвиг, а не место, иначе точности чисел не хватает.
+struct Bond { int skin, obstacle; const Clutch* to; V from; };
 // Грань, на которой лежат точки подряд: опора дальше wide от середины – точки не спрашиваем.
-struct Patch { int block; V at; D wide; int first, count; };
+struct Patch { int block; V at; D wide; int first, count; V out; };  // out – наружу, в покое
 // Сила на точку: упор и трение не больше rubs · упор (Coulomb).
 inline V press(D rubs, const Near& near, V& bent, V slip, D firm, D dt, Ledger& book, V& along, D& holds) {
   const V n = near.normal;

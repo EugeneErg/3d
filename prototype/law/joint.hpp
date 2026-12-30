@@ -6,28 +6,31 @@
 namespace law {
 inline D straining(D t, D q) { return t > 0 ? t / 2 + root(t * t / 4 + q * q) : 0; }  // наибольшее растяжение на площадке; сжатую грань разрыв не открывает
 
+// Упор: гасит дрожь между целыми блоками. Он – то же вещество, поэтому за limit слабеет до жёсткости порядка самого предела, но не отпускает: иначе грань раскрывалась бы сама, без сил.
+struct Stay {
+  D firm, limit, slope;  // Па/м; Па; Па/м за пределом
+  D sag() const { return limit / firm; }
+  D at(D far) const { const D s = sag(); return far > s ? (limit + slope * (far - s)) / far : firm; }  // сила на расхождение
+  D stored(D far) const { const D s = sag(); return far > s ? limit * s / 2 + (far - s) * (limit + slope * (far - s) / 2) : firm * far * far / 2; }  // Дж/м²
+};
 // Точка грани, на которой надрыв близок или уже был.
 struct Joint {
   V at_a, at_b;
   D area;
-  V crept;                 // сколько расхождения уже утекло, пока цела. Повёрнуто с блоком a, как и shift
   D worn = 0, peak = 0;    // наибольшее раскрытие после надрыва, м; 0 – цела. Напряжение, при котором надорвалась
-  V tied;                  // то, чем держит утёкшее или сдвинутое начало отсчёта; тянет форму блока a (как Seam::Pull::drag), Па
   V gap, shift;            // расхождение сейчас; начало отсчёта раскрытия – чтобы сила при надрыве не прыгнула
   V slid;                  // сдвиг, от которого трение отсчитывает упругую часть
+  V presses, off;          // чем берега давят друг на друга, Па, и насколько точка b съехала вдоль грани a, м: давят они там, где касаются
 
   bool whole() const { return worn == 0; }
-  D last(const Matter& m, D firm) const { return 2 * m.price / peak + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины
+  D last(const Matter& m, D firm) const { return 2 * m.price / most(peak, m.tears) + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины. Надорвалась под малой нагрузкой – раскроется не дальше обычного, а работы возьмёт меньше
   bool dead(const Matter& m, D firm) const { return worn > 0 && worn >= last(m, firm); }
 
-  // Цела: сила на грань a на единицу площади. pulls – напряжение соседей, limit – сколько держит вещество на сдвиг.
-  V hold(V pulls, V n, D firm, D limit, D strength, const M3& turn, Ledger& book) {
-    V calms = (gap - turn * crept) * firm;
-    const D much = len(calms);
-    if (much > limit) { book.heat += area * limit * (much - limit) / firm; calms = calms * (limit / much); crept = inverse(turn) * (gap - calms * (1 / firm)); }
-    tied = calms;
-    const V f = pulls + calms;
-    const D t = dot(f, n), calmed = dot(calms, calms) / firm / 2;
+  // Цела: сила на грань a на единицу площади. pulls – напряжение соседей.
+  V hold(V pulls, V n, const Stay& stay, D strength, const M3& turn, Ledger& book) {
+    const D far = len(gap), firm = stay.firm, calmed = stay.stored(far);
+    const V f = pulls + gap * stay.at(far);
+    const D t = dot(f, n);
     book.springs += area * calmed;
     if (straining(t, len(f - n * t)) <= strength) return f;
     peak = len(f); worn = peak / firm; shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
@@ -40,13 +43,24 @@ struct Joint {
     const V apart = gap + turn * shift;
     const D up = dot(apart, n);
     const V side = apart - n * up;
+    off = side; presses = {};
     if (dead(m, firm)) return rub(m, firm, side, up, n, book);
     const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
     if (far > worn) book.cracks += area * peak / 2 * end / (end - first) * (least(far, end) - worn), worn = far;
     const D left = least(1, most(0, first / worn * (end - worn) / (end - first))), across = up > 0 ? left : 1;
     book.springs += area * firm / 2 * (dot(side, side) * left + up * up * across);
-    slid = side;
+    slid = side; presses = n * (firm * up * (across - left));
     return side * (firm * left) + n * (firm * up * across);
+  }
+  // Как раскрытая точка отвечает на малую добавку: firm – во все стороны, Па/м; вдоль way – на less мягче: открываясь дальше, она слабеет, и ответ там отрицательный.
+  struct Slack { D firm = 0, less = 0; V way; V operator()(V d) const { return d * firm - way * (less * dot(way, d)); } };
+  Slack slack(const Matter& m, D firm, const M3& turn, V n) const {
+    const V apart = gap + turn * shift; const D up = dot(apart, n);
+    if (up < 0) return {firm, 0, {}};
+    if (dead(m, firm)) return {};
+    const D end = last(m, firm), first = peak / firm, far = len(apart), left = firm * least(1, most(0, first / worn * (end - worn) / (end - first)));
+    if (far < worn * D(0.99999)) return {left, 0, {}};
+    return {left, left + peak / (end - first), apart * (1 / far)};
   }
 
  private:
@@ -56,7 +70,8 @@ struct Joint {
     const D far = len(bent), limit = m.rubs * -open;
     if (far > limit) { book.rubbed += area * firm * limit * (far - limit); bent = bent * (limit / far); slid = side - bent; }
     book.springs += area * firm / 2 * (dot(bent, bent) + open * open);
-    return bent * firm + n * (open * firm);
+    presses = n * (open * firm);
+    return bent * firm + presses;
   }
 };
 // Целая грань. Расхождение вдоль неё линейно: среднее и наклон заменяют все её точки.
@@ -67,28 +82,26 @@ struct Seam {
   int first = 0, count = 0;      // её точки
   D wide = 0; M3 spread;         // м до дальней точки; второй момент точек, м²
   bool whole = true;             // false – какая-то точка надорвалась, дальше считаем по точкам
-  D keeps = 1;                   // какая доля упора осталась упругой
-  V gap, crept; M3 tilt, bent;   // среднее расхождение и его наклон; сколько из них уже утекло (повёрнуто с блоком a)
+  V gap; M3 tilt;                // среднее расхождение и его наклон
+  D bears = 0, less = 0;         // чем упор держит сейчас, Па/м; насколько мягче туда, куда он растянут
+  V way; M3 leans;               // куда растянут: среднее и наклон, вместе единица
 
-  struct Pull { V force; M3 turn, drag; V even; M3 along; bool near; };  // Н на середину грани a; Н·м на её наклон; Н·м на форму блока a от того, что утёкшее повёрнуто с ним: без неё тело закручивало бы само себя; то же на площадь: в середине и вдоль грани; близок ли надрыв
-  Pull hold(V pulls, V n, D limit, const M3& turn, Ledger& book) {
-    V calms = gap - turn * crept;  // упор гасит дрожь между блоками. Сам он – то же вещество, поэтому больше его предела не держит
-    M3 leans = tilt - turn * bent, part = leans * spread;
-    D much = root(dot(calms, calms) + dot(part, leans)) * firm;
-    keeps = 1;
-    if (much > limit) {
-      const D keep = keeps = limit / much;
-      book.heat += area * limit * (much - limit) / firm;
-      calms = calms * keep; leans = leans * keep; part = part * keep; much = limit;
-      const M3 back = inverse(turn);
-      crept = back * (gap - calms); bent = back * (tilt - leans);
-    }
-    book.springs += area * much * much / firm / 2;
+  struct Pull { V force; M3 turn; V even; M3 along; bool near; };  // Н на середину грани a; Н·м на её наклон; то же на площадь: в середине и вдоль грани; близок ли надрыв
+  Pull hold(V pulls, V n, const Stay& stay, D strength, Ledger& book) {
+    const M3 part = tilt * spread;
+    const D far = root(dot(gap, gap) + dot(part, tilt));
+    bears = stay.at(far); less = 0;
+    if (far > stay.sag()) less = bears - stay.slope, way = gap * (1 / far), leans = tilt * (1 / far);
+    book.springs += area * stay.stored(far);
     // Оценка сверху, без перебора точек. Близко к прочности – точки проверит тот, кто спрашивал.
-    const D more = firm * (len(calms) + root(dot(leans, leans)) * wide), t = dot(pulls, n);
-    const V even = pulls + calms * firm;
-    M3 drag = part * flip(bent) * (firm * area); add(drag, calms, crept, firm * area);
-    return {even * area, part * (firm * area), drag, even, leans * firm, straining(t + more, len(pulls - n * t) + more) > strength};
+    const D more = bears * (len(gap) + root(dot(tilt, tilt)) * wide), t = dot(pulls, n);
+    const V even = pulls + gap * bears;
+    return {even * area, part * (bears * area), even, tilt * bears, straining(t + more, len(pulls - n * t) + more) > strength};
+  }
+  // Как упор ответит на малую добавку к расхождению и наклону, Па/м.
+  void answer(V& more, M3& bend) const {
+    const D along = less > 0 ? less * (dot(way, more) + dot(leans * spread, bend)) : 0;
+    more = more * bears - way * along; bend = bend * bears - leans * along;
   }
 };
 }

@@ -28,8 +28,8 @@ struct Block {
   void push(V at, V by) { force += by; add(pull, by, at, 1); }
   // Расхождение с соседом на грани – тоже растяжение этого блока: половина его, другая половина у соседа.
   void stretch(M3& into, V gap, V normal, D area) const { add(into, gap, normal, area / (2 * volume)); }
-  // Как изменится load, если форма вместе с гранями изменится на more. Поворот самого напряжения не учтён: он нужен только у потери устойчивости.
-  M3 tangent(const M3& more) const { return slope(more * flip(back)) * back; }
+  // Как изменится load, если форма вместе с гранями изменится на more: ответ вещества и поворот уже имеющегося напряжения. Без второго не найти шейку: она и есть потеря устойчивости.
+  M3 tangent(const M3& more) const { const M3 l = more * flip(back); return slope(l) * back + l * load; }
   // Вещество внутри отвечает на форму. Возвращает, сколько Дж ушло в тепло.
   D resist(const Matter& m) {
     const Reply r = ask(m, whole, in, firm);

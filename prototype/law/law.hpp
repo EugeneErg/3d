@@ -4,7 +4,7 @@
 namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
-struct Inside { M3 slack = one(); D flowed = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло
+struct Inside { M3 slack = one(); D flowed = 0, pores = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
 // Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль течения way. Па.
 struct Slope {
   D swells = 0, shears = 0, yields = 0; M3 way;
@@ -58,6 +58,9 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
     }
     const D keep = most(1 - stiff * slip / (mu * size), 0);
     in.flowed += third * slip;
+    // Растянутое со всех сторон рвётся раньше: поры растут. Сжатое – закрывает их (так считает и CVGM, Kanvinde и Deierlein).
+    const D pulled = -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear), grown = third * slip * power(D(2.7182818), least(D(1.5) * (pulled < 0 ? -pulled : pulled), 10));
+    in.pores = most(0, in.pores + (pulled > 0 ? grown : -grown));
     r.slope.way = dev * (1 / size); r.slope.shears = stiff * keep; r.slope.yields = stiff * (keep - 1 + stiff / rise);
     dev = dev * keep;
     // Течение не меняет объёма: средняя часть такая, чтобы определитель остался единицей. Без этого запас упругости не убывал бы.
@@ -74,6 +77,10 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
   return r;
 }
+// Длина, на которой трещина набирает полную работу, м (Hillerborg, 1976): слабое место мельче неё само тело не рвёт, поэтому и прочность меняется от места к месту не чаще.
+inline D zone(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear) * m.price / (m.tears * m.tears); }
+// Прочность места (Weibull): среднее – для образца 100 см³, у меньшего объёма слабых мест меньше. luck – случай, от 0 до 1.
+inline D strengthOf(const Matter& m, D volume, D luck) { const D z = zone(m); return m.tears * power(-__builtin_log(luck) * D(1e-4) / most(volume, z * z * z), 1 / m.spread); }
 // Сколько Дж расколют кусок такого объёма. Измерено на кусках; мелкое крепче на килограмм.
 inline D cracking(const Matter& m, D volume) { return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3) + D(1e-9), m.steep)); }
 // Останется ли от такой энергии след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента, или расколется.
