@@ -39,15 +39,16 @@ class Slow {
     D part = dt;
     for (idle = true; !attempt(part); idle = false) {
       back(part); part /= 4;
-      if (part < dt / 300) { idle = stuck = true; break; }  // остаётся сжатым на доли миллиметра
+      // Сразу не распрямиться: сжато так, что идёт следом за уходящей опорой, а не отскакивает от неё.
+      if (part < dt / 300) { b.alone = stuck = false; tried = 0; chases = true; go_(dt, 0); return; }
     }
     parts++;
     b.alone = false;
-    drive(dt - (stuck ? 0 : part)); b.time += dt - part;
+    drive(dt - part); b.time += dt - part;
     b.rest();
     if (b.met()) {  // распрямилось бы сквозь плиту: значит, плита ещё держит
-      if (!stuck) { drive(part - dt); b.time -= dt - part; back(part); } else drive(-dt), b.time -= dt - part;
-      idle = stuck = false; chases = true; go_(dt, 0);
+      drive(part - dt); b.time -= dt - part; back(part);
+      idle = false; chases = true; go_(dt, 0);
       return;
     }
     for (int k = 0; k < n; k++) at[k]->v = {}, at[k]->df = {};

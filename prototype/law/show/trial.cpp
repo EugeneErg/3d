@@ -54,8 +54,8 @@ EXPORT int press(float dt, float pace, int limit) {
   if (!ended) {
     run.go(body, dt * fast, limit);
     if (!run.snapping) peak = most(peak, stress());
-    // Сломан: разошёлся – или, под плитами, держит в 20 раз меньше, чем держал: дальше плита давила бы щебень.
-    ended = run.parted || (how == squeezed && body.cracked() && !run.snapping && stress() < peak / 20);
+    // Сломан: разошёлся – или, под плитами, держит в 10 раз меньше, чем держал: дальше плита давила бы щебень.
+    ended = run.parted || (how == squeezed && body.cracked() && !run.snapping && stress() < peak / 10);
     return run.snapping;
   }
   if (how == squeezed) {

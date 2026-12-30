@@ -21,7 +21,7 @@ struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = fal
 
 constexpr D allround = 1.5;  // среднее растяжение к пределу, до которого верен рост пор (Johnson и Cook, 1985, по памяти)
 inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power(1 + rate / unhurried, m.rushes) : 1; }  // во сколько раз крепче, когда течёт с такой скоростью, 1/с
-inline D intact(const Matter& m, D flowed) { return most(0, 1 - flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
+inline D intact(const Matter& m, D flowed) { return most(m.stays, 1 - (1 - m.stays) * flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
 inline D hardened(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }
 inline D worked(const Matter& m, D flowed) { return hardened(m, flowed) * intact(m, flowed); }  // предел без давления: упрочнён течением или им же раскрошен
 inline D holds(const Matter& m, D worked, D press) { return most(worked + m.leans * press, D(0.01) * m.firm); }

@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
       const double e = 1 - high.at.y / (2 * tall);
       if (f / area > top) top = f / area, topAt = e;
       if (loud && e >= next) { printf("  %7.4f %%  %8.2f МПа%s надорвано %d\n", e * 100, f / area / 1e6, run->steps ? " рвётся" : "", b->opened); next = e < .02 && s.key == 'g' ? e + .0003 : e + .02; }
-      if (run->parted || (b->cracked() && !run->snapping && f / area < top / 20) || e > s.until || !(f == f)) break;  // сломан: сила упала в 20 раз
+      if (run->parted || (b->cracked() && !run->snapping && f / area < top / 10) || e > s.until || !(f == f)) break;  // сломан: сила упала в 10 раз
     }
     double flowed = 0; for (int k = 0; k < b->blocks; k++) flowed = std::max<double>(flowed, b->block[k].in.flowed);
     printf("%s блоков %d: наибольшее %.1f МПа при %.2f %%, кончил на %.2f %%%s, утекло до %.2f, кусков %d; работа %.2f Дж, набралось %.2f (%+.1f %%); мс на кадр %.1f, худший %.0f, прямых %d, застревал %d из %d\n", s.name, b->blocks, top / 1e6, topAt * 100, (1 - high.at.y / (2 * tall)) * 100, b->cracked() ? " сломан" : "", flowed, b->pieces(share), work, b->energy(), (b->energy() / work - 1) * 100, all / std::max(1, frames), worst, direct, stuck, frames);
