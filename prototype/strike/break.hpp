@@ -4,7 +4,7 @@
 #pragma once
 #include "lattice.hpp"
 namespace strike {
-struct Outcome { D peak = 0, reached = 0, spent = 0, work = 0; int torn = 0; };  // наибольшая сила, Н; насколько продвинулся ударивший, м; Дж на трещины; Дж, что ударивший отдал сверх общего движения
+struct Outcome { D peak = 0, reached = 0, spent = 0, work = 0, stored = 0; int torn = 0; };  // наибольшая сила, Н; насколько продвинулся ударивший, м; Дж на трещины; Дж, что ударивший отдал сверх общего движения; сколько из них осталось в упругости и разлёте кусков
 
 template <class L, int Blocks>
 class Cracking {
@@ -15,12 +15,12 @@ class Cracking {
     if (heft > 0) for (int k = 0; k < 4; k++) l.settle(m), last(l, heft);
     l.settle(m);
     const D whole = l.work() - l.carried();  // как упиралось целое тело
-    D gone = 0;  // отдано к последней трещине, Дж
+    D gone = 0;  // отдано к последней трещине сверх общего движения, Дж: складывается по пути, поэтому смена длительности удара прошлого не переписывает
     for (int k = 0; k < l.links; k++) refused[k] = false;
     mark(l);
     while (true) {
       // Где энергия кончится, если больше ничего не порвётся.
-      const D rate = l.work(), felt = rate - l.carried(), left = energy - gone + rate * o.reached * o.reached / 2;
+      const D rate = l.work(), felt = rate - l.carried(), left = energy - gone + felt * o.reached * o.reached / 2;
       if (felt < 1e-3 * whole) break;  // упираться больше не во что: дальше летят куски
       const D far = root(2 * most(left, 0) / felt);
       if (l.force() * most(o.reached, 0) > o.peak) o.peak = l.force() * o.reached;
@@ -35,7 +35,7 @@ class Cracking {
         if (need < lowest) lowest = need, best = k;
       }
       if (best < 0) {
-        if (far > o.reached) gone += rate * (far * far - o.reached * o.reached) / 2, o.reached = far;
+        if (far > o.reached) gone += felt * (far * far - o.reached * o.reached) / 2, o.reached = far;
         o.peak = most(o.peak, l.force() * o.reached);
         break;
       }
@@ -53,7 +53,7 @@ class Cracking {
         continue;
       }
       if (need > o.reached) {
-        gone += rate * (need * need - o.reached * o.reached) / 2, o.reached = need;
+        gone += felt * (need * need - o.reached * o.reached) / 2, o.reached = need;
       }
       o.torn++;
       o.spent += m.price * s.area;
@@ -66,7 +66,8 @@ class Cracking {
       for (int k = 0; k < l.links; k++) refused[k] = false;
       mark(l);
     }
-    o.work = gone - l.carried() * o.reached * o.reached / 2;
+    o.work = gone;
+    o.stored = (l.work() - l.carried()) * o.reached * o.reached / 2;
     return o;
   }
 

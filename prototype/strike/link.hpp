@@ -9,7 +9,7 @@ struct Matter {
 };
 inline D priceOf(D tough, D young) { return tough * tough / young; }  // Irwin, 1957
 
-struct Foot { bool shut = false; D grip = 0; };  // точка, где грани трещины упираются друг в друга; какая доля жёсткости вбок у неё осталась: 1 – не скользит
+struct Foot { bool shut = false; D grip = 0, bound = 0; };  // точка, где грани трещины упираются друг в друга; какая доля жёсткости вбок у неё осталась (1 – не скользит); больше какой силы вбок трение не держит, Н
 
 struct Link {
   int a, b;
@@ -32,13 +32,13 @@ struct Link {
     const D k = hold(m);
     if (whole) return {e.move * k, e.turn * (k * bent()) + normal * (dot(e.turn, normal) * k * bent())};
     Pair f;
-    for (int j = 0; j < 4; j++) if (foot[j].shut) {
-      const V arm = spot(j), d = e.move + cross(e.turn, arm), in = normal * dot(d, normal), by = (in + (d - in) * foot[j].grip) * (k / 4);
+    for (int j = 0; j < 4; j++) if (foot[j].shut || foot[j].grip > 0) {
+      const V arm = spot(j), d = e.move + cross(e.turn, arm), in = normal * dot(d, normal), by = (in * (foot[j].shut ? 1 : 0) + (d - in) * foot[j].grip) * (k / 4);
       f.move += by; f.turn += cross(arm, by);
     }
     return f;
   }
-  int feet() const { int n = 0; for (const Foot& f : foot) n += f.shut; return n; }
+  int feet() const { int n = 0; for (const Foot& f : foot) n += f.shut || f.grip > 0; return n; }
   // Точки стоят там, где четыре пружины сопротивляются изгибу так же, как целая грань.
   V spot(int j) const {
     const V side = cross(normal, __builtin_fabs(normal.x) < 0.6 ? V{1, 0, 0} : V{0, 1, 0}), one = side * (1 / len(side));
@@ -53,18 +53,37 @@ struct Link {
     const D slide = len(f.move - normal * pull) / area + __builtin_fabs(twist) * edge() / (2 * area * bent());
     return open > 0 ? open / 2 + root(open * open / 4 + slide * slide) : 0;  // сжатую грань разрыв не открывает
   }
-  // Какие точки сомкнуты и насколько держит трение: ровно столько, чтобы сила вбок не превысила rubs · давление. Возвращает, на сколько ньютонов ошибался прежний ответ.
-  D meet(const Pair& e, const Matter& m) {
+  // При данном пределе трения у порванной связи есть энергия, и она выпукла: равновесие одно, и спуск к нему не может заблудиться.
+  // Ниже – энергия, сила и жёсткость точек; пределы обновляет bind.
+  D energy(const Pair& e, const Matter& m) const {
+    const D k = hold(m) / 4;
+    D sum = 0;
+    for (int j = 0; j < 4; j++) {
+      const V d = e.move + cross(e.turn, spot(j));
+      const D gap = dot(d, normal), slide = len(d - normal * gap), b = foot[j].bound;
+      if (gap < 0) sum += k * gap * gap / 2;
+      sum += k * slide <= b ? k * slide * slide / 2 : b * slide - b * b / (2 * k);
+    }
+    return sum;
+  }
+  // Какие точки сомкнуты и насколько скользят при таком расхождении.
+  void look(const Pair& e, const Matter& m) {
+    const D k = hold(m) / 4;
+    for (int j = 0; j < 4; j++) {
+      const V d = e.move + cross(e.turn, spot(j));
+      const D gap = dot(d, normal), slide = len(d - normal * gap), b = foot[j].bound;
+      foot[j].shut = gap < 0;
+      foot[j].grip = k * slide <= b ? (b > 0 ? 1 : 0) : b / (k * slide);
+    }
+  }
+  // Предел трения – rubs · давление (Coulomb). Возвращает, на сколько ньютонов он изменился.
+  D bind(const Pair& e, const Matter& m) {
     const D k = hold(m) / 4;
     D wrong = 0;
     for (int j = 0; j < 4; j++) {
-      const V d = e.move + cross(e.turn, spot(j));
-      const D gap = dot(d, normal), slide = len(d - normal * gap);
-      const bool shut = gap < 0;
-      const D grip = !shut ? 0 : slide <= m.rubs * -gap ? 1 : m.rubs * -gap / slide;
-      if (shut != foot[j].shut) wrong += k * __builtin_fabs(gap);
-      wrong += k * slide * __builtin_fabs(grip - foot[j].grip);
-      foot[j] = {shut, grip};
+      const D gap = dot(e.move + cross(e.turn, spot(j)), normal), b = gap < 0 ? m.rubs * k * -gap : 0;
+      wrong += __builtin_fabs(b - foot[j].bound);
+      foot[j].bound = b;
     }
     return wrong;
   }

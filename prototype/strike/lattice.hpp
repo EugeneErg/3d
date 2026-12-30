@@ -26,15 +26,14 @@ class Lattice {
   void clear() { blocks = links = rounds = pushes = 0; }
   int add(V where) { at[blocks] = where; shift[blocks] = {}; mass[blocks] = swings[blocks] = 0; return blocks++; }
 
-  // Равновесие. Сомкнутые трещины давят, разомкнутые нет: какие сомкнуты, выясняется по дороге.
-  // Ложь – не выяснилось: ответу верить нельзя.
+  // Равновесие – дно выпуклой энергии: одностороннее касание плюс трение с известным пределом (Tresca). Спускаемся к нему и не принимаем шаг, от которого энергия выросла.
+  // Предел трения зависит от самого давления (Coulomb), поэтому его уточняют снаружи (так же у Kunisch и Stadler, 2005). Ложь – не уточнилось: ответу верить нельзя.
   bool settle(const Matter& m) {
-    for (int pass = 0; pass < 40; pass++) {
-      search(m);
+    for (int turn = 0; turn < 20; turn++) {
+      if (!descend(m)) break;
       D wrong = 0;
-      for (int k = 0; k < links; k++) if (!link[k].whole) wrong += link[k].meet(link[k].apart(shift, at), m);
-      for (int k = 0; k < pushes; k++) { const D f = push[k].force(shift, at); if ((f > 0) != push[k].on) wrong += __builtin_fabs(f); push[k].on = f > 0; }
-      if (wrong <= 0.01 * force()) return true;
+      for (int k = 0; k < links; k++) if (!link[k].whole) wrong += link[k].bind(link[k].apart(shift, at), m);
+      if (wrong <= 0.02 * force()) return true;
     }
     stalls++;
     return false;
@@ -62,6 +61,36 @@ class Lattice {
   }
 
  private:
+  bool descend(const Matter& m) {
+    look(m);
+    D now = energy(m);
+    for (int k = 0; k < 40; k++) {
+      for (int i = 0; i < blocks; i++) from[i] = shift[i];
+      search(m);
+      // Жёсткость взята на месте; если на пути что-то открылось или заскользило, полный шаг может проскочить дно.
+      D step = 1, next = energy(m);
+      for (; next > now + 1e-9 * __builtin_fabs(now) && step > 1e-6; next = energy(m)) {
+        step /= 2;
+        for (int i = 0; i < blocks; i++) shift[i] = {(shift[i].move + from[i].move) * 0.5, (shift[i].turn + from[i].turn) * 0.5};
+      }
+      look(m);
+      const bool still = now - next <= 1e-6 * __builtin_fabs(next);
+      now = next;
+      if (still) return true;
+    }
+    return false;
+  }
+  void look(const Matter& m) {
+    for (int k = 0; k < links; k++) if (!link[k].whole) link[k].look(link[k].apart(shift, at), m);
+    for (int k = 0; k < pushes; k++) push[k].on = push[k].force(shift, at) > 0;
+  }
+  D energy(const Matter& m) const {
+    D sum = 0;
+    for (int i = 0; i < blocks; i++) sum += (dot(shift[i].move, shift[i].move) * mass[i] + dot(shift[i].turn, shift[i].turn) * swings[i]) / (2 * lag);
+    for (int k = 0; k < links; k++) { const Pair e = link[k].apart(shift, at); sum += link[k].whole ? link[k].stored(e, m) : link[k].energy(e, m); }
+    for (int k = 0; k < pushes; k++) { const D f = push[k].force(shift, at); if (f > 0) sum += f * f / (2 * push[k].hold); }
+    return sum;
+  }
   // Сопряжённые направления (Hestenes и Stiefel, 1952), от прежнего ответа.
   void search(const Matter& m) {
     prepare(m);
@@ -108,19 +137,52 @@ class Lattice {
       q[l.a].move -= f.move; q[l.a].turn -= f.turn + cross(l.centre - at[l.a], f.move);
     }
   }
+  // Предобусловливание: каждый блок решается сам по себе вместе со всеми своими шестью движениями.
   void prepare(const Matter& m) {
-    for (int i = 0; i < blocks; i++) stiff[i] = mass[i] / lag, turns[i] = swings[i] / lag;
-    for (int k = 0; k < pushes; k++) if (push[k].on) { const V arm = push[k].where - at[push[k].block]; stiff[push[k].block] += push[k].hold / 3; turns[push[k].block] += push[k].hold * dot(arm, arm) / 3; }
+    for (int i = 0; i < blocks; i++) {
+      for (D& v : own[i].a) v = 0;
+      for (int j = 0; j < 3; j++) own[i].at(j, j) = mass[i] / lag, own[i].at(j + 3, j + 3) = swings[i] / lag;
+    }
+    for (int k = 0; k < pushes; k++) if (push[k].on) own[push[k].block].add(push[k].way, cross(push[k].where - at[push[k].block], push[k].way), push[k].hold);
     for (int k = 0; k < links; k++) {
       const Link& l = link[k];
       if (!l.whole && !l.feet()) continue;
-      const D h = l.hold(m) * (l.whole ? 1 : D(l.feet()) / 4);
       const int ends[2] = {l.a, l.b};
-      for (int e : ends) { const V d = l.centre - at[e]; stiff[e] += h; turns[e] += h * (l.bent() * 4 / 3 + dot(d, d) * 2 / 3); }
+      for (int e : ends) for (int j = 0; j < 6; j++) {
+        // отклик связи на единичное движение блока
+        Pair one;
+        (j < 3 ? j == 0 ? one.move.x : j == 1 ? one.move.y : one.move.z : j == 3 ? one.turn.x : j == 4 ? one.turn.y : one.turn.z) = 1;
+        const V arm = l.centre - at[e];
+        const Pair f = l.answer({one.move + cross(one.turn, arm), one.turn}, m);
+        const V t = f.turn + cross(arm, f.move);
+        const D row[6] = {f.move.x, f.move.y, f.move.z, t.x, t.y, t.z};
+        for (int i = j; i < 6; i++) own[e].at(i, j) += row[i];
+      }
     }
+    for (int i = 0; i < blocks; i++) own[i].factor();
   }
-  Pair ease(int i, const Pair& f) const { return {f.move * (stiff[i] > 0 ? 1 / stiff[i] : 0), f.turn * (turns[i] > 0 ? 1 / turns[i] : 0)}; }
-  Pair load[Blocks], r[Blocks], z[Blocks], p[Blocks], q[Blocks];
-  D stiff[Blocks], turns[Blocks];
+  Pair ease(int i, const Pair& f) const { return own[i].solve(f); }
+  struct Six {  // нижняя половина симметричной 6 × 6
+    D a[36];
+    D& at(int i, int j) { return a[i * 6 + j]; }
+    D at(int i, int j) const { return a[i * 6 + j]; }
+    void add(V u, V w, D s) { const D v[6] = {u.x, u.y, u.z, w.x, w.y, w.z}; for (int i = 0; i < 6; i++) for (int j = 0; j <= i; j++) at(i, j) += s * v[i] * v[j]; }
+    void factor() {  // Cholesky
+      for (int j = 0; j < 6; j++) {
+        const D was = at(j, j);
+        D d = was;
+        for (int k = 0; k < j; k++) d -= at(j, k) * at(j, k);
+        at(j, j) = d = root(most(d, was * 1e-12 + 1e-300));
+        for (int i = j + 1; i < 6; i++) { D s = at(i, j); for (int k = 0; k < j; k++) s -= at(i, k) * at(j, k); at(i, j) = s / d; }
+      }
+    }
+    Pair solve(const Pair& f) const {
+      D v[6] = {f.move.x, f.move.y, f.move.z, f.turn.x, f.turn.y, f.turn.z};
+      for (int i = 0; i < 6; i++) { for (int k = 0; k < i; k++) v[i] -= at(i, k) * v[k]; v[i] /= at(i, i); }
+      for (int i = 5; i >= 0; i--) { for (int k = i + 1; k < 6; k++) v[i] -= at(k, i) * v[k]; v[i] /= at(i, i); }
+      return {{v[0], v[1], v[2]}, {v[3], v[4], v[5]}};
+    }
+  } own[Blocks];
+  Pair from[Blocks], load[Blocks], r[Blocks], z[Blocks], p[Blocks], q[Blocks];
 };
 }

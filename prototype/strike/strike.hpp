@@ -11,7 +11,7 @@ class Strike : public stiff::Breaker {
   stiff::real size = 0.045f;
   Outcome last;
   D spent = 0;       // Дж на трещины за всё время
-  D given = 0;       // какую долю энергии сближения самое большее истратил один удар; больше единицы – ошибка счёта
+  D given = 0;       // (упругость + разлёт + трещины) / энергия сближения, самое большее за удар; больше единицы – ошибка счёта
   D energy = 0, heft = 0;  // сближение: Дж и приведённая масса, кг
   int calls = 0;
   void seed(unsigned s) { random = s; }
@@ -29,7 +29,7 @@ class Strike : public stiff::Breaker {
     if (!press(w, body, load, loads, time)) return false;
     last = way.run(lattice, matter, energy, heft);
     spent += last.spent;
-    given = most(given, last.work / energy);
+    given = most(given, (last.stored + last.spent) / energy);
     for (int k = lattice.links - 1; k >= 0; k--) if (!lattice.link[k].whole) loosen(w, which[k]);
     return last.torn > 0;
   }
