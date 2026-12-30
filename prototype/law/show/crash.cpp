@@ -35,7 +35,7 @@ EXPORT void hurl(float speed, int across) {
     yard.put(k, p, {k ? -speed : speed, 0, 0}, {});
   }
 }
-// Прожить seconds, потратив не больше steps шагов закона. Вернуть, сколько прожили: не хватило шагов – меньше.
+// Прожить не больше seconds, потратив не больше steps шагов закона. Вернуть, сколько прожили.
 EXPORT double live(double seconds, int steps) { const double was = yard.clock; yard.go(was + seconds, steps); return yard.clock - was; }
 EXPORT int busy() { return yard.busy; }
 EXPORT int blows() { return yard.blows; }

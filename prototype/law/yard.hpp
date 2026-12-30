@@ -20,13 +20,13 @@ class Yard {
   void clear() { bodies = 0; clock = 0; blows = 0; busy = false; }
   int add(const Matter& m, int material, Vec3 half, const Grain& grain, unsigned dice) {
     const int k = bodies++;
-    body[k].facing = 2; body[k].open(m, half, grain, dice); stuff[k] = material; broken[k] = false;
+    body[k].facing = 2; body[k].open(m, half, grain, dice); stuff[k] = material; broken[k] = lively[k] = false;
     for (int i = 0; i < body[k].blocks; i++) id[k][i] = -1;
     return k;
   }
   // Поставить тело, какое оно есть, в новое место с новой скоростью.
   void put(int k, const Place& p, V velocity, V spin) {
-    drop(k);
+    drop(k); calmly(body[k]); lively[k] = false;
     busy = false; place[k] = p;
     for (Motion& m : going) m = {velocity, spin};
     give(k, false);
@@ -39,20 +39,19 @@ class Yard {
     return {r * place[k].turn, wide(b.x) + r * (place[k].at - start[k][i])};
   }
   bool torn(int k) const { return broken[k]; }
-  // Довести двор до времени until, потратив на закон не больше steps прямых шагов. Не хватило – двор отстанет, но остановится только этот удар.
+  // Довести двор до времени until, потратив на закон не больше steps прямых шагов. Не хватило или удар кончился – проживёт меньше: спешить двору некуда, замедлится время, а не картинка.
   void go(double until, int& steps) {
     while (clock < until) {
       if (busy) {
         const double was = clock;
         while (busy && clock < until && steps > 0) { steps--; blow(); }
         if (clock > was) world.step(float(clock - was));
-        if (busy) return;
-        continue;
+        return;  // не кончился – продолжит в следующий раз; кончился – мир жёстких тел начнёт со своего кадра, а не поверх удара
       }
       D when = D(until - clock); const bool hit = foresee(when);
       // Мир столкнул бы тела сам, ещё не доведя: поэтому забираем их до шага, а до касания они долетают без него.
       if (hit) seize(when);
-      if (when > 0) world.step(when), clock += when;
+      if (when > 0) { world.step(when); clock += when; for (int k = 0; k < bodies; k++) if (lively[k] && !busy && (owed[k] += when) > least_) quiver(k); }
       met = busy ? clock : met;
     }
   }
@@ -63,7 +62,9 @@ class Yard {
  private:
   D short_ = near_;  // м, сколько осталось до касания, когда закон взял тела
   int id[most_][Body::maxBlocks]; Place place[most_]; V start[most_][Body::maxBlocks];  // тело мира, на котором едет блок; место нашего тела и того, жёсткого, когда его отдали
-  bool broken[most_]; double had = 0;
+  bool broken[most_], lively[most_];  // порвано; ещё дрожит после удара
+  D owed[most_] = {}, stride[most_]; static constexpr D least_ = 1e-5f;  // с, сколько тело ещё не додрожало; самый длинный шаг, который удаётся; короче числа обычной точности не различают
+  double had = 0;
   void drop(int k) { for (int i = 0; i < body[k].blocks; i++) if (const int o = id[k][i]; o >= 0) { world.remove(o); for (int j = i; j < body[k].blocks; j++) if (id[k][j] == o) id[k][j] = -1; } }
   Meeting meet; Slow slow; double calm = 0, wait = 0; bool touched = false;  // сколько тишина; сколько ждать касания; коснулись ли уже
   V velocity(const stiff::Body& b, V x) const { return wide(b.v) + cross(wide(b.w), x - wide(b.x)); }
@@ -84,7 +85,7 @@ class Yard {
       const D gap = meet.apart();
       if (gap < (last ? reach_ : near_)) {
         const M3 home = flip(there.turn); const V ax = there.in(wide(a.x) + wide(a.v) * t), bx = there.in(wide(b.x) + wide(b.v) * t), aw = home * wide(a.w), bw = home * wide(b.w);
-        const Meeting::Strike s = meet.strike(home * rush - cross(aw, ax) + cross(bw, bx), aw - bw, 2 * reach_ / fast);
+        const Meeting::Strike s = meet.strike(home * rush - cross(aw, ax) + cross(bw, bx), aw - bw, fast, 2 * reach_);
         const D hit = heavy * s.into * s.into / 2;
         if (s.into > 0) {  // войдут сейчас, а не разминутся. Хватит ли этого на след
           if (!marks(body[0].m, hit, volume(0)) && !marks(body[1].m, hit, volume(1))) return false;
@@ -114,7 +115,8 @@ class Yard {
     for (int k = 0; k < 2; k++) {
       const Place p = later(k, when); stiff::Body b = world.body[id[k][0]]; b.x += b.v * when; const M3 home = flip(p.turn), spin = home * spinning(wide(b.w)) * p.turn;
       Body& q = body[k];
-      for (int i = 0; i < q.blocks; i++) { Block& o = q.block[i]; o.v = home * velocity(b, p.out(o.x())); o.df = spin * o.f(); }
+      for (int i = 0; i < q.blocks; i++) { Block& o = q.block[i]; o.v = home * velocity(b, p.out(o.x())) + (lively[k] ? o.v : V{}); o.df = lively[k] ? spin * o.f() + o.df : spin * o.f(); }
+      lively[k] = false;
       q.calm = 0; q.weight = {&world.gravity, p};
       then[k] = p;
     }
@@ -146,25 +148,44 @@ class Yard {
     const V all = way[0] + way[1]; left -= dot(all, all) / (2 * (mass[0] + mass[1]));  // общее движение ничего не мнёт
     return !marks(body[0].m, D(left), volume(0)) && !marks(body[1].m, D(left), volume(1));
   }
-  // Насколько тело сейчас растянуто упруго, доля: то, что ещё вернётся.
-  static D bentOf(const Body& b) { D bent = 0; for (int i = 0; i < b.blocks; i++) bent = most(bent, root(dot(b.block[i].load, b.block[i].load)) / b.m.shear); return bent; }
-  // Сколько ждать после касания: пока поперечная волна пройдёт тело, но только если есть чему разгибаться заметно глазу.
-  D settling() const {
-    D wait = 0;
-    for (int k = 0; k < 2; k++) {
-      const Body& b = body[k]; const D bent = bentOf(b);
-      const D across = b.quietness() / 2;
-      wait = most(wait, bent > D(0.02) ? across * 2 : across / 4);
+  // Сколько Дж в самой форме: упругий запас и дрожь.
+  double alive(const Body& b) const { double e = 0; for (int i = 0; i < b.blocks; i++) e += b.block[i].energy(b.m); return e; }
+  // Дрожь после удара идёт в осях летящего тела; для столкновений мир узнаёт новую форму, когда она успокоится.
+  void quiver(int k) {
+    Body& b = body[k];
+    const D dt = least(owed[k], stride[k]); owed[k] = 0;
+    if (!slow.quiver(b, dt)) { stride[k] = dt / 4; if (stride[k] > least_) return; }  // не далось: в следующем кадре проживёт меньше, форма отстанет от полёта, но кадр не ждёт
+    else {
+      stride[k] *= 2; turnOut(k);
+      if (marks(b.m, D(alive(b)), volume(k))) return;
     }
-    return wait;
+    const stiff::Body& o = world.body[id[k][0]];
+    going[b.block[0].group] = {wide(o.v), wide(o.w)};
+    place[k] = where(k); drop(k); calmly(b); give(k, true); lively[k] = false;
   }
+  // Крупный шаг оставляет в дрожи немного движения целиком. Оно принадлежит полёту: иначе тело поворачивалось бы внутри своих осей, и мир видел бы не то, что нарисовано.
+  void turnOut(int k) {
+    const int g = body[k].block[0].group; stiff::Body& o = world.body[id[k][0]];
+    going[g] = motion(k, g); strip(k);
+    const M3 since = where(k).turn * flip(place[k].turn);
+    o.v += narrow(since * going[g].velocity); o.w += narrow(since * going[g].spin);
+    centre(k, true);
+  }
+  static void calmly(Body& b) { for (int i = 0; i < b.blocks; i++) b.block[i].v = {}, b.block[i].df = {}; }
+  // Сколько ждать после касания: поперечная волна проходит полдлины – за это время смятый конец перестаёт течь. Дальше форма только пружинит.
+  D settling() const { return most(body[0].quietness(), body[1].quietness()) / 8; }
   void release() {
     busy = false;
     extra = (body[0].energy() + body[1].energy()) / had - 1;
     for (int k = 0; k < 2; k++) {
       D share; body[k].pieces(share);
       for (int g = 0; g < body[k].blocks; g++) if (body[k].block[g].group == g) going[g] = motion(k, g);
-      if (bentOf(body[k]) > D(0.02)) slow.loosen(body[k], body[k].quietness());  // дрожь, которой мир жёстких тел не покажет, гаснет сразу; движение и форма остаются
+      // Мир ведёт тело целиком, а то, что движется внутри, остаётся в блоках. Рваному и утихшему – ничего.
+      lively[k] = body[k].pieces(share) == 1;
+      owed[k] = 0; stride[k] = 1;
+      if (lively[k]) strip(k);
+      lively[k] = lively[k] && marks(body[k].m, D(alive(body[k])), volume(k));
+      if (!lively[k]) calmly(body[k]);
       give(k, true);
     }
   }
@@ -184,18 +205,32 @@ class Yard {
     }
     return {place[k].turn * p, place[k].turn * (inverse(i) * l)};
   }
-  // Отдать тело миру с движением going. Сдвиг и поворот целиком переносим из блоков в место тела: сдвиги внутри остаются малыми.
-  // moves – где тело стоит, решают блоки; иначе его ставят в place, и важна только форма.
-  void give(int k, bool moves) {
-    static Polyhedron part[Body::maxBlocks];
+  // Вычесть из скоростей блоков движение тела целиком.
+  void strip(int k) {
+    Body& b = body[k]; const Motion& m = going[b.block[0].group];
+    const V p = flip(place[k].turn) * m.velocity, w = flip(place[k].turn) * m.spin; const M3 turns = spinning(w);
+    D mass = 0; V c;
+    for (int n = 0; n < b.blocks; n++) mass += b.block[n].mass, c += b.block[n].x() * b.block[n].mass;
+    c = c * (1 / mass);
+    for (int n = 0; n < b.blocks; n++) { Block& q = b.block[n]; q.v = q.v - p - cross(w, q.x() - c); q.df = q.df - turns * q.f(); }
+  }
+  // Сдвиг и поворот целиком перенести из блоков в место тела: сдвиги внутри остаются малыми. moves – сдвигать и само место; иначе важна только форма.
+  void centre(int k, bool moves) {
     Body& b = body[k];
     D mass = 0; V c, c0; M3 lean;
     for (int n = 0; n < b.blocks; n++) { const Block& q = b.block[n]; mass += q.mass; c += q.x() * q.mass; c0 += q.rest * q.mass; lean = lean + q.f() * q.mass; }
     c = c * (1 / mass); c0 = c0 * (1 / mass);
     const M3 r = rotation(lean * (1 / mass)), home = flip(r), old = place[k].turn;
-    for (int n = 0; n < b.blocks; n++) { Block& q = b.block[n]; const V x = home * (q.x() - c) + c0; q.moved = x - q.rest; q.bent = home * q.f() - one(); q.v = {}; q.df = {}; }
+    for (int n = 0; n < b.blocks; n++) { Block& q = b.block[n]; const V x = home * (q.x() - c) + c0; q.moved = x - q.rest; q.bent = home * q.f() - one(); q.v = home * q.v; q.df = home * q.df; }
     for (int n = 0; n < b.joints; n++) b.joint[n].slid = home * b.joint[n].slid;
     if (moves) place[k] = {old * r, place[k].at + old * c - old * r * c0};
+  }
+  // Отдать тело миру с движением going.
+  // moves – где тело стоит, решают блоки; иначе его ставят в place, и важна только форма.
+  void give(int k, bool moves) {
+    static Polyhedron part[Body::maxBlocks];
+    Body& b = body[k];
+    centre(k, moves);
     for (int n = 0; n < b.outer; n++) { b.skin[n].met = {}; for (V& t : b.skin[n].bent) t = {}; }
     const Place& at = place[k];
     D share; broken[k] = b.pieces(share) > 1;

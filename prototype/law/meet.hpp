@@ -31,14 +31,14 @@ class Meeting {
       const V y = c.back * (x - c.x); D far = -9;
       for (int f = 0; f < p.faces; f++) far = most(far, (dot(wide(p.face[f].normal), y) - p.face[f].distance) * c.least);
       low = least(low, far);
-    }, [&](V x, const Shell& s) { return len(x - s.middle) - s.wide <= low; });
+    }, [&] { return low; });
     return low;
   }
   // Первое касание, если тело 0 движется относительно тела 1 со скоростью v + w×x (оси тела 1): через сколько секунд и с какой скоростью сближаются точки.
-  // Какая грань ближе, не важно: у ребра ближней бывает боковая. Важно, в какую точка войдёт. Дальше within секунд не ищем. Звать после apart: места те же.
+  // Какая грань ближе, не важно: у ребра ближней бывает боковая. Важно, в какую точка войдёт. Быстрее fast ни одна точка не движется, дальше reach метров не ищем. Звать после apart: места те же.
   struct Strike { D after, into; };
-  Strike strike(V v, V w, D within) const {
-    Strike first{within, 0};
+  Strike strike(V v, V w, D fast, D reach) const {
+    Strike first{reach / fast, 0};
     each([&](int e, V x, const Bump& c, const Polyhedron& p) {
       const V here = e ? turn[0] * x + shift[0] : x; V go = v + cross(w, here);
       if (e) go = turn[1] * go * -1;  // точка второго тела летит навстречу первому
@@ -53,7 +53,7 @@ class Meeting {
       if (face < 0 || in >= out || out < 0) return;
       const V n = flip(c.back) * wide(p.face[face].normal);
       first = {most(in, 0), -dot(n, go) / len(n)};
-    }, [](V, const Shell&) { return true; });
+    }, [&] { return fast * first.after; });
     return first;
   }
 
@@ -74,13 +74,21 @@ class Meeting {
     s.middle = s.middle * (D(1) / s.count);
     for (int i = 0; i < s.count; i++) s.wide = most(s.wide, len(s.bump[i].x - s.middle) + s.bump[i].wide);
   }
-  // Каждая точка кожи одного тела против каждого наружного блока другого. x – точка в осях того, чей блок; near – стоит ли её вообще смотреть.
-  template <class Do, class Near_> void each(Do&& go, Near_&& near) const {
+  // Каждая точка кожи одного тела против каждого наружного блока другого, кроме тех, что дальше reach(): их отсекаем целыми гранями. x – точка в осях того, чей блок.
+  template <class Do, class Reach> void each(Do&& go, Reach&& reach) const {
+    static short close[Body::maxBlocks];
     for (int e = 0; e < 2; e++) {
       const Body& a = *body[e]; const Shell& s = hull[1 - e];
-      for (int k = 0; k < a.outer; k++) {
-        const V x = turn[e] * a.block[a.skin[k].block].place(a.skin[k].at) + shift[e];
-        if (near(x, s)) for (int i = 0; i < s.count; i++) go(e, x, s.bump[i], body[1 - e]->shape[s.bump[i].block]);
+      for (int k = 0; k < a.patches; k++) {
+        const Patch& p = a.patch[k]; const Block& q = a.block[p.block];
+        const V mid = turn[e] * q.place(p.at) + shift[e]; const M3 f = q.f(); const D wide_ = p.wide * root(dot(f, f)) + reach();
+        if (len(mid - s.middle) > s.wide + wide_) continue;
+        int count = 0;
+        for (int i = 0; i < s.count; i++) if (len(mid - s.bump[i].x) < s.bump[i].wide + wide_) close[count++] = short(i);
+        if (count) for (int j = p.first; j < p.first + p.count; j++) {
+          const V x = turn[e] * q.place(a.skin[j].at) + shift[e];
+          for (int i = 0; i < count; i++) go(e, x, s.bump[close[i]], body[1 - e]->shape[s.bump[close[i]].block]);
+        }
       }
     }
   }

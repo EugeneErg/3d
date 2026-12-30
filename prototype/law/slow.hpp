@@ -11,6 +11,7 @@ class Slow {
   static constexpr D dim = 1.5e-4f;                    // деформация, мельче доли close от которой числа обычной точности не различают: шум напряжений
   static constexpr int rounds = 20, tries = 150;       // поправок на шаг; проб на поправку. Больше не считаем: остаток скажем
   static constexpr int patience = 1000;                // проб на весь шаг: не уложились – опора проходит за кадр меньше, но кадр не ждёт
+  static constexpr int tremor = 300;                   // то же на дрожь одного летящего тела: она уступает кадру первой
   static constexpr int halves = 6;                     // сколько раз шаг может поделиться пополам
   static constexpr int most_ = 2, maxAll = Body::maxBlocks * most_;  // тел в одном поиске
   int took = 0, tried = 0, parts = 0; D left = 0; bool broke = false;  // поправок, проб, на сколько частей поделился шаг; худший остаток
@@ -52,19 +53,16 @@ class Slow {
     for (int k = 0; k < b.outer; k++) for (V& t : b.skin[k].bent) t = {};
     b.touches = 0;
   }
-  // Свободное тело без движения: за шаг длиннее своей дрожи оно успокаивается. Движение целиком вызывающий снимает и возвращает сам: поворот за такой шаг исказил бы форму.
-  void loosen(Body& b, D dt) {
+  // Летящее тело само по себе, в осях, которые летят с ним: пружинит обратно и дрожит. Скорости блоков – только дрожь, без движения целиком.
+  // Дрожь короче шага гаснет. false – за tremor проб ответ не нашёлся, форма осталась, какой была: звать снова с шагом мельче.
+  bool quiver(Body& b, D dt) {
     Body* one_[1] = {&b};
     take(one_, 1, nullptr);
-    b.alone = true;
-    for (int k = 0; k < n; k++) at[k]->v = {}, at[k]->df = {};
-    // Не далось целиком – мельче, но каждый раз с покоя: дрожь всё равно надо погасить.
-    D part = dt; stuck = true;
-    for (int i = 0; i < 24 && stuck; i++) {
-      if (attempt(part)) { stuck = part < dt; part = least(part * 4, dt); for (int k = 0; k < n; k++) at[k]->v = {}, at[k]->df = {}; }
-      else back(part), part /= 8;
-    }
-    b.alone = false;
+    b.alone = true; limit = tremor;
+    const bool found = attempt(dt);
+    if (!found) back(dt);
+    b.alone = false; limit = patience;
+    return found;
   }
   // Несколько свободных тел, которые толкают друг друга. Возвращает, сколько времени прошло на самом деле.
   D step(Body* const* list, int count, Meeting& meet, D dt) {
@@ -79,6 +77,7 @@ class Slow {
   struct Was { V moved, v; M3 bent, df; Inside in; D firm; };
   struct Bent { V by[Skin::most_]; Skin::Met met; };
   bool chases = false;  // вещество распрямляется вслед за уходящей опорой и не отстаёт от неё
+  int limit = patience;
   int split = 0;        // с какого деления начинать: в прошлый раз крупнее не далось
   Body* body[most_]; int bodies = 0, from[most_ + 1], n = 0; Meeting* meet = nullptr;
   Block* at[maxAll]; D h; bool torn;
@@ -123,7 +122,7 @@ class Slow {
       if (attempt(dt)) { parts++; return; }
       back(dt);
     }
-    if (depth == halves || tried > patience) { stuck = true; return; }
+    if (depth == halves || tried > limit) { stuck = true; return; }
     go_(dt / 2, depth + 1); go_(dt / 2, depth + 1);
   }
   bool attempt(D dt) {
@@ -133,8 +132,7 @@ class Slow {
     D now = look();
     // Догадка – всё движется, как раньше. Если силы тянут против неё, вещество уже не течёт, а пружинит обратно: тогда вернее «стоит». Летящим телам эта догадка не годится.
     if (!meet && !(now < 0.2f) && !(both(rest, go) > 0)) { for (int k = 0; k < n; k++) go[k] = {}; now = look(); }
-    const bool alone = body[0]->alone;
-    for (int r = 0; r < rounds && now > close && (alone || tried <= patience); r++, took++) {
+    for (int r = 0; r < rounds && now > close && tried <= limit; r++, took++) {
       solve();
       // Поправку берём целиком, если вдоль неё равновесие не проскочили слишком далеко. Сама неуравновешенность мерой не годится:
       // когда плита отрывается, она сначала растёт.
@@ -184,7 +182,8 @@ class Slow {
       if (!b.alone) worst = most(worst, len(whole) / held / 5);
     }
     // Каждый блок уравновешен с точностью чисел, а тело целиком – точнее: внутренний шум в сумме исчезает.
-    return most(root(wrong / all), worst);
+    const D share = root(wrong / all);
+    return share >= worst ? share : share < worst ? worst : D(1e9);  // не число – форма вывернулась: хуже некуда
   }
   // Как ответят силы на пробный сдвиг p. Знак – чтобы ответ был положительным.
   void answer(const Way* p_, Way* out_) {

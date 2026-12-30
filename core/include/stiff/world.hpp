@@ -1011,6 +1011,7 @@ class World {
     if (i < j) touch(i, j, 0, b.x + n * b.radius, n, l - reach); else touch(j, i, 0, a.x - n * a.radius, n * -1, l - reach);
   }
   void grainContacts(real dt) {
+    if (!bigs && !start[cells[0] * cells[1] * cells[2]]) return;  // no balls at all
     static constexpr int half[13][3] = {{1, 0, 0}, {-1, 1, 0}, {0, 1, 0}, {1, 1, 0}, {-1, -1, 1}, {0, -1, 1}, {1, -1, 1}, {-1, 0, 1}, {0, 0, 1}, {1, 0, 1}, {-1, 1, 1}, {0, 1, 1}, {1, 1, 1}};
     for (int k = 0; k < cells[2]; k++)
       for (int j = 0; j < cells[1]; j++)

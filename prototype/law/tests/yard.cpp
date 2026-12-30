@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
       for (int k = 0; k < 2; k++) { Place p; p.at = {k ? .85f : .35f, k ? .32f : .3f, k ? .46f : .45f}; p.at = p.at - V{0, .04f, 0}; yard->put(k, p, {k ? -speed : speed, 0, 0}, {}); }
       const double from = yard->clock; double worst = 0, sum = 0; const int blows = yard->blows; V before, after; double first = -1;
       for (int f = 1; f <= 60; f++) {
-        const auto t = std::chrono::steady_clock::now(); int steps = 1 << 30; yard->go(from + f / 60., steps);
+        const auto t = std::chrono::steady_clock::now(); while (yard->clock < from + f / 60.) { int steps = 1 << 30; yard->go(from + f / 60., steps); }
         const double ms = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count() * 1e3; worst = std::max(worst, ms); sum += ms; if (yard->blows > blows && first < 0) { first = ms; }
       }
       D longest[2]; for (int k = 0; k < 2; k++) { D a = 9, b = -9; for (int i = 0; i < yard->body[k].outer; i++) { const Skin& q = yard->body[k].skin[i]; const D x = yard->body[k].block[q.block].place(q.at).x; a = least(a, x); b = most(b, x); } longest[k] = (b - a) * 1e3; }

@@ -17,6 +17,7 @@ const stuffs: Stuff[] = [iron, lead, rubber, granite];
 const pulls: Record<string, readonly [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], side: [1, 0, 0], none: [0, 0, 0] };
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.96, 0.6, 0.7], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
 const share = 8;  // мс кадра, которые можно отдать удару: остальное – рисунку
+const handful = 10;  // шагов между взглядами на часы
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const number = (x: number, digits: number): string => x.toFixed(digits).replace(".", ",");
 
@@ -30,7 +31,7 @@ async function start(): Promise<void> {
   walk(canvas, camera);
   const labels = [0, 1].map(() => { const p = document.createElement("p"); find("labels").append(p); return p; });
   const pick = (id: string): string => find<HTMLSelectElement>(id).value;
-  let dice = 77123, last = 0, each = 0.05, worst = 0, cost = 0, frames = 0, counted = 0, thrown = 0, after = 0, slow = false;
+  let dice = 77123, last = 0, worst = 0, cost = 0, frames = 0, counted = 0, thrown = 0, after = 0, slow = false;
   const hurl = (): void => { core.hurl(Number(pick("speed")), pick("how") === "across" ? 1 : 0); counted = core.blows(); worst = cost = frames = after = 0; thrown++; slow = pick("pace") !== "1"; };
   const open = (): void => { const [x, y, z] = pulls[pick("pull")]!; core.open(Number(pick("pair")[0]), Number(pick("pair")[1]), x, y, z, dice); thrown = 0; hurl(); };
   open();
@@ -41,11 +42,12 @@ async function start(): Promise<void> {
   const frame = (now: number): void => {
     const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60), pace = slow ? Number(pick("pace")) : 1;
     last = now;
-    // Удар тратит на кадр не больше share мс. Не уложился – время вокруг идёт медленнее, но картинка не стоит.
-    const steps = Math.max(4, Math.round(share / each)), was = core.busy() + core.blows(), t = performance.now(), lived = core.live(dt / pace, steps), ms = performance.now() - t;
+    // Удар тратит на кадр не больше share мс: считаем горстями шагов и смотрим на часы. Не уложился – время вокруг идёт медленнее, но картинка не стоит.
+    const was = core.busy() + core.blows(), t = performance.now();
+    let left = dt / pace, ms = 0;
+    do { left -= core.live(left, handful); ms = performance.now() - t; } while (left > 0 && core.busy() && ms < share);
     const hit = core.busy() + core.blows() !== was || core.busy() > 0;
     if (hit) { cost += ms; frames++; }
-    if (core.busy() && lived < dt / pace) each = each * 0.7 + (ms / steps) * 0.3;
     worst = Math.max(worst, ms);
     if (core.blows() > counted && !core.busy() && (after += dt) > 1.2) slow = false;  // разлетелись – дальше как в жизни
     renderer.draw(scene, { corners: new Float32Array(core.memory.buffer, core.corners(), core.drawCorners() * 11), balls: new Float32Array(), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes, stuffs, camera);
