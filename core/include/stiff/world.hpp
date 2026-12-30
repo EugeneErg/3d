@@ -109,6 +109,24 @@ class World {
     weigh(i);
     return i;
   }
+  // A lump of ready convex pieces; shapes are given around `at`, a face names its neighbour by the number in the list.
+  int addLump(int material, const Polyhedron* shape, int count, Vec3 at, Vec3 velocity, Vec3 spin) {
+    static int name[maxPieces];
+    const int i = newBody();
+    if (i < 0) return -1;
+    Body& b = body[i];
+    b.x = at; b.v = velocity; b.w = spin;
+    b.stuff = material;
+    for (int k = 0; k < count; k++) {
+      const int p = name[k] = newPiece();
+      if (p < 0) { remove(i); return -1; }
+      piece[p].shape = shape[k]; piece[p].body = i; piece[p].next = b.piece;
+      b.piece = p;
+    }
+    for (int k = 0; k < count; k++) { Polyhedron& s = piece[name[k]].shape; for (int f = 0; f < s.faces; f++) if (s.face[f].neighbour >= 0) s.face[f].neighbour = name[s.face[f].neighbour]; }
+    weigh(i);
+    return i;
+  }
   // A box of ice made of small cells.
   int addIce(int material, Vec3 at, Vec3 half, real h, real degrees, bool fixed, bool round = false) {
     int n[3];
@@ -1189,16 +1207,28 @@ class World {
   }
   real left(int i) const { return body[i].x.x - body[i].radius; }
 
+  // Whether two balls, d apart (from the first to the second), come within reach in this step when the first moves by u against the second.
+  bool nears(Vec3 d, Vec3 u, real reach) const {
+    const real u2 = dot(u, u), t = u2 > 0 ? clamp(dot(d, u) / u2, 0, frame) : real(0);
+    const Vec3 left = d - u * t;
+    return dot(left, left) <= reach * reach;
+  }
   void lumpPair(int i, int j, real m) {
     const Body &a = body[i], &b = body[j];
+    // Fast things are looked at only along their way: what cannot meet on it is left out before the exact look, which would say the same.
+    const Vec3 way = a.v - b.v;
+    const bool fast = length(way) * frame > real(0.01);
+    if (fast && !nears(b.x - a.x, way, a.radius + b.radius + real(0.01))) return;
     Mat3 ra = a.q.matrix(), rb = b.q.matrix();
     for (int p = a.piece; p >= 0; p = piece[p].next) {
       Vec3 cp = a.x + ra * piece[p].centre;
       Vec3 inB = cp - b.x;
       if (length(inB) > b.radius + piece[p].radius + m) continue;
+      if (fast && !nears(inB * -1, way, b.radius + piece[p].radius + real(0.01))) continue;
       for (int s = b.piece; s >= 0; s = piece[s].next) {
         Vec3 cs = b.x + rb * piece[s].centre;
         if (length(cp - cs) > piece[p].radius + piece[s].radius + m) continue;
+        if (fast && !nears(cs - cp, way, piece[p].radius + piece[s].radius + real(0.01))) continue;
         const bool first = i < j;
         const int base = int((first ? unsigned(p) * 6007u + unsigned(s) : unsigned(s) * 6007u + unsigned(p)) << 8);
         auto place = [&](int feature, Vec3 x, Vec3 n, real gap) { offer(first ? i : j, first ? j : i, base ^ feature * 7919, x, n, gap); };

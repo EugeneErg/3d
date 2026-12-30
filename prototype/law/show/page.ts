@@ -10,13 +10,14 @@ import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
 
 interface Core {
   memory: WebAssembly.Memory; __wasm_call_ctors(): void;
-  open(speed: number, fine: number, rough: number, dice: number): void; run(k: number, until: number, steps: number): number;
-  pieces(k: number): number; largest(k: number): number; dented(k: number): number; high(k: number): number;
+  open(speed: number, fine: number, rough: number, dice: number): void; think(k: number, steps: number): number; known(k: number): number; foresee(): number; show(time: number): void;
+  pieces(k: number): number; largest(k: number): number; dented(k: number): number;
   corners(): number; drawCorners(only: number, sliced: number): number; balls(): number; drawBalls(only: number): number;
 }
 const names = ["Гранит", "Железо", "Свинец", "Резина"], stuffs: Stuff[] = [granite, iron, lead, rubber, steel];
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.6, 0.3, 0.6], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
-const end = 0.03, perFrame = 1e-4, budget = 22, fine = 0.012, rough = 0.02;  // с; с на кадр; мс счёта на кадр; м под шаром и вдали
+// Удар известен заранее, пока шар летит: считаем его понемногу в каждом кадре.
+const flight = 1.1, budget = 8, tick = 1 / 60, front = 5, fine = 0.012, rough = 0.02;  // с полёта на экране; мс счёта на кадр; шаг мира, с; на сколько шагов мир впереди экрана; м под шаром и вдали
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 async function start(): Promise<void> {
@@ -40,10 +41,12 @@ async function start(): Promise<void> {
   find("bare").onclick = () => { bare = !bare; find("bare").textContent = bare ? "С шарами" : "Без шаров"; };
   const labels = names.map((name) => { const p = document.createElement("p"); p.innerHTML = `<b>${name}</b><span></span>`; find("labels").append(p); return p; });
   const spent = names.map(() => 0);  // мс счёта на каждый куб
-  let speed = 10, running = false, time = 0, next = 0, dice = 77123;
-  const open = (): void => { core.open(speed, fine, rough, dice); running = false; time = next = 0; spent.fill(0); };
+  let speed = 10, pace = 1, running = false, time = 0, last = 0, dice = 77123, worst = 0, spare = NaN, thought = false, clock = 0;
+  // time – с от касания; до него шар летит. pace – во сколько раз время на экране медленнее настоящего.
+  const open = (): void => { core.open(speed, fine, rough, dice); running = thought = false; time = -flight / pace; worst = 0; clock = 0; spare = NaN; spent.fill(0); core.show(-1); };
   open();
-  find("strike").onclick = () => { if (time > 0) { dice += 7919; open(); } running = true; };
+  find("strike").onclick = () => { if (time > -flight / pace) { dice += 7919; open(); } running = true; last = 0; };
+  find<HTMLSelectElement>("pace").onchange = (e) => { pace = Number((e.target as HTMLSelectElement).value); open(); };
   find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); open(); };
   const fingers = new Map<number, PointerEvent>();
   canvas.onpointerdown = (e) => { fingers.set(e.pointerId, e); canvas.setPointerCapture(e.pointerId); };
@@ -58,16 +61,23 @@ async function start(): Promise<void> {
   canvas.onpointercancel = canvas.onpointerup = (e) => { fingers.delete(e.pointerId); };
   canvas.onwheel = (e) => { e.preventDefault(); camera.zoom(Math.exp(e.deltaY * 0.001)); };
 
-  const frame = (): void => {
+  const frame = (now: number): void => {
+    const from = performance.now();
     if (running) {
-      // Всем кубам одно время. Не успели за кадр – время просто идёт медленнее.
-      const from = performance.now();
-      if (next <= time) next = Math.min(end, time + (time < 0.0012 ? perFrame / 8 : perFrame));
-      let all = false;
-      while (!all && performance.now() - from < budget) all = names.map((_, k) => { const t = performance.now(), there = core.run(k, next, 100); spent[k]! += performance.now() - t; return there; }).every(Boolean);
-      if (all) time = next;
-      if (time >= end) running = false;
+      time += Math.min(0.05, last ? (now - last) / 1000 : 0) / pace;
+      // Сначала тот удар, который понадобится раньше. Не успели к сроку – кадр длиннее, но на экране ничего не стоит на месте.
+      const need = (): number => names.reduce((far, _, k) => Math.min(far, core.known(k)), 1e9), free = (): boolean => performance.now() - from < budget;
+      while (!thought && (free() || need() < time + 2 * tick)) {
+        const k = names.reduce((first, _, i) => core.known(i) < core.known(first) ? i : first, 0), t = performance.now();
+        core.think(k, 16); spent[k]! += performance.now() - t;
+        thought = need() > 1e8;
+      }
+      while (clock < time || (free() && clock < Math.max(time, 0) + front * tick && need() > clock + 2 * tick)) clock = core.foresee();
+      if (Number.isNaN(spare) && clock >= front * tick) spare = -time * pace * 1000;
+      if (time < 0.5) worst = Math.max(worst, performance.now() - from);
+      core.show(time);
     }
+    last = now;
     const view = (at: number, length: number) => new Float32Array(core.memory.buffer, at, length);
     const shapes = { corners: view(core.corners(), core.drawCorners(one, one >= 0 && cut ? 1 : 0) * 11), balls: view(core.balls(), bare ? 0 : core.drawBalls(one) * ballSize), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes;
     renderer.draw(scene, shapes, stuffs, camera);
@@ -76,10 +86,10 @@ async function start(): Promise<void> {
       const [x, z] = place(k), d = [x - eye[0], -0.012 - eye[1], z + 0.07 - eye[2]], far = dot(d, camera.forward);
       p.style.transform = `translate(-50%,0) translate(${(w / 2) * (1 + dot(d, camera.right) / far / sx)}px,${(h / 2) * (1 - dot(d, camera.up) / far / sy)}px)`;
       p.hidden = one >= 0 && one !== k;
-      const n = core.pieces(k), high = core.high(k) * 1000, dent = core.dented(k) * 1000;
-      p.lastElementChild!.innerHTML = time === 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : `высота ${high.toFixed(0)} мм`);
+      const n = core.pieces(k), dent = core.dented(k) * 1000;
+      p.lastElementChild!.innerHTML = time <= 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : "цел");
     });
-    find("time").textContent = `${(time * 1000).toFixed(2)} мс`;
+    find("time").textContent = !running ? "" : Number.isNaN(spare) ? "шар летит" : spare >= 0 ? `готово за ${spare.toFixed(0)} мс до удара; счёт в кадре до ${worst.toFixed(0)} мс` : `опоздал на ${(-spare).toFixed(0)} мс; счёт в кадре до ${worst.toFixed(0)} мс`;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

@@ -1,6 +1,6 @@
 // Как тело выглядит: углы треугольников для страницы. Тело только читает.
 #pragma once
-#include "../body.hpp"
+#include "../pose.hpp"
 struct Corner { float at[3], normal[3], rest[3], look, heat; };
 class Drawing {
  public:
@@ -26,16 +26,16 @@ class Drawing {
       }
     }
   }
-  int draw(law::Body& b, float x, float z, float stuff, float heat, Corner* into, int room) {
+  int draw(law::Body& b, const law::Scene& now, float x, float z, float stuff, float heat, Corner* into, int room) {
     using namespace law;
     for (auto& row : opened) for (bool& o : row) o = false;
     for (int s = 0; s < b.seams; s++) if (const Seam& j = b.seam[s]; b.parted(j)) part(j.a, j.b), part(j.b, j.a);
     D share; b.pieces(share);
-    settle(b);
+    settle(b, now);
     int c = 0;
     for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
       const Block& q = b.block[i];
-      const M3 back = upturned(q.f());
+      const M3 back = upturned(now.block[i].f);
       for (int f = 0; f < shape[i].faces; f++) {
         const stiff::Face& a = shape[i].face[f];
         if (a.neighbour >= 0 && !opened[i][f]) continue;
@@ -44,7 +44,7 @@ class Drawing {
           if (c >= room) return c;
           const int at = shape[i].loop[a.first + (u ? t + u - 1 : 0)], o = shared[i][at];
           const bool joined = whose[o] == q.group;
-          const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : q.place(own), r = own + q.rest;
+          const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = own + q.rest;
           V n = flat;
           if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
           into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour == -1 ? 0.f : 0.5f), heat};
@@ -65,16 +65,16 @@ class Drawing {
   void part(int own, int other) { for (int f = 0; f < shape[own].faces; f++) if (!empty[own] && shape[own].face[f].neighbour == other) opened[own][f] = true; }
   static int side(stiff::Vec3 n) { const int a = stiff::abs(n.x) > 0.9f ? 0 : stiff::abs(n.y) > 0.9f ? 1 : 2; return 2 * a + (n[a] > 0); }
   // Угол, общий у неразошедшихся блоков, рисуется в среднем месте и со средним наклоном: блоки в целом теле – точность счёта, а не трещины и грани.
-  void settle(const law::Body& b) {
+  void settle(const law::Body& b, const law::Scene& now) {
     using namespace law;
     for (int o = 0; o < knots; o++) { sum[o] = {}; many[o] = 0; whose[o] = -1; for (V& l : lean[o]) l = {}; }
     for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
       const Block& q = b.block[i];
-      const M3 back = upturned(q.f());
+      const M3 back = upturned(now.block[i].f);
       for (int v = 0; v < shape[i].vertices; v++) {
         const int o = shared[i][v];
         if (whose[o] < 0) whose[o] = q.group;
-        if (whose[o] == q.group) sum[o] += q.place(wide(shape[i].vertex[v])), many[o]++;
+        if (whose[o] == q.group) sum[o] += now.block[i].place(wide(shape[i].vertex[v])), many[o]++;
       }
       for (int f = 0; f < shape[i].faces; f++) {
         const stiff::Face& a = shape[i].face[f];
