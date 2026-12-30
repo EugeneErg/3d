@@ -11,8 +11,8 @@
 namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
-  const D speed = argc > 1 ? atof(argv[1]) : 20; const float fine = argc > 2 ? atof(argv[2]) : .012f, rough = argc > 3 ? atof(argv[3]) : .02f; const char* only = argc > 4 ? argv[4] : "gicr"; const int dice = argc > 5 ? atoi(argv[5]) : 77123;
-  struct { char key; const char* name; Matter m; } set[] = {{'g', "гранит", granite}, {'i', "железо 20", iron}, {'c', "железо 1000", at(iron, 1273)}, {'r', "резина", rubber}};
+  const D speed = argc > 1 ? atof(argv[1]) : 20; const float fine = argc > 2 ? atof(argv[2]) : .012f, rough = argc > 3 ? atof(argv[3]) : .02f; const char* only = argc > 4 ? argv[4] : "gilr"; const int dice = argc > 5 ? atoi(argv[5]) : 77123;
+  struct { char key; const char* name; Matter m; } set[] = {{'g', "гранит", granite}, {'i', "железо 20", iron}, {'c', "железо 1000", at(iron, 1273)}, {'l', "свинец", lead}, {'r', "резина", rubber}};
   setbuf(stdout, nullptr);
   for (auto& s : set) {
     if (!strchr(only, s.key)) continue;

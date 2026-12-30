@@ -46,7 +46,7 @@ class Drawing {
           const bool joined = whose[o] == q.group;
           const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : q.place(own), r = own + q.rest;
           V n = flat;
-          if (a.neighbour == -1 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
+          if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
           into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour == -1 ? 0.f : 0.5f), heat};
         }
       }
@@ -78,7 +78,7 @@ class Drawing {
       }
       for (int f = 0; f < shape[i].faces; f++) {
         const stiff::Face& a = shape[i].face[f];
-        if (a.neighbour != -1) continue;
+        if (a.neighbour >= 0) continue;
         const V n = back * wide(a.normal) * sizeOf(shape[i], a);
         for (int e = 0; e < a.count; e++) { const int o = shared[i][shape[i].loop[a.first + e]]; if (whose[o] == q.group) lean[o][side(a.normal)] += n; }
       }

@@ -33,17 +33,16 @@ constexpr int room = 120000;
 Corner corner[room];
 Drawing whole[most_], half[most_];
 struct Round { float at[3], radius, turn[4], stuff, heat; } round_[most_];
-float side[most_][2], warm[most_];
+float side[most_][2];
 }
 EXPORT void open(float speed, float fine, float rough, int dice) {
-  const Matter row[most_] = {granite, iron, at(iron, 1273), rubber};
+  const Matter row[most_] = {granite, iron, lead, rubber};
   for (int k = 0; k < most_; k++) {
     Body& b = body[k];
     b.open(row[k], {0.05f, 0.05f, 0.05f}, {{0, 0.05f, 0}, fine, rough}, unsigned(dice));
     ball[k].radius = 0.05; ball[k].mass = 4.08; ball[k].x = {0, 0.1501, 0}; ball[k].v = {0, -speed, 0};
     b.meet(ground); b.meet(ball[k]);
     side[k][0] = 0.3f + (k & 1 ? 0.13f : -0.13f); side[k][1] = 0.3f + (k & 2 ? 0.13f : -0.13f);
-    warm[k] = k == 2 ? 1273 : 293;
     whole[k].open(b, false); half[k].open(b, true);
   }
 }
@@ -61,7 +60,7 @@ EXPORT const Corner* corners() { return corner; }
 // only – показать один куб, -1 – все; sliced – разрезать пополам.
 EXPORT int drawCorners(int only, int sliced) {
   int c = 0;
-  for (int k = 0; k < most_; k++) if (only < 0 || only == k) c += (sliced ? half : whole)[k].draw(body[k], side[k][0], side[k][1], float(k), warm[k], corner + c, room - c);
+  for (int k = 0; k < most_; k++) if (only < 0 || only == k) c += (sliced ? half : whole)[k].draw(body[k], side[k][0], side[k][1], float(k), 293, corner + c, room - c);
   return c;
 }
 EXPORT const Round* balls() { return round_; }

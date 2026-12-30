@@ -2,7 +2,7 @@
 import binary from "../../../build/law.wasm";
 import type { StiffScene } from "../../../web/src/domain/scene.ts";
 import type { Stuff } from "../../../web/src/domain/stiff.ts";
-import { granite, iron, rubber, steel } from "../../../web/src/domain/stiff.ts";
+import { granite, iron, lead, rubber, steel } from "../../../web/src/domain/stiff.ts";
 import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { ballSize } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
@@ -14,7 +14,7 @@ interface Core {
   pieces(k: number): number; largest(k: number): number; dented(k: number): number; high(k: number): number;
   corners(): number; drawCorners(only: number, sliced: number): number; balls(): number; drawBalls(only: number): number;
 }
-const names = ["Гранит", "Железо 20 °C", "Железо 1000 °C", "Резина"], stuffs: Stuff[] = [granite, iron, iron, rubber, steel];
+const names = ["Гранит", "Железо", "Свинец", "Резина"], stuffs: Stuff[] = [granite, iron, lead, rubber, steel];
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.6, 0.3, 0.6], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
 const end = 0.03, perFrame = 1e-4, budget = 22, fine = 0.012, rough = 0.02;  // с; с на кадр; мс счёта на кадр; м под шаром и вдали
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
