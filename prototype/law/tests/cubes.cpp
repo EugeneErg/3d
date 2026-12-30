@@ -18,12 +18,12 @@ int main(int argc, char** argv) {
     if (!strchr(only, s.key)) continue;
     auto b = std::make_unique<Body>(); Floor floor; Ball ball;
     b->open(s.m, {.05f, .05f, .05f}, {{0, .05f, 0}, fine, rough}, dice);
-    ball.mass = 4.08; ball.x = {0, .1501, 0}; ball.v = {0, -speed, 0};
+    ball.mass = 4.08; ball.start = {0, .1501, 0}; ball.v = {0, -speed, 0};
     b->meet(floor); b->meet(ball);
-    const D was = b->energy();
- D worst = 0, low = 1; long n = 0;
+    const double was = b->energy();
+ double worst = 0; D low = 1; long n = 0;
     const auto t = std::chrono::steady_clock::now();
-    while (b->time < .04 && !b->done()) { b->step(); n++; low = std::min(low, ball.x.y); if (n % 16 == 0) worst = std::max(worst, b->energy() - was); }
+    while (b->time < .04 && !b->done()) { b->step(); n++; low = std::min(low, ball.x().y); if (n % 16 == 0) worst = std::max(worst, b->energy() - was); }
     D share; const int parts = b->pieces(share);
     static D held[Body::maxBlocks]; std::fill_n(held, Body::maxBlocks, 0); for (int k = 0; k < b->blocks; k++) held[b->block[k].group] += b->block[k].volume * 1e5; std::sort(held, held + Body::maxBlocks, std::greater<D>());
     printf("%-12s блоков %3d, граней %d, шаг %.2f мкс × %ld = %.1f с | отскок %5.1f м/с, вмятина %4.1f мм; кусков %3d: %.0f %.0f %.0f %.0f %%; тепло %.0f, трещины %.1f, трение %.0f Дж из %.0f; лишней %.1f %%\n", s.name, b->blocks, b->seams, b->dt * 1e6, n, std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(), ball.v.y, dent(*b, {.05, .05, .05}) * 1e3, parts, held[0], held[1], held[2], held[3], b->book.heat, b->book.cracks, b->book.rubbed, was, 100 * worst / was);

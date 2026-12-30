@@ -10,7 +10,7 @@ class Drawing {
     static V seen[most_];
     knots = 0;
     for (int i = 0; i < b.blocks; i++) {
-      shape[i] = b.block[i].shape; empty[i] = false;
+      shape[i] = b.shape[i]; empty[i] = false;
       if (half) {
         const D z = b.block[i].rest.z; D low = 9;
         for (int v = 0; v < shape[i].vertices; v++) low = least(low, shape[i].vertex[v].z + z);
@@ -35,7 +35,7 @@ class Drawing {
     int c = 0;
     for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
       const Block& q = b.block[i];
-      const M3 back = flip(inverse(q.f, det(q.f)));
+      const M3 back = upturned(q.f());
       for (int f = 0; f < shape[i].faces; f++) {
         const stiff::Face& a = shape[i].face[f];
         if (a.neighbour >= 0 && !opened[i][f]) continue;
@@ -70,7 +70,7 @@ class Drawing {
     for (int o = 0; o < knots; o++) { sum[o] = {}; many[o] = 0; whose[o] = -1; for (V& l : lean[o]) l = {}; }
     for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
       const Block& q = b.block[i];
-      const M3 back = flip(inverse(q.f, det(q.f)));
+      const M3 back = upturned(q.f());
       for (int v = 0; v < shape[i].vertices; v++) {
         const int o = shared[i][v];
         if (whose[o] < 0) whose[o] = q.group;

@@ -23,12 +23,12 @@ struct Joint {
   V hold(V pulls, V n, D firm, D limit, D strength, const M3& turn, Ledger& book) {
     V calms = (gap - turn * crept) * firm;
     const D much = len(calms);
-    if (much > limit) { book.heat += area * limit * (much - limit) / firm; calms = calms * (limit / much); crept = inverse(turn, det(turn)) * (gap - calms * (1 / firm)); }
+    if (much > limit) { book.heat += area * limit * (much - limit) / firm; calms = calms * (limit / much); crept = inverse(turn) * (gap - calms * (1 / firm)); }
     const V f = pulls + calms;
     const D t = dot(f, n), calmed = dot(calms, calms) / firm / 2;
     book.springs += area * calmed;
     if (straining(t, len(f - n * t)) <= strength) return f;
-    peak = len(f); worn = peak / firm; shift = inverse(turn, det(turn)) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
+    peak = len(f); worn = peak / firm; shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
     const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
     book.cracks -= fresh; book.springs += fresh;
     return f;
@@ -64,28 +64,26 @@ struct Seam {
   D area, firm, strength;        // м²; Па/м; Па, именно этого места
   int first = 0, count = 0;      // её точки
   D wide = 0; M3 spread;         // м до дальней точки; второй момент точек, м²
-  bool whole = true;             // false – дальше считаем по точкам
+  bool whole = true;             // false – какая-то точка надорвалась, дальше считаем по точкам
   V gap, crept; M3 tilt, bent;   // среднее расхождение и его наклон; сколько из них уже утекло (повёрнуто с блоком a)
 
-  struct Pull { V force; M3 turn; };  // Н на середину грани a; Н·м на её наклон
+  struct Pull { V force; M3 turn; V even; M3 along; bool near; };  // Н на середину грани a; Н·м на её наклон; то же на площадь: в середине и вдоль грани; близок ли надрыв
   Pull hold(V pulls, V n, D limit, const M3& turn, Ledger& book) {
     V calms = gap - turn * crept;  // упор гасит дрожь между блоками. Сам он – то же вещество, поэтому больше его предела не держит
     M3 leans = tilt - turn * bent, part = leans * spread;
-    D far = 0; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) far += part.a[i][j] * leans.a[i][j];
-    D much = root(dot(calms, calms) + far) * firm;
+    D much = root(dot(calms, calms) + dot(part, leans)) * firm;
     if (much > limit) {
       const D keep = limit / much;
       book.heat += area * limit * (much - limit) / firm;
       calms = calms * keep; leans = leans * keep; part = part * keep; much = limit;
-      const M3 back = inverse(turn, det(turn));
+      const M3 back = inverse(turn);
       crept = back * (gap - calms); bent = back * (tilt - leans);
     }
     book.springs += area * much * much / firm / 2;
-    // Не ближе ли к надрыву хоть одна точка, чем позволяет прочность: оценка сверху, без перебора.
-    D steep = 0; for (auto& row : leans.a) for (D x : row) steep += x * x;
-    const D more = firm * (len(calms) + root(steep) * wide), t = dot(pulls, n);
-    whole = straining(t + more, len(pulls - n * t) + more) <= strength;
-    return {(pulls + calms * firm) * area, part * (firm * area)};
+    // Оценка сверху, без перебора точек. Близко к прочности – точки проверит тот, кто спрашивал.
+    const D more = firm * (len(calms) + root(dot(leans, leans)) * wide), t = dot(pulls, n);
+    const V even = pulls + calms * firm;
+    return {even * area, part * (firm * area), even, leans * firm, straining(t + more, len(pulls - n * t) + more) > strength};
   }
 };
 }

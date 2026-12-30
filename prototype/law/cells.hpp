@@ -10,7 +10,7 @@ struct Grain {
 };
 class Cells {
  public:
-  static constexpr int most = 420;
+  static constexpr int most = 420, rounds = 3;  // rounds – сколько раз подвинуть зерно в середину своего блока (Lloyd): ровные блоки дрожат медленнее
   int count = 0; Vec3 seed[most];
   void scatter(Vec3 half, const Grain& grain, unsigned dice) {
     count = 0;
@@ -24,6 +24,11 @@ class Cells {
       for (int o = 0; o < count && good; o++) { const Vec3 d = seed[o] - s; const stiff::real apart = (h + grain.at(seed[o])) / 2; good = dot(d, d) > apart * apart; }
       if (good) seed[count++] = s, missed = 0; else missed++;
     }
+    static Vec3 middle[most];
+    for (int r = 0; r < rounds; r++) {
+      for (int k = 0; k < count; k++) { stiff::Moments m; m.add(cell(k, half)); middle[k] = m.centre(); }
+      for (int k = 0; k < count; k++) seed[k] = middle[k];
+    }
   }
   Polyhedron cell(int k, Vec3 half) const {
     Polyhedron p = Polyhedron::box(half);
@@ -33,15 +38,15 @@ class Cells {
 };
 // Раскладывает грань на точки с площадью: треугольники веером, каждый делится на cuts².
 template <class Put> void sow(const Polyhedron& s, const stiff::Face& a, D fine, Put put) {
-  V mid; for (int c = 0; c < a.count; c++) mid += wide(s.vertex[s.loop[a.first + c]]) * (1. / a.count);
+  V mid; for (int c = 0; c < a.count; c++) mid += wide(s.vertex[s.loop[a.first + c]]) * (D(1) / a.count);
   for (int c = 0; c < a.count; c++) {
     const V u = wide(s.vertex[s.loop[a.first + c]]) - mid, w = wide(s.vertex[s.loop[a.first + (c + 1) % a.count]]) - mid;
     const D area = len(cross(u, w)) / 2;
     if (area < 1e-10) continue;
     const int cuts = 1 + int(root(area) / fine);
     for (int i = 0; i < cuts; i++) for (int j = 0; j < cuts - i; j++) {
-      put(mid + u * ((i + 1. / 3) / cuts) + w * ((j + 1. / 3) / cuts), area / (cuts * cuts));
-      if (j < cuts - i - 1) put(mid + u * ((i + 2. / 3) / cuts) + w * ((j + 2. / 3) / cuts), area / (cuts * cuts));
+      put(mid + u * ((i + D(1) / 3) / cuts) + w * ((j + D(1) / 3) / cuts), area / (cuts * cuts));
+      if (j < cuts - i - 1) put(mid + u * ((i + D(2) / 3) / cuts) + w * ((j + D(2) / 3) / cuts), area / (cuts * cuts));
     }
   }
 }

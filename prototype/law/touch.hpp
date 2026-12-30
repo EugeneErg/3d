@@ -7,23 +7,24 @@ struct Obstacle {
   virtual Near feel(V x) const = 0;
   virtual V speed() const = 0;
   virtual void take(V impulse) = 0;     // отдача
-  virtual D energy() const = 0;
+  virtual double energy() const = 0;
   virtual void move(D dt) = 0;
 };
 struct Floor : Obstacle {
   Near feel(V x) const override { return {-x.y, {0, 1, 0}}; }
   V speed() const override { return {}; }
   void take(V) override {}
-  D energy() const override { return 0; }
+  double energy() const override { return 0; }
   void move(D) override {}
 };
 struct Ball : Obstacle {
-  V x, v; D radius = 0.05, mass = 1;
-  Near feel(V at) const override { const V d = at - x; const D l = len(d); return {radius - l, d * (1 / most(l, 1e-9))}; }
+  V start, moved, v; D radius = 0.05, mass = 1;  // откуда, сдвиг, скорость
+  V x() const { return start + moved; }
+  Near feel(V at) const override { const V d = at - start - moved; const D l = len(d); return {radius - l, d * (1 / most(l, D(1e-9)))}; }
   V speed() const override { return v; }
   void take(V by) override { v += by * (1 / mass); }
-  D energy() const override { return mass * dot(v, v) / 2; }
-  void move(D dt) override { v.y -= 9.81 * dt; x += v * dt; }
+  double energy() const override { return mass * dot(v, v) / 2; }
+  void move(D dt) override { v.y -= D(9.81) * dt; moved += v * dt; }
 };
 // Точка на блоке, которой он чувствует опоры. firm – Н/м; bent – упругий сдвиг вдоль каждой из них, пока не заскользила.
 struct Skin {

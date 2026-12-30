@@ -1,8 +1,7 @@
 // Вещество – строка чисел, у каждого все. Имя нужно людям: закон его не видит. Источники – docs/matters.md; «по памяти» помечено здесь.
 #pragma once
-#include "../strike/vector.hpp"
+#include "vector.hpp"
 namespace law {
-using strike::D; using strike::V; using strike::root; using strike::most; using strike::least;
 constexpr D PLENTY = 1e12;  // предел, до которого ни одна нагрузка не доводит
 struct Matter {
   D shear, bulk, density;    // Па, Па, кг/м³

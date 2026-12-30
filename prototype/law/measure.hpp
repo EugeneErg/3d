@@ -5,7 +5,7 @@ namespace law {
 // Высота самого бруска, а не его верха над полом: он подпрыгивает.
 inline D height(const Body& b) {
   D top = -9, low = 9;
-  for (int i = 0; i < b.blocks; i++) for (int v = 0; v < b.block[i].shape.vertices; v++) { const D y = b.block[i].place(wide(b.block[i].shape.vertex[v])).y; top = most(top, y); low = least(low, y); }
+  for (int i = 0; i < b.blocks; i++) for (int v = 0; v < b.shape[i].vertices; v++) { const D y = b.block[i].place(wide(b.shape[i].vertex[v])).y; top = most(top, y); low = least(low, y); }
   return top - low;
 }
 // Вмятина: насколько середина верхней грани ниже её краёв, м. half – половины сторон бруска.

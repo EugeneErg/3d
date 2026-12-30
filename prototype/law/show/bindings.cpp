@@ -40,7 +40,7 @@ EXPORT void open(float speed, float fine, float rough, int dice) {
   for (int k = 0; k < most_; k++) {
     Body& b = body[k];
     b.open(row[k], {0.05f, 0.05f, 0.05f}, {{0, 0.05f, 0}, fine, rough}, unsigned(dice));
-    ball[k].radius = 0.05; ball[k].mass = 4.08; ball[k].x = {0, 0.1501, 0}; ball[k].v = {0, -speed, 0};
+    ball[k].radius = 0.05; ball[k].mass = 4.08; ball[k].start = {0, 0.1501, 0}; ball[k].moved = {}; ball[k].v = {0, -speed, 0};
     b.meet(ground); b.meet(ball[k]);
     side[k][0] = 0.3f + (k & 1 ? 0.13f : -0.13f); side[k][1] = 0.3f + (k & 2 ? 0.13f : -0.13f);
     whole[k].open(b, false); half[k].open(b, true);
@@ -66,6 +66,6 @@ EXPORT int drawCorners(int only, int sliced) {
 EXPORT const Round* balls() { return round_; }
 EXPORT int drawBalls(int only) {
   int n = 0;
-  for (int k = 0; k < most_; k++) if (only < 0 || only == k) { const Ball& b = ball[k]; round_[n++] = {{float(b.x.x) + side[k][0], float(b.x.y), float(b.x.z) + side[k][1]}, float(b.radius), {1, 0, 0, 0}, 4, 293}; }
+  for (int k = 0; k < most_; k++) if (only < 0 || only == k) { const Ball& b = ball[k]; round_[n++] = {{float(b.x().x) + side[k][0], float(b.x().y), float(b.x().z) + side[k][1]}, float(b.radius), {1, 0, 0, 0}, 4, 293}; }
   return n;
 }
