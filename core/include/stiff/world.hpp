@@ -33,6 +33,7 @@ class World {
 
   Vec3 size;
   bool walls = true;
+  int pane = -1;  // what the vessel is made of; -1: rubs like whatever touches it
   Gravity<> gravity;
   Stuff stuff[maxStuff];
   int stuffs = 0;
@@ -70,7 +71,7 @@ class World {
     crumbled = 0;
     wind.on = stream.on = false;
     frozen.clear();
-    walls = true;
+    walls = true; pane = -1;
     gravity.clear();
     random = 77123;
   }
@@ -647,7 +648,7 @@ class World {
   void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap, bool onB = false) {
     for (int i = 0; i < skips; i++) if ((a == skip[i][0] && b == skip[i][1]) || (a == skip[i][1] && b == skip[i][0])) return;
     if (contacts >= maxContacts || body[a].flown || (b >= 0 && body[b].flown)) return;
-    const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : s;
+    const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : pane >= 0 ? stuff[pane] : s;
     Contact& c = contact[contacts];
     c = Contact{};
     c.a = a; c.b = b; c.feature = feature;

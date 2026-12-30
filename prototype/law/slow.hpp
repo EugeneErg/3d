@@ -162,7 +162,7 @@ class Slow {
       for (int k = 0; k < b.seams; k++) { b.seam[k].crept = seam[e][k].crept; b.seam[k].bent = seam[e][k].bent; }
       recall(b, e);
       b.forces(h);
-      for (int k = 0; k < b.seams; k++) if (!b.seam[k].whole) torn = true, b.seam[k].whole = true;
+      for (int k = 0; k < b.seams; k++) if (!b.seam[k].whole && seam[e][k].whole) torn = true, b.seam[k].whole = true;  // надорвалась бы сейчас. Старые трещины не заживают
     }
     if (meet) meet->press(h);
     D wrong = 0, all = 0, worst = 0;

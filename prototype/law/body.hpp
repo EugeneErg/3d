@@ -17,7 +17,7 @@ class Body {
   Skin* skin; int skins = 0, outer = 0;  // первые outer – наружные; дальше – скрытые грани, по две на точку грани
   Patch* patch; int patches = 0;
   Obstacle* around[Skin::most_] = {}; int obstacles = 0;
-  Touch* touch; int touches = 0; bool touched = false;  // кто прижат сейчас; есть ли среди опор подвижная
+  Touch* touch; int touches = 0; bool touched = false, leaning = false;  // кто прижат сейчас; есть ли среди опор подвижная; есть ли вообще
   Ledger book;
   D dt = 0, time = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
@@ -64,14 +64,31 @@ class Body {
     return e;
   }
   // Все силы в этот миг. dt – шаг, за который трётся кожа; 0 – самый крупный, при котором прямой счёт ещё устойчив.
-  void forces(D step) {
+  void forces(D step, bool leans = true) {
     book.springs = 0;
     strain();
     D hurry = 1;
     for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = alone ? V{} : weight.at(b.x()) * b.mass; hurry = most(hurry, b.hurry); }
     dt = step > 0 ? step : calmest / hurry;
     for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
-    lean();
+    if (leans) lean();
+  }
+  // Опоры. Отдельно – когда шаг решает не само тело, а пара: трению нужен он.
+  void lean() {
+    touched = leaning = false; touches = 0;
+    if (alone) return;
+    for (int k = 0; k < blocks; k++) {
+      const M3 f = block[k].f();
+      swell[k] = root(dot(f, f));  // во сколько раз самое большее вытянут блок
+      for (int o = 0; o < obstacles; o++) close[k][o] = around[o]->feel(block[k].x()).deep > -block[k].reach * swell[k];
+    }
+    for (int k = 0; k < patches; k++) {
+      const Patch& p = patch[k];
+      for (int o = 0; o < obstacles; o++) if (close[p.block][o] && around[o]->feel(block[p.block].place(p.at)).deep > -p.wide * swell[p.block])
+        for (int s = p.first; s < p.first + p.count; s++) touched |= press(skin[s], o);
+    }
+    if (opened) for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; !s.whole) for (int o = 0; o < obstacles; o++) if (close[s.a][o] || close[s.b][o])
+      for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead(m, s.firm)) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
   }
   void go() { for (int k = 0; k < blocks; k++) block[k].move(dt); time += dt; }
   // Прямой шаг: для ударов, где важна волна.
@@ -98,6 +115,7 @@ class Body {
       if (most_.deep > 0 || dot(weight.at(block[0].x()), most_.normal) < 0) for (int k = 0; k < blocks; k++) block[k].moved += most_.normal * most_.deep;
     }
   }
+  bool cracked() const { return opened > 0; }  // есть ли надорванные точки
   bool parted(const Seam& s) const {
     if (s.whole) return false;
     for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead(m, s.firm)) return false;
@@ -175,31 +193,17 @@ class Body {
       }
     }
   }
-  void lean() {
-    touched = false; touches = 0;
-    if (alone) return;
-    for (int k = 0; k < blocks; k++) {
-      const M3 f = block[k].f();
-      swell[k] = root(dot(f, f));  // во сколько раз самое большее вытянут блок
-      for (int o = 0; o < obstacles; o++) close[k][o] = around[o]->feel(block[k].x()).deep > -block[k].reach * swell[k];
-    }
-    for (int k = 0; k < patches; k++) {
-      const Patch& p = patch[k];
-      for (int o = 0; o < obstacles; o++) if (close[p.block][o] && around[o]->feel(block[p.block].place(p.at)).deep > -p.wide * swell[p.block])
-        for (int s = p.first; s < p.first + p.count; s++) touched |= press(skin[s], o);
-    }
-    if (opened) for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; !s.whole) for (int o = 0; o < obstacles; o++) if (close[s.a][o] || close[s.b][o])
-      for (int j = s.first; j < s.first + s.count; j++) if (joint[j].dead(m, s.firm)) touched |= press(skin[outer + 2 * j], o) | press(skin[outer + 2 * j + 1], o);
-  }
   static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
   bool press(Skin& s, int o) {
     Block& b = block[s.block];
     const Near near = around[o]->feel(b.place(s.at));
     if (near.deep <= 0) { s.bent[o] = {}; return false; }
+    leaning = true;
     V along; D holds;
-    const V f = law::press(m.rubs, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book, along, holds);
+    const D firm = s.firm / (1 + s.firm / (around[o]->firm() * s.area));  // две пружины подряд
+    const V f = law::press(least(m.rubs, around[o]->rubs()), near, s.bent[o], b.speed(s.at) - around[o]->speed(), firm, dt, book, along, holds);
     b.push(s.at, f);
-    if (touches < room.touches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * least(1, near.deep / rough)};
+    if (touches < room.touches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, firm * least(1, near.deep / rough)};
     around[o]->take(f * -dt);
     return around[o]->drives();
   }

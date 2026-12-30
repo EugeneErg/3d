@@ -2,7 +2,7 @@
 // Сильный удар двух тел берёт себе закон: прямым счётом, вживую, с той формой, какая осталась от прошлых. Потом тела возвращаются в мир.
 // Так же поступают Mercier-Aubin и др. (Adaptive rigidification, 2022).
 // Раскололось – каждый кусок становится таким же телом. Кусок в один блок – обломок (crumb.hpp), дальше песок: его уже не дробим.
-// Чего пока нет: закон ведёт одну пару за раз, остальные в эти доли миллисекунды для него жёсткие; стены закон не мнут и о них не колется крупное.
+// Чего пока нет: закон ведёт одну пару за раз, остальные в эти доли миллисекунды для него жёсткие; о мелкие обломки крупное не колется.
 #pragma once
 #include "../../core/include/stiff/world.hpp"
 #include "crumb.hpp"
@@ -21,15 +21,17 @@ class Yard {
     Place place; V start;                         // место наших осей, когда тело отдали миру, и место того тела тогда
     bool lively; D owed, stride;                  // ещё дрожит после удара; сколько не додрожало, с; самый длинный шаг, который удаётся
   };
+  struct Wall { V at, normal; D elastic, slides; };  // неподвижна и не ломается, но пружинит; elastic – E/(1 – ν²), Па
   struct Stone { Crumb crumb; Polyhedron shape; V middle; int stuff, from, id; bool alive = false; };  // форма и середина – в осях своего бруска
   stiff::World& world;
   Thing thing[most_]; int things = 0;
   Stone stone[stones_]; int stones = 0;
+  Wall wall[8]; int walls = 0;
   double clock = 0; int blows = 0, crumbled = 0;   // время двора, с; сколько ударов посчитал закон; сколько обломков стало песком
-  bool busy = false; double met = 0, told = 0, extra = 0;  // идёт ли удар; когда начался; сколько он длился, с; какая доля энергии лишняя после последнего
+  bool busy = false; double met = 0, told = 0, extra = 0, taken = 0;  // идёт ли удар; когда начался; сколько он длился, с; какая доля энергии лишняя после последнего и сколько её было, Дж
   explicit Yard(stiff::World& w) : world(w) {}
 
-  void clear() { for (Thing& t : thing) t.alive = false; for (Stone& s : stone) s.alive = false; things = stones = blows = crumbled = 0; clock = 0; busy = false; }
+  void clear() { for (Thing& t : thing) t.alive = false; for (Stone& s : stone) s.alive = false; things = stones = walls = blows = crumbled = 0; clock = 0; busy = false; }
   // Новый брусок. Номера веществ мира: само вещество – stuff, его песок – dust.
   int add(const Matter& m, int stuff, int dust, Vec3 half, const Grain& grain, unsigned dice, int from) {
     const int k = room();
@@ -49,6 +51,7 @@ class Yard {
     const stiff::Body& b = world.body[t.id]; const M3 r = wide(b.q.matrix());
     return {r * t.place.turn, wide(b.x) + r * (t.place.at - t.start)};
   }
+  bool alone() const { return pair[1] < 0; }  // последний удар – о стену
   // Сколько от бруска осталось: тел закона и обломков.
   int parts(int from) const { int n = 0; for (int k = 0; k < things; k++) n += thing[k].alive && thing[k].from == from; for (int k = 0; k < stones; k++) n += stone[k].alive && stone[k].from == from; return n; }
   bool whole(int from) const { for (int k = 0; k < things; k++) if (thing[k].alive && thing[k].from == from) return thing[k].body.blocks == blocks_[from]; return false; }
@@ -57,8 +60,10 @@ class Yard {
   void go(double until, int& steps) {
     if (busy) {
       const double was = clock;
-      while (busy && clock < until && steps > 0) { steps--; blow(); }
-      if (clock > was) world.step(float(clock - was));
+      bool over = false;
+      while (!over && clock < until && steps > 0) { steps--; over = blow(); }
+      if (clock > was) world.step(float(clock - was));  // остальные жили столько же. Пока наших тел в мире нет: иначе он столкнул бы их ещё раз по-своему
+      if (over) release();
       return;  // кончился удар – мир жёстких тел начнёт со своего такта, а не поверх удара
     }
     D when = least(D(until - clock), tact()); const bool hit = foresee(when);
@@ -83,9 +88,9 @@ class Yard {
   }
   static constexpr D least_ = 1e-5f;  // с; короче числа обычной точности не различают
   Matter matter[stiff::World::maxStuff]; int dust_[stiff::World::maxStuff], blocks_[most_];  // вещество и его песок; сколько блоков было в бруске
-  int pair[2];                        // кого сейчас ведёт закон
+  int pair[2];                        // кого сейчас ведёт закон; второй –1: одно тело о стену
+  Pane pane[2][Skin::most_];          // ближайшие к ним стены в их осях
   D short_ = near_;                   // м, сколько оставалось до касания, когда закон взял тела
-  double had = 0;
   Meeting meet; Slow slow; double calm = 0, wait = 0; bool touched = false;  // сколько тишина; сколько ждать касания; коснулись ли уже
   int room() { for (int k = 0; k < things; k++) if (!thing[k].alive) return k; return things < most_ ? things++ : -1; }
   void drop(Thing& t) { if (t.id >= 0) world.remove(t.id); t.id = -1; }
@@ -98,6 +103,10 @@ class Yard {
     for (int i = 0; i < things; i++) for (int j = i + 1; j < things; j++) if (thing[i].alive && thing[j].alive) {
       D t = first; const int told_ = foresee(thing[i], thing[j], t);
       if (told_ > 0) found = true, first = t, pair[0] = i, pair[1] = j; else if (told_ < 0) next = least(next, t);
+    }
+    for (int i = 0; i < things; i++) if (thing[i].alive) for (int w = 0; w < walls; w++) {
+      D t = first; const int told_ = foresee(thing[i], wall[w], t);
+      if (told_ > 0) found = true, first = t, pair[0] = i, pair[1] = -1; else if (told_ < 0) next = least(next, t);
     }
     if (found && first <= next) { when = first; short_ = most(ahead, near_); return true; }
     when = next;
@@ -133,6 +142,48 @@ class Yard {
     when = t;
     return -1;
   }
+  // Точка входит в стену со скоростью into; loose – 1/кг, насколько легко её остановить: углом бьёт не вся масса.
+  static bool bites(const Thing& p, D into, D loose) { return into > 0 && marks(p.body.m, into * into / (2 * loose), volume(p.body)); }
+  // То же о стене: все точки тела против плоскости.
+  int foresee(Thing& p, const Wall& w, D& when) {
+    const stiff::Body& a = world.body[p.id];
+    const V v = wide(a.v), spin = wide(a.w); const D fast = most(0, -dot(v, w.normal)) + len(spin) * a.radius, mass = 1 / a.inverseMass;
+    if (dot(wide(a.x) - w.at, w.normal) > a.radius + fast * when + reach_ || !marks(p.body.m, mass * fast * fast / 2, volume(p.body))) return 0;
+    D t = 0;
+    for (int k = 0; k < 24; k++) {
+      const bool last = t >= when; if (last) t = when;
+      const Place there = later(p, t); const V n = flip(there.turn) * w.normal, x = wide(a.x) + v * t; const D off = dot(w.at - there.at, w.normal);
+      D gap = 9; int low = 0;
+      for (int i = 0; i < p.body.outer; i++) { const Skin& s = p.body.skin[i]; const D d = dot(p.body.block[s.block].place(s.at), n) - off; if (d < gap) gap = d, low = i; }
+      if (gap < (last ? reach_ : near_)) {
+        const V r = there.out(p.body.block[p.body.skin[low].block].place(p.body.skin[low].at)) - x, turns = cross(r, w.normal);
+        if (!bites(p, -dot(v + cross(spin, r), w.normal), a.inverseMass + dot(turns, wide(a.inverseInertia * narrow(turns))))) return 0;
+        when = t; ahead = gap;
+        return 1;
+      }
+      if (last) return 0;
+      t += most(gap, near_) / fast;
+    }
+    when = t;
+    return -1;
+  }
+  // Поставить телу три ближайшие стены. Если мир уже чуть вдавил его в стену, она начинается там, где тело: сжатый упор взял бы энергию из ничего. Пятно касания – кожа, которую прижмёт, пока волна идёт по телу: за это время оно проходит rush · (размер / скорость волны).
+  void surround(int e, Thing& t, D rush) {
+    Body& b = t.body; b.obstacles = 0;
+    D far[8]; bool took[8] = {};
+    for (int w = 0; w < walls; w++) {
+      const V n = flip(t.place.turn) * wall[w].normal; const D off = dot(wall[w].at - t.place.at, wall[w].normal);
+      far[w] = 9; for (int i = 0; i < b.outer; i++) { const Skin& s = b.skin[i]; far[w] = least(far[w], dot(b.block[s.block].place(s.at), n) - off); }
+    }
+    for (int o = 0; o < Skin::most_ && o < walls; o++) {
+      int best = -1; for (int w = 0; w < walls; w++) if (!took[w] && (best < 0 || far[w] < far[best])) best = w;
+      took[best] = true; const Wall& w = wall[best]; Pane& p = pane[e][o];
+      p.normal = flip(t.place.turn) * w.normal; p.at = t.place.in(w.at) + p.normal * least(0, far[best]); p.slides = w.slides;
+      const D layer = rush * b.quietness() / 4; D area = 0;
+      for (int i = 0; i < b.outer; i++) { const Skin& s = b.skin[i]; const V x = b.block[s.block].place(s.at); if (dot(x - p.at, p.normal) - most(0, far[best]) < layer) area += s.area; }
+      p.lay(w.elastic, area); b.meet(p);
+    }
+  }
   static bool felt(const Thing& p, const Thing& q, D joules) { return marks(p.body.m, joules, volume(p.body)) || marks(q.body.m, joules, volume(q.body)); }
   Place later(const Thing& q, D t) const {
     const Place p = where(q); const stiff::Body& b = world.body[q.id];
@@ -143,38 +194,66 @@ class Yard {
   }
   static D sine(D x) { x -= D(6.2831853) * __builtin_floorf(x / D(6.2831853) + D(.5)); if (x > D(1.5707963)) x = D(3.1415927) - x; if (x < -D(1.5707963)) x = -D(3.1415927) - x; const D q = x * x; return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72)))); }
 
-  // Закон забирает оба тела у мира вместе с их движением, какими они будут через when.
+  // Закон забирает тела у мира вместе с их движением, какими они будут через when.
   void seize(D when) {
-    Thing *t[2] = {&thing[pair[0]], &thing[pair[1]]};
-    const D rush = len(wide(world.body[t[0]->id].v) - wide(world.body[t[1]->id].v)) + D(1e-3);
-    had = 0;
-    for (Thing* q : t) {
-      const Place p = later(*q, when); stiff::Body b = world.body[q->id]; b.x += b.v * when; const M3 home = flip(p.turn), spin = home * spinning(wide(b.w)) * p.turn;
-      for (int i = 0; i < q->body.blocks; i++) { Block& o = q->body.block[i]; const V v = home * velocity(b, p.out(o.x())); const M3 df = spin * o.f(); o.v = q->lively ? o.v + v : v; o.df = q->lively ? o.df + df : df; }
-      q->lively = false; q->body.calm = 0; q->body.weight = {&world.gravity, p};
-      drop(*q); q->place = p; had += q->body.energy();
+    const D rush = (pair[1] < 0 ? len(wide(world.body[thing[pair[0]].id].v)) + len(wide(world.body[thing[pair[0]].id].w)) * world.body[thing[pair[0]].id].radius : len(wide(world.body[thing[pair[0]].id].v) - wide(world.body[thing[pair[1]].id].v))) + D(1e-3);
+    taken = 0;
+    for (int e = 0; e < 2; e++) if (pair[e] >= 0) {
+      Thing& q = thing[pair[e]];
+      const Place p = later(q, when); stiff::Body b = world.body[q.id]; b.x += b.v * when; const M3 home = flip(p.turn), spin = home * spinning(wide(b.w)) * p.turn;
+      for (int i = 0; i < q.body.blocks; i++) { Block& o = q.body.block[i]; const V v = home * velocity(b, p.out(o.x())); const M3 df = spin * o.f(); o.v = q.lively ? o.v + v : v; o.df = q.lively ? o.df + df : df; }
+      q.lively = false; q.body.calm = 0; q.body.weight = {&world.gravity, p};
+      drop(q); q.place = p; surround(e, q, rush); taken += q.body.energy();
     }
-    meet.open(t[0]->body, t[0]->place, t[1]->body, t[1]->place);
-    busy = true; calm = 0; touched = false; wait = 5 * short_ / rush; blows++;
+    if (pair[1] >= 0) meet.open(thing[pair[0]].body, thing[pair[0]].place, thing[pair[1]].body, thing[pair[1]].place);
+    busy = true; calm = 0; touched = false; first_ = rush; wait = 5 * short_ / rush; blows++;
   }
-  // Один прямой шаг удара.
-  void blow() {
-    Body &a = thing[pair[0]].body, &b = thing[pair[1]].body;
-    if (touched ? calm > settling() : calm > wait + 3 * a.dt) { release(); return; }
-    a.forces(0); b.forces(0);
-    a.dt = b.dt = least(a.dt, b.dt);
-    meet.press(a.dt);
-    a.go(); b.go();
+  // Один прямой шаг удара. true – удар кончился.
+  bool blow() {
+    Body &a = thing[pair[0]].body, *b = pair[1] < 0 ? nullptr : &thing[pair[1]].body;
+    if (calm > (touched ? settling() : wait + 3 * a.dt)) return true;
+    a.forces(0, false);
+    if (b) b->forces(0, false), a.dt = b->dt = least(a.dt, b->dt);
+    a.lean();
+    if (b) b->lean(), meet.press(a.dt);
+    a.go(); if (b) b->go();
     clock += a.dt; told = clock - met;
-    touched |= meet.grips > 0; calm = meet.grips ? 0 : calm + a.dt;
-    if (touched && meet.grips && ++since >= often) { since = 0; if (spent()) release(); }
+    const bool on = a.leaning || (b && (b->leaning || meet.grips));
+    if (on && !touched) touched = true, looked = clock, last_ = between();
+    calm = on ? 0 : calm + a.dt;
+    return on && spent();
   }
-  // Касаются, но мять уже нечем: ни встречного движения, ни упругого запаса на видимый след не осталось. Дальше справится мир жёстких тел.
-  static constexpr int often = 100; int since = 0;  // раз во сколько шагов проверять. Точность
+  // Встречное движение: разность скоростей середин или скорость одного тела, м/с.
+  V between() const {
+    V v[2];
+    for (int e = 0; e < 2; e++) if (pair[e] >= 0) {
+      const Thing& t = thing[pair[e]]; D mass = 0;
+      for (int i = 0; i < t.body.blocks; i++) { const Block& q = t.body.block[i]; mass += q.mass; v[e] += q.v * q.mass; }
+      v[e] = t.place.turn * v[e] * (1 / mass);
+    }
+    return v[0] - v[1];
+  }
+  // Касаются, но сила уже ничего не меняет: за время волны встречное движение осталось тем же. Отпускаем; если они всё-таки идут друг в друга, foresee тут же возьмёт их снова.
+  // Судить по запасу упругости нельзя: у железа он мал, а весь отскок – в нём.
+  static constexpr D still = 0.01f;  // какая доля скорости встречи считается «не изменилась». Точность
+  double looked = 0; V last_; D first_ = 0;
   bool spent() {
-    double left = 0; D mass = 0; V all;
-    for (int k : pair) for (int i = 0; i < thing[k].body.blocks; i++) { const Block& q = thing[k].body.block[i]; left += q.energy(thing[k].body.m); mass += q.mass; all += thing[k].place.turn * q.v * q.mass; }
-    return !felt(thing[pair[0]], thing[pair[1]], D(left - dot(all, all) / (2 * mass)));  // общее движение ничего не мнёт
+    if (clock - looked < settling()) return false;
+    const V now = between(); const bool same = len(now - last_) < still * first_;
+    looked = clock; last_ = now;
+    return same && !(pair[1] < 0 && biting());
+  }
+  // Идёт ли ещё угол в стену. Отпусти его сейчас – foresee тут же взял бы снова, и так сотню раз, теряя точность на каждом стыке.
+  bool biting() const {
+    const Thing& t = thing[pair[0]]; const Body& b = t.body; Solid s; const Motion m = motion(b, t.place, b.block[0].group, &s);
+    for (int o = 0; o < b.obstacles; o++) {
+      D gap = 9; V low; const Pane& p = pane[0][o];
+      for (int i = 0; i < b.outer; i++) { const V x = b.block[b.skin[i].block].place(b.skin[i].at); const D d = dot(x - p.at, p.normal); if (d < gap) gap = d, low = x; }
+      if (gap > near_) continue;
+      const V n = t.place.turn * p.normal, r = t.place.turn * (low - s.middle), turns = cross(low - s.middle, p.normal);
+      if (bites(t, -dot(m.velocity + cross(m.spin, r), n), 1 / s.mass + dot(turns, s.loose * turns))) return true;
+    }
+    return false;
   }
   // Сколько Дж в самой форме: упругий запас и дрожь.
   static double alive(const Body& b) { double e = 0; for (int i = 0; i < b.blocks; i++) e += b.block[i].energy(b.m); return e; }
@@ -199,12 +278,13 @@ class Yard {
   }
   static void calmly(Body& b) { for (int i = 0; i < b.blocks; i++) b.block[i].v = {}, b.block[i].df = {}; }
   // Сколько ждать после касания: поперечная волна проходит полдлины – за это время смятый конец перестаёт течь. Дальше форма только пружинит.
-  D settling() const { return most(thing[pair[0]].body.quietness(), thing[pair[1]].body.quietness()) / 8; }
+  D settling() const { return most(thing[pair[0]].body.quietness(), pair[1] < 0 ? 0 : thing[pair[1]].body.quietness()) / 8; }
   void release() {
     busy = false;
-    extra = (thing[pair[0]].body.energy() + thing[pair[1]].body.energy()) / had - 1;
-    for (int k : pair) {
-      Thing& t = thing[k]; D share;
+    double now = 0; for (int k : pair) if (k >= 0) now += thing[k].body.energy();
+    extra = now / taken - 1;
+    for (int k : pair) if (k >= 0) {
+      Thing& t = thing[k]; D share; t.body.obstacles = 0;
       if (t.body.pieces(share) > 1) shatter(t); else settle(t);
     }
   }
@@ -212,7 +292,7 @@ class Yard {
   void settle(Thing& t) {
     const Motion m = motion(t.body, t.place, t.body.block[0].group);
     strip(t, m); t.owed = 0; t.stride = 1;
-    t.lively = marks(t.body.m, D(alive(t.body)), volume(t.body));
+    t.lively = !t.body.cracked() && marks(t.body.m, D(alive(t.body)), volume(t.body));  // крупный шаг трещин не знает: такое тело успокаивается сразу
     if (!t.lively) calmly(t.body);
     give(t, m, true);
   }
@@ -264,7 +344,7 @@ class Yard {
       const int p = whose[c.a], q = c.b < 0 ? -1 : whose[c.b];
       if ((p >= 0 || q >= 0) && into > 0) {
         const stiff::Body& a = world.body[c.a]; const D loose = a.inverseMass + (c.b < 0 ? 0 : world.body[c.b].inverseMass);
-        const D joules = into * into / (2 * loose), own = springy(a.stuff), other = c.b < 0 ? D(1e30) : springy(world.body[c.b].stuff);
+        const D joules = into * into / (2 * loose), own = springy(a.stuff), other = c.b >= 0 ? springy(world.body[c.b].stuff) : walls ? wall[0].elastic : D(1e30);  // стены у комнаты одинаковые
         if (p >= 0) got[p] = most(got[p], joules * other / (own + other));
         if (q >= 0) got[q] = most(got[q], joules * own / (own + other));
       }
@@ -300,7 +380,8 @@ class Yard {
     }
   }
 
-  static Motion motion(const Body& b, const Place& at_, int g) {
+  struct Solid { D mass; V middle; M3 loose; };  // куска целиком, в осях тела; loose – обратный момент инерции
+  static Motion motion(const Body& b, const Place& at_, int g, Solid* solid = nullptr) {
     D mass = 0; V c, p, l; M3 i;
     for (int n = 0; n < b.blocks; n++) if (const Block& q = b.block[n]; q.group == g) mass += q.mass, c += q.x() * q.mass, p += q.v * q.mass;
     c = c * (1 / mass); p = p * (1 / mass);
@@ -312,7 +393,9 @@ class Yard {
       l += cross(r, q.v - p) * q.mass + V{turns.a[2][1] - turns.a[1][2], turns.a[0][2] - turns.a[2][0], turns.a[1][0] - turns.a[0][1]};
       for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) i.a[u][w] += (u == w ? all : 0) - now.a[u][w] - q.mass * at[u] * at[w];
     }
-    return {at_.turn * p, at_.turn * (inverse(i) * l)};
+    const M3 loose = inverse(i);
+    if (solid) *solid = {mass, c, loose};
+    return {at_.turn * p, at_.turn * (loose * l)};
   }
   // Вычесть из скоростей блоков движение тела целиком.
   static void strip(Thing& t, const Motion& m) {

@@ -10,7 +10,7 @@ import { walk, where } from "./stage.ts";
 
 interface Core {
   memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(a: number, b: number, x: number, y: number, z: number, dice: number): void;
-  hurl(speed: number, across: number): void; live(seconds: number, steps: number): number; busy(): number; blows(): number; told(): number; extra(): number;
+  hurl(speed: number, how: number): void; live(seconds: number, steps: number): number; busy(): number; blows(): number; told(): number; extra(): number;
   parts(k: number): number; whole(k: number): number; crumbled(): number; balls(): number; drawBalls(): number; crushed(k: number): number; at(k: number, axis: number): number; corners(): number; drawCorners(): number;
 }
 const whole: Stuff[] = [iron, lead, rubber, granite], stuffs: Stuff[] = [...whole, ...whole.map((s) => ({ ...sand, color: s.color }))];  // вторая четвёрка – их песок
@@ -32,7 +32,7 @@ async function start(): Promise<void> {
   const labels = [0, 1].map(() => { const p = document.createElement("p"); find("labels").append(p); return p; });
   const pick = (id: string): string => find<HTMLSelectElement>(id).value;
   let dice = 77123, last = 0, worst = 0, cost = 0, frames = 0, counted = 0, thrown = 0, after = 0, slow = false;
-  const hurl = (): void => { core.hurl(Number(pick("speed")), pick("how") === "across" ? 1 : 0); counted = core.blows(); worst = cost = frames = after = 0; thrown++; slow = pick("pace") !== "1"; };
+  const hurl = (): void => { core.hurl(Number(pick("speed")), ["end", "across", "walls"].indexOf(pick("how"))); counted = core.blows(); worst = cost = frames = after = 0; thrown++; slow = pick("pace") !== "1"; };
   const open = (): void => { const [x, y, z] = pulls[pick("pull")]!; core.open(Number(pick("pair")[0]), Number(pick("pair")[1]), x, y, z, dice); thrown = 0; hurl(); };
   open();
   find("again").onclick = hurl;
@@ -55,11 +55,11 @@ async function start(): Promise<void> {
       p.style.transform = where(canvas, camera, [core.at(k, 0), core.at(k, 1) + 0.1 + 0.05 * k, core.at(k, 2)]);
       const parts = core.parts(k);
       p.hidden = !parts;
-      p.textContent = !core.whole(k) ? `${parts} ${parts % 10 === 1 && parts % 100 !== 11 ? "кусок" : parts % 10 > 1 && parts % 10 < 5 && (parts % 100 < 10 || parts % 100 > 20) ? "куска" : "кусков"}` : `смят на ${number(core.crushed(k) * 1000, 1)} мм`;
+      p.textContent = core.whole(k) && core.crushed(k) < 5e-5 ? "цел" : !core.whole(k) ? `${parts} ${parts % 10 === 1 && parts % 100 !== 11 ? "кусок" : parts % 10 > 1 && parts % 10 < 5 && (parts % 100 < 10 || parts % 100 > 20) ? "куска" : "кусков"}` : `смят на ${number(core.crushed(k) * 1000, 1)} мм`;
     });
     const sandy = core.crumbled() ? `. В песок ушло обломков: ${core.crumbled()}` : "";
     find("time").textContent = (core.blows() > counted
-      ? `Бросок ${thrown}: касались ${number(core.told() * 1000, 2)} мс, счёт ${cost.toFixed(0)} мс на ${frames} кадр., худший кадр ${worst.toFixed(0)} мс` + (core.busy() ? "" : `, лишней энергии ${number(core.extra() * 100, 1)} %`)
+      ? `Бросок ${thrown}: последний удар ${number(core.told() * 1000, 2)} мс, счёт ${cost.toFixed(0)} мс на ${frames} кадр., худший кадр ${worst.toFixed(0)} мс` + (core.busy() ? "" : `, лишней энергии ${number(core.extra() * 100, 1)} %`)
       : `Бросок ${thrown}, худший кадр ${worst.toFixed(0)} мс`) + sandy;
     requestAnimationFrame(frame);
   };

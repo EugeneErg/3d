@@ -136,12 +136,15 @@ class Meeting {
       if (m.block < 0) m.skew = -hit.deep;
       else if (m.block != c.block || m.face != face) for (int k = 0; k < s.count; k++) if (s.bump[k].block == m.block) m.skew += plane(s.bump[k], b.shape[m.block], m.face, s.bump[k].back * (x - s.bump[k].x)).deep - hit.deep;
       m.block = c.block; m.face = face; m.out = hit.normal;
+      const V foot = y + c.back * (hit.normal * hit.deep);  // место на самой грани, под точкой
       hit.deep += m.skew;
       if (hit.deep <= 0) { m.bent = {}; return true; }
       const D fa = t.firm, fb = b.firmOf(c.block) * t.area, firm = fa * fb / (fa + fb);
       V along; D holds;
       const V f = law::press(rubs, hit, m.bent, rush, firm, dt, a.book, along, holds);  // в осях b
-      o.push(y, f * -1);
+      // Упор давит на грань, трение – там, где точка. Глубина меняется со скоростью именно грани: приложи упор к точке внутри, и растяжение блока между ними давало бы работу из ничего.
+      const V up = hit.normal * dot(f, hit.normal);
+      o.push(foot, up * -1); o.push(y, up - f);
       const M3 home = flip(turn[e]);
       const V g = home * f;
       q.push(t.at, g);

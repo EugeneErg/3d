@@ -13,6 +13,8 @@ struct Near { D deep = 0; V normal; };  // насколько точка вош�
 struct Obstacle {
   virtual Near feel(V x) const = 0;
   virtual V speed() const = 0;
+  virtual D firm() const { return 1e30f; }  // насколько сама не поддаётся, Па/м; по умолчанию – совсем
+  virtual D rubs() const { return 1e30f; }  // трение о неё; берём меньшее из двух
   virtual bool drives() const { return true; }  // может ли сдавить тело сама; пол – нет
   virtual void take(V impulse) = 0;     // отдача
   virtual double energy() const = 0;
@@ -26,6 +28,13 @@ struct Floor : Obstacle {
   void take(V) override {}
   double energy() const override { return 0; }
   void move(D) override {}
+};
+// Неподвижная стена из настоящего вещества: пружинит, но не ломается. Под пятном радиуса a упругая толща держит с силой 2aE* на метр (Boussinesq), то есть 2E*/(πa) на площадь.
+struct Pane : Floor {
+  D stiff = 0, slides = 0;  // Па/м; трение
+  void lay(D elastic, D area) { stiff = 2 * elastic / root(area * D(3.1415927)); }  // πa = √(π·площадь)
+  D firm() const override { return stiff; }
+  D rubs() const override { return slides; }
 };
 struct Ball : Obstacle {
   V start, moved, v; D radius = 0.05, mass = 1;  // откуда, сдвиг, скорость
@@ -50,7 +59,7 @@ struct Plate : Obstacle {
 constexpr D rough = 1e-5f;  // м, обточенная сталь, по памяти: долг
 struct Touch { int skin, obstacle; V force, normal, along; D holds, firm; };  // кто сейчас прижат; куда скользит и какая доля упругого сдвига осталась (1 – не скользит); жёсткость упора сейчас, Н/м
 struct Skin {
-  static constexpr int most_ = 2;
+  static constexpr int most_ = 3;  // опор у тела сразу: угол комнаты – три стены
   int block; V at; D area, firm; V bent[most_];
   // Касание с другим телом: упругий сдвиг; куда выталкивает; блок и грань, в которые упёрлась (–1 – не касается);
   // skew – поправка глубины: касание начинается с нуля и не прыгает, когда точка переходит на соседний блок. Иначе энергия бралась бы из ничего.

@@ -27,17 +27,27 @@ EXPORT void open(int a, int b, float x, float y, float z, int dice) {
   for (int sand = 0; sand < 2; sand++) for (const Matter& m : row) {
     stiff::Stuff s; s.density = m.density; s.friction = m.rubs; s.bounce = sand ? 0.1f : 0.3f; s.rolling = sand ? 0.3f : 0; world.addStuff(s);
   }
-  world.addBox(0, {hall.x / 2, hall.y + 1, hall.z / 2}, {hall.x, 1, hall.z}, {}, true);  // потолок: притяжение бывает и к нему. Толстый, чтобы быстрый осколок не проскочил за шаг
+  // Комната – обычное стекло, только не ломается. Её видят оба: мир жёстких тел и закон.
+  constexpr float young = 7e10f, sideways = 0.22f, slides = 0.4f;
+  stiff::Stuff glass; glass.density = 2500; glass.young = young; glass.friction = slides; glass.bounce = 0.3f;
+  world.pane = world.addStuff(glass);
+  world.addBox(world.pane, {hall.x / 2, hall.y + 1, hall.z / 2}, {hall.x, 1, hall.z}, {}, true);  // потолок: притяжение бывает и к нему. Толстый, чтобы быстрый осколок не проскочил за шаг
   yard.clear();
+  for (int a = 0; a < 3; a++) for (int far = 0; far < 2; far++) {
+    float n[3] = {}, x[3] = {}; n[a] = far ? -1 : 1; x[a] = far ? hall[a] : 0;
+    yard.wall[yard.walls++] = {{x[0], x[1], x[2]}, {n[0], n[1], n[2]}, young / (1 - sideways * sideways), slides};
+  }
   for (int k = 0; k < 2; k++) yard.add(row[k ? b : a], k ? b : a, kinds + (k ? b : a), half, {{middle(k).x, middle(k).y, 0}, 0.022f, 0.035f}, unsigned(dice + 911 * k), k);
 }
-// Бросить навстречу, каждый со скоростью speed, м/с. across – второй стоит боком.
-EXPORT void hurl(float speed, int across) {
+// Бросить, каждый со скоростью speed, м/с. how: 0 – навстречу торцами, 1 – второй стоит боком, 2 – врозь, в стены, чуть наклонно: ровно торцом не попадёт никто.
+EXPORT void hurl(float speed, int how) {
   for (int k = 0; k < 2; k++) {
     Place p;
-    if (k && across) p.turn = {}, p.turn.a[0][2] = p.turn.a[1][1] = 1, p.turn.a[2][0] = -1;
-    p.at = V{k ? 0.75f : 0.21f, k ? 0.33f : 0.31f, 0.35f} - p.turn * middle(k);
-    yard.put(k, p, {k ? -speed : speed, 0, 0});
+    if (k && how == 1) p.turn = {}, p.turn.a[0][2] = p.turn.a[1][1] = 1, p.turn.a[2][0] = -1;
+    if (how == 2) { constexpr float c = 0.9848f, s = 0.1736f; const float to = k ? s : -s; p.turn.a[0][0] = p.turn.a[1][1] = c; p.turn.a[0][1] = -to; p.turn.a[1][0] = to; }  // 10°
+    const bool away = how == 2;
+    p.at = V{away ? (k ? 0.62f : 0.34f) : k ? 0.75f : 0.21f, k ? 0.33f : 0.31f, away ? (k ? 0.5f : 0.2f) : 0.35f} - p.turn * middle(k);
+    yard.put(k, p, {(k ? -speed : speed) * (away ? -1 : 1), 0, 0});
   }
 }
 // Прожить один такт, но не больше seconds; на закон – не больше steps его шагов. Вернуть, сколько прожили.
