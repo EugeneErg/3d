@@ -46,7 +46,7 @@ class Body {
     book.springs = 0;
     strain();
     D hurry = 1;
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = {0, alone ? 0 : D(-9.81) * b.mass, 0}; hurry = most(hurry, b.hurry); }
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = alone ? V{} : weight.at(b.x()) * b.mass; hurry = most(hurry, b.hurry); }
     dt = step > 0 ? step : calmest / hurry;
     for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
     lean();
@@ -59,13 +59,22 @@ class Body {
     for (int k = 0; k < obstacles; k++) around[k]->move(dt);
     time += dt;
   }
+  Weight weight;       // притяжение; без него тело невесомо
+  D tight = 1;         // во сколько раз упор жёстче, чем нужно прямому шагу: тому жёсткий упор мельчит шаг, крупному – нет
   bool alone = false;  // ни опор, ни веса: только само вещество
   // Касается ли подвижной опоры прямо сейчас.
   bool met() const {
     for (int k = 0; k < outer; k++) for (int o = 0; o < obstacles; o++) if (around[o]->drives() && around[o]->feel(block[skin[k].block].place(skin[k].at)).deep > 0) return true;
     return false;
   }
-  D lowest() const { D low = 9; for (int k = 0; k < outer; k++) low = least(low, block[skin[k].block].place(skin[k].at).y); return low; }
+// Поставить на опору, которая не едет: сдвинуть так, чтобы коснулась самая глубокая точка. Парящее опускается, только если притяжение тянет к опоре.
+  void rest() {
+    for (int o = 0; o < obstacles; o++) if (!around[o]->drives()) {
+      Near most_{-9, {}};
+      for (int k = 0; k < outer; k++) { const Near a = around[o]->feel(block[skin[k].block].place(skin[k].at)); if (a.deep > most_.deep) most_ = a; }
+      if (most_.deep > 0 || dot(weight.at(block[0].x()), most_.normal) < 0) for (int k = 0; k < blocks; k++) block[k].moved += most_.normal * most_.deep;
+    }
+  }
   bool parted(const Seam& s) const {
     if (s.whole) return false;
     for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead(m, s.firm)) return false;
@@ -159,9 +168,9 @@ class Body {
     const Near near = around[o]->feel(b.place(s.at));
     if (near.deep <= 0) { s.bent[o] = {}; return false; }
     V along; D holds;
-    const V f = law::press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book, along, holds);
+    const V f = law::press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm * tight, dt, book, along, holds);
     b.push(s.at, f);
-    if (touches < maxTouches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * least(1, near.deep / rough)};
+    if (touches < maxTouches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * tight * least(1, near.deep / rough)};
     around[o]->take(f * -dt);
     return around[o]->drives();
   }

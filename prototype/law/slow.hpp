@@ -10,6 +10,7 @@ class Slow {
   static constexpr D close = 2e-3;                     // какая доля сил может остаться неуравновешенной. Точность
   static constexpr D dim = 1.5e-4f;                    // деформация, мельче доли close от которой числа обычной точности не различают: шум напряжений
   static constexpr int rounds = 20, tries = 150;        // поправок на шаг; проб на поправку. Больше не считаем: остаток скажем
+  static constexpr D grip = 5e9f;                      // Па/м, упор не мягче этого: 1 МПа вдавливает не глубже 0,2 мм, иначе мягкое тело видно утоплено в опору. Точность
   static constexpr int patience = 1000;                // проб на весь шаг: не уложились – опора проходит за кадр меньше, но кадр не ждёт
   static constexpr int halves = 6;                     // сколько раз шаг может поделиться пополам
   int took = 0, tried = 0, parts = 0; D left = 0; bool broke = false;  // поправок, проб, на сколько частей поделился шаг; худший остаток
@@ -18,12 +19,14 @@ class Slow {
 
   // Опоры должны ехать сами: отдачи они здесь не чувствуют.
   void step(Body& b, D dt) {
-    body = &b; n = b.blocks; took = tried = parts = 0; left = 0; broke = stuck = false;
+    body = &b; n = b.blocks; b.tight = most(1, grip * b.skin[0].area / b.skin[0].firm); took = tried = parts = 0; left = 0; broke = stuck = false;
     drive(dt); const bool pressed = b.met(); drive(-dt);
     if (!pressed && idle) { drive(dt); b.time += dt; return; }
     for (int k = 0; k < n; k++) mass[k] = inverse(b.block[k].lazy);
-    if (pressed) {
+    if (pressed || chases) {
       idle = false; go_(dt, 0);
+      chases = false;
+      for (int k = 0; k < b.touches; k++) chases |= !pressed && b.around[b.touch[k].obstacle]->drives();
       split = stuck ? (split < halves ? split + 1 : halves) : parts <= 1 << split && split > 0 ? split - 1 : split;
       return;
     }
@@ -40,8 +43,13 @@ class Slow {
     parts++;
     b.alone = false;
     drive(dt - (stuck ? 0 : part)); b.time += dt - part;
-    const D low = b.lowest();
-    for (int k = 0; k < n; k++) { Block& q = b.block[k]; q.moved.y -= low; q.v = {}; q.df = {}; }
+    b.rest();
+    if (b.met()) {  // распрямилось бы сквозь плиту: значит, плита ещё держит
+      if (!stuck) { drive(part - dt); b.time -= dt - part; back(part); } else drive(-dt), b.time -= dt - part;
+      idle = stuck = false; chases = true; go_(dt, 0);
+      return;
+    }
+    for (int k = 0; k < n; k++) b.block[k].v = {}, b.block[k].df = {};
     for (int k = 0; k < b.outer; k++) for (V& t : b.skin[k].bent) t = {};
     b.touches = 0;
   }
@@ -96,6 +104,7 @@ class Slow {
     return fine;
   }
 
+  bool chases = false;  // вещество распрямляется вслед за уходящей опорой и не отстаёт от неё
   int split = 0;  // с какого деления начинать: в прошлый раз крупнее не далось
   struct Way { V u; M3 h; };  // сдвиг блока и изменение формы – или сила и то, что тянет форму
   Body* body; D h; int n; bool torn;
@@ -128,7 +137,7 @@ class Slow {
       rest[k] = {q.force - (q.v - was[k].v) * (q.mass / h), q.pull - (q.df - was[k].df) * mass[k] * (1 / h)};
       wrong += dot(rest[k].u, rest[k].u) + dot(rest[k].h, rest[k].h) / (q.reach * q.reach);
       const D side = q.volume / q.reach, f = (root(dot(q.load, q.load)) + dim * stiff) * side;
-      all += f * f; whole += rest[k].u; held += q.mass * D(9.81);
+      all += f * f; whole += rest[k].u; held += q.mass * (1 + len(b.weight.at(q.x())));
     }
     for (int k = 0; k < b.touches; k++) { const D f = len(b.touch[k].force); all += f * f * 4; held += f; }
     // Каждый блок уравновешен с точностью чисел, а тело целиком – точнее: внутренний шум в сумме исчезает.
@@ -162,7 +171,7 @@ class Slow {
     for (int k = 0; k < b.touches; k++) {
       const Touch& t = b.touch[k]; const Skin& s = b.skin[t.skin];
       const V d = p[s.block].u + p[s.block].h * s.at, up = t.normal * dot(d, t.normal), side = d - up;
-      push(out[s.block], s.at, up * t.firm + (side - t.along * dot(side, t.along)) * (t.holds * s.firm));
+      push(out[s.block], s.at, up * t.firm + (side - t.along * dot(side, t.along)) * (t.holds * s.firm * b.tight));
     }
   }
   static void push(Way& w, V at, V f) { w.u += f; add(w.h, f, at, 1); }
@@ -179,7 +188,7 @@ class Slow {
         add(q[i], at, at, firm); q[i] = q[i] + s.spread * firm;
       }
     }
-    for (int k = 0; k < b.touches; k++) { const Skin& s = b.skin[b.touch[k].skin]; const D firm = most(b.touch[k].firm, s.firm * b.touch[k].holds); light[s.block] += firm; add(q[s.block], s.at, s.at, firm); }
+    for (int k = 0; k < b.touches; k++) { const Skin& s = b.skin[b.touch[k].skin]; const D firm = most(b.touch[k].firm, s.firm * b.tight * b.touch[k].holds); light[s.block] += firm; add(q[s.block], s.at, s.at, firm); }
     for (int k = 0; k < n; k++) ease[k] = inverse(q[k]), light[k] = 1 / light[k];
   }
   // Движение тела целиком – сдвиг и поворот. Внутренние силы его не чувствуют, поэтому поиск по блокам находит его дольше всего. Шесть чисел решаем сразу.
@@ -199,8 +208,8 @@ class Slow {
     }
     for (int k = 0; k < b.touches; k++) {
       const Touch& t = b.touch[k]; const Skin& s = b.skin[t.skin]; const V at = b.block[s.block].place(s.at);
-      put(at, t.normal, most(0, t.firm - s.firm * t.holds));
-      for (int o = 0; o < 3; o++) put(at, V{o == 0 ? D(1) : 0, o == 1 ? D(1) : 0, o == 2 ? D(1) : 0}, s.firm * t.holds);
+      put(at, t.normal, most(0, t.firm - s.firm * b.tight * t.holds));
+      for (int o = 0; o < 3; o++) put(at, V{o == 0 ? D(1) : 0, o == 1 ? D(1) : 0, o == 2 ? D(1) : 0}, s.firm * b.tight * t.holds);
     }
     for (int i = 0; i < 6; i++) for (int j = 0; j <= i; j++) {  // Cholesky
       double x = whole_[i][j];

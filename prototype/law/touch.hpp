@@ -1,7 +1,13 @@
 // Чем давят на тело снаружи. Новое – пресс, нож, пуля – ещё один Obstacle; тело о нём ничего не узнаёт.
 #pragma once
+#include "../../core/include/stiff/gravity.hpp"
 #include "block.hpp"
 namespace law {
+// Притяжение – от масс, как во всём мире: «низа» нет, у каждой точки оно своё. from – где в мире начало отсчёта тела.
+struct Weight {
+  const stiff::Gravity<>* field = nullptr; V from;
+  V at(V x) const { if (!field) return {}; const V p = from + x; return wide(field->at({p.x, p.y, p.z})); }
+};
 struct Near { D deep = 0; V normal; };  // насколько точка вошла внутрь и куда её выталкивает
 struct Obstacle {
   virtual Near feel(V x) const = 0;
@@ -12,8 +18,9 @@ struct Obstacle {
   virtual void move(D dt) = 0;
 };
 struct Floor : Obstacle {
+  V at, normal{0, 1, 0};  // точка пола и куда он выталкивает
   bool drives() const override { return false; }
-  Near feel(V x) const override { return {-x.y, {0, 1, 0}}; }
+  Near feel(V x) const override { return {dot(at - x, normal), normal}; }
   V speed() const override { return {}; }
   void take(V) override {}
   double energy() const override { return 0; }
@@ -21,23 +28,23 @@ struct Floor : Obstacle {
 };
 struct Ball : Obstacle {
   V start, moved, v; D radius = 0.05, mass = 1;  // откуда, сдвиг, скорость
+  Weight weight;
   V x() const { return start + moved; }
   Near feel(V at) const override { const V d = at - start - moved; const D l = len(d); return {radius - l, d * (1 / most(l, D(1e-9)))}; }
   V speed() const override { return v; }
   void take(V by) override { v += by * (1 / mass); }
   double energy() const override { return mass * dot(v, v) / 2; }
-  void move(D dt) override { v.y -= D(9.81) * dt; moved += v * dt; }
+  void move(D dt) override { v += weight.at(x()) * dt; moved += v * dt; }
 };
 // Плита, которая едет сама по себе и не замечает сопротивления: пресс.
 struct Plate : Obstacle {
-  D height = 0, pace = 0;  // м; м/с вниз
-  Near feel(V x) const override { return {x.y - height, {0, -1, 0}}; }
-  V speed() const override { return {0, -pace, 0}; }
+  V at, normal{0, -1, 0}; D pace = 0;  // точка на плите; куда она давит; м/с туда же
+  Near feel(V x) const override { return {dot(at - x, normal), normal}; }
+  V speed() const override { return normal * pace; }
   void take(V) override {}
   double energy() const override { return 0; }
-  void move(D dt) override { height -= pace * dt; }
+  void move(D dt) override { at += normal * (pace * dt); }
 };
-// Точка на блоке, которой он чувствует опоры. firm – Н/м; bent – упругий сдвиг вдоль каждой из них, пока не заскользила.
 // Поверхности шероховатые: сперва касаются вершины неровностей, и упор нарастает плавно. Без этого тяжёлое тело стояло бы на долях микрона.
 constexpr D rough = 1e-5f;  // м, обточенная сталь, по памяти: долг
 struct Touch { int skin, obstacle; V force, normal, along; D holds, firm; };  // кто сейчас прижат; куда скользит и какая доля упругого сдвига осталась (1 – не скользит); жёсткость упора сейчас, Н/м
