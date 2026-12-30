@@ -1,4 +1,4 @@
-// Удар пары тел на видеокарте. Одна группа потоков – одна пара; шаги идут подряд внутри одного запуска, фазы шага разделены барьерами.
+// Удар пары тел на видеокарте. Закон один, способов запуска два: выбирает страница, под карту (card.ts, bench.ts).
 // Закон, грани и касания те же, что в ../law.hpp, ../joint.hpp, ../meet.hpp. Трещин здесь нет: это замер.
 // PAIR-постоянные (BLOCKS, SEAMS, SKINS, PATCHES, PLANES, STEPS, SIZE) подставляет страница.
 struct Still { rest: vec3f, mass: f32, lazy: mat3x3f, volume: f32, reach: f32, grips: f32, body: u32, planes: u32, faces: u32, links: u32, linked: u32, bare: u32 }
@@ -146,45 +146,61 @@ fn touch(p: u32, k: u32, dt: f32) {
   if (t.block > 0u) { skinLive[at] = SkinLive(); }
 }
 
-@compute @workgroup_size(SIZE) fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) me: u32) {
+// Фазы шага. Каждая считает одну грань, один блок, один лоскут или одну точку кожи; между фазами все должны дождаться друг друга.
+fn sag(p: u32, s: u32) {
+  let q = seamStill[p * SEAMS + s]; let i = p * BLOCKS + q.a; let j = p * BLOCKS + q.b;
+  seamLive[p * SEAMS + s].gap = live[j].moved + live[j].bent * q.at_b - live[i].moved - live[i].bent * q.at_a;
+  seamLive[p * SEAMS + s].tilt = live[j].bent - live[i].bent;
+  if (s == 0u) { atomicStore(&sums[p * SUMS + HURRY], bitcast<i32>(1.0)); }
+}
+fn answer(p: u32, k: u32) {
+  let c = still[p * BLOCKS + k]; var b = live[p * BLOCKS + k]; let f = one() + b.bent; var whole = f;
+  for (var l = 0u; l < c.linked; l++) { let s = bitcast<vec4u>(flat_[p * FLAT + LINKS + c.links + l]).x; let q = seamStill[p * SEAMS + s]; whole += outer(seamLive[p * SEAMS + s].gap, q.normal) * (q.area / (2.0 * c.volume)); }
+  let hurry = resist(&b, whole);
+  b.back = transpose(upturned(f));
+  live[p * BLOCKS + k] = b;
+  atomicMax(&sums[p * SUMS + HURRY], bitcast<i32>(hurry));  // положительные числа по битам стоят в том же порядке
+  for (var u = 0u; u < 12u; u++) { atomicStore(&sums[p * SUMS + k * 12u + u], 0); }
+}
+fn span(p: u32) -> f32 { return tie.pace / bitcast<f32>(atomicLoad(&sums[p * SUMS + HURRY])); }  // шаг по времени, с
+fn carry(p: u32, k: u32, dt: f32) {
+  let c = still[p * BLOCKS + k]; let i = p * SUMS + k * 12u; var b = live[p * BLOCKS + k];
+  var force = vec3f(f32(atomicLoad(&sums[i])), f32(atomicLoad(&sums[i + 1u])), f32(atomicLoad(&sums[i + 2u]))) / FORCE;
+  var pull = b.load * -c.volume;
+  for (var u = 0u; u < 3u; u++) { pull[u] += vec3f(f32(atomicLoad(&sums[i + 3u + u * 3u])), f32(atomicLoad(&sums[i + 4u + u * 3u])), f32(atomicLoad(&sums[i + 5u + u * 3u]))) / PULL; }
+  for (var l = 0u; l < c.linked; l++) {
+    let s = bitcast<vec4u>(flat_[p * FLAT + LINKS + c.links + l]); let q = seamStill[p * SEAMS + s.x]; let g = seamLive[p * SEAMS + s.x];
+    if (s.y == 0u) { force += g.force; pull += outer(g.force, q.at_a) + g.turn + g.drag; } else { force -= g.force; pull -= outer(g.force, q.at_b) + g.turn; }
+  }
+  b.v += force * (dt / c.mass); b.moved += b.v * dt;
+  b.df += pull * c.lazy * dt; b.bent += b.df * dt;
+  live[p * BLOCKS + k] = b;
+}
+
+// Способ первый: одна группа ведёт одну пару и делает STEPS шагов подряд. Быстрее там, где группа вмещает такую большую программу.
+@compute @workgroup_size(SIZE) fn together(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) me: u32) {
   let p = group.x;
   for (var step = 0u; step < STEPS; step++) {
-    for (var s = me; s < SEAMS; s += SIZE) {
-      let q = seamStill[p * SEAMS + s]; let i = p * BLOCKS + q.a; let j = p * BLOCKS + q.b;
-      seamLive[p * SEAMS + s].gap = live[j].moved + live[j].bent * q.at_b - live[i].moved - live[i].bent * q.at_a;
-      seamLive[p * SEAMS + s].tilt = live[j].bent - live[i].bent;
-    }
-    if (me == 0u) { atomicStore(&sums[p * SUMS + HURRY], bitcast<i32>(1.0)); }
+    for (var s = me; s < SEAMS; s += SIZE) { sag(p, s); }
     storageBarrier();
-    for (var k = me; k < BLOCKS; k += SIZE) {
-      let c = still[p * BLOCKS + k]; var b = live[p * BLOCKS + k]; let f = one() + b.bent; var whole = f;
-      for (var l = 0u; l < c.linked; l++) { let s = bitcast<vec4u>(flat_[p * FLAT + LINKS + c.links + l]).x; let q = seamStill[p * SEAMS + s]; whole += outer(seamLive[p * SEAMS + s].gap, q.normal) * (q.area / (2.0 * c.volume)); }
-      let hurry = resist(&b, whole);
-      b.back = transpose(upturned(f));
-      live[p * BLOCKS + k] = b;
-      atomicMax(&sums[p * SUMS + HURRY], bitcast<i32>(hurry));  // положительные числа по битам стоят в том же порядке
-      for (var u = 0u; u < 12u; u++) { atomicStore(&sums[p * SUMS + k * 12u + u], 0); }
-    }
+    for (var k = me; k < BLOCKS; k += SIZE) { answer(p, k); }
     storageBarrier();
     for (var s = me; s < SEAMS; s += SIZE) { hold(p, s); }
     for (var k = me; k < PATCHES; k += SIZE) { scout(p, k); }
     storageBarrier();
-    let dt = tie.pace / bitcast<f32>(atomicLoad(&sums[p * SUMS + HURRY]));
+    let dt = span(p);
     for (var k = me; k < SKINS; k += SIZE) { touch(p, k, dt); }
     storageBarrier();
-    for (var k = me; k < BLOCKS; k += SIZE) {
-      let c = still[p * BLOCKS + k]; let i = p * SUMS + k * 12u; var b = live[p * BLOCKS + k];
-      var force = vec3f(f32(atomicLoad(&sums[i])), f32(atomicLoad(&sums[i + 1u])), f32(atomicLoad(&sums[i + 2u]))) / FORCE;
-      var pull = b.load * -c.volume;
-      for (var u = 0u; u < 3u; u++) { pull[u] += vec3f(f32(atomicLoad(&sums[i + 3u + u * 3u])), f32(atomicLoad(&sums[i + 4u + u * 3u])), f32(atomicLoad(&sums[i + 5u + u * 3u]))) / PULL; }
-      for (var l = 0u; l < c.linked; l++) {
-        let s = bitcast<vec4u>(flat_[p * FLAT + LINKS + c.links + l]); let q = seamStill[p * SEAMS + s.x]; let g = seamLive[p * SEAMS + s.x];
-        if (s.y == 0u) { force += g.force; pull += outer(g.force, q.at_a) + g.turn + g.drag; } else { force -= g.force; pull -= outer(g.force, q.at_b) + g.turn; }
-      }
-      b.v += force * (dt / c.mass); b.moved += b.v * dt;
-      b.df += pull * c.lazy * dt; b.bent += b.df * dt;
-      live[p * BLOCKS + k] = b;
-    }
+    for (var k = me; k < BLOCKS; k += SIZE) { carry(p, k, dt); }
     storageBarrier();
   }
 }
+
+// Способ второй: фаза – отдельный запуск, потоки разбирают работу всех пар сразу.
+fn pairs() -> u32 { return arrayLength(&still) / BLOCKS; }
+@compute @workgroup_size(SIZE) fn sags(@builtin(global_invocation_id) id: vec3u) { if (id.x < pairs() * SEAMS) { sag(id.x / SEAMS, id.x % SEAMS); } }
+@compute @workgroup_size(SIZE) fn answers(@builtin(global_invocation_id) id: vec3u) { if (id.x < pairs() * BLOCKS) { answer(id.x / BLOCKS, id.x % BLOCKS); } }
+@compute @workgroup_size(SIZE) fn holds_(@builtin(global_invocation_id) id: vec3u) { if (id.x < pairs() * SEAMS) { hold(id.x / SEAMS, id.x % SEAMS); } }
+@compute @workgroup_size(SIZE) fn scouts(@builtin(global_invocation_id) id: vec3u) { if (id.x < pairs() * PATCHES) { scout(id.x / PATCHES, id.x % PATCHES); } }
+@compute @workgroup_size(SIZE) fn touches(@builtin(global_invocation_id) id: vec3u) { if (id.x < pairs() * SKINS) { let p = id.x / SKINS; touch(p, id.x % SKINS, span(p)); } }
+@compute @workgroup_size(SIZE) fn moves(@builtin(global_invocation_id) id: vec3u) { if (id.x < pairs() * BLOCKS) { let p = id.x / BLOCKS; carry(p, id.x % BLOCKS, span(p)); } }
