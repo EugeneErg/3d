@@ -109,9 +109,10 @@ class Slow {
     }
   }
   void recall(Body& b, int e) {
+    b.opened = opened[e];  // сначала это: от него зависит, чьи точки мы запоминали
     for (int k = 0; k < b.feeling(); k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; }
     for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j];
-    b.book = book[e]; b.opened = opened[e];
+    b.book = book[e];
   }
   // Вернуть всё, как было до попытки.
   void back(D dt) {

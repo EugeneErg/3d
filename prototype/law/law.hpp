@@ -4,7 +4,7 @@
 namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
-struct Inside { M3 slack = one(); D flowed = 0, pores = 0, tip = 0; };  // tip – м, размер блока, если рядом уже готовая трещина; 0 – её нет
+struct Inside { M3 slack = one(); D flowed = 0, pores = 0, wide = 0; bool tip = false; };  // wide – размер блока, м; tip – рядом уже готовая трещина
   // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
 // Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль way: течёт – мягче, цепи у предела – жёстче. Па.
 struct Slope {
@@ -20,7 +20,9 @@ struct Slope {
 };
 struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
-constexpr D shut = D(1) / 3;   // сжатое сильнее этой доли предела не рвётся вовсе: поры закрыты; простой сдвиг – рвётся (Bao и Wierzbicki, 2005, по памяти)
+// Чистый сдвиг пор не раздувает, но вытягивает и сливает их боками (Nahshon и Hutchinson, 2008): столько прибавляет он на единицу течения. Из опыта: мягкая сталь SS275 рвётся,
+// утёкши на 1,17 при T = 0,46 и на 0,87 на сдвиг (Cho и др., 2021). У Nahshon и Hutchinson для DH36 в тех же единицах 2,2. У свинца не измерено – долг.
+constexpr D smears = 1.85;
 constexpr D allround = 1.5;  // среднее растяжение к пределу, до которого верен рост пор (Johnson и Cook, 1985, по памяти)
 inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power((1 + rate / unhurried) / 2, m.rushes) : 1; }  // во сколько раз крепче, чем на лабораторной скорости: там – ровно 1
 inline D intact(const Matter& m, D flowed) { return most(m.stays, 1 - (1 - m.stays) * flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
@@ -28,7 +30,9 @@ inline D hardened(const Matter& m, D flowed) { return m.firm * power(1 + flowed 
 // held – то, что крепнет от спешки: предел, а у решёток с shares = 1 и упрочнение.
 inline D held(const Matter& m, D hard) { return m.firm + m.shares * (hard - m.firm); }
 inline D worked(const Matter& m, D flowed) { const D hard = hardened(m, flowed); return (hard + held(m, hard) * (rushed(m, 0) - 1)) * intact(m, flowed); }  // предел без давления: упрочнён течением или им же раскрошен
-inline D holds(const Matter& m, D worked, D press) { return most(worked + m.leans * press, D(0.01) * m.firm); }
+inline D holds(const Matter& m, D worked, D leans, D press) { return most(worked + leans * press, D(0.01) * m.firm); }
+// Поры слились – блок пересекает трещина: истратив её работу, он держит одним трением. Какая доля вещества в нём ещё цела (полоса трещины, Bažant и Oh, 1983). Сверх m.pores поры считают эту работу.
+inline D uncut(const Matter& m, const Inside& in) { return most(0, least(1, 2 - in.pores / m.pores)); }
 // Сколько прочности на разрыв оставило течение: поры слились – ничего, зёрна сдвинулись – сколько осталось сцепления.
 inline D sound(const Matter& m, const Inside& in) { return in.pores < m.pores ? intact(m, in.flowed) : 0; }
 
@@ -58,16 +62,17 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
   r.stiffer = mu / m.shear;  // цепи у предела
   r.slope.swells = m.bulk * j * j; r.slope.shears = 2 * mu * sum / 3;
   if (size > 0) r.slope.way = dev * (1 / size), r.slope.yields = -2 * mu * size * size / most(m.reach - (sum - 3), D(1e-3) * m.reach);  // чем дальше вытянуты цепи, тем они жёстче
-  if (mu * size > third * holds(m, now, press)) {
+  const D whole = uncut(m, in), leans = whole < 1 ? m.leans + (1 - whole) * most(0, leansOf(m.rubs) - m.leans) : m.leans; now *= whole;
+  if (mu * size > third * holds(m, now, leans, press)) {
     // Предел растёт с течением и со спешкой: Newton по утёкшему, пока не сойдётся до десятитысячной предела. Точность.
     const D stiff = 2 * mu * sum / 3;
-    D slip = most(mu * size - third * holds(m, now, press), 0) / stiff, limit = now, rise = stiff; const D holdfast = intact(m, in.flowed);  // сцепление – каким было: оно падает быстрее, чем пружинит вещество, и внутри шага его не найти
+    D slip = most(mu * size - third * holds(m, now, leans, press), 0) / stiff, limit = now, rise = stiff; const D holdfast = intact(m, in.flowed) * whole;  // сцепление – каким было: оно падает быстрее, чем пружинит вещество, и внутри шага его не найти
     for (int k = 0; k < 12; k++) {
       const D flowed = in.flowed + third * slip;
       const D rate = third * slip / passed;
       const D hard = hardened(m, flowed), quick = rushed(m, rate), keen = held(m, hard);
       limit = (hard + keen * (quick - 1)) * holdfast;
-      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * holdfast * (hard * (1 + m.shares * (quick - 1)) * m.power * m.hardens / (1 + flowed * m.hardens) + keen * quick * m.rushes / (passed * (unhurried + rate)));
+      const D wrong = mu * size - stiff * slip - third * holds(m, limit, leans, press), slope = stiff + third * third * holdfast * (hard * (1 + m.shares * (quick - 1)) * m.power * m.hardens / (1 + flowed * m.hardens) + keen * quick * m.rushes / (passed * (unhurried + rate)));
       rise = slope;
       if ((wrong < 0 ? -wrong : wrong) < D(1e-4) * third * limit) break;
       const D next = slip + wrong / slope; slip = next > 0 ? next : slip / 10;  // у нуля спешка меняет предел круто, и касательная проскакивает
@@ -76,9 +81,11 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     in.flowed += third * slip;
     // Растянутое со всех сторон рвётся раньше, но поры не успевают за волной: сильнее allround их рост не считаем, там рвёт откольная прочность tears.
     // Поры растут. Сжатое – закрывает их (так считает и CVGM, Kanvinde и Deierlein).
-    const D pulled = -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear); const bool grows = pulled > -shut;
-    const D grown = third * slip * power(D(2.7182818), D(1.5) * least(grows ? pulled : -pulled, allround));
-    in.pores = most(0, in.pores + (grows ? grown : -grown));
+    // Без растяжения поры не растут, сжатые закрываются так же, как росли (Rice и Tracey, точная форма – sinh, а не её хвост exp).
+    const D pulled = least(allround, most(-allround, -press / (mu * size * keep * root(D(1.5)) + D(1e-6) * m.shear)));
+    const D swell = power(D(2.7182818), D(1.5) * pulled), twist = D(7.3484692) * det(dev) / (size * size * size);  // twist – 1 при растяжении и сжатии, 0 при чистом сдвиге (Lode)
+    const D grown = third * slip * (swell - 1 / swell + smears * most(0, 1 - twist * twist)); const bool grows = grown > 0;
+    const bool cut = in.pores >= m.pores; if (!cut) in.pores = most(0, in.pores + grown);
     r.slope.way = dev * (1 / size); r.slope.shears = stiff * keep; r.slope.yields = stiff * (keep - 1 + stiff / rise);
     dev = dev * keep;
     // Течение не меняет объёма: средняя часть такая, чтобы определитель остался единицей. Без этого запас упругости не убывал бы.
@@ -90,9 +97,11 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     const M3 back = inverse(f);
     in.slack = back * left * flip(back) * (1 / even);
     r.lost = mu * size * keep * slip; r.flows = true;  // работа течения: оставшееся напряжение на утёкшее. Не весь перескок за предел: он зависит от шага
-    // У вершины трещины порваться легче: хватит, чтобы течение истратило работу трещины на каждый её квадратный метр (J Райса, 1968, для блока размером tip). Сжатое не раскрывается.
-    if (grows && in.tip > 0) in.pores += m.pores * least(1, r.lost * in.tip / m.price);
+    // У вершины трещины порваться легче: хватит, чтобы течение истратило работу трещины на каждый её квадратный метр (J Райса, 1968). Там, где поры закрываются, – не раскрывается.
+    if (cut || (grows && in.tip)) in.pores += m.pores * least(1, r.lost * in.wide / m.price);
   }
+  // Где предел растёт с давлением, сжатие вдоль течения встречает и объём, и трение; форма там уже не пружинит.
+  if (r.flows) r.stiffer = most(r.stiffer, m.bulk * j * j * (1 + D(2) / 3 * leans) / (m.bulk + 4 * m.shear / 3));
   r.stress = dev * mu;
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
   return r;
@@ -109,7 +118,7 @@ inline D stretching(const Matter& m) {
   for (int k = 0; k < 24; k++) { const D l = (low + high) / 2; (m.shear / (1 - far(l)) * (l * l - 1 / l) < top ? low : high) = l; }
   const D x = far(low), springs = m.shear / 2 * m.reach * (x < D(1e-3) ? x : D(-__builtin_log(1 - x)));
   if (m.firm > m.tears) return springs;
-  const D flowed = m.pores / power(D(2.7182818), D(0.5));  // при простом растяжении T = 1/3
+  const D flowed = m.pores / D(1.0421906);  // при простом растяжении T = 1/3: 2 sinh(1/2)
   return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
 }
 // Сколько Дж расколют кусок такого объёма. Измерено на кусках – берём измеренное, мелкое крепче на килограмм; нет – из кривой растяжения.

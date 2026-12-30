@@ -38,8 +38,12 @@ struct Block {
     if (r.flows) firm = worked(m, in.flowed);
     back = upturned(whole);
     load = r.stress * back;
-    D thin = 0;
-    for (Four row : back.row) thin = most(thin, dot(V(row), V(row)));
+    // Насколько тоньше всего стал блок: наибольшее собственное число back·backᵀ, оценка сверху по следам (Wolkowicz и Styan, 1980, по памяти). Длиннейшей строки мало: у перекошенного блока шаг выходил велик, и рождалась энергия.
+    const M3 size = back * flip(back); const D even = (size.a[0][0] + size.a[1][1] + size.a[2][2]) / 3;
+    D thin = even + 2 * root(most(0, dot(size, size) - 3 * even * even) / 6);
+    // От верхней оценки к самому числу – Newton по характеристическому многочлену: спускается, не проскакивая.
+    const D pairs = (9 * even * even - dot(size, size)) / 2, last = det(size);
+    for (int i = 0; i < 3; i++) { const D slope = thin * (3 * thin - 6 * even) + pairs; if (slope > D(1e-3) * thin * thin) thin -= most(0, (((thin - 3 * even) * thin + pairs) * thin - last) / slope); }
     hurry = root(thin * r.stiffer);
     force = {};
     pull = load * flip(settled) * -volume;

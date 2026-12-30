@@ -184,24 +184,26 @@ class Body {
       else for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; j.gap = apart(s, j.at_a, j.at_b); if (j.whole()) stretch(j.gap, j.area); }
     }
   }
-  struct Side { V n, pulls; Stay stay; D strength; };  // нормаль сейчас; напряжение соседей на грани; упор; сколько грань держит на разрыв
+  struct Side { V n, pulls; Stay stay; Grasp grasp; };  // нормаль сейчас; напряжение соседей на грани; упор; сколько грань держит
   Side sideOf(const Seam& s) const {
     const Block &a = block[s.a], &b = block[s.b];
     V n = a.back * s.normal; const D far = len(n), left = far * det(a.whole);  // left – какая доля площади осталась: силы здесь на исходную, а прочность – на нынешнюю
     n = n * (1 / far);
     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
-    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, s.strength * left * least(sound(m, a.in), sound(m, b.in))};
+    const D holds = s.strength * left * least(sound(m, a.in), sound(m, b.in));
+    // Сжатую площадку сдвиг рвёт той же прочностью. У зернистого сцепление стирается в самом веществе (grinds): посчитать его и на грани – посчитать дважды.
+    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, {holds, m.grinds < PLENTY ? PLENTY : holds, m.rubs}};
   }
   void hold(Seam& s) {
     Block &a = block[s.a], &b = block[s.b];
     const Side w = sideOf(s);
-    const Seam::Pull f = s.hold(w.pulls, w.n, w.stay, w.strength, book);
+    const Seam::Pull f = s.hold(w.pulls, w.n, w.stay, w.grasp, book);
     a.push(s.at_a, f.force); b.push(s.at_b, f.force * -1);
     a.pull = a.pull + f.turn; b.pull = b.pull - f.turn;
     if (!f.near) return;
     for (int k = s.first; k < s.first + s.count && s.whole; k++) {
       const V here = f.even + f.along * (joint[k].at_a - s.at_a); const D t = dot(here, w.n);
-      s.whole = straining(t, len(here - w.n * t)) <= w.strength;
+      s.whole = !w.grasp.torn(t, len(here - w.n * t));
     }
   }
   void part(Seam& s) {
@@ -211,14 +213,14 @@ class Body {
     for (int k = s.first; k < s.first + s.count; k++) {
       Joint& j = joint[k];
       const bool was = j.whole();
-      const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.strength, turn, book) : j.open(m, w.n, s.firm, s.wide, turn, book)) * j.area;
+      const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, book) : j.open(m, w.n, s.firm, s.wide, turn, book)) * j.area;
       a.push(j.at_a, f); b.push(j.at_b, f * -1);
       if (!was) law::add(a.pull, f, j.shift, -1), law::add(a.pull, j.presses, flip(a.back) * j.off, j.area);
       if (was && !j.whole()) {
         opened++; eased = true;
         a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
       }
-    }    if (a.in.tip == 0 || b.in.tip == 0) if (parted(s)) a.in.tip = wideOf(a), b.in.tip = wideOf(b);  // трещина дошла до них
+    }    if (!a.in.tip || !b.in.tip) if (parted(s)) a.in.tip = b.in.tip = true;  // трещина дошла до них
   }
   V tug(const Bond& b) const { const Skin& s = skin[b.skin]; return (b.to->moved - (block[s.block].shift(s.at) - b.from)) * s.firm; }
   void cling(const Bond& b) {
@@ -250,7 +252,7 @@ class Body {
     stiff::Moments all; all.add(cell);
     const Vec3 c = all.centre();
     cell.move(c * -1);
-    shape[blocks - 1] = cell; b.volume = all.volume; b.mass = b.volume * m.density;
+    shape[blocks - 1] = cell; b.volume = all.volume; b.in.wide = wideOf(b); b.mass = b.volume * m.density;
     b.rest = wide(c) + V{0, lift, 0};
     for (int v = 0; v < cell.vertices; v++) b.reach = most(b.reach, len(wide(cell.vertex[v])));
     stiff::Moments own; own.add(cell);
@@ -327,7 +329,7 @@ class Body {
       for (int k = 0; k < blocks; k++) now += 2 * block[k].moving();
       fast = root(now / size) / scale;
     }
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.moved = b.v = {}; b.bent = b.df = {}; b.in = {}; b.firm = worked(m, 0); }
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.moved = b.v = {}; b.bent = b.df = {}; b.in = {}; b.in.wide = wideOf(b); b.firm = worked(m, 0); }
     book = {};
     return safe * 2 / root(fast);
   }
