@@ -25,13 +25,13 @@ class Yard {
   };
   struct Shot { Ball ball; int stuff, id; V spin; bool alive = false; };  // шар, который сам не мнётся; ball – пока его ведёт закон, id – пока мир
   struct Wall { V at, normal; D elastic, slides; };  // неподвижна и не ломается, но пружинит; elastic – E/(1 – ν²), Па
-  struct Stone { Crumb crumb; Polyhedron shape; V middle; int stuff, from, id; bool alive = false; };  // форма и середина – в осях своего бруска
+  struct Stone { Crumb crumb; Polyhedron shape; V middle; int stuff, from, id; bool alive = false; M3 turn; };  // форма и середина – в осях своего бруска; turn – как те были повёрнуты, когда обломок отдали миру
   stiff::World& world;
   Thing thing[most_]; int things = 0;
   Stone stone[stones_]; int stones = 0;
   static constexpr int shots_ = 40; Shot shot[shots_]; int shots = 0;
   Wall wall[8]; int walls = 0;
-  double clock = 0; int blows = 0, crumbled = 0;   // время двора, с; сколько ударов посчитал закон; сколько обломков стало песком
+  double clock = 0; int blows = 0, crumbled = 0;   // время двора, с; сколько ударов посчитал закон; сколько обломков измельчилось в песчинки
   bool busy = false; double met = 0, told = 0, extra = 0, taken = 0;  // идёт ли удар; когда начался; сколько он длился, с; какая доля энергии лишняя после последнего и сколько её было, Дж
   explicit Yard(stiff::World& w) : world(w) {}
 
@@ -417,6 +417,7 @@ class Yard {
     static Polyhedron one_; one_ = s.shape;
     for (int v = 0; v < one_.vertices; v++) one_.vertex[v] = narrow(p.turn * wide(one_.vertex[v]));
     for (int e = 0; e < one_.faces; e++) one_.face[e].normal = narrow(p.turn * wide(one_.face[e].normal));
+    s.turn = p.turn;
     s.id = world.addLump(s.stuff, &one_, 1, narrow(p.out(s.middle)), narrow(m.velocity), narrow(m.spin));
   }
   // Что почувствовали обломки за шаг мира: самый быстрый удар каждой пары и его энергия. Она делится по податливости: мягкому достаётся больше.
@@ -426,7 +427,7 @@ class Yard {
     bool any = false;
     for (int k = 0; k < stones; k++) if (stone[k].alive) whose[stone[k].id] = k, any = true;
     if (!any) return;
-    static D got[stones_]; for (int k = 0; k < stones; k++) got[k] = 0;
+    static D got[stones_]; static V along[stones_]; for (int k = 0; k < stones; k++) got[k] = 0;
     for (int i = 0; i < world.contacts;) {
       const stiff::Contact& c = world.contact[i]; D into = 0;
       int j = i;
@@ -435,39 +436,42 @@ class Yard {
       if ((p >= 0 || q >= 0) && into > 0) {
         const stiff::Body& a = world.body[c.a]; const D loose = a.inverseMass + (c.b < 0 ? 0 : world.body[c.b].inverseMass);
         const D joules = into * into / (2 * loose), own = springy(a.stuff), other = c.b >= 0 ? springy(world.body[c.b].stuff) : walls ? wall[0].elastic : D(1e30);  // стены у комнаты одинаковые
-        if (p >= 0) got[p] = most(got[p], joules * other / (own + other));
-        if (q >= 0) got[q] = most(got[q], joules * own / (own + other));
+        auto feels = [&](int k, D share) { if (k >= 0 && joules * share > got[k]) got[k] = joules * share, along[k] = wide(c.normal); };
+        feels(p, other / (own + other)); feels(q, own / (own + other));
       }
       i = j;
     }
-    for (int k = 0; k < stones; k++) if (stone[k].alive && got[k] > 0 && stone[k].crumb.hit(got[k])) crumble(stone[k]);
+    for (int k = 0, now = stones; k < now; k++) if (stone[k].alive && got[k] > 0 && stone[k].crumb.hit(got[k]) && stone[k].crumb.parts(matter[stone[k].stuff], got[k])) cleave(stone[k], got[k], along[k]);
   }
   D springy(int stuff) const { const Matter& m = matter[stuff]; return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
-  static constexpr int grains = 40;  // песчинок из одного обломка: больше мир жёстких тел не успевает. Точность
-  // Обломок рассыпается: столько же вещества и то же движение, но песчинками.
-  void crumble(Stone& s) {
-    const stiff::Body b = world.body[s.id]; const Polyhedron shape = world.piece[b.piece].shape;
-    world.remove(s.id); s.alive = false; crumbled++;
-    const int n = int(least(grains, s.crumb.volume / (D(0.5235988) * Crumb::sand * Crumb::sand * Crumb::sand) + D(0.5)));
-    if (n < 1) return;
-    const D radius = power(s.crumb.volume / (n * D(4.18879)), D(1) / 3);  // вещества столько же, сколько было
-    // Точки внутри куска, по возможности дальше друг от друга: из проб берём самую далёкую от уже взятых.
-    static V spot[grains]; const M3 turn = wide(b.q.matrix()); unsigned dice = 77123u + unsigned(crumbled) * 911u;
-    auto chance = [&] { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return D(dice & 0xffffff) / 8388608 - 1; };
-    for (int k = 0; k < n; k++) {
-      D best = -1;
-      for (int t = 0, tries = 0; t < 12 && tries < 200; tries++) {
-        const V x{chance() * b.radius, chance() * b.radius, chance() * b.radius};
-        bool in = true;
-        for (int f = 0; f < shape.faces && in; f++) in = dot(wide(shape.face[f].normal), x) < shape.face[f].distance;
-        if (!in) continue;
-        t++; D far = 1;
-        for (int o = 0; o < k; o++) far = least(far, len(spot[o] - x));
-        if (far > best) best = far, spot[k] = x;
-      }
-      const V r = turn * spot[k];
-      world.addBall(dust_[s.stuff], narrow(wide(b.x) + r), radius, narrow(wide(b.v) + cross(wide(b.w), r)));
+  // Обломок лопнул от joules вдоль way (в осях мира). Сжатое рвётся поперёк: трещина идёт вдоль силы и поперёк самого длинного, что осталось (Hiramatsu и Oka).
+  // Раскол забрал свою работу, остаток – половинкам поровну: хватит и на них – расколются тоже. Так размер осколков выходит из энергии удара.
+  void cleave(Stone& s, D joules, V way) {
+    const stiff::Body b = world.body[s.id]; const Motion m{wide(b.v), wide(b.w)};
+    s.turn = wide(b.q.matrix()) * s.turn;
+    world.remove(s.id); s.id = -1;
+    split(s, {s.turn, wide(b.x) - s.turn * s.middle}, m, wide(b.x), joules, flip(s.turn) * way);
+  }
+  // s – обломок, которого сейчас нет в мире; hub – вокруг чего он вращался; way – в осях бруска.
+  void split(Stone& s, const Place& p, const Motion& m, V hub, D joules, V way) {
+    auto rest = [&](Stone& one_) {
+      const V x = p.out(one_.middle), v = m.velocity + cross(m.spin, x - hub);
+      if (one_.crumb.dust()) { world.addBall(dust_[one_.stuff], narrow(x), power(one_.crumb.volume / D(4.18879), D(1) / 3), narrow(v)); one_.alive = false; crumbled++; }
+      else lay(one_, p, {v, m.spin});
+    };
+    int k = 0; while (k < stones && stone[k].alive) k++;
+    V tip; for (int v = 0; v < s.shape.vertices; v++) { const V r = wide(s.shape.vertex[v]), side = r - way * dot(r, way); if (dot(side, side) > dot(tip, tip)) tip = side; }
+    if (k == stones_ || s.crumb.dust() || dot(tip, tip) == 0) { rest(s); return; }
+    if (k == stones) stones++;
+    const D left = (joules - s.crumb.holds) / 2;
+    Stone& other = stone[k]; other = s; const V n = tip * (1 / len(tip));
+    s.shape.cut(narrow(n), 0, -1, true); other.shape.cut(narrow(n * -1), 0, -1, true);
+    Stone* const both[2] = {&s, &other};
+    for (Stone* half : both) {
+      stiff::Moments all; all.add(half->shape); const Vec3 c = all.centre();
+      half->shape.move(c * -1); half->middle += wide(c); half->crumb.open(matter[s.stuff], all.volume);
     }
+    for (Stone* half : both) if (half->crumb.hit(left) && half->crumb.parts(matter[s.stuff], left)) split(*half, p, m, hub, left, way); else rest(*half);
   }
 
   // Движение куска g целиком, в осях мира.

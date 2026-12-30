@@ -113,17 +113,26 @@ inline D strengthOf(const Matter& m, D volume, D luck) { const D z = zone(m); re
 // Работа до разрыва на растяжение, Дж/м³: сперва пружинит до предела или до разрыва, потом течёт, пока поры не сольются.
 inline D stretching(const Matter& m) {
   const D top = least(m.tears, m.firm);
-  D low = 1, high = root(m.reach + 3);
-  auto far = [&](D l) { return least((l * l + 2 / l - 3) / m.reach, D(0.999)); };
-  for (int k = 0; k < 24; k++) { const D l = (low + high) / 2; (m.shear / (1 - far(l)) * (l * l - 1 / l) < top ? low : high) = l; }
+  // Ищем удлинение, а не длину: у камня оно в десятитысячных, и рядом с единицей обычная точность его теряла – работа выходила ноль.
+  D low = 0, high = root(m.reach + 3) - 1;
+  auto far = [&](D e) { return least(e * e * (e + 3) / ((1 + e) * m.reach), D(0.999)); };
+  for (int k = 0; k < 40; k++) { const D e = (low + high) / 2; (m.shear / (1 - far(e)) * e * (3 + 3 * e + e * e) / (1 + e) < top ? low : high) = e; }
   const D x = far(low), springs = m.shear / 2 * m.reach * (x < D(1e-3) ? x : D(-__builtin_log(1 - x)));
   if (m.firm > m.tears) return springs;
   const D flowed = m.pores / D(swelling(1. / 3));  // при простом растяжении T = 1/3
   return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
 }
+// Сколько Дж нужно, чтобы кусок лопнул, упёршись боком: удар прижимает его по Герцу, а сжатый с двух сторон рвётся поперёк, когда 2,8 · сила / (π · поперечник²) дойдёт до прочности (Hiramatsu и Oka, 1966).
+// Кусок считаем шаром, опору – таким же веществом. Почти вся энергия уходит в упругость у пятна, поэтому её нужно в десятки раз больше, чем запасла бы сама прочность. Проверка: гнейс, 1 см, – 47 Дж/кг, измерено 56 (Tavares и King).
+inline D pinching(const Matter& m, D volume) {
+  const D wide = power(6 * volume / D(3.14159265), D(1) / 3), force = strengthOf(m, volume, D(0.5)) * D(3.14159265) * wide * wide / D(2.8);
+  const D young = 9 * m.bulk * m.shear / (3 * m.bulk + m.shear), poisson = young / (2 * m.shear) - 1, firm = young / (1 - poisson * poisson) / 2 * D(4) / 3 * root(wide / 2);  // сила = firm · вмятина^1,5
+  if (power(force / firm, D(2) / 3) > wide / 2) return 0;  // вмято до середины: это уже не пятно, а всё тело – его работу считает stretching
+  return D(0.4) * power(force, D(5) / 3) / power(firm, D(2) / 3);
+}
 // Сколько Дж расколют кусок такого объёма. Измерено на кусках – берём измеренное, мелкое крепче на килограмм; нет – из кривой растяжения.
 inline D cracking(const Matter& m, D volume) {
-  if (m.breaks <= 0) return stretching(m) * volume;
+  if (m.breaks <= 0) return most(stretching(m) * volume, pinching(m, volume));
   return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3), m.steep));
 }
 // Медленнее этого удар кусок не расколет: напряжение изгиба не больше √3 · плотность · звук · скорость (Hunt, 1960, по памяти), и отражённая волна его удваивает. Иначе каждое касание лежащего осколка считалось бы ударом.
