@@ -1,0 +1,74 @@
+// Четыре куба под одинаковыми шарами: живой расчёт, время растянуто в сотни раз.
+import binary from "../../../build/law.wasm";
+import type { StiffScene } from "../../../web/src/domain/scene.ts";
+import type { Stuff } from "../../../web/src/domain/stiff.ts";
+import { granite, iron, rubber, steel } from "../../../web/src/domain/stiff.ts";
+import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
+import { ballSize } from "../../../web/src/infrastructure/stiffEngine.ts";
+import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
+import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
+
+interface Core {
+  memory: WebAssembly.Memory; __wasm_call_ctors(): void;
+  open(speed: number, grain: number, dice: number): void; run(k: number, until: number, steps: number): number;
+  pieces(k: number): number; largest(k: number): number; ballSpeed(k: number): number; height(k: number): number;
+  corners(): number; drawCorners(): number; balls(): number; drawBalls(): number;
+}
+const names = ["Гранит", "Железо 20 °C", "Железо 1000 °C", "Резина"], stuffs: Stuff[] = [granite, iron, iron, rubber, steel];
+const scene = { kind: "stiff", title: "", hint: "", vessel: [0.6, 0.3, 0.6], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
+const end = 0.03, perFrame = 1e-4, budget = 12, grain = 0.025;  // с; с на кадр; мс счёта на кадр; м
+const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+async function start(): Promise<void> {
+  const canvas = find<HTMLCanvasElement>("view"), gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+  if (!gl?.getExtension("EXT_color_buffer_float")) throw new Error("Нужен браузер с WebGL 2");
+  const core = (await WebAssembly.instantiate(binary as unknown as BufferSource, {})).instance.exports as unknown as Core;
+  core.__wasm_call_ctors();  // начальные значения: один раз, иначе они ставятся при каждом вызове
+  const renderer = new StiffRenderer(gl, canvas), camera = new OrbitCamera();
+  camera.frame(scene.vessel); camera.zoom(0.68); camera.turn(0.15, 0);
+  const labels = names.map((name) => { const p = document.createElement("p"); p.innerHTML = `<b>${name}</b><span></span>`; find("labels").append(p); return p; });
+  let speed = 20, running = false, time = 0, next = 0, dice = 77123;
+  const open = (): void => { core.open(speed, grain, dice); running = false; time = next = 0; };
+  open();
+  find("strike").onclick = () => { if (time > 0) { dice += 7919; open(); } running = true; };
+  find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); open(); };
+  const fingers = new Map<number, PointerEvent>();
+  canvas.onpointerdown = (e) => { fingers.set(e.pointerId, e); canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointermove = (e) => {
+    const old = fingers.get(e.pointerId);
+    if (!old) return;
+    const second = [...fingers.values()].find((f) => f.pointerId !== e.pointerId);
+    if (second) camera.zoom(Math.hypot(old.clientX - second.clientX, old.clientY - second.clientY) / Math.max(1, Math.hypot(e.clientX - second.clientX, e.clientY - second.clientY)));
+    else camera.turn((e.clientX - old.clientX) * 0.006, (e.clientY - old.clientY) * 0.006);
+    fingers.set(e.pointerId, e);
+  };
+  canvas.onpointercancel = canvas.onpointerup = (e) => { fingers.delete(e.pointerId); };
+  canvas.onwheel = (e) => { e.preventDefault(); camera.zoom(Math.exp(e.deltaY * 0.001)); };
+
+  const frame = (): void => {
+    if (running) {
+      // Всем кубам одно время. Не успели за кадр – время просто идёт медленнее.
+      const from = performance.now();
+      if (next <= time) next = Math.min(end, time + (time < 0.0012 ? perFrame / 8 : perFrame));
+      let all = false;
+      while (!all && performance.now() - from < budget) all = names.map((_, k) => core.run(k, next, 20)).every(Boolean);
+      if (all) time = next;
+      if (time >= end) running = false;
+    }
+    const view = (at: number, length: number) => new Float32Array(core.memory.buffer, at, length);
+    const shapes = { corners: view(core.corners(), core.drawCorners() * 11), balls: view(core.balls(), core.drawBalls() * ballSize), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes;
+    renderer.draw(scene, shapes, stuffs, camera);
+    const w = canvas.clientWidth, h = canvas.clientHeight, [sx, sy] = camera.spread(w / h), eye = camera.position, dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+    labels.forEach((p, k) => {
+      const d = [0.3 + (k & 1 ? 0.13 : -0.13) - eye[0], -0.012 - eye[1], 0.3 + (k & 2 ? 0.13 : -0.13) + 0.07 - eye[2]], far = dot(d, camera.forward);
+      p.style.transform = `translate(-50%,0) translate(${(w / 2) * (1 + dot(d, camera.right) / far / sx)}px,${(h / 2) * (1 - dot(d, camera.up) / far / sy)}px)`;
+      const n = core.pieces(k), high = core.height(k) * 1000;
+      p.lastElementChild!.textContent = time === 0 ? "" : n > 1 ? `кусков ${n}` : `высота ${high.toFixed(0)} мм`;
+    });
+    find("time").textContent = `${(time * 1000).toFixed(2)} мс`;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+start().catch((e: unknown) => { find("time").textContent = e instanceof Error ? e.message : String(e); });
