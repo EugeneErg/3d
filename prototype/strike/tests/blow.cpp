@@ -36,6 +36,6 @@ int main(int argc, char** argv) {
     double all = 0; for (double x : v) all += x;
     printf("%s %4.1f мм: кусков %3zu, крупные %%:", size ? "новый" : "старый", size * 1000, v.size());
     for (size_t k = 0; k < v.size() && k < 8; k++) printf(" %.1f", v[k]);
-    printf("; всего %.1f; трещины %.0f Дж, истрачено до %.2f удара; блоков %d; вызовов %d, решений %d, шагов %.0f тыс.; не сошлось %d; худший кадр %.0f мс; шар %.1f м/с\n", all, s->spent, s->given, w->pieces, s->calls, s->way.tries, s->lattice.all / 1e3, s->lattice.stalls, worst, double(length(w->body[ball].v)));
+    printf("; всего %.1f; трещины %.0f Дж, истрачено до %.2f удара; блоков %d; вызовов %d, решений %d, шагов %.0f тыс., поправок %d, обращений %d; не сошлось %d; худший кадр %.0f мс; шар %.1f м/с\n", all, s->spent, s->given, w->pieces, s->calls, s->way.tries, s->lattice.all / 1e3, s->lattice.fixes, s->lattice.builds, s->lattice.stalls, worst, double(length(w->body[ball].v)));
   }
 }

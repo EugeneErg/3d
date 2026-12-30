@@ -12,7 +12,8 @@ class Cracking {
   // energy – сколько Дж сближения есть у удара, heft – приведённая масса, кг. Ответ в l – на метр пути ударившего. Порванные связи остаются в l; развести куски – дело того, кто позвал.
   Outcome run(L& l, const Matter& m, D energy, D heft) {
     Outcome o;
-    if (heft > 0) for (int k = 0; k < 4; k++) l.settle(m), last(l, heft);
+    if (heft > 0) for (int k = 0; k < 4; k++) l.build(m), l.settle(m), last(l, heft);
+    l.build(m);
     l.settle(m);
     const D whole = l.work() - l.carried();  // как упиралось целое тело
     D gone = 0;  // отдано к последней трещине сверх общего движения, Дж: складывается по пути, поэтому смена длительности удара прошлого не переписывает
@@ -31,10 +32,10 @@ class Cracking {
         const Pair e = l.link[k].apart(l.shift, l.at);
         const D strained = strains(l, k, e, m);
         if (strained > far) continue;
-        const D need = most(strained, root(m.price * l.link[k].area / l.link[k].stored(e, m)));
+        const D need = most(strained, root(m.price * l.link[k].area / most(l.frees(k, m), 1e-30)));
         if (need < lowest) lowest = need, best = k;
       }
-      if (best < 0) {
+      if (best < 0 || lowest > far) {
         if (far > o.reached) gone += felt * (far * far - o.reached * o.reached) / 2, o.reached = far;
         o.peak = most(o.peak, l.force() * o.reached);
         break;
@@ -43,18 +44,22 @@ class Cracking {
       const D strained = strains(l, best, s.apart(l.shift, l.at), m);
       for (int i = 0; i < l.blocks; i++) kept[i] = l.shift[i];
       s.whole = false;
-      // Сколько энергии освободит разрыв, узнаём, порвав: по запасу самой связи видна только часть.
+      l.fix(m);
+      // Остальные трещины тоже могли сдвинуться, поэтому энергию сверяем с готовым равновесием.
       const bool found = l.settle(m);
       const D need = most(strained, root(m.price * s.area / most((rate - l.work()) / 2, 1e-30)));
       tries++;
       if (!found || need > far) {
         s.mend(); refused[best] = true;
         for (int i = 0; i < l.blocks; i++) l.shift[i] = kept[i];
+        l.settle(m);
+        l.fix(m);
         continue;
       }
       if (need > o.reached) {
         gone += felt * (need * need - o.reached * o.reached) / 2, o.reached = need;
       }
+      l.fix(m);
       o.torn++;
       o.spent += m.price * s.area;
       for (int k = 0; k < l.links; k++) refused[k] = false;

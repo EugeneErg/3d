@@ -5,7 +5,7 @@
 namespace strike {
 class Strike : public stiff::Breaker {
  public:
-  static constexpr int Blocks = 2400, Links = Blocks * 10;
+  static constexpr int Blocks = 240, Links = Blocks * 10;
   Matter matter;
   int stuff = -1;
   stiff::real size = 0.045f;
