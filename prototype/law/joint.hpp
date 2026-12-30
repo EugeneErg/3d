@@ -25,6 +25,7 @@ struct Joint {
   bool whole() const { return worn == 0; }
   D last(const Matter& m, D firm) const { return 2 * m.price / most(peak, m.tears) + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины. Надорвалась под малой нагрузкой – раскроется не дальше обычного, а работы возьмёт меньше
   bool dead(const Matter& m, D firm) const { return worn > 0 && worn >= last(m, firm); }
+  bool strangers() const { return worn >= PLENTY; }  // берега съехали дальше самой грани: соседями больше не будут
 
   // Цела: сила на грань a на единицу площади. pulls – напряжение соседей.
   V hold(const Matter& m, V pulls, V n, const Stay& stay, D strength, const M3& turn, Ledger& book) {
@@ -34,19 +35,22 @@ struct Joint {
     book.springs += area * calmed;
     if (straining(t, len(f - n * t)) <= strength) return f;
     peak = len(f); worn = peak / firm;
-    // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга.
-    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); shift = slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
+    // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга. Берега сходятся там, где разошлись: отсчёт – от нынешнего расхождения.
+    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
     shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
     const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
     book.cracks -= fresh; book.springs += fresh;
     return f;
   }
   // Слабеет по мере раскрытия, потом упирается и трётся.
-  V open(const Matter& m, V n, D firm, const M3& turn, Ledger& book) {
+  V open(const Matter& m, V n, D firm, D wide, const M3& turn, Ledger& book) {
+    presses = {};
+    if (strangers()) return {};
     const V apart = gap + turn * shift;
     const D up = dot(apart, n);
     const V side = apart - n * up;
-    off = side; presses = {};
+    off = side;
+    if (dead(m, firm) && dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return {}; }  // 2 · wide – поперечник грани
     if (dead(m, firm)) return rub(m, firm, side, up, n, book);
     const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
     if (far > worn) book.cracks += area * peak / 2 * end / (end - first) * (least(far, end) - worn), worn = far;
@@ -58,6 +62,7 @@ struct Joint {
   // Как раскрытая точка отвечает на малую добавку: firm – во все стороны, Па/м; вдоль way – на less мягче: открываясь дальше, она слабеет, и ответ там отрицательный.
   struct Slack { D firm = 0, less = 0; V way; V operator()(V d) const { return d * firm - way * (less * dot(way, d)); } };
   Slack slack(const Matter& m, D firm, const M3& turn, V n) const {
+    if (strangers()) return {};
     const V apart = gap + turn * shift; const D up = dot(apart, n);
     if (up < 0) return {firm, 0, {}};
     if (dead(m, firm)) return {};

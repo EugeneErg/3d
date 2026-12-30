@@ -196,7 +196,7 @@ class Slow {
     static V gap[Body::maxSeams];
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e]; const Way* p = p_ + from[e]; Way* out = out_ + from[e]; const M3* own = mass + from[e];
-      for (int k = 0; k < b.blocks; k++) whole[k] = b.opened ? p[k].h * b.block[k].settled : p[k].h;
+      for (int k = 0; k < b.blocks; k++) whole[k] = b.eased ? p[k].h * b.block[k].settled : p[k].h;
       for (int k = 0; k < b.seams; k++) {
         const Seam& s = b.seam[k];
         if (!s.whole) {
@@ -212,7 +212,7 @@ class Slow {
       for (int k = 0; k < b.blocks; k++) {
         const Block& q = b.block[k];
         load[k] = q.tangent(whole[k]);
-        out[k] = {p[k].u * (q.mass / (h * h)), (b.opened ? load[k] * flip(q.settled) : load[k]) * q.volume + p[k].h * own[k] * (1 / (h * h))};
+        out[k] = {p[k].u * (q.mass / (h * h)), (b.eased ? load[k] * flip(q.settled) : load[k]) * q.volume + p[k].h * own[k] * (1 / (h * h))};
       }
       for (int k = 0; k < b.seams; k++) {
         const Seam& s = b.seam[k];

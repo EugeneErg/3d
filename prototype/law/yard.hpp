@@ -194,16 +194,21 @@ class Yard {
   }
   static D sine(D x) { x -= D(6.2831853) * __builtin_floorf(x / D(6.2831853) + D(.5)); if (x > D(1.5707963)) x = D(3.1415927) - x; if (x < -D(1.5707963)) x = -D(3.1415927) - x; const D q = x * x; return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72)))); }
 
+  // Тело уходит из мира, а движение целиком возвращается блокам: каким оно будет через when.
+  void claim(Thing& q, D when) {
+    const Place p = later(q, when); stiff::Body b = world.body[q.id]; b.x += b.v * when; const M3 home = flip(p.turn), spin = home * spinning(wide(b.w)) * p.turn;
+    for (int i = 0; i < q.body.blocks; i++) { Block& o = q.body.block[i]; const V v = home * velocity(b, p.out(o.x())); const M3 df = spin * o.f(); o.v = q.lively ? o.v + v : v; o.df = q.lively ? o.df + df : df; }
+    q.lively = false; q.body.calm = 0; q.body.weight = {&world.gravity, p};
+    drop(q); q.place = p;
+  }
   // Закон забирает тела у мира вместе с их движением, какими они будут через when.
   void seize(D when) {
     const D rush = (pair[1] < 0 ? len(wide(world.body[thing[pair[0]].id].v)) + len(wide(world.body[thing[pair[0]].id].w)) * world.body[thing[pair[0]].id].radius : len(wide(world.body[thing[pair[0]].id].v) - wide(world.body[thing[pair[1]].id].v))) + D(1e-3);
     taken = 0;
     for (int e = 0; e < 2; e++) if (pair[e] >= 0) {
       Thing& q = thing[pair[e]];
-      const Place p = later(q, when); stiff::Body b = world.body[q.id]; b.x += b.v * when; const M3 home = flip(p.turn), spin = home * spinning(wide(b.w)) * p.turn;
-      for (int i = 0; i < q.body.blocks; i++) { Block& o = q.body.block[i]; const V v = home * velocity(b, p.out(o.x())); const M3 df = spin * o.f(); o.v = q.lively ? o.v + v : v; o.df = q.lively ? o.df + df : df; }
-      q.lively = false; q.body.calm = 0; q.body.weight = {&world.gravity, p};
-      drop(q); q.place = p; surround(e, q, rush); taken += q.body.energy();
+      claim(q, when); surround(e, q, rush);
+      q.body.forces(0, false); taken += q.body.energy();  // силы – чтобы у нового куска был сосчитан запас в гранях
     }
     if (pair[1] >= 0) meet.open(thing[pair[0]].body, thing[pair[0]].place, thing[pair[1]].body, thing[pair[1]].place);
     busy = true; calm = 0; touched = false; first_ = rush; wait = 5 * short_ / rush; blows++;
@@ -262,6 +267,8 @@ class Yard {
     const D dt = least(t.owed, t.stride); t.owed = 0;
     if (!slow.quiver(t.body, dt)) { t.stride = dt / 4; if (t.stride > least_) return; }  // не далось: в следующем кадре проживёт меньше, форма отстанет от полёта, но кадр не ждёт
     else {
+      D share;
+      if (t.body.cracked() && t.body.pieces(share) > 1) { claim(t, 0); shatter(t); return; }  // распалось уже в полёте
       t.stride *= 2; turnOut(t);
       if (marks(t.body.m, D(alive(t.body)), volume(t.body))) return;
     }
@@ -292,7 +299,7 @@ class Yard {
   void settle(Thing& t) {
     const Motion m = motion(t.body, t.place, t.body.block[0].group);
     strip(t, m); t.owed = 0; t.stride = 1;
-    t.lively = !t.body.cracked() && marks(t.body.m, D(alive(t.body)), volume(t.body));  // крупный шаг трещин не знает: такое тело успокаивается сразу
+    t.lively = marks(t.body.m, D(alive(t.body)), volume(t.body));
     if (!t.lively) calmly(t.body);
     give(t, m, true);
   }

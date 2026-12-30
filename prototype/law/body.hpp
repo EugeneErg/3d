@@ -21,13 +21,14 @@ class Body {
   Touch* touch; int touches = 0; bool touched = false, leaning = false;  // кто прижат сейчас; есть ли среди опор подвижная; есть ли вообще
   Bond bond[maxBonds]; int bonds = 0;  // приклеенное к опорам
   int opened = 0;  // сколько точек надорвано
+  bool eased = false;  // досталось ли блокам что-то от разошедшихся граней (Block::settled). У куска остаётся, даже если свои грани целы
   Ledger book;
   D haste = 1;  // во сколько раз быстрее времени едут опоры в прямом шаге, см. snap.hpp
   D dt = 0, time = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
   Body(const Body&) = delete; Body& operator=(const Body&) = delete;
   void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice) {
-    m = matter; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; time = calm = 0; book = {};
+    m = matter; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = calm = 0; book = {};
     static Cells cells;
     cells.scatter(half, grain, dice);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y);
@@ -39,7 +40,7 @@ class Body {
   }
   // Стать куском другого тела: блоки группы g со всем, что они помнят. Сломанные грани становятся кожей. Шаг берём прежний: у куска связей меньше, дрожит он не быстрее.
   void take(const Body& o, int g) {
-    m = o.m; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; time = calm = 0; book = {}; weight = o.weight; facing = o.facing;
+    m = o.m; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = o.eased; time = calm = 0; book = {}; weight = o.weight; facing = o.facing;
     dt = calmest = o.calmest; quiet = o.quiet;
     static int own[maxBlocks];
     for (int k = 0; k < o.blocks; k++) { own[k] = -1; if (o.block[k].group == g) own[k] = blocks, block[blocks] = o.block[k], block[blocks].group = 0, shape[blocks++] = o.shape[k]; }
@@ -170,7 +171,7 @@ class Body {
   static D wideOf(const Block& b) { return power(b.volume, 1. / 3); }
   V apart(const Seam& s, V at_a, V at_b) const { return block[s.b].shift(at_b) - block[s.a].shift(at_a); }  // в покое – ноль: точка одна
   void strain() {
-    for (int k = 0; k < blocks; k++) block[k].whole = opened ? block[k].f() * block[k].settled : block[k].f();
+    for (int k = 0; k < blocks; k++) block[k].whole = eased ? block[k].f() * block[k].settled : block[k].f();
     for (int k = 0; k < seams; k++) {
       Seam& s = seam[k]; Block &a = block[s.a], &b = block[s.b];
       auto stretch = [&](V gap, D area) { a.stretch(a.whole, gap, s.normal, area); b.stretch(b.whole, gap, s.normal, area); };
@@ -205,11 +206,11 @@ class Body {
     for (int k = s.first; k < s.first + s.count; k++) {
       Joint& j = joint[k];
       const bool was = j.whole();
-      const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.strength, turn, book) : j.open(m, w.n, s.firm, turn, book)) * j.area;
+      const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.strength, turn, book) : j.open(m, w.n, s.firm, s.wide, turn, book)) * j.area;
       a.push(j.at_a, f); b.push(j.at_b, f * -1);
       if (!was) law::add(a.pull, f, j.shift, -1), law::add(a.pull, j.presses, flip(a.back) * j.off, j.area);
       if (was && !j.whole()) {
-        opened++;
+        opened++; eased = true;
         a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
       }
     }
