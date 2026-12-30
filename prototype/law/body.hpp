@@ -9,6 +9,7 @@ class Body {
   static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4;
   static constexpr D firmer = 4;  // во сколько раз упор граней жёстче блока; в целом теле только гасит дрожь между блоками. Точность
   static constexpr D dense = 0.4;  // м между точками кожи на метр блока. Точность
+  static constexpr D grip = 5e9f;  // Па/м, упор не мягче этого: 1 МПа вдавливает не глубже 0,2 мм, иначе мягкое тело видно утоплено в опору. Точность
   Matter m;
   Block block[maxBlocks]; Polyhedron shape[maxBlocks]; int blocks = 0;  // shape – в покое, от своей середины
   Seam seam[maxSeams]; int seams = 0;
@@ -34,6 +35,7 @@ class Body {
   }
   // Удар кончился: опоры отпустили, и поперечная волна прошла тело туда и обратно – рваться и гнуться больше не с чего.
   bool done() const { return calm > quiet; }
+  D quietness() const { return quiet; }
   void meet(Obstacle& o) { around[obstacles++] = &o; }
   double energy() const {
     double e = book.all();
@@ -51,6 +53,7 @@ class Body {
     for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
     lean();
   }
+  void go() { for (int k = 0; k < blocks; k++) block[k].move(dt); time += dt; }
   // Прямой шаг: для ударов, где важна волна.
   void step() {
     forces(0);
@@ -60,8 +63,8 @@ class Body {
     time += dt;
   }
   Weight weight;       // притяжение; без него тело невесомо
-  D tight = 1;         // во сколько раз упор жёстче, чем нужно прямому шагу: тому жёсткий упор мельчит шаг, крупному – нет
   bool alone = false;  // ни опор, ни веса: только само вещество
+  D facing = 1;        // упор в неподвижное – 1; в такое же подвижное – 2: частота пары k·(1/m + 1/m). Нужна шагу, задавать до open
   // Касается ли подвижной опоры прямо сейчас.
   bool met() const {
     for (int k = 0; k < outer; k++) for (int o = 0; o < obstacles; o++) if (around[o]->drives() && around[o]->feel(block[skin[k].block].place(skin[k].at)).deep > 0) return true;
@@ -93,6 +96,8 @@ class Body {
     share = top / all;
     return n;
   }
+
+  D firmOf(int k) const { return most(firm() / wideOf(block[k]), grip); }  // упор кожи блока k, Па/м
 
  private:
   D calmest = 0, quiet = 0;               // шаг для тела в покое; сколько ждать после касания, с
@@ -168,9 +173,9 @@ class Body {
     const Near near = around[o]->feel(b.place(s.at));
     if (near.deep <= 0) { s.bent[o] = {}; return false; }
     V along; D holds;
-    const V f = law::press(m, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm * tight, dt, book, along, holds);
+    const V f = law::press(m.rubs, near, s.bent[o], b.speed(s.at) - around[o]->speed(), s.firm, dt, book, along, holds);
     b.push(s.at, f);
-    if (touches < maxTouches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * tight * least(1, near.deep / rough)};
+    if (touches < maxTouches) touch[touches++] = {int(&s - skin), o, f, near.normal, along, holds, s.firm * least(1, near.deep / rough)};
     around[o]->take(f * -dt);
     return around[o]->drives();
   }
@@ -192,7 +197,7 @@ class Body {
     for (int a = 0; a < 3; a++) for (int c_ = 0; c_ < 3; c_++) s.a[a][c_] = ((a == c_ ? half : 0) - i.a[a][c_]) * m.density;
     b.lazy = inverse(s);
   }
-  Skin cover(int k, V at, D area) const { return Skin{k, at, area, firm() / wideOf(block[k]) * area}; }
+  Skin cover(int k, V at, D area) const { return Skin{k, at, area, firmOf(k) * area}; }
   void bare(int k, const stiff::Face& a) {
     if (patches >= maxPatches) return;
     Patch& p = patch[patches++];
@@ -244,7 +249,7 @@ class Body {
         a.push(s.at_a, pulls); b.push(s.at_b, pulls * -1);
         for (int j = s.first; j < s.first + s.count; j++) { const V f = apart(s, joint[j].at_a, joint[j].at_b) * (s.firm * joint[j].area); a.push(joint[j].at_a, f); b.push(joint[j].at_b, f * -1); }
       }
-      for (int k = 0; k < outer; k++) { Block& b = block[skin[k].block]; b.push(skin[k].at, b.shift(skin[k].at) * -skin[k].firm); }
+      for (int k = 0; k < outer; k++) { Block& b = block[skin[k].block]; b.push(skin[k].at, b.shift(skin[k].at) * (-facing * skin[k].firm)); }
       for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.v = {}; b.df = {}; b.move(1); }
       D now = 0;
       for (int k = 0; k < blocks; k++) now += 2 * block[k].moving();

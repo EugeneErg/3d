@@ -1,0 +1,64 @@
+// Два бруска: бросить навстречу, посмотреть, что стало, бросить ещё раз. Всё считается вживую.
+import binary from "../../../build/crash.wasm";
+import type { StiffScene } from "../../../web/src/domain/scene.ts";
+import type { Stuff } from "../../../web/src/domain/stiff.ts";
+import { granite, iron, lead, rubber } from "../../../web/src/domain/stiff.ts";
+import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
+import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
+import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
+import { walk, where } from "./stage.ts";
+
+interface Core {
+  memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(a: number, b: number, x: number, y: number, z: number, dice: number): void;
+  hurl(speed: number, across: number): void; live(seconds: number, steps: number): number; busy(): number; blows(): number; told(): number; extra(): number;
+  torn(k: number): number; crushed(k: number): number; at(k: number, axis: number): number; corners(): number; drawCorners(): number;
+}
+const stuffs: Stuff[] = [iron, lead, rubber, granite];
+const pulls: Record<string, readonly [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], side: [1, 0, 0], none: [0, 0, 0] };
+const scene = { kind: "stiff", title: "", hint: "", vessel: [0.96, 0.6, 0.7], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
+const share = 8;  // мс кадра, которые можно отдать удару: остальное – рисунку
+const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const number = (x: number, digits: number): string => x.toFixed(digits).replace(".", ",");
+
+async function start(): Promise<void> {
+  const canvas = find<HTMLCanvasElement>("view"), gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+  if (!gl?.getExtension("EXT_color_buffer_float")) throw new Error("Нужен браузер с WebGL 2");
+  const core = (await WebAssembly.instantiate(binary as unknown as BufferSource, {})).instance.exports as unknown as Core;
+  core.__wasm_call_ctors();
+  const renderer = new StiffRenderer(gl, canvas), camera = new OrbitCamera();
+  camera.yaw = 0.25; camera.pitch = 0.22; camera.approach([0.48, 0.27, 0.35], canvas.clientWidth < canvas.clientHeight ? 1.5 : 1.2);
+  walk(canvas, camera);
+  const labels = [0, 1].map(() => { const p = document.createElement("p"); find("labels").append(p); return p; });
+  const pick = (id: string): string => find<HTMLSelectElement>(id).value;
+  let dice = 77123, last = 0, each = 0.05, worst = 0, cost = 0, frames = 0, counted = 0, thrown = 0, after = 0, slow = false;
+  const hurl = (): void => { core.hurl(Number(pick("speed")), pick("how") === "across" ? 1 : 0); counted = core.blows(); worst = cost = frames = after = 0; thrown++; slow = pick("pace") !== "1"; };
+  const open = (): void => { const [x, y, z] = pulls[pick("pull")]!; core.open(Number(pick("pair")[0]), Number(pick("pair")[1]), x, y, z, dice); thrown = 0; hurl(); };
+  open();
+  find("again").onclick = hurl;
+  find("fresh").onclick = () => { dice += 7919; open(); };
+  for (const id of ["pair", "pull"]) find(id).onchange = open;
+  for (const id of ["speed", "how", "pace"]) find(id).onchange = hurl;
+  const frame = (now: number): void => {
+    const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60), pace = slow ? Number(pick("pace")) : 1;
+    last = now;
+    // Удар тратит на кадр не больше share мс. Не уложился – время вокруг идёт медленнее, но картинка не стоит.
+    const steps = Math.max(4, Math.round(share / each)), was = core.busy() + core.blows(), t = performance.now(), lived = core.live(dt / pace, steps), ms = performance.now() - t;
+    const hit = core.busy() + core.blows() !== was || core.busy() > 0;
+    if (hit) { cost += ms; frames++; }
+    if (core.busy() && lived < dt / pace) each = each * 0.7 + (ms / steps) * 0.3;
+    worst = Math.max(worst, ms);
+    if (core.blows() > counted && !core.busy() && (after += dt) > 1.2) slow = false;  // разлетелись – дальше как в жизни
+    renderer.draw(scene, { corners: new Float32Array(core.memory.buffer, core.corners(), core.drawCorners() * 11), balls: new Float32Array(), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes, stuffs, camera);
+    labels.forEach((p, k) => {
+      p.style.transform = where(canvas, camera, [core.at(k, 0), core.at(k, 1) + 0.1 + 0.05 * k, core.at(k, 2)]);
+      p.textContent = core.torn(k) ? "раскололся" : `смят на ${number(core.crushed(k) * 1000, 1)} мм`;
+    });
+    find("time").textContent = core.blows() > counted
+      ? `Бросок ${thrown}: касались ${number(core.told() * 1000, 2)} мс, счёт ${cost.toFixed(0)} мс на ${frames} кадр., худший кадр ${worst.toFixed(0)} мс` + (core.busy() ? "" : `, лишней энергии ${number(core.extra() * 100, 1)} %`)
+      : `Бросок ${thrown}` + (core.torn(0) || core.torn(1) ? ": расколотое пока летает, как есть, и больше не бьётся" : "");
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+start().catch((e: unknown) => { find("time").textContent = e instanceof Error ? e.message : String(e); });

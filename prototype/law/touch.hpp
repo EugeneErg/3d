@@ -2,11 +2,12 @@
 #pragma once
 #include "../../core/include/stiff/gravity.hpp"
 #include "block.hpp"
+#include "place.hpp"
 namespace law {
-// Притяжение – от масс, как во всём мире: «низа» нет, у каждой точки оно своё. from – где в мире начало отсчёта тела.
+// Притяжение – от масс, как во всём мире: «низа» нет, у каждой точки оно своё. from – где в мире тело: ответ в его осях.
 struct Weight {
-  const stiff::Gravity<>* field = nullptr; V from;
-  V at(V x) const { if (!field) return {}; const V p = from + x; return wide(field->at({p.x, p.y, p.z})); }
+  const stiff::Gravity<>* field = nullptr; Place from;
+  V at(V x) const { if (!field) return {}; const V p = from.out(x); return flip(from.turn) * wide(field->at({p.x, p.y, p.z})); }
 };
 struct Near { D deep = 0; V normal; };  // насколько точка вошла внутрь и куда её выталкивает
 struct Obstacle {
@@ -51,17 +52,20 @@ struct Touch { int skin, obstacle; V force, normal, along; D holds, firm; };  //
 struct Skin {
   static constexpr int most_ = 2;
   int block; V at; D area, firm; V bent[most_];
+  // Касание с другим телом: упругий сдвиг; куда выталкивает; блок и грань, в которые упёрлась (–1 – не касается);
+  // skew – поправка глубины: касание начинается с нуля и не прыгает, когда точка переходит на соседний блок. Иначе энергия бралась бы из ничего.
+  struct Met { V bent, out; int block = -1, face = 0; D skew = 0; } met;
 };
 // Грань, на которой лежат точки подряд: опора дальше wide от середины – точки не спрашиваем.
 struct Patch { int block; V at; D wide; int first, count; };
 // Сила на точку: упор и трение не больше rubs · упор (Coulomb).
-inline V press(const Matter& m, const Near& near, V& bent, V slip, D firm, D dt, Ledger& book, V& along, D& holds) {
+inline V press(D rubs, const Near& near, V& bent, V slip, D firm, D dt, Ledger& book, V& along, D& holds) {
   const V n = near.normal;
   bent += slip * dt;
   bent -= n * dot(bent, n);
   const bool full = near.deep > rough;
   const D sunk = full ? near.deep - rough / 2 : near.deep * near.deep / (2 * rough);  // насколько смят упор на самом деле
-  const D far = len(bent), limit = m.rubs * sunk;
+  const D far = len(bent), limit = rubs * sunk;
   holds = 1; along = {};
   if (far > limit) { holds = limit / far; along = bent * (1 / far); book.rubbed += firm * limit * (far - limit); bent = bent * (limit / far); }
   book.springs += firm * ((full ? sunk * sunk + rough * rough / 12 : near.deep * near.deep * near.deep / (3 * rough)) + dot(bent, bent)) / 2;

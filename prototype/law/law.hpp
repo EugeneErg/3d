@@ -74,4 +74,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
   return r;
 }
+// Останется ли от такой энергии след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента.
+// Мельче этого тело считаем жёстким. Точность, а не выбор вещества.
+inline bool marks(const Matter& m, D energy, D volume) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4); }
 }

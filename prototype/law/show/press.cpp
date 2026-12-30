@@ -32,7 +32,7 @@ EXPORT void open(float grain, int dice) {
   gravity.clear(); gravity.add({0.3f, -6.371e6f, 0.3f}, 3.982e14f);  // Земля
   for (int k = 0; k < most_; k++) {
     body[k].open(row[k], {0.05f, 0.05f, 0.05f}, {{0, 0.05f, 0}, grain, grain}, unsigned(dice));
-    plate[k] = Plate{}; plate[k].at = {0, 0.11f, 0}; body[k].weight = {&gravity, side(k)};
+    plate[k] = Plate{}; plate[k].at = {0, 0.11f, 0}; body[k].weight = {&gravity, {one(), side(k)}};
     body[k].meet(ground); body[k].meet(plate[k]);
     drawing[k].open(body[k], false);
   }
