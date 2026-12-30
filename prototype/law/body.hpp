@@ -7,7 +7,7 @@ namespace law {
 class Body {
  public:
   static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4, maxTouches = 6000, maxBonds = 2000;  // у самого большого тела
-  static constexpr D firmer = 10;  // во сколько раз упор граней жёстче сдвига; в целом теле только гасит дрожь между блоками. От сдвига, а не от объёма: иначе несжимаемое запирается. Точность
+  static constexpr D firmer = 10;  // во сколько раз упор граней жёстче самого вещества: пока пружинит – сдвига, потечёт – предела; в целом теле только гасит дрожь между блоками. От сдвига, а не от объёма: иначе несжимаемое запирается. Втрое мягче – блоки под прессом скользят друг по другу, втрое жёстче – шейке не собраться. Точность
   static constexpr D calms = 0.1;  // какую долю предела вещества упор держит сам: он гасит дрожь, а силу несут соседи. Держал бы весь предел – не дал бы собраться шейке. Точность
   static constexpr D dense = 0.4;  // м между точками кожи на метр блока. Точность
   static constexpr D grip = 5e9f;  // Па/м, упор не мягче этого: 1 МПа вдавливает не глубже 0,2 мм, иначе мягкое тело видно утоплено в опору. Точность
@@ -173,9 +173,10 @@ class Body {
   struct Side { V n, pulls; Stay stay; D strength; };  // нормаль сейчас; напряжение соседей на грани; упор; сколько грань держит на разрыв
   Side sideOf(const Seam& s) const {
     const Block &a = block[s.a], &b = block[s.b];
-    V n = a.back * s.normal; n = n * (1 / len(n));
+    V n = a.back * s.normal; const D far = len(n), left = far * det(a.whole);  // left – какая доля площади осталась: силы здесь на исходную, а прочность – на нынешнюю
+    n = n * (1 / far);
     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
-    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, most(a.in.pores, b.in.pores) < m.pores ? s.strength : 0};
+    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, most(a.in.pores, b.in.pores) < m.pores ? s.strength * left : 0};
   }
   void hold(Seam& s) {
     Block &a = block[s.a], &b = block[s.b];
@@ -196,7 +197,7 @@ class Body {
     for (int k = s.first; k < s.first + s.count; k++) {
       Joint& j = joint[k];
       const bool was = j.whole();
-      const V f = (was ? j.hold(w.pulls, w.n, w.stay, w.strength, turn, book) : j.open(m, w.n, s.firm, turn, book)) * j.area;
+      const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.strength, turn, book) : j.open(m, w.n, s.firm, turn, book)) * j.area;
       a.push(j.at_a, f); b.push(j.at_b, f * -1);
       if (!was) law::add(a.pull, f, j.shift, -1), law::add(a.pull, j.presses, flip(a.back) * j.off, j.area);
       if (was && !j.whole()) {

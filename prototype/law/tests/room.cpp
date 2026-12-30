@@ -9,7 +9,7 @@ namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const int pair = argc > 1 ? atoi(argv[1]) : 0, how = argc > 3 ? atoi(argv[3]) : 2, rounds = argc > 4 ? atoi(argv[4]) : 4; const D speed = argc > 2 ? atof(argv[2]) : 20; const bool all = argc > 5 && atoi(argv[5]);
-  static stiff::World world; static Yard yard(world); const Matter row[4] = {iron, lead, rubber, granite}; const Vec3 hall{.96f, .6f, .7f};
+  static stiff::World world; static Yard yard(world); const Matter row[4] = {iron, lead, brisk(rubber), granite}; const Vec3 hall{.96f, .6f, .7f};
   world.open(hall); world.gravity.add({.48f, -6.371e6f, .35f}, 3.982e14f);
   for (int sand = 0; sand < 2; sand++) for (auto& m : row) { stiff::Stuff s; s.density = m.density; s.friction = m.rubs; s.bounce = sand ? .1f : .3f; s.rolling = sand ? .3f : 0; world.addStuff(s); }
   { stiff::Stuff s; s.density = 2500; s.friction = .4f; s.bounce = .3f; world.pane = world.addStuff(s); }

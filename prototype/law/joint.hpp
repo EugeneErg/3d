@@ -27,13 +27,16 @@ struct Joint {
   bool dead(const Matter& m, D firm) const { return worn > 0 && worn >= last(m, firm); }
 
   // Цела: сила на грань a на единицу площади. pulls – напряжение соседей.
-  V hold(V pulls, V n, const Stay& stay, D strength, const M3& turn, Ledger& book) {
+  V hold(const Matter& m, V pulls, V n, const Stay& stay, D strength, const M3& turn, Ledger& book) {
     const D far = len(gap), firm = stay.firm, calmed = stay.stored(far);
     const V f = pulls + gap * stay.at(far);
     const D t = dot(f, n);
     book.springs += area * calmed;
     if (straining(t, len(f - n * t)) <= strength) return f;
-    peak = len(f); worn = peak / firm; shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
+    peak = len(f); worn = peak / firm;
+    // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу.
+    if (2 * worn > last(m, firm)) { worn = last(m, firm); shift = slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
+    shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
     const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
     book.cracks -= fresh; book.springs += fresh;
     return f;

@@ -11,7 +11,7 @@ namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : "ilr"; const D speed = argc > 2 ? atof(argv[2]) : 10, step = (argc > 3 ? atof(argv[3]) : 50) * 1e-6; const bool straight = argc > 4 && atoi(argv[4]); const D aside = argc > 5 ? atof(argv[5]) / 100 : .02;
-  struct { char key; const char* name; Matter m; } set[] = {{'i', "железо", iron}, {'l', "свинец", lead}, {'r', "резина", rubber}};
+  struct { char key; const char* name; Matter m; } set[] = {{'i', "железо", iron}, {'l', "свинец", lead}, {'r', "резина", brisk(rubber)}};
   setbuf(stdout, nullptr);
   for (auto& s : set) {
     if (!strchr(only, s.key)) continue;

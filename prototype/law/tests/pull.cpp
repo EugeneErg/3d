@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     constexpr float wide_ = .012f, tall = .08f;
     b->open(s.m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
     // Хрупкое рвётся на долях миллиметра: тянем медленнее, чтобы увидеть подъём.
-    const D slow = s.key == 'g' ? pace / 1000 : s.key == 'r' ? pace * 20 : pace;
+    const D slow = s.key == 'g' ? pace / 1000 : s.key == 'r' ? pace * 5 : pace;
     high.pace = {0, slow, 0}; b->clasp(low, {0, -1, 0}); b->clasp(high, {0, 1, 0});
     double work = 0, all = 0, worst = 0, top = 0, topAt = 0, next = 0; int frames = 0, direct = 0, stuck = 0; const double area = 4 * wide_ * wide_; bool gone = false;
     D share = 1; double was = 0;

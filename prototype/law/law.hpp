@@ -5,7 +5,7 @@ namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
 struct Inside { M3 slack = one(); D flowed = 0, pores = 0; };  // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
-// Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль течения way. Па.
+// Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль way: течёт – мягче, цепи у предела – жёстче. Па.
 struct Slope {
   D swells = 0, shears = 0, yields = 0; M3 way;
   M3 operator()(const M3& more) const {  // more – добавка растяжения в нынешних осях
@@ -46,6 +46,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   const D mu = m.shear * m.reach / most(m.reach - (sum - 3), D(1e-3) * m.reach), press = -m.bulk * (j * j - 1) / 2;
   r.stiffer = mu / m.shear;  // цепи у предела
   r.slope.swells = m.bulk * j * j; r.slope.shears = 2 * mu * sum / 3;
+  if (size > 0) r.slope.way = dev * (1 / size), r.slope.yields = -2 * mu * size * size / most(m.reach - (sum - 3), D(1e-3) * m.reach);  // чем дальше вытянуты цепи, тем они жёстче
   if (mu * size > third * holds(m, now, press)) {
     // Предел растёт с течением: два шага Newton по утёкшему.
     const D stiff = 2 * mu * sum / 3;
