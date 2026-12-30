@@ -1,0 +1,87 @@
+// Как тело выглядит: углы треугольников для страницы. Тело только читает.
+#pragma once
+#include "../body.hpp"
+struct Corner { float at[3], normal[3], rest[3], look, heat; };
+class Drawing {
+ public:
+  // half – только задняя половина: так видно профиль вмятины и нутро.
+  void open(const law::Body& b, bool half) {
+    using namespace law;
+    static V seen[most_];
+    knots = 0;
+    for (int i = 0; i < b.blocks; i++) {
+      shape[i] = b.block[i].shape; empty[i] = false;
+      if (half) {
+        const D z = b.block[i].rest.z; D low = 9;
+        for (int v = 0; v < shape[i].vertices; v++) low = least(low, shape[i].vertex[v].z + z);
+        if (low > -1e-5) { empty[i] = true; continue; }
+        shape[i].cut({0, 0, 1}, stiff::real(-z), sliced, true);
+      }
+      for (int v = 0; v < shape[i].vertices; v++) {
+        const V r = wide(shape[i].vertex[v]) + b.block[i].rest;
+        int o = 0;
+        while (o < knots && len(seen[o] - r) > 2e-5) o++;
+        if (o == knots) seen[knots++] = r;
+        shared[i][v] = short(o);
+      }
+    }
+  }
+  int draw(law::Body& b, float x, float z, float stuff, float heat, Corner* into, int room) {
+    using namespace law;
+    for (auto& row : opened) for (bool& o : row) o = false;
+    for (int s = 0; s < b.joints; s++) if (b.joint[s].dead(b.m)) { const Joint& j = b.joint[s]; part(j.a, j.b); part(j.b, j.a); }
+    D share; b.pieces(share);
+    settle(b);
+    int c = 0;
+    for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
+      const Block& q = b.block[i];
+      const M3 back = flip(inverse(q.f, det(q.f)));
+      for (int f = 0; f < shape[i].faces; f++) {
+        const stiff::Face& a = shape[i].face[f];
+        if (a.neighbour >= 0 && !opened[i][f]) continue;
+        V flat = back * wide(a.normal); flat = flat * (1 / len(flat));
+        for (int t = 1; t + 1 < a.count; t++) for (int u = 0; u < 3; u++) {
+          if (c >= room) return c;
+          const int at = shape[i].loop[a.first + (u ? t + u - 1 : 0)], o = shared[i][at];
+          const bool joined = whose[o] == q.group;
+          const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : q.place(own), r = own + q.rest;
+          V n = flat;
+          if (a.neighbour == -1 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
+          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour == -1 ? 0.f : 0.5f), heat};
+        }
+      }
+    }
+    return c;
+  }
+
+ private:
+  static constexpr int most_ = law::Body::maxBlocks * 40, sliced = -2;
+  stiff::Polyhedron shape[law::Body::maxBlocks]; bool empty[law::Body::maxBlocks];
+  short shared[law::Body::maxBlocks][stiff::Polyhedron::maxVertices]; int knots = 0;  // какие углы блоков в покое – одна точка
+  static inline bool opened[law::Body::maxBlocks][stiff::Polyhedron::maxFaces];
+  static inline law::V sum[most_], lean[most_][6];
+  static inline int many[most_], whose[most_];
+
+  void part(int own, int other) { for (int f = 0; f < shape[own].faces; f++) if (!empty[own] && shape[own].face[f].neighbour == other) opened[own][f] = true; }
+  static int side(stiff::Vec3 n) { const int a = stiff::abs(n.x) > 0.9f ? 0 : stiff::abs(n.y) > 0.9f ? 1 : 2; return 2 * a + (n[a] > 0); }
+  // Угол, общий у неразошедшихся блоков, рисуется в среднем месте и со средним наклоном: блоки в целом теле – точность счёта, а не трещины и грани.
+  void settle(const law::Body& b) {
+    using namespace law;
+    for (int o = 0; o < knots; o++) { sum[o] = {}; many[o] = 0; whose[o] = -1; for (V& l : lean[o]) l = {}; }
+    for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
+      const Block& q = b.block[i];
+      const M3 back = flip(inverse(q.f, det(q.f)));
+      for (int v = 0; v < shape[i].vertices; v++) {
+        const int o = shared[i][v];
+        if (whose[o] < 0) whose[o] = q.group;
+        if (whose[o] == q.group) sum[o] += q.place(wide(shape[i].vertex[v])), many[o]++;
+      }
+      for (int f = 0; f < shape[i].faces; f++) {
+        const stiff::Face& a = shape[i].face[f];
+        if (a.neighbour != -1) continue;
+        const V n = back * wide(a.normal) * sizeOf(shape[i], a);
+        for (int e = 0; e < a.count; e++) { const int o = shared[i][shape[i].loop[a.first + e]]; if (whose[o] == q.group) lean[o][side(a.normal)] += n; }
+      }
+    }
+  }
+};

@@ -14,6 +14,9 @@ export class OrbitCamera {
     this.distance = Math.max(1.55 * Math.hypot(x, z), 2.5 * y);
   }
 
+  /** Comes close to one point. */
+  approach(point: Vector, distance: number): void { this.target = point; this.distance = distance; }
+
   turn(dx: number, dy: number): void {
     this.yaw -= dx;
     this.pitch = Math.min(1.45, Math.max(0.03, this.pitch + dy));

@@ -12,7 +12,7 @@ interface Core {
   memory: WebAssembly.Memory; __wasm_call_ctors(): void;
   open(speed: number, fine: number, rough: number, dice: number): void; run(k: number, until: number, steps: number): number;
   pieces(k: number): number; largest(k: number): number; dented(k: number): number; high(k: number): number;
-  corners(): number; drawCorners(): number; balls(): number; drawBalls(): number;
+  corners(): number; drawCorners(only: number, sliced: number): number; balls(): number; drawBalls(only: number): number;
 }
 const names = ["Гранит", "Железо 20 °C", "Железо 1000 °C", "Резина"], stuffs: Stuff[] = [granite, iron, iron, rubber, steel];
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.6, 0.3, 0.6], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
@@ -25,7 +25,19 @@ async function start(): Promise<void> {
   const core = (await WebAssembly.instantiate(binary as unknown as BufferSource, {})).instance.exports as unknown as Core;
   core.__wasm_call_ctors();  // начальные значения: один раз, иначе они ставятся при каждом вызове
   const renderer = new StiffRenderer(gl, canvas), camera = new OrbitCamera();
-  camera.frame(scene.vessel); camera.zoom(0.68); camera.turn(0.15, 0);
+  const place = (k: number): [number, number] => [0.3 + (k & 1 ? 0.13 : -0.13), 0.3 + (k & 2 ? 0.13 : -0.13)];
+  // Один куб – вблизи: в разрезе сбоку, целый чуть сверху. Глубину вмятины не увеличиваем.
+  let one = -1, bare = false, cut = true;
+  const look = (k: number): void => {
+    one = k; find("cut").hidden = k < 0; find("cut").textContent = cut ? "Целый" : "Разрез";
+    if (k < 0) { camera.yaw = 0.35; camera.pitch = 0.5; camera.frame(scene.vessel); camera.zoom(0.68); return; }
+    const [x, z] = place(k);
+    camera.yaw = cut ? 0 : 0.35; camera.pitch = cut ? 0.06 : 0.62; camera.approach([x, cut ? 0.075 : 0.06, z], cut ? 0.27 : 0.4);
+  };
+  look(-1);
+  find<HTMLSelectElement>("look").onchange = (e) => look(Number((e.target as HTMLSelectElement).value));
+  find("cut").onclick = () => { cut = !cut; look(one); };
+  find("bare").onclick = () => { bare = !bare; find("bare").textContent = bare ? "С шарами" : "Без шаров"; };
   const labels = names.map((name) => { const p = document.createElement("p"); p.innerHTML = `<b>${name}</b><span></span>`; find("labels").append(p); return p; });
   let speed = 10, running = false, time = 0, next = 0, dice = 77123;
   const open = (): void => { core.open(speed, fine, rough, dice); running = false; time = next = 0; };
@@ -56,12 +68,13 @@ async function start(): Promise<void> {
       if (time >= end) running = false;
     }
     const view = (at: number, length: number) => new Float32Array(core.memory.buffer, at, length);
-    const shapes = { corners: view(core.corners(), core.drawCorners() * 11), balls: view(core.balls(), core.drawBalls() * ballSize), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes;
+    const shapes = { corners: view(core.corners(), core.drawCorners(one, one >= 0 && cut ? 1 : 0) * 11), balls: view(core.balls(), bare ? 0 : core.drawBalls(one) * ballSize), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes;
     renderer.draw(scene, shapes, stuffs, camera);
     const w = canvas.clientWidth, h = canvas.clientHeight, [sx, sy] = camera.spread(w / h), eye = camera.position, dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
     labels.forEach((p, k) => {
-      const d = [0.3 + (k & 1 ? 0.13 : -0.13) - eye[0], -0.012 - eye[1], 0.3 + (k & 2 ? 0.13 : -0.13) + 0.07 - eye[2]], far = dot(d, camera.forward);
+      const [x, z] = place(k), d = [x - eye[0], -0.012 - eye[1], z + 0.07 - eye[2]], far = dot(d, camera.forward);
       p.style.transform = `translate(-50%,0) translate(${(w / 2) * (1 + dot(d, camera.right) / far / sx)}px,${(h / 2) * (1 - dot(d, camera.up) / far / sy)}px)`;
+      p.hidden = one >= 0 && one !== k;
       const n = core.pieces(k), high = core.high(k) * 1000, dent = core.dented(k) * 1000;
       p.lastElementChild!.textContent = time === 0 ? "" : n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : `высота ${high.toFixed(0)} мм`;
     });
