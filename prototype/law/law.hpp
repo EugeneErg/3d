@@ -19,6 +19,7 @@ struct Slope {
 };
 struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
+inline D rushed(const Matter& m, D rate) { return m.rushes > 0 ? power(1 + rate / unhurried, m.rushes) : 1; }  // во сколько раз крепче, когда течёт с такой скоростью, 1/с
 inline D intact(const Matter& m, D flowed) { return most(0, 1 - flowed / m.grinds); }  // какая доля сцепления осталась: зёрна сдвинулись – держит только трение
 inline D hardened(const Matter& m, D flowed) { return m.firm * power(1 + flowed * m.hardens, m.power); }
 inline D worked(const Matter& m, D flowed) { return hardened(m, flowed) * intact(m, flowed); }  // предел без давления: упрочнён течением или им же раскрошен
@@ -39,7 +40,8 @@ inline double stored(const Matter& m, const M3& f, const Inside& in) {
 
 // f – как растянут и повёрнут блок. Упругость – Gent (у малых растяжений – обычный закон Гука), течение – Simo, 1988: форма упругой части сжимается к предельной.
 // now – предел сейчас, worked(m, in.flowed): степень дорога, её помнит тот, кто спрашивает.
-inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
+// passed – сколько секунд прошло с прошлого раза: отсюда скорость течения.
+inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
   Reply r;
   const D j = det(f), even = 1 / power(j, D(2) / 3);
   M3 dev = f * in.slack * flip(f) * even;
@@ -52,14 +54,17 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
   r.slope.swells = m.bulk * j * j; r.slope.shears = 2 * mu * sum / 3;
   if (size > 0) r.slope.way = dev * (1 / size), r.slope.yields = -2 * mu * size * size / most(m.reach - (sum - 3), D(1e-3) * m.reach);  // чем дальше вытянуты цепи, тем они жёстче
   if (mu * size > third * holds(m, now, press)) {
-    // Предел растёт с течением: два шага Newton по утёкшему.
+    // Предел растёт с течением и со спешкой: Newton по утёкшему, пока не сойдётся до десятитысячной предела. Точность.
     const D stiff = 2 * mu * sum / 3;
     D slip = most(mu * size - third * holds(m, now, press), 0) / stiff, limit = now, rise = stiff; const D holdfast = intact(m, in.flowed);  // сцепление – каким было: оно падает быстрее, чем пружинит вещество, и внутри шага его не найти
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; k < 12; k++) {
       const D flowed = in.flowed + third * slip;
-      limit = hardened(m, flowed) * holdfast;
-      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * limit * m.power * m.hardens / (1 + flowed * m.hardens);
-      slip = most(slip + wrong / slope, 0); rise = slope;
+      const D rate = third * slip / passed;
+      limit = hardened(m, flowed) * holdfast * rushed(m, rate);
+      const D wrong = mu * size - stiff * slip - third * holds(m, limit, press), slope = stiff + third * third * limit * (m.power * m.hardens / (1 + flowed * m.hardens) + m.rushes / (passed * (unhurried + rate)));
+      rise = slope;
+      if ((wrong < 0 ? -wrong : wrong) < D(1e-4) * third * limit) break;
+      const D next = slip + wrong / slope; slip = next > 0 ? next : slip / 10;  // у нуля спешка меняет предел круто, и касательная проскакивает
     }
     const D keep = most(1 - stiff * slip / (mu * size), 0);
     in.flowed += third * slip;
@@ -76,7 +81,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
     for (int i = 0; i < 3; i++) left.a[i][i] += mean;
     const M3 back = inverse(f);
     in.slack = back * left * flip(back) * (1 / even);
-    r.lost = holds(m, limit, press) * third * slip; r.flows = true;  // работа течения: предел на утёкшее. Не весь перескок за предел: он зависит от шага
+    r.lost = mu * size * keep * slip; r.flows = true;  // работа течения: оставшееся напряжение на утёкшее. Не весь перескок за предел: он зависит от шага
   }
   r.stress = dev * mu;
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
@@ -86,8 +91,22 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now) {
 inline D zone(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear) * m.price / (m.tears * m.tears); }
 // Прочность места (Weibull): среднее – для образца 100 см³, у меньшего объёма слабых мест меньше. luck – случай, от 0 до 1.
 inline D strengthOf(const Matter& m, D volume, D luck) { const D z = zone(m); return m.tears * power(-__builtin_log(luck) * D(1e-4) / most(volume, z * z * z), 1 / m.spread); }
-// Сколько Дж расколют кусок такого объёма. Измерено на кусках; мелкое крепче на килограмм.
-inline D cracking(const Matter& m, D volume) { return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3) + D(1e-9), m.steep)); }
+// Работа до разрыва на растяжение, Дж/м³: сперва пружинит до предела или до разрыва, потом течёт, пока поры не сольются.
+inline D stretching(const Matter& m) {
+  const D top = least(m.tears, m.firm);
+  D low = 1, high = root(m.reach + 3);
+  auto far = [&](D l) { return least((l * l + 2 / l - 3) / m.reach, D(0.999)); };
+  for (int k = 0; k < 24; k++) { const D l = (low + high) / 2; (m.shear / (1 - far(l)) * (l * l - 1 / l) < top ? low : high) = l; }
+  const D x = far(low), springs = m.shear / 2 * m.reach * (x < D(1e-3) ? x : D(-__builtin_log(1 - x)));
+  if (m.firm > m.tears) return springs;
+  const D flowed = m.pores / power(D(2.7182818), D(0.5));  // при простом растяжении T = 1/3
+  return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
+}
+// Сколько Дж расколют кусок такого объёма. Измерено на кусках – берём измеренное, мелкое крепче на килограмм; нет – из кривой растяжения.
+inline D cracking(const Matter& m, D volume) {
+  if (m.breaks <= 0) return stretching(m) * volume;
+  return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3), m.steep));
+}
 // Останется ли от такой энергии след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента, или расколется.
 // Мельче этого тело считаем жёстким. Точность, а не выбор вещества.
 inline bool marks(const Matter& m, D energy, D volume) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4) || energy > cracking(m, volume); }

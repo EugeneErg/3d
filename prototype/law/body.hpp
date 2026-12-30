@@ -80,8 +80,8 @@ class Body {
   void forces(D step, bool leans = true) {
     book.springs = 0;
     strain();
-    D hurry = 1;
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m); b.force = alone ? V{} : weight.at(b.x()) * b.mass; hurry = most(hurry, b.hurry); }
+    D hurry = 1; const D passed = step > 0 ? step : dt * haste;  // опоры спешат – течёт быстрее, чем в жизни: скорость считаем по их времени
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(m, passed); b.force = alone ? V{} : weight.at(b.x()) * b.mass; hurry = most(hurry, b.hurry); }
     dt = step > 0 ? step : calmest / hurry;
     for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
     if (leans) lean();
@@ -312,7 +312,7 @@ class Body {
       const D scale = tiny * wideOf(block[0]) * root(blocks * block[0].mass) / root(size);
       for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.moved = b.v * scale; b.bent = b.df * scale; }
       if (bound) strain(); else for (int k = 0; k < blocks; k++) block[k].whole = block[k].f();
-      for (int k = 0; k < blocks; k++) block[k].resist(m);
+      for (int k = 0; k < blocks; k++) block[k].resist(m, PLENTY);
       for (int k = 0; k < seams; k++) {
         const Seam& s = seam[k]; Block &a = block[s.a], &b = block[s.b];
         const V pulls = (a.load * s.normal + b.load * s.normal) * (s.area / 2);

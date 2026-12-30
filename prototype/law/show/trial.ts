@@ -10,7 +10,7 @@ import { walk } from "./stage.ts";
 import { names, stuffs, tests } from "./trials.ts";
 
 interface Core {
-  memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(kind: number, how: number, grain: number, x: number, z: number, dice: number): void; press(dt: number, pace: number, limit: number): number;
+  memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(kind: number, how: number, grain: number, x: number, z: number, dice: number, fast: number): void; press(dt: number, pace: number, limit: number): number;
   parted(): number; torn(): number; changed(): number; stress(): number; neck(): number; top(): number; corners(): number; drawCorners(): number;
 }
 const scene = { kind: "stiff", title: "", hint: "", vessel: [4, 3, 4], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
@@ -33,9 +33,9 @@ async function start(): Promise<void> {
   walk(canvas, camera);
   let dice = 77123, last = 0, worst = 0, usual = 0, kind = 0, test = tests[0]!, trial = test.trials[0]!, line: Point[] = [[0, 0]], peak = 0, until = 0, neck = 0, torn = false, over = false, going = true, tall = 0;
   const open = (): void => {
-    kind = Number(choice.value); test = tests[Number(which.value)]!; trial = test.trials[kind]!; core.open(kind, Number(which.value), trial.grain, middle, middle, dice);
+    kind = Number(choice.value); test = tests[Number(which.value)]!; trial = test.trials[kind]!; core.open(kind, Number(which.value), trial.grain, middle, middle, dice, trial.fast ?? 1);
     line = [[0, 0]]; peak = until = neck = worst = usual = tall = 0; torn = over = false; going = true; find("hold").textContent = "Пауза";
-    find("note").textContent = trial.note; find("realName").textContent = trial.real ?? "в жизни";
+    find("note").textContent = trial.fast ? `${trial.note} Показ ускорен в ${trial.fast} раз.` : trial.note; find("realName").textContent = trial.real ?? "в жизни";
     find("untilName").textContent = test.until; find("peakName").textContent = trial.at ? `Напряжение при ${trial.at} %, МПа` : "Наибольшее напряжение, МПа";
     find("untilRow").hidden = !trial.known.until; find("neckRow").hidden = !trial.neck;
   };

@@ -17,6 +17,7 @@ Drawing<> drawing;
 Scene now;
 stiff::World world; After after;      // куда падают осколки
 D peak = 0; bool ended = false;         // наибольшее напряжение, Па; опыт кончен
+D fast = 1;                          // во сколько раз показ быстрее опыта
 D gone = 0;                           // на сколько разведены захваты или поднята плита после разрушения, м
 bool upper[Body::maxBlocks];
 D travel() { return how == pulled ? high.moved.y : ram.at.y - 2 * tall; }
@@ -29,9 +30,9 @@ void scatter() {  // осколки – в мир жёстких тел: там 
   after.take(world, body, side + V{0, base, 0}, stuff);
 }
 }
-EXPORT void open(int kind, int way, float grain, float x, float z, int dice) {
+EXPORT void open(int kind, int way, float grain, float x, float z, int dice, float hastened) {
   const Matter row[4] = {iron, lead, rubber, granite};
-  how = How(way); wide_ = how == pulled ? 0.012f : 0.015f; tall = how == pulled ? 0.08f : 0.03f; side = {x, 0, z};
+  fast = hastened; how = How(way); wide_ = how == pulled ? 0.012f : 0.015f; tall = how == pulled ? 0.08f : 0.03f; side = {x, 0, z};
   body.open(row[kind], {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, unsigned(dice));
   run.open(); gone = peak = 0; ended = false; after.here = false; low = high = Clutch{}; bed = ram = Plate{};
   if (how == pulled) body.clasp(low, {0, -1, 0}), body.clasp(high, {0, 1, 0});
@@ -47,11 +48,11 @@ EXPORT float stress() {  // Па, на исходную площадь
   if (how == pulled) f = body.pulled(1).y; else for (int k = 0; k < body.touches; k++) if (body.touch[k].obstacle == 1) f -= body.touch[k].force.y;
   return f / (4 * wide_ * wide_);
 }
-// Один шаг: верх едет со скоростью pace, м/с. limit – прямых шагов за вызов. Возвращает 1, пока разрыв не досчитан.
+// Один шаг: верх едет со скоростью pace, м/с, по часам опыта; dt – по часам показа. limit – прямых шагов за вызов. Возвращает 1, пока разрыв не досчитан.
 EXPORT int press(float dt, float pace, int limit) {
   high.pace = {0, pace, 0}; ram.pace = pace;
   if (!ended) {
-    run.go(body, dt, limit);
+    run.go(body, dt * fast, limit);
     if (!run.snapping) peak = most(peak, stress());
     // Сломан: разошёлся – или, под плитами, держит в 20 раз меньше, чем держал: дальше плита давила бы щебень.
     ended = run.parted || (how == squeezed && body.cracked() && !run.snapping && stress() < peak / 20);
