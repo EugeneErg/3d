@@ -24,7 +24,7 @@ V side(int k) { return {0.3f + (k & 1 ? 0.13f : -0.13f), 0, 0.3f + (k & 2 ? 0.13
 stiff::Stuff rigid(float density, float friction, float bounce, float rolling = 0) { stiff::Stuff s; s.density = density; s.friction = friction; s.bounce = bounce; s.rolling = rolling; return s; }
 }
 EXPORT void open(float speed, float fine, float rough, int dice) {
-  const Matter row[most_] = {granite, iron, lead, rubber};
+  const Matter row[most_] = {granite, iron, lead, brisk(rubber)};
   const float bounce[most_] = {0.25f, 0.2f, 0.05f, 0.7f};
   world.open({0.6f, 0.3f, 0.6f});
   world.gravity.add({0.3f, -6.371e6f, 0.3f}, 3.982e14f);  // Земля: 9,81 м/с²

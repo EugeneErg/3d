@@ -10,7 +10,7 @@ using namespace law;
 int main(int argc, char** argv) {
   const D tilt = argc > 1 ? atof(argv[1]) : 0;
   static stiff::World world; static Yard yard(world);
-  const Matter row[4] = {iron, lead, rubber, granite}; const char* names[4] = {"железо", "свинец", "резина", "гранит"};
+  const Matter row[4] = {iron, lead, brisk(rubber), granite}; const char* names[4] = {"железо", "свинец", "резина", "гранит"};
   for (int m = 0; m < 4; m++) for (D speed : {2.f, 5.f, 10.f, 20.f}) for (int hard = 0; hard < 2; hard++) {
     world.open({2, 1, 1});
     stiff::Stuff s; s.density = row[m].density; s.friction = row[m].rubs; s.bounce = .3f; world.addStuff(s); s.bounce = .1f; s.rolling = .3f; world.addStuff(s);

@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
   setbuf(stdout, nullptr);
   const D speed = argc > 1 ? atof(argv[1]) : 10; const int way = argc > 2 ? atoi(argv[2]) : 0;
   static stiff::World world; auto yard = std::make_unique<Yard>(world);
-  const Matter row[3] = {iron, lead, rubber}; const char* names[3] = {"железо", "свинец", "резина"};
+  const Matter row[3] = {iron, lead, brisk(rubber)}; const char* names[3] = {"железо", "свинец", "резина"};
   for (int m = 0; m < 3; m++) {
     world.open({1.2f, .7f, .9f});
     if (way < 3) { const V g = way == 0 ? V{0, -1, 0} : way == 1 ? V{1, 0, 0} : V{0, 1, 0}; world.gravity.add({g.x * 6.371e6f, g.y * 6.371e6f, 0}, 3.982e14f); }

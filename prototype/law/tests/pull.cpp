@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include "../measure.hpp"
 #include "../snap.hpp"
 namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
@@ -35,7 +36,7 @@ int main(int argc, char** argv) {
       gone = run->parted;
     }
     // Сужение – по самому тонкому сечению: площадь блока поперёк тяги; удлинение – что осталось после разрыва.
-    double thin = 1, flowed = 0; for (int k = 0; k < b->blocks; k++) { const M3 f = b->block[k].f(); thin = std::min<double>(thin, det(f) / len(f * V{0, 1, 0})); flowed = std::max<double>(flowed, b->block[k].in.flowed); }
+    const double thin = narrow(*b, {0, 1, 0}); double flowed = 0; for (int k = 0; k < b->blocks; k++) { flowed = std::max<double>(flowed, b->block[k].in.flowed); }
     const double left = b->energy();
     printf("%s блоков %d: наибольшее %.1f МПа при %.2f %%, разрыв при %.1f %%%s, сужение %.0f %%, утекло до %.2f, кусков %d; работа %.2f Дж, набралось %.2f (%+.1f %%); мс на кадр %.1f, худший %.0f, прямых шагов %d, застревал %d\n", s.name, b->blocks, top / 1e6, topAt * 100, high.moved.y / (2 * tall) * 100, gone ? "" : " НЕТ", (1 - thin) * 100, flowed, b->pieces(share), work, left, (left / work - 1) * 100, all / frames, worst, direct, stuck);
   }

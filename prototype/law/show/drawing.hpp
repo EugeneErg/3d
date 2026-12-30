@@ -2,6 +2,19 @@
 #pragma once
 #include "../pose.hpp"
 struct Corner { float at[3], normal[3], rest[3], look, heat; };
+inline int slab(Corner* into, law::V low, law::V high, float stuff) {  // плита: двенадцать треугольников
+  int c = 0;
+  for (int a = 0; a < 3; a++) for (int e = 0; e < 2; e++) for (int t = 0; t < 6; t++) {
+    static constexpr int order[6] = {0, 1, 2, 2, 1, 3};
+    const int q = order[t], u = (a + 1) % 3, w = (a + 2) % 3;
+    const float l[3] = {low.x, low.y, low.z}, h[3] = {high.x, high.y, high.z};
+    Corner& o = into[c++];
+    o.at[a] = e ? h[a] : l[a]; o.at[u] = q & 1 ? h[u] : l[u]; o.at[w] = q & 2 ? h[w] : l[w];
+    for (int i = 0; i < 3; i++) o.normal[i] = i == a ? (e ? 1.f : -1.f) : 0, o.rest[i] = o.at[i];
+    o.look = stuff; o.heat = 293;
+  }
+  return c;
+}
 // blocks_ – самое большее блоков в теле.
 template <int blocks_ = law::Body::maxBlocks> class Drawing {
  public:

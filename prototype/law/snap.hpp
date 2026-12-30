@@ -10,8 +10,9 @@ class Steady {
   static constexpr D pushes = 0.1;
   Slow slow;
   bool snapping = false;  // рвётся прямо сейчас
-  bool parted = false;    // разошлось на куски: дальше они живут порознь, здесь их вести нельзя – грани знают только бывшего соседа
+  bool parted = false;    // захваты держат разные куски: дальше они живут порознь, здесь их вести нельзя – грани знают только бывшего соседа
   int steps = 0;          // прямых шагов за вызов
+  void open() { snapping = parted = false; steps = 0; left = 0; slow.open(); }  // новое тело: прежнего не помним
   // Продвинуть тело на dt секунд. Прямых шагов – не больше limit за вызов: не хватило – разрыв продолжится в следующем.
   void go(Body& b, D dt, int limit = 1 << 30) {
     steps = 0;
@@ -40,7 +41,7 @@ class Steady {
   }
 
  private:
-  void look(Body& b) { D share; parted = b.cracked() && b.pieces(share) > 1; }
+  void look(Body& b) { parted = b.cracked() && b.severed(); }
   double since = 0, cracks = 0; D left = 0;  // left – сколько времени опорам ещё ехать
 };
 }

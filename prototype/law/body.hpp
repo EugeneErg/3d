@@ -150,6 +150,14 @@ class Body {
     return n;
   }
 
+  // Разошлось ли: захваты держат разные куски. Без захватов – распалось ли вообще.
+  bool severed() {
+    D share; const int parts = pieces(share);
+    if (!bonds) return parts > 1;
+    for (int k = 1; k < bonds; k++) if (block[skin[bond[k].skin].block].group != block[skin[bond[0].skin].block].group && bond[k].obstacle != bond[0].obstacle) return true;
+    return false;
+  }
+
   D firmOf(int k) const { return most(firm() / wideOf(block[k]), grip); }  // упор кожи блока k, Па/м
 
  protected:

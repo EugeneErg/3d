@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Растяжение: у нас и в жизни</title>
+<style>
+:root{color-scheme:light;--ink:#16252c;--ours:#0a5f98;--real:#9a4a08}*{box-sizing:border-box}html,body{height:100dvh}
+body{margin:0;background:#dfe5e8;color:var(--ink);font:16px/1.35 system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;display:flex;flex-direction:column;-webkit-user-select:none;user-select:none}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+#stage{position:relative;flex:1 1 50%;min-height:0}#view{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#side{flex:1 1 50%;min-height:0;display:flex;flex-direction:column;padding:6px 12px 0;background:#f3f6f7}
+#chart{flex:1;min-height:0;width:100%;display:block}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:3px 6px;text-align:right;font-weight:400}th:first-child,td:first-child{text-align:left;padding-left:0}thead th{font-weight:650}
+.real{color:var(--real)}.ours{color:var(--ours);font-weight:650}tr[hidden]{display:none}
+#note{margin:4px 0 6px;font-size:13px;min-height:2.7em}
+#bar{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+button,select{font:inherit;min-height:44px;padding:0 12px;color:var(--ink);background:#fff;border:1px solid rgba(22,37,44,.25);border-radius:8px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,select:focus-visible{outline:2px solid #0a6fb0;outline-offset:2px}#time{flex-basis:100%;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+@media (min-aspect-ratio:1/1){main{flex-direction:row}#side{max-width:560px}}
+</style></head><body>
+<main><div id="stage"><canvas id="view" aria-label="Брусок в захватах"></canvas></div>
+<section id="side"><canvas id="chart" aria-label="График: удлинение и напряжение"></canvas>
+<table><thead><tr><th></th><th class="real">в жизни</th><th class="ours">у нас</th></tr></thead><tbody>
+<tr><td>Наибольшее напряжение, МПа</td><td class="real" id="peakReal"></td><td class="ours" id="peakOurs"></td></tr>
+<tr><td>Удлинение до разрыва, %</td><td class="real" id="untilReal"></td><td class="ours" id="untilOurs"></td></tr>
+<tr id="neckRow"><td>Сужение в шейке, %</td><td class="real" id="neckReal"></td><td class="ours" id="neckOurs"></td></tr>
+</tbody></table><p id="note"></p></section></main>
+<div id="bar"><select id="stuff" aria-label="Вещество"><option value="0">Сталь</option><option value="1">Свинец</option><option value="2">Резина</option><option value="3">Гранит</option></select><button id="hold">Пауза</button><button id="fresh">Новый брусок</button><span id="time"></span></div>
+<!--app-->
+</body></html>

@@ -17,6 +17,7 @@ class Slow {
   int took = 0, tried = 0, parts = 0; D left = 0; bool broke = false;  // поправок, проб, на сколько частей поделился шаг; худший остаток
   bool idle = false, stuck = false;  // никто не давит, вещество распрямилось: дальше это жёсткий кусок; шаг дался не весь, опора прошла меньше
 
+  void open() { split = 0; chases = idle = stuck = broke = false; }  // новое тело: прежнего не помним
   // Одно тело между опорами, которые едут сами: отдачи они здесь не чувствуют.
   void step(Body& b, D dt) {
     Body* one_[1] = {&b};

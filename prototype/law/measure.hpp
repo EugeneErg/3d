@@ -20,4 +20,10 @@ inline D dent(const Body& b, V half) {
   }
   return mids > 0 && edges > 0 ? edge / edges - mid / mids : 0;
 }
+// Самое узкое место бруска: какая доля сечения поперёк way там осталась.
+inline D narrow(const Body& b, V way) {
+  D left = 1;
+  for (int k = 0; k < b.blocks; k++) { const M3 f = b.block[k].f(); left = least(left, det(f) / len(f * way)); }
+  return left;
+}
 }
