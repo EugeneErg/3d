@@ -15,6 +15,19 @@ export function walk(canvas: HTMLCanvasElement, camera: OrbitCamera): void {
   canvas.onpointercancel = canvas.onpointerup = (e) => { fingers.delete(e.pointerId); };
   canvas.onwheel = (e) => { e.preventDefault(); camera.zoom(Math.exp(e.deltaY * 0.001)); };
 }
+/** Короткое касание без сдвига: луч из глаза через эту точку. Ставить после walk. */
+export function tapped(canvas: HTMLCanvasElement, camera: OrbitCamera, then: (from: readonly number[], way: readonly number[]) => void): void {
+  let down: PointerEvent | null = null, fingers = 0;
+  canvas.addEventListener("pointerdown", (e) => { down = ++fingers === 1 ? e : null; });
+  canvas.addEventListener("pointercancel", () => { fingers = 0; down = null; });
+  canvas.addEventListener("pointerup", (e) => {
+    fingers = Math.max(0, fingers - 1);
+    if (!down || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 8 || e.timeStamp - down.timeStamp > 500) return;
+    down = null;
+    const box = canvas.getBoundingClientRect();
+    then(camera.position, camera.ray(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2, box.width / box.height));
+  });
+}
 /** Место точки на экране – для подписи под ней. */
 export function where(canvas: HTMLCanvasElement, camera: OrbitCamera, point: readonly [number, number, number]): string {
   const w = canvas.clientWidth, h = canvas.clientHeight, [sx, sy] = camera.spread(w / h), eye = camera.position;

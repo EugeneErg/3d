@@ -1,16 +1,14 @@
 // Два бруска для страницы: их бросают друг в друга, сколько хочет человек, с той формой, какая осталась. Считается вживую.
 #include "host.hpp"
-#include "../yard.hpp"
-#include "drawing.hpp"
+#include "court.hpp"
 #include "../stuffs.hpp"
 using namespace law;
 namespace {
 stiff::World world; Yard yard{world};
 constexpr int room = 240000, kinds = 4;
 Corner corner[room];
-struct Round { Vec3 at; float radius; stiff::Quat turn; float look, heat; } round_[stiff::World::maxBodies];
-Drawing<48> drawing[Yard::most_];
-Scene now;
+Round round_[stiff::World::maxBodies];
+Court court;
 constexpr Vec3 hall{0.96f, 0.6f, 0.7f}, half{0.12f, 0.04f, 0.04f};  // м, комната и полуразмеры бруска
 V middle(int k) { return {k ? -half.x : half.x, half.y, 0}; }      // середина бруска в его осях
 // Самый крупный остаток бруска k.
@@ -73,30 +71,6 @@ EXPORT float at(int k, int axis) {
   return axis == 0 ? m.x : axis == 1 ? m.y : m.z;
 }
 EXPORT const Corner* corners() { return corner; }
-EXPORT int drawCorners() {
-  int c = 0;
-  for (int k = 0; k < yard.things; k++) if (Yard::Thing& t = yard.thing[k]; t.alive) {
-    if (t.fresh) drawing[k].open(t.body, false), t.fresh = false;
-    const Place p = yard.where(t);
-    for (int i = 0; i < t.body.blocks; i++) now.block[i] = {p.out(t.body.block[i].x()), p.turn * t.body.block[i].f()};
-    c += drawing[k].draw(t.body, now, 0, 0, float(t.stuff), 293, corner + c, room - c);
-  }
-  // Обломок – один многогранник, мир знает его целиком.
-  for (int k = 0; k < yard.stones; k++) if (const Yard::Stone& s = yard.stone[k]; s.alive) {
-    const stiff::Body& b = world.body[s.id]; const Polyhedron& p = world.piece[b.piece].shape; const stiff::Mat3 r = b.q.matrix();
-    for (int f = 0; f < p.faces; f++) {
-      const stiff::Face& a = p.face[f]; const Vec3 n = r * a.normal;
-      for (int t = 1; t + 1 < a.count; t++) for (int u = 0; u < 3 && c < room; u++) {
-        const Vec3 own = p.vertex[p.loop[a.first + (u ? t + u - 1 : 0)]], x = b.x + r * own; const V rest = wide(own) + s.middle;
-        corner[c++] = {{x.x, x.y, x.z}, {n.x, n.y, n.z}, {rest.x, rest.y, rest.z}, float(s.stuff) + (a.fresh ? 0.5f : 0.f), 293};
-      }
-    }
-  }
-  return c - c % 3;
-}
+EXPORT int drawCorners() { return court.corners(yard, corner, room); }
 EXPORT const Round* balls() { return round_; }
-EXPORT int drawBalls() {
-  int n = 0;
-  for (int i = 0; i < world.bodies; i++) if (const stiff::Body& b = world.body[i]; b.alive && b.ball) round_[n++] = {b.x, b.radius, b.q, float(b.stuff), 293};
-  return n;
-}
+EXPORT int drawBalls() { return Court::balls(yard, round_); }

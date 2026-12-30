@@ -338,11 +338,12 @@ class Body {
 // Место под тело: сколько чего поместится. Поведение от него не зависит.
 template <int blocks_, int seams_, int joints_, int skins_, int patches_, int touches_> class Room : public Body {
  public:
+  static constexpr int blocks_most = blocks_;
   Room() { block = b; shape = p; seam = s; joint = j; skin = k; patch = q; touch = t; room = {seams_, joints_, skins_, patches_, touches_}; }
 
  private:
   Block b[blocks_]; Polyhedron p[blocks_]; Seam s[seams_]; Joint j[joints_]; Skin k[skins_]; Patch q[patches_]; Touch t[touches_];
 };
 using Large = Room<Body::maxBlocks, Body::maxSeams, Body::maxJoints, Body::maxSkins, Body::maxPatches, Body::maxTouches>;
-using Small = Room<48, 220, 1200, 6000, 400, 1>;  // брусок в сорок блоков или его кусок
+using Small = Room<128, 640, 3600, 8000, 700, 1>;  // брусок или столб и его куски
 }

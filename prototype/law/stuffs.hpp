@@ -25,6 +25,42 @@ constexpr Matter granite = {
   .weak = 2.78e-3,                   // опыт: он же, м
   .steep = 1.82,                     // опыт: он же
 };
+namespace frozen {  // лёд, −10 °C
+constexpr double young = 9.3e9;      // опыт: Па [8]
+constexpr double poisson = 0.33;     // память
+constexpr double crushed = 1.2e7;    // опыт: сжатый столбик, Па, середина из 5–25 МПа [9]
+constexpr double tough = 1e5;        // опыт: Па·√м [9]
+constexpr double rubs = 0.1;         // память: трение льда о лёд
+}
+constexpr Matter ice = {
+  .shear = shearOf(frozen::young, frozen::poisson), .bulk = bulkOf(frozen::young, frozen::poisson),
+  .density = 917,                    // опыт: кг/м³
+  .firm = firmOf(frozen::crushed, frozen::rubs), .leans = leansOf(frozen::rubs),
+  .tears = 1.43e6,                   // опыт: Па [9]
+  .price = priceOf(frozen::tough, frozen::young, frozen::poisson),
+  .spread = 5,                       // опыт: [9]
+  .grinds = 0.002,                   // подобрано: взято у гранита, для льда не измерено
+  .stays = 0.3,                      // подобрано: то же
+  .rubs = frozen::rubs,
+};
+namespace pane {  // оконное стекло
+constexpr double young = 7.2e10;     // опыт: Па [6]
+constexpr double poisson = 0.22;     // опыт: [6]
+constexpr double crushed = 1e9;      // память: сжатый столбик, Па
+constexpr double tough = 7.5e5;      // опыт: Па·√м [7]
+constexpr double rubs = 0.5;         // память
+}
+constexpr Matter glass = {
+  .shear = shearOf(pane::young, pane::poisson), .bulk = bulkOf(pane::young, pane::poisson),
+  .density = 2500,                   // опыт: кг/м³ [6]
+  .firm = firmOf(pane::crushed, pane::rubs), .leans = leansOf(pane::rubs),
+  .tears = 4.1e7,                    // опыт: Па, изгиб [6]
+  .price = priceOf(pane::tough, pane::young, pane::poisson),
+  .spread = 7,                       // память
+  .grinds = 0.002,                   // подобрано: взято у гранита, для стекла не измерено
+  .stays = 0.3,                      // подобрано: то же
+  .rubs = pane::rubs,
+};
 namespace mild {  // сталь 1020, горячий прокат
 constexpr double young = 2.05e11;    // память: Па
 constexpr double poisson = 0.29;     // опыт: [12]

@@ -126,7 +126,9 @@ inline D cracking(const Matter& m, D volume) {
   if (m.breaks <= 0) return stretching(m) * volume;
   return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3), m.steep));
 }
-// Останется ли от такой энергии след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента, или расколется.
+// Медленнее этого удар кусок не расколет: напряжение изгиба не больше √3 · плотность · звук · скорость (Hunt, 1960, по памяти), и отражённая волна его удваивает. Иначе каждое касание лежащего осколка считалось бы ударом.
+inline D splits(const Matter& m) { const D young = 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); return m.tears / (2 * D(exact::root(3)) * root(young * m.density)); }
+// Останется ли от удара с такой энергией и скоростью след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента, или расколется.
 // Мельче этого тело считаем жёстким. Точность, а не выбор вещества.
-inline bool marks(const Matter& m, D energy, D volume) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4) || energy > cracking(m, volume); }
+inline bool marks(const Matter& m, D energy, D volume, D speed = PLENTY) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4) || (speed > splits(m) && energy > cracking(m, volume)); }
 }

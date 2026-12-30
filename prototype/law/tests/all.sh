@@ -3,7 +3,7 @@
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull neck room shot; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
@@ -38,4 +38,10 @@ within "сталь, глубина, мм" $(grep сталь $at/s | get 'на \(
 # С опытом не сверено: до правила сдвига было 8,4 без крошек, теперь 5,8 с крошками.
 within "свинец, глубина, мм" $(grep свинец $at/s | get 'на \([0-9.]*\) мм' | mean) 5 11
 within "лишняя энергия, %" $(get 'лишней \([-+0-9.a-z]*\) %' < $at/s | sort -g | tail -1) -9 1
+echo "Стальной шар 33 кг, 11 м/с, в столб"
+$at/pillar gcki .035 6 > $at/c; whole() { grep "$1" $at/c | sed -n 's/.*частей \([0-9]*\) .*/\1/p' | sort -n | "$2" -1; }
+within "гранит, частей не меньше" $(whole гранит head) 2 30
+within "лёд, частей не меньше" $(whole лёд head) 2 60
+within "сталь, частей не больше" $(whole сталь tail) 1 1
+within "сбоев счёта" $(grep -c nan $at/c) 0 0
 rm -rf $at; [ $bad = 0 ] && { [ $owed = 0 ] && echo "Всё сошлось." || echo "Сошлось всё, кроме известных долгов: $owed."; } || { echo "Есть расхождения: страницы не обновлять."; exit 1; }
