@@ -31,10 +31,10 @@ async function start(): Promise<void> {
   tests.forEach((t, k) => which.add(new Option(t.title, String(k)))); names.forEach((n, k) => choice.add(new Option(n, String(k))));
   camera.yaw = 0.5; camera.pitch = 0.12;
   walk(canvas, camera);
-  let dice = 77123, last = 0, worst = 0, usual = 0, kind = 0, test = tests[0]!, trial = test.trials[0]!, line: Point[] = [[0, 0]], peak = 0, until = 0, neck = 0, torn = false, fallen = false, over = false, going = true, tall = 0;
+  let dice = 77123, last = 0, worst = 0, usual = 0, kind = 0, test = tests[0]!, trial = test.trials[0]!, line: Point[] = [[0, 0]], peak = 0, until = 0, neck = 0, torn = false, fallen = false, dropped = false, over = false, going = true, tall = 0;
   const open = (): void => {
     kind = Number(choice.value); test = tests[Number(which.value)]!; trial = test.trials[kind]!; core.open(kind, Number(which.value), trial.grain, middle, middle, dice, trial.fast ?? 1);
-    line = [[0, 0]]; peak = until = neck = worst = usual = tall = 0; torn = fallen = over = false; going = true; find("hold").textContent = "Пауза";
+    line = [[0, 0]]; peak = until = neck = worst = usual = tall = 0; torn = fallen = dropped = over = false; going = true; find("hold").textContent = "Пауза";
     find("note").textContent = trial.fast ? `${trial.note} Показ ускорен в ${trial.fast} раз.` : trial.note; find("realName").textContent = trial.real ?? "в жизни";
     find("untilName").textContent = test.until; find("peakName").textContent = trial.at ? `Напряжение при ${trial.at} %, МПа` : "Наибольшее напряжение, МПа";
     find("untilRow").hidden = !trial.known.until; find("neckRow").hidden = !trial.neck;
@@ -51,10 +51,11 @@ async function start(): Promise<void> {
     if (over) return;
     const ms = performance.now() - t, e = core.changed() * 100, s = core.stress() / 1e6, broken = !!core.parted();
     worst = Math.max(worst, ms); usual = usual * 0.95 + ms * 0.05; torn = !!core.torn();
-    if (!busy && !broken) { line.push([e, s]); peak = Math.max(peak, s); neck = core.neck() * 100; }  // пока рвётся, всё звенит: сила скачет
+    if (!busy && !broken && !fallen) { line.push([e, s]); peak = Math.max(peak, s); neck = core.neck() * 100; }  // пока рвётся, всё звенит: сила скачет
     if (!(fallen ||= torn && s < peak / 10)) until = e;  // как у ASTM E8: до падения силы ниже десятой доли наибольшей
     over = broken || (!!trial.first && torn) || (!!trial.end && e >= trial.end);
-    if (broken) line.push([e, 0]);
+    if (fallen && !dropped) { dropped = true; line.push([until, 0]); }  // опыт кончился; дальше тянется последний лоскут, сила в нём звенит
+    else if (broken && !dropped) line.push([e, 0]);
   };
   const frame = (now: number): void => {
     const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60);
