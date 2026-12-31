@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     if (!strchr(only, s.key)) continue;
     auto b = std::make_unique<Large>(); auto run = std::make_unique<Steady>(); Clutch low, high;
     constexpr float wide_ = .012f, tall = .08f;
-    b->open(s.m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
+    b->open(s.m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice, taper);
     // Хрупкое рвётся на долях миллиметра: тянем медленнее, чтобы увидеть подъём.
     const D slow = s.key == 'g' ? pace / 1000 : s.key == 'r' ? pace * 5 : pace;
     high.pace = {0, slow, 0}; b->clasp(low, {0, -1, 0}); b->clasp(high, {0, 1, 0});

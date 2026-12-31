@@ -14,6 +14,7 @@ class Cells {
  public:
   static constexpr int most = 420, rounds = 3;  // rounds – сколько раз подвинуть зерно в середину своего блока (Lloyd): ровные блоки дрожат медленнее
   int count = 0; Vec3 seed[most];
+  stiff::real waist = 0;  // на какую долю концы бруска (по y) шире середины: так точат образцы на растяжение
   void scatter(Vec3 half, const Grain& grain, unsigned dice) {
     count = 0;
     auto chance = [&] { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return stiff::real(dice & 0xffffff) / 16777216; };
@@ -33,7 +34,10 @@ class Cells {
     }
   }
   Polyhedron cell(int k, Vec3 half) const {
-    Polyhedron p = Polyhedron::box(half);
+    Polyhedron p = Polyhedron::box({half.x * (1 + waist), half.y, half.z * (1 + waist)});
+    if (waist > 0) for (int a = 0; a < 3; a += 2) for (int side = -1; side < 2; side += 2) {
+      Vec3 n{}; n[a] = stiff::real(side); n.y = (seed[k].y > 0 ? -1 : 1) * waist * half[a] / half.y; const stiff::real l = length(n); p.cut(n * (1 / l), half[a] / l, -1, false);
+    }
     for (int o = 0; o < count; o++) if (o != k) { const Vec3 d = seed[o] - seed[k]; const stiff::real l = length(d); if (!p.cut(d * (1 / l), dot(d, (seed[o] + seed[k]) * 0.5f) / l, o, true)) break; }
     return p;
   }

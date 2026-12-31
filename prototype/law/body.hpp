@@ -26,9 +26,9 @@ class Body {
   D dt = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
   Body(const Body&) = delete; Body& operator=(const Body&) = delete;
-  void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice) {
+  void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice, stiff::real waist = 0) {
     m = matter; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = 0; calm = 0; book = {};
-    static Cells cells;
+    static Cells cells; cells.waist = waist;
     cells.scatter(half, grain, dice);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y);
     for (int k = 0; k < blocks; k++) for (int q = 0; q < shape[k].faces; q++) if (shape[k].face[q].neighbour < 0) bare(k, shape[k].face[q]);

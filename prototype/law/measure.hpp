@@ -26,4 +26,5 @@ inline D narrow(const Body& b, V way) {
   for (int k = 0; k < b.blocks; k++) { const M3 f = b.block[k].f(); left = least(left, det(f) / len(f * way)); }
   return left;
 }
+constexpr float taper = 0.01f;  // концы образца на растяжение шире середины на 1 %: столько и разрешает ASTM E8, чтобы шейка не села у захвата
 }

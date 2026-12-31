@@ -76,7 +76,7 @@ class Puller : public Rig {
   bool loosens() const override { return false; }
   D force() const override { return body->pulled(1).y / (4 * wide_ * wide_); }
   void build(const Matter& m, float grain, unsigned dice) override {
-    body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
+    body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice, taper);
     low = high = Clutch{}; high.pace = {0, pace, 0}; for (int k = 0; k < Body::maxBlocks; k++) upper[k] = kept[k] = false;
     body->clasp(low, {0, -1, 0}); body->clasp(high, {0, 1, 0});
   }
