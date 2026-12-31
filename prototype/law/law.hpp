@@ -107,8 +107,9 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
   return r;
 }
+inline D young(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
 // Длина, на которой трещина набирает полную работу, м (Hillerborg, 1976): слабое место мельче неё само тело не рвёт, поэтому и прочность меняется от места к месту не чаще.
-inline D zone(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear) * m.price / (m.tears * m.tears); }
+inline D zone(const Matter& m) { return young(m) * m.price / (m.tears * m.tears); }
 // Прочность места (Weibull): среднее – для образца 100 см³, у меньшего объёма слабых мест меньше. luck – случай, от 0 до 1.
 inline D strengthOf(const Matter& m, D volume, D luck) { const D z = zone(m); return m.tears * power(-__builtin_log(luck) * D(1e-4) / most(volume, z * z * z), 1 / m.spread); }
 // Работа до разрыва на растяжение, Дж/м³: сперва пружинит до предела или до разрыва, потом течёт, пока поры не сольются.
@@ -123,7 +124,11 @@ inline D stretching(const Matter& m) {
   const D flowed = m.pores / D(swelling(1. / 3));  // при простом растяжении T = 1/3
   return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
 }
-inline D cohesion(const Matter& m) { const D side = (3 + 2 * m.leans) / (3 - m.leans); return m.firm * (side + 2) / (6 * root(side)); }
+// Сцепление: с какой силой сопротивляется сдвигу несжатое место, Па. Выводится из измеренного сжатия столбика.
+inline D cohesion(const Matter& m) {
+  const D side = (3 + 2 * m.leans) / (3 - m.leans), crushed = m.firm * (side + 2) / 3, a = 2 * (1 + m.rubs * m.rubs) * m.tears, b = crushed + a, pulls = m.rubs * m.tears;
+  return most(m.tears, (b - root(b * b - crushed * crushed - 2 * a * pulls * m.rubs)) / (2 * m.rubs));  // круг Мора сжатого столбика касается кривой Grasp; у металла сжатие кончается течением, и сцепление не меньше прочности
+}
 // Сколько Дж нужно, чтобы кусок лопнул, упёршись боком: удар прижимает его по Герцу, а сжатый с двух сторон рвётся поперёк, когда 2,8 · сила / (π · поперечник²) дойдёт до прочности (Hiramatsu и Oka, 1966).
 // Кусок считаем шаром, опору – таким же веществом. Почти вся энергия уходит в упругость у пятна, поэтому её нужно в десятки раз больше, чем запасла бы сама прочность. Проверка: гнейс, 1 см, – 47 Дж/кг, измерено 56 (Tavares и King).
 // Твёрдость: с какой силой на площадь вещество под пятном ещё держит, Па. Клин выдавливает его вбок, и чем больше трение внутри, тем труднее (Prandtl, 1921). По нашим числам: гранит 2, стекло 7 ГПа, лёд 36 МПа.
@@ -133,7 +138,7 @@ inline D hardness(const Matter& m) {
 }
 inline D pinching(const Matter& m, D volume) {
   const D wide = power(6 * volume / D(3.14159265), D(1) / 3), force = strengthOf(m, volume, D(0.5)) * D(3.14159265) * wide * wide / D(2.8);
-  const D young = 9 * m.bulk * m.shear / (3 * m.bulk + m.shear), poisson = young / (2 * m.shear) - 1, firm = young / (1 - poisson * poisson) / 2 * D(4) / 3 * root(wide / 2);  // сила = firm · вмятина^1,5
+  const D stiff = young(m), poisson = stiff / (2 * m.shear) - 1, firm = stiff / (1 - poisson * poisson) / 2 * D(4) / 3 * root(wide / 2);  // сила = firm · вмятина^1,5
   const D crushes = force * force / (2 * D(3.14159265) * wide * hardness(m));  // не выдержало пятно – кусок мнётся в нём и тратит работу там: сила = твёрдость · π · поперечник · вмятина
   if (power(force / firm, D(2) / 3) > wide / 2) return 0;  // вмято до середины: это уже не пятно, а всё тело – его работу считает stretching
   return most(crushes, D(0.4) * power(force, D(5) / 3) / power(firm, D(2) / 3));
@@ -144,7 +149,7 @@ inline D cracking(const Matter& m, D volume) {
   return m.breaks * m.density * volume * (1 + power(m.weak / power(volume, D(1) / 3), m.steep));
 }
 // Медленнее этого удар кусок не расколет: напряжение изгиба не больше √3 · плотность · звук · скорость (Hunt, 1960, по памяти), и отражённая волна его удваивает. Иначе каждое касание лежащего осколка считалось бы ударом.
-inline D splits(const Matter& m) { const D young = 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); return m.tears / (2 * D(exact::root(3)) * root(young * m.density)); }
+inline D splits(const Matter& m) { return m.tears / (2 * D(exact::root(3)) * root(young(m) * m.density)); }
 // Останется ли от удара с такой энергией и скоростью след, который видно: вмятина больше кубика 5 мм (объём – энергия на твёрдость, три предела) или упругий прогиб больше процента, или расколется.
 // Мельче этого тело считаем жёстким. Точность, а не выбор вещества.
 inline bool marks(const Matter& m, D energy, D volume, D speed = PLENTY) { return energy > 3 * m.firm * D(1.25e-7) || energy > (m.shear + m.shear / 2) * volume * D(1e-4) || (speed > splits(m) && energy > cracking(m, volume)); }

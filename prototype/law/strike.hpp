@@ -13,7 +13,7 @@ class Strike : public Slow {
   void begin(Body* const* list, int count, Meeting* meet_, Ball* ball, D dt) {
     D slow_ = 0; for (int e = 0; e < count; e++) slow_ = most(slow_, list[e]->quietness());
     part = middle(dt / (slow_ / 4)); dt *= part;
-    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0; had = 0; for (int e = 0; e < bodies; e++) had += lively(e);
+    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0; had = whole();
     if (ball) kept = *ball, from_ = ball->moved, began = ball->v + ball->weight.at(ball->x()) * dt, goes = began * dt, heavy = ball->mass / (dt * dt);
   }
   // Один круг. failed – шаг не дался, всё как было до него: звать begin с шагом мельче.
@@ -35,27 +35,40 @@ class Strike : public Slow {
   D part = 1;  // где сейчас середина, доля шага
   D step_ = 0; int calm = 0; Ball kept;
   // Продолжаем, но не дальше, чем позволяет энергия: больше, чем было, минус растраченное за шаг, взяться неоткуда (Dinev, Liu и Kavan, 2018, по памяти).
+  // Считаем и сжатые касания: иначе продолжение вгоняло бы летящее в преграду даром, а она потом выстреливала бы его обратно.
   Now done() {
-    again = false; double now = 0; for (int e = 0; e < bodies; e++) now += lively(e);
-    const double may = had > now ? had : now;
+    again = false;
     static Way here[maxAll], fast[maxAll];
     for (int k = 0; k < n; k++) here[k] = {at[k]->moved, at[k]->bent}, fast[k] = {at[k]->v, at[k]->df};
-    const V rush = hits ? goes * (1 / step_) : V{};
+    const V rush = hits ? goes * (1 / step_) : V{}; D gone = 0;
+    for (int e = 0; e < bodies; e++) remember(e);
     auto put = [&](D on) {
       for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = here[k].u + (here[k].u - w.moved) * on; q.bent = here[k].h + (here[k].h - w.bent) * on; q.v = fast[k].u + (fast[k].u - w.v) * on; q.df = fast[k].h + (fast[k].h - w.df) * on; }
-      if (hits) hits->v = rush + (rush - kept.v) * on;
-      double all = 0; for (int e = 0; e < bodies; e++) all += lively(e); return all;
+      drive(step_ * (on - gone)); gone = on;
+      if (hits) hits->v = rush + (rush - kept.v) * on, hits->moved = from_ + goes * (1 + on);
+      for (int e = 0; e < bodies; e++) remind(e);
+      return whole();
     };
+    const double now = put(0), may = had > now ? had : now;
     D on = 1 / part - 1;
     if (put(on) > may) { D low = 0; for (int i = 0; i < 6; i++) { const D mid = (low + on) / 2; (put(mid) > may ? on : low) = mid; } on = low; put(on); }
     for (int e = 0; e < bodies; e++) body[e]->time += step_ * on;
-    drive(step_ * on);
-    if (hits) hits->moved = from_ + goes * (1 + on);
     lasted = step_ * (1 + on);
     return found;
   }
+  // Память касаний в найденной середине: каждая проба продолжения начинает с неё.
+  static inline Bent held[most_][Body::maxSkins]; Ledger paid[most_];
+  void remember(int e) { const Body& b = *body[e]; paid[e] = b.book; for (int k = 0; k < b.feeling(); k++) { const Skin& s = b.skin[k]; Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = s.bent[o], t.sunk[o] = s.sunk[o]; t.met = s.met; } }
+  void remind(int e) { Body& b = *body[e]; b.book = paid[e]; for (int k = 0; k < b.feeling(); k++) { Skin& s = b.skin[k]; const Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) s.bent[o] = t.by[o], s.sunk[o] = t.sunk[o]; s.met = t.met; } }
   double had = 0;
-  double lively(int e) { Body& b = *body[e]; const double lost = b.book.heat + b.book.cracks + b.book.rubbed; return b.lively() + lost + (hits ? double(hits->mass) * dot(hits->v, hits->v) / 2 : 0); }
+  // Вся энергия сейчас, Дж: движение, запас в веществе, гранях и касаниях, тепло и трещины.
+  double whole() {
+    double all = hits ? double(hits->mass) * dot(hits->v, hits->v) / 2 : 0;
+    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; b.book.springs = 0; b.dt = 0; b.lean(); }
+    if (meet) meet->press(0);
+    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; all += b.lively() + b.book.springs + b.book.heat + b.book.cracks + b.book.rubbed; }
+    return all;
+  }
   // Рвутся те, кто перегружен сильнее всех, с кем делит блок.
   static int tear(Body& b) {
     static D load[Body::maxSeams], top[Body::maxBlocks]; static int cut[Body::maxSeams]; int n = 0;

@@ -271,7 +271,7 @@ class Yard {
   bool blow() {
     Body &a = thing[pair[0]].body, *b = pair[1] < 0 ? nullptr : &thing[pair[1]].body; Ball* ball = hitter < 0 ? nullptr : &shot[hitter].ball;
     if (!going) {
-      if (!touched ? calm > wait + 3 * stride : calm > lasting()) {
+      if (!touched ? calm > wait + 3 * settling() : calm > lasting()) {
         const double now = a.book.cracks + (b ? b->book.cracks : 0);
         if (!touched || !brittle() || now - cracks_ < grown * a.m.price * a.seam[0].area) return true;
         calm = 0; cracks_ = now;  // ещё рвётся: ждём следующую волну
@@ -445,7 +445,7 @@ class Yard {
     }
     for (int k = 0, now = stones; k < now; k++) if (stone[k].alive && got[k] > 0 && stone[k].crumb.hit(got[k]) && stone[k].crumb.parts(matter[stone[k].stuff], got[k])) cleave(stone[k], got[k], along[k]);
   }
-  D springy(int stuff) const { const Matter& m = matter[stuff]; return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
+  D springy(int stuff) const { const Matter& m = matter[stuff]; return young(m); }  // модуль Юнга
   // Обломок лопнул от joules вдоль way (в осях мира). Сжатое рвётся поперёк: трещина идёт вдоль силы и поперёк самого длинного, что осталось (Hiramatsu и Oka).
   // Раскол забрал свою работу, остаток – половинкам поровну: хватит и на них – расколются тоже. Так размер осколков выходит из энергии удара.
   void cleave(Stone& s, D joules, V way) {

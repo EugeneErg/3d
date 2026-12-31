@@ -7,8 +7,6 @@ namespace law {
 class Body {
  public:
   static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4, maxTouches = 6000, maxBonds = 2000;  // у самого большого тела
-  static constexpr D firmer = 10;  // во сколько раз упор граней жёстче самого вещества: пока пружинит – сдвига, потечёт – предела; в целом теле только гасит дрожь между блоками. От сдвига, а не от объёма: иначе несжимаемое запирается. Втрое мягче – блоки под прессом скользят друг по другу, втрое жёстче – шейке не собраться. Точность
-  static constexpr D calms = 0.1;  // какую долю предела вещества упор держит сам: он гасит дрожь, а силу несут соседи. Держал бы весь предел – не дал бы собраться шейке. Точность
   static constexpr D dense = 0.4;  // м между точками кожи на метр блока. Точность
   static constexpr D grip = 5e9f;  // Па/м, упор не мягче этого: 1 МПа вдавливает не глубже 0,2 мм, иначе мягкое тело видно утоплено в опору. Точность
   Matter m;
@@ -55,7 +53,7 @@ class Body {
       Seam& s = seam[seams++]; s = was; s.a = own[was.a]; s.b = own[was.b]; s.first = joints;
       for (int j = was.first; j < was.first + was.count; j++) {
         Joint& t = joint[joints++]; t = o.joint[j]; opened += !t.whole();
-        skin[skins++] = cover(s.a, t.at_a, t.area); skin[skins++] = cover(s.b, t.at_b, t.area);
+        skin[skins++] = cover(s.a, t.at_a, t.area, s.area); skin[skins++] = cover(s.b, t.at_b, t.area, s.area);
       }
     }
   }
@@ -171,7 +169,10 @@ class Body {
     return true;
   }
 
-  D firmOf(int k) const { return most(firm() / wideOf(block[k]), grip); }  // упор кожи блока k, Па/м
+  // Насколько жёстко блок держит за грань такой площади, Па/м. Расхождение на грани – это растяжение блока на площадь/объём, и держит он своим модулем Юнга;
+  // граней у него много, и расходиться могут все сразу, отсюда их число. Меньше – блоки разъезжались бы сами (Bassi и Rebay, 1997; Arnold и др., 2002; по памяти).
+  D stiffness(int k, D area) const { return young(m) * shape[k].faces * area / block[k].volume; }
+  D firmOf(int k, D face) const { return most(stiffness(k, face), grip); }  // упор кожи блока k на его грани, Па/м
 
  protected:
   struct Capacity { int seams, joints, skins, patches, touches; } room;
@@ -179,7 +180,6 @@ class Body {
 
  private:
   D calmest = 0, quiet = 0;               // шаг для тела в покое; сколько ждать после касания, с
-  D firm() const { return m.shear * firmer; }
   static D wideOf(const Block& b) { return power(b.volume, 1. / 3); }
   V apart(const Seam& s, V at_a, V at_b) const { return block[s.b].shift(at_b) - block[s.a].shift(at_a); }  // в покое – ноль: точка одна
   void strain() {
@@ -198,8 +198,7 @@ class Body {
     n = n * (1 / far);
     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
     const D holds = s.strength * left * least(sound(m, a.in), sound(m, b.in));
-    // Сжатую площадку сдвиг рвёт той же прочностью. У зернистого сцепление стирается в самом веществе (grinds): посчитать его и на грани – посчитать дважды.
-    return {n, pulls, {s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}, {holds, m.leans > 0 ? 1 * cohesion(m) * left * least(sound(m, a.in), sound(m, b.in)) : holds, m.rubs}};
+    return {n, pulls, {s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}, {holds, cohesion(m) * left * least(sound(m, a.in), sound(m, b.in)), m.rubs}};
   }
   void ease(Seam& s, D far, D area) {
     const D spare = least(block[s.a].spare, block[s.b].spare);
@@ -301,12 +300,12 @@ class Body {
     for (int a = 0; a < 3; a++) for (int c_ = 0; c_ < 3; c_++) s.a[a][c_] = ((a == c_ ? half : 0) - i.a[a][c_]) * m.density;
     b.lazy = inverse(s);
   }
-  Skin cover(int k, V at, D area) const { return Skin{k, at, area, firmOf(k) * area}; }
+  Skin cover(int k, V at, D area, D face) const { return Skin{k, at, area, firmOf(k, face) * area}; }
   void bare(int k, const stiff::Face& a) {
     if (patches >= room.patches) return;
     Patch& p = patch[patches++];
-    p = Patch{k, {}, 0, skins, 0, wide(a.normal)};
-    sow(shape[k], a, wideOf(block[k]) * dense, [&](V at, D part) { if (skins < room.skins) skin[skins++] = cover(k, at, part), p.at += at, p.count++; });
+    p = Patch{k, {}, 0, skins, 0, wide(a.normal)}; const D face = sizeOf(shape[k], a);
+    sow(shape[k], a, wideOf(block[k]) * dense, [&](V at, D part) { if (skins < room.skins) skin[skins++] = cover(k, at, part, face), p.at += at, p.count++; });
     p.at = p.at * (1 / most(p.count, 1));
     for (int s = p.first; s < skins; s++) p.wide = most(p.wide, len(skin[s].at - p.at));
   }
@@ -324,10 +323,10 @@ class Body {
     const D strength = strengthOf(m, area * reach, luck((block[k].rest + block[o].rest) * D(0.5), dice));
     const V over = block[k].rest - block[o].rest;
     Seam& s = seam[seams++];
-    s = Seam{k, o, {}, {}, wide(a.normal), 0, firm() / reach, strength, joints};
+    s = Seam{k, o, {}, {}, wide(a.normal), 0, (stiffness(k, area) + stiffness(o, area)) / 4, strength, joints};
     sow(shape[k], a, 1, [&](V p, D part) {
       if (joints >= room.joints || skins + 2 > room.skins) return;
-      skin[skins++] = cover(k, p, part); skin[skins++] = cover(o, p + over, part);
+      skin[skins++] = cover(k, p, part, area); skin[skins++] = cover(o, p + over, part, area);
       joint[joints] = Joint{}; joint[joints].at_a = p; joint[joints].at_b = p + over; joint[joints++].area = part;
       s.count++; s.area += part; s.at_a += p * part;
     });

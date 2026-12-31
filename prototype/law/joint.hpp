@@ -4,10 +4,11 @@
 #pragma once
 #include "block.hpp"
 namespace law {
-inline D straining(D t, D q) { return t / 2 + root(t * t / 4 + q * q); }  // наибольшее растяжение на площадке
-// Рвётся ли площадка: растянутая – от растяжения, сжатая – скользит, если сдвиг одолел и сцепление, и трение (Camacho и Ortiz, 1996; Coulomb).
-struct Grasp { D tears, clings, rubs; D load(D t, D q) const { return t > 0 ? straining(t, q) / tears : q / (clings - rubs * t); }
-  bool torn(D t, D q) const { return t > 0 ? straining(t, q) > tears : q + rubs * t > clings; } };
+// Насколько площадка перегружена: 1 – на пределе. Растяжение и сдвиг рвут её вместе, сжатие добавляет трение – одной гладкой кривой, без скачка на границе между растянутым и сжатым:
+// сдвиг² = (сцепление – трение · растяжение)² – (сцепление – трение · прочность)² (Carol, Prat и López, 1997, по памяти). Чистое растяжение даёт прочность, сильное сжатие – закон Кулона.
+struct Grasp { D tears, clings, rubs;
+  D load(D t, D q) const { const D pulls = rubs * tears / clings, left = 1 - pulls, k = pulls * (1 + left), x = rubs * t / clings, y = q / clings; return (x + root(x * x * left * left + k * y * y)) / k; }  // в долях сцепления: у резины оно огромное, и квадраты не влезали бы в число
+  bool torn(D t, D q) const { return load(t, q) > 1; } };
 
 // Упор: гасит дрожь между целыми блоками. Он – то же вещество, поэтому за limit слабеет до жёсткости порядка самого предела, но не отпускает: иначе грань раскрывалась бы сама, без сил.
 struct Stay {

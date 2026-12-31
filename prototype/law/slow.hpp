@@ -9,6 +9,7 @@ class Slow {
  public:
   static constexpr D close = 2e-3;                     // какая доля сил может остаться неуравновешенной. Точность
   static constexpr D dim = 1.5e-4f;                    // деформация, мельче доли close от которой числа обычной точности не различают: шум напряжений
+  static constexpr D grain = 1.2e-7f;                  // зерно чисел обычной точности: 2⁻²³
   static constexpr int rounds = 20, tries = 150;       // поправок на шаг; проб на поправку. Больше не считаем: остаток скажем
   static constexpr int patience = 1000;                // проб на весь шаг: не уложились – опора проходит за кадр меньше, но кадр не ждёт
   static constexpr int tremor = 300;                   // то же на дрожь одного летящего тела: она уступает кадру первой
@@ -210,10 +211,10 @@ class Slow {
         Block& q = *at[k];
         rest[k] = {q.force - (q.v - was[k].v) * (q.mass / h), q.pull - (q.df - was[k].df) * mass[k] * (1 / h)};
         wrong += dot(rest[k].u, rest[k].u) + dot(rest[k].h, rest[k].h) / (q.reach * q.reach);
-        const D side = q.volume / q.reach, f = (root(dot(q.load, q.load)) + dim * stiff) * side;
-        all += f * f; whole += rest[k].u; held += q.mass * (1 + len(b.weight.at(q.x())));
+        const D side = q.volume / q.reach, hazy = grain * (len(q.v) + len(was[k].v)) * q.mass / h / close, f = (root(dot(q.load, q.load)) + dim * stiff) * side + hazy;  // hazy – чего не различают скорости: чем короче шаг, тем больше сила из одного и того же зерна
+        all += f * f; whole += rest[k].u; held += q.mass * (1 + len(b.weight.at(q.x()))) + hazy / 5;
       }
-      for (int k = 0; k < b.touches; k++) { const D f = len(b.touch[k].force); all += f * f * 4; held += f; }
+      for (int k = 0; k < b.touches; k++) { const D f = len(b.touch[k].force); all += f * f * 4; held += f + b.touch[k].firm * grain / (5 * close) * len(b.block[b.skin[b.touch[k].skin].block].x()); }  // места точек округлены, и упор это чувствует: точнее силу не узнать
       if (meet) for (int k = 0; k < meet->grips; k++) held += len(meet->grip[k].force);
       if (!b.alone) worst = most(worst, len(whole) / held / 5);
     }

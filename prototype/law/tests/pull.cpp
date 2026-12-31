@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
       const double e = high.moved.y / (2 * tall);
       if (f / area > top) top = f / area, topAt = e;
       if (loud && e >= next) { printf("  %6.3f %%  %8.2f МПа%s\n", e * 100, f / area / 1e6, run->steps ? "  рвётся" : ""); next = e < .02 && s.key != 'r' ? e * 1.4 + 1e-5 : e + (s.key == 'r' ? .5 : .02); }
-      gone = run->parted;
+      gone = run->parted || f / area < top * 0.02;  // образец считают разорванным, когда сила упала ниже 2 % от наибольшей (ISO 6892-1, по памяти)
     }
     // Сужение – по самому тонкому сечению: площадь блока поперёк тяги; удлинение – что осталось после разрыва.
     const double thin = narrow(*b, {0, 1, 0}); double flowed = 0; for (int k = 0; k < b->blocks; k++) { flowed = std::max<double>(flowed, b->block[k].in.flowed); }
