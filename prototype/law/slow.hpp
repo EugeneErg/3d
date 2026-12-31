@@ -205,7 +205,7 @@ class Slow {
     D wrong = 0, all = 0, worst = 0;
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
-      const D stiff = b.m.bulk + 4 * b.m.shear / 3;
+      D stiff = b.m.bulk + 4 * b.m.shear / 3; for (const Strands& t : b.m.strands) stiff += t.stiff;
       D held = 0; V whole;
       for (int k = from[e]; k < from[e + 1]; k++) {
         Block& q = *at[k];

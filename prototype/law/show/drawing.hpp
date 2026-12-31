@@ -58,7 +58,7 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
           if (c >= room) return c;
           const int at = shape[i].loop[a.first + (u ? t + u - 1 : 0)], o = shared[i][at];
           const bool joined = whose[o] == q.group;
-          const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = own + q.rest;
+          const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = grained(b, own + q.rest);
           V n = flat;
           if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
           into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
@@ -69,6 +69,12 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
   }
 
  private:
+  // Рисунок волокон на странице идёт вдоль x: подаём место так, чтобы x смотрел вдоль них.
+  static law::V grained(const law::Body& b, law::V r) {
+    if (b.m.strands[0].stiff <= 0) return r;
+    const law::V a = b.along[0], u = a.x * a.x < .5f ? law::V{1, 0, 0} : law::V{0, 1, 0}, w = cross(a, u); const float l = len(w);
+    return {dot(r, a), dot(r, cross(w, a)) / l, dot(r, w) / l};
+  }
   static constexpr int most_ = blocks_ * 40, sliced = -2;
   stiff::Polyhedron shape[blocks_]; bool empty[blocks_];
   short shared[blocks_][stiff::Polyhedron::maxVertices]; int knots = 0;  // какие углы блоков в покое – одна точка

@@ -5,7 +5,7 @@
 #include "../stuffs.hpp"
 using namespace law;
 namespace {
-constexpr int most_ = 4, room = 90000;
+constexpr int most_ = 6, kinds = 6, room = 140000;  // образцов рядом; веществ, дальше по счёту – сталь машин
 struct Bench {
   Large body; Steady run; Puller puller; Presser presser; Cutter cutter; Gun gun; Rig* rig; After after; Drawing<> drawing; Scene now;
   V at; D fast; int kind;  // где стоит; во сколько раз показ быстрее опыта; вещество
@@ -23,9 +23,11 @@ EXPORT void open(float x, float z) {
   stiff::Stuff s; s.density = iron.density; s.friction = slides; steel = world.addStuff(s);
 }
 EXPORT void add(int kind, int way, float grain, float pace, float fast, float x, float z, int dice) {
-  const Matter row[4] = {iron, lead, rubber, granite};
+  const Matter row[kinds] = {iron, lead, rubber, granite, wood, wood};  // дерево дважды: вдоль волокон и поперёк
   Bench& b = bench[benches]; Rig* const rigs[4] = {&b.puller, &b.presser, &b.cutter, &b.gun};
   b.rig = rigs[way]; b.at = {x, 0, z}; b.fast = fast; b.kind = kind; b.after.here = false;
+  const V loads = way == 3 ? V{1, 0, 0} : V{0, 1, 0}, aside = way == 3 ? V{0, 1, 0} : V{1, 0, 0};  // куда давит машина
+  b.body.along[0] = kind == 5 ? aside : loads;
   b.rig->open(b.body, b.run, row[kind], pace, grain, unsigned(dice));
   b.drawing.open(b.body, false);
   stiff::Stuff s; s.density = row[kind].density; s.friction = row[kind].rubs; s.bounce = 0.1f; stuff[benches] = world.addStuff(s);
@@ -69,13 +71,13 @@ EXPORT int drawCorners() {
     c += b.drawing.draw(b.body, b.now, at.x, at.z, float(b.kind), 293, corner + c, room - 144 - c);
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += (b.rig->shift(i) + V{0, at.y, 0}) * -1;
     Slab p[4]; const int n = b.rig->slabs(p);
-    for (int i = 0; i < n && c + 36 <= room; i++) c += slab(corner + c, at + p[i].low, at + p[i].high, 4);
+    for (int i = 0; i < n && c + 36 <= room; i++) c += slab(corner + c, at + p[i].low, at + p[i].high, kinds);
   }
   return c;
 }
 EXPORT const Round* balls() { return round_; }
 EXPORT int drawBalls() {
   int n = 0;
-  for (int k = 0; k < benches; k++) if (const Ball* o = bench[k].rig->ball()) { const V x = bench[k].now.ball + middle(bench[k]); round_[n++] = {{x.x, x.y, x.z}, float(o->radius), {1, 0, 0, 0}, 4, 293}; }
+  for (int k = 0; k < benches; k++) if (const Ball* o = bench[k].rig->ball()) { const V x = bench[k].now.ball + middle(bench[k]); round_[n++] = {{x.x, x.y, x.z}, float(o->radius), {1, 0, 0, 0}, kinds, 293}; }
   return n;
 }
