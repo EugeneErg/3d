@@ -28,7 +28,7 @@ const known = (shot: Shot): number => names.reduce((far, _, k) => Math.min(far, 
 /** Подвинуть вперёд самый отставший куб: он понадобится раньше. */
 function think(shot: Shot): void {
   const { core, spent } = shot, k = names.reduce((first, _, i) => core.known(i) < core.known(first) ? i : first, 0), t = performance.now();
-  core.think(k, 16); spent[k]! += performance.now() - t;
+  core.think(k, 1); spent[k]! += performance.now() - t;
   shot.thought = known(shot) > 1e8;
 }
 
@@ -70,11 +70,11 @@ async function start(): Promise<void> {
 
   const frame = (now: number): void => {
     const from = performance.now();
-    if (running) time += Math.min(0.05, last ? (now - last) / 1000 : 0) / pace;
-    // Удар известен, как только выбраны скорость и нарезка: считаем его и до нажатия. Не успели к сроку – кадр длиннее, но на экране ничего не стоит на месте.
+    if (running && shot.thought) time += Math.min(0.05, last ? (now - last) / 1000 : 0) / pace;
+    // Удар известен, как только выбраны скорость и нарезка: считаем его и до нажатия. Не успели – шар ещё не вылетел: ждать у руки можно, застывать в полёте нельзя.
     const { core, spent } = shot, free = (): boolean => performance.now() - from < budget;
-    while (!shot.thought && (free() || known(shot) < time + 2 * tick)) think(shot);
-    if (running) {
+    while (!shot.thought && free()) think(shot);
+    if (running && shot.thought) {
       while (clock < time || (free() && clock < Math.max(time, 0) + front * tick && known(shot) > clock + 2 * tick)) clock = core.foresee();
       if (Number.isNaN(spare) && clock >= front * tick) spare = -time * pace * 1000;
       if (time < 0.5) worst = Math.max(worst, performance.now() - from);
@@ -92,7 +92,7 @@ async function start(): Promise<void> {
       const n = core.pieces(k), dent = core.dented(k) * 1000;
       p.lastElementChild!.innerHTML = time <= 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : "цел");
     });
-    find("time").textContent = !running ? "" : Number.isNaN(spare) ? "шар летит" : spare >= 0 ? `готово за ${spare.toFixed(0)} мс до удара; счёт в кадре до ${worst.toFixed(0)} мс` : `опоздал на ${(-spare).toFixed(0)} мс; счёт в кадре до ${worst.toFixed(0)} мс`;
+    find("time").textContent = !running ? "" : !shot.thought ? "считаю удар, шар вылетит, как будет готово" : Number.isNaN(spare) ? "шар летит" : spare >= 0 ? `готово за ${spare.toFixed(0)} мс до удара; счёт в кадре до ${worst.toFixed(0)} мс` : `опоздал на ${(-spare).toFixed(0)} мс; счёт в кадре до ${worst.toFixed(0)} мс`;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

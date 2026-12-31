@@ -17,7 +17,7 @@ const whole: Stuff[] = [iron, lead, rubber, granite], stuffs: Stuff[] = [...whol
 const pulls: Record<string, readonly [number, number, number]> = { down: [0, -1, 0], up: [0, 1, 0], side: [1, 0, 0], none: [0, 0, 0] };
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.96, 0.6, 0.7], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
 const share = 8;  // мс кадра, которые можно отдать удару: остальное – рисунку
-const handful = 10;  // шагов между взглядами на часы
+const handful = 1;  // кругов поиска между взглядами на часы
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const number = (x: number, digits: number): string => x.toFixed(digits).replace(".", ",");
 

@@ -106,7 +106,7 @@ class Meeting {
       const V mid = turn[e] * q.place(p.at) + shift[e];
       const bool near = len(mid - s.middle) < s.wide + wide_;
       for (int j = p.first; j < p.first + p.count; j++) {
-        Skin& t = a.skin[j];
+        Skin& t = a.skin[j]; t.soiled = true;
         if (!near) { t.met = {}; continue; }
         const V x = turn[e] * q.place(t.at) + shift[e];
         if (!touch(e, a, b, s, t, x, rubs, dt)) t.met = {};
@@ -139,7 +139,7 @@ class Meeting {
       const V foot = y + c.back * (hit.normal * hit.deep);  // место на самой грани, под точкой
       hit.deep += m.skew;
       if (hit.deep <= 0) { m.bent = {}; return true; }
-      const D fa = t.firm, fb = b.firmOf(c.block) * t.area, firm = fa * fb / (fa + fb);
+      const D fa = t.firm, fb = b.firmOf(c.block, sizeOf(p, p.face[face])) * t.area, firm = fa * fb / (fa + fb);
       V along; D holds;
       const V f = law::press(rubs, hit, m.bent, rush, firm, dt, a.book, along, holds);  // в осях b
       // Упор давит на грань, трение – там, где точка. Глубина меняется со скоростью именно грани: приложи упор к точке внутри, и растяжение блока между ними давало бы работу из ничего.

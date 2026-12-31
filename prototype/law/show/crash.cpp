@@ -20,7 +20,7 @@ const Yard::Thing* chief(int k) {
 }
 // Новые бруски из веществ a и b; притяжение – масса Земли в стороне (x, y, z), ноль – её нет.
 EXPORT void open(int a, int b, float x, float y, float z, int dice) {
-  const Matter row[kinds] = {iron, lead, brisk(rubber), granite};
+  const Matter row[kinds] = {iron, lead, rubber, granite};
   world.open(hall);
   if (const D far = len(V{x, y, z}); far > 0) world.gravity.add(hall * 0.5f + Vec3{x, y, z} * (6.371e6f / far), 3.982e14f);
   for (int sand = 0; sand < 2; sand++) for (const Matter& m : row) {

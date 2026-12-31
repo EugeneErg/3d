@@ -2,17 +2,19 @@
 // Время здесь – от касания. О том, сколько мс дают на кадр, не знает: это решает тот, кто зовёт.
 #pragma once
 #include "pose.hpp"
+#include "snap.hpp"
 namespace law {
 class Ahead {
  public:
   Body* body = nullptr; Ball* ball = nullptr;
-  void open(Body& b, Ball& a) { body = &b; ball = &a; taken = 0; since = 0; keep(); }
+  void open(Body& b, Ball& a) { body = &b; ball = &a; run.open(); was = 0; taken = 0; since = 0; keep(); }
   bool ready() const { return body->done(); }
   double end() const { return take[taken - 1].time; }  // докуда посчитано, с
-  void think(int steps) {
-    while (steps-- > 0 && !body->done()) {
-      body->step();
-      if (++since == every || body->done()) keep(), since = 0;
+  void think(int rounds) {
+    while (rounds > 0 && !body->done()) {
+      run.go(*body, run.snapping ? 0 : body->quietness() / 8, rounds, ball); rounds -= most(run.steps, 1);
+      if (body->time > was && (++since == every || body->done())) keep(), since = 0;
+      was = body->time; if (run.slow.stuck) body->calm = 2 * body->quietness();
     }
   }
   // Как всё стояло в миг time, не позже посчитанного.
@@ -23,11 +25,12 @@ class Ahead {
   }
 
  private:
+  Steady run; double was = 0;
   static constexpr int most_ = 96;
-  int every = 16, since = 0, taken = 0;  // через сколько шагов запоминаем
+  int every = 1, since = 0, taken = 0;  // через сколько шагов запоминаем
   Scene take[most_];
   void keep() {
-    if (taken == 0) every = 16;
+    if (taken == 0) every = 1;
     if (taken == most_) { for (int k = 0; k < most_ / 2; k++) take[k] = take[2 * k + 1]; taken = most_ / 2; every *= 2; }  // удар длиннее, чем думали: запоминаем вдвое реже
     Scene& s = take[taken++];
     for (int k = 0; k < body->blocks; k++) s.block[k] = {body->block[k].x(), body->block[k].f()};

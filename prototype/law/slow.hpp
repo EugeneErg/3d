@@ -9,6 +9,7 @@ class Slow {
  public:
   static constexpr D close = 2e-3;                     // какая доля сил может остаться неуравновешенной. Точность
   static constexpr D dim = 1.5e-4f;                    // деформация, мельче доли close от которой числа обычной точности не различают: шум напряжений
+  static constexpr D grain = 1.2e-7f;                  // зерно чисел обычной точности: 2⁻²³
   static constexpr int rounds = 20, tries = 150;       // поправок на шаг; проб на поправку. Больше не считаем: остаток скажем
   static constexpr int patience = 1000;                // проб на весь шаг: не уложились – опора проходит за кадр меньше, но кадр не ждёт
   static constexpr int tremor = 300;                   // то же на дрожь одного летящего тела: она уступает кадру первой
@@ -74,7 +75,8 @@ class Slow {
     return D(list[0]->time - was_);
   }
 
- private:
+
+ protected:
   struct Way { V u; M3 h; };  // сдвиг блока и изменение формы – или сила и то, что тянет форму
   struct Was { V moved, v; M3 bent, df, settled; Inside in; D firm; };
   struct Bent { V by[Skin::most_]; D sunk[Skin::most_]; Skin::Met met; };
@@ -108,16 +110,44 @@ class Slow {
       book[e] = b.book; opened[e] = b.opened;
     }
   }
-  void recall(Body& b, int e) {
+  void recall(Body& b, int e, bool all = false) {
     b.opened = opened[e];  // сначала это: от него зависит, чьи точки мы запоминали
-    for (int k = 0; k < b.feeling(); k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; }
-    for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j];
+    auto one_ = [&](int k) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; };
+    for (int k = 0; k < b.feeling(); k++) if (all || b.skin[k].soiled) one_(k), b.skin[k].soiled = false;
+    for (int k = 0; k < b.seams; k++) { const Seam& s = seam[e][k]; b.seam[k].eases = s.eases; b.seam[k].drawn = s.drawn; if (!s.whole) for (int j = s.first; j < s.first + s.count; j++) { if (all) b.joint[j] = joint[e][j]; else { Joint& q = b.joint[j]; const Joint& o = joint[e][j]; q.slid = o.slid; q.worn = o.worn; q.spent = o.spent; } } }
     b.book = book[e];
+  }
+  // Что порвалось и чему научились грани, начало шага тоже знает: заживать нечему. Место и память скольжения – прежние. cracks – сколько Дж взяли трещины.
+  void adopt(int e, double cracks) {
+    Body& b = *body[e];
+    for (int k = 0; k < b.seams; k++) if (const Seam& s = b.seam[k]; !s.whole) {
+      const bool fresh = seam[e][k].whole; seam[e][k].whole = false;
+      for (int j = s.first; j < s.first + s.count; j++) { Joint& o = joint[e][j]; const Joint& q = b.joint[j]; if (fresh) o = q; else o.worn = q.worn, o.spent = q.spent, o.grips = q.grips; }
+    }
+    for (int k = from[e]; k < from[e + 1]; k++) was[k].settled = at[k]->settled, was[k].in.tip = at[k]->in.tip;
+    if (b.opened && !opened[e]) for (int k = b.outer; k < b.skins; k++) { Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = {}, t.sunk[o] = -1; t.met = b.skin[k].met; }
+    opened[e] = b.opened; book[e].cracks += cracks;
+  }
+  // Ударник: шар, который ищет своё место вместе с телом. Тел тогда одно.
+  Ball* hits = nullptr; D heavy = 0; M3 gives; V from_, began, goes; bool again = false;  // heavy – масса/h²; gives – обратная к сумме её и жёсткостей касаний; again – тот же шаг, но что-то надорвалось
+  void aim(Body& b, int e) {
+    for (int r = 0; r < 6; r++) {
+      hits->moved = from_ + goes; hits->v = began; b.dt = h; b.lean();
+      M3 all = one() * heavy;
+      for (int k = 0; k < b.touches; k++) if (b.around[b.touch[k].obstacle] == hits) { const Touch& t = b.touch[k]; const D side = t.holds * b.skin[t.skin].firm; all = all + one() * side; add(all, t.normal, t.normal, t.firm - side); add(all, t.along, t.along, -side); }
+      gives = inverse(all);
+      const V wrong = (hits->v * h - goes) * heavy;
+      for (int k = 0; k < b.feeling(); k++) if (Skin& s = b.skin[k]; s.soiled) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) s.bent[o] = t.by[o], s.sunk[o] = t.sunk[o]; s.soiled = false; }
+      b.book = book[e];
+      if (len(wrong) < D(1e-4) * heavy * (len(began) + D(0.01)) * h) break;
+      goes += gives * wrong;
+    }
+    hits->moved = from_ + goes; hits->v = began;
   }
   // Вернуть всё, как было до попытки.
   void back(D dt) {
     for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved; q.bent = w.bent; q.v = w.v; q.df = w.df; q.in = w.in; q.firm = w.firm; q.settled = w.settled; }
-    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; for (int k = 0; k < b.seams; k++) b.seam[k] = seam[e][k]; recall(b, e); b.time -= dt; }
+    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; for (int k = 0; k < b.seams; k++) b.seam[k] = seam[e][k]; recall(b, e, true); b.time -= dt; }
     drive(-dt);
   }
   // Не уравновесилось – значит, за шаг слишком многое изменилось: начинаем его заново двумя половинами.
@@ -133,11 +163,10 @@ class Slow {
   }
   bool attempt(D dt) {
     h = dt;
-    keep(); drive(dt);
-    for (int k = 0; k < n; k++) go[k] = {at[k]->v * dt, at[k]->df * dt};
+    if (!again) { keep(); drive(dt); for (int k = 0; k < n; k++) go[k] = {at[k]->v * dt, at[k]->df * dt}; }
     D now = look();
     // Догадка – всё движется, как раньше. Если силы тянут против неё, вещество уже не течёт, а пружинит обратно: тогда вернее «стоит». Летящим телам эта догадка не годится.
-    if (!meet && !(now < 0.2f) && !(both(rest, go) > 0)) { for (int k = 0; k < n; k++) go[k] = {}; now = look(); }
+    if (!again && !meet && !(now < 0.2f) && !(both(rest, go) > 0)) { for (int k = 0; k < n; k++) go[k] = {}; now = look(); }
     double far = 1e30;  // работа поправки четыре круга назад (чётное: форма и объём правятся по очереди): не убыла вдвое – этот шаг слишком крупный, дальше только трата
     for (int r = 0; r < rounds && now > close && tried <= limit; r++, took++) {
       solve();
@@ -156,7 +185,7 @@ class Slow {
       }
       now = next;
     }
-    for (int e = 0; e < bodies; e++) body[e]->time += dt;
+    if (!again) for (int e = 0; e < bodies; e++) body[e]->time += dt;
     const bool fine = now <= close;  // не число – тоже нет
     if (fine) left = most(left, now);
     return fine;
@@ -168,6 +197,7 @@ class Slow {
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
       recall(b, e);
+      if (hits) aim(b, e);
       b.forces(h);
       for (int k = 0; k < b.seams; k++) if (!b.seam[k].whole && seam[e][k].whole) torn = true, b.seam[k].whole = true;  // надорвалась бы сейчас. Старые трещины не заживают
     }
@@ -181,10 +211,10 @@ class Slow {
         Block& q = *at[k];
         rest[k] = {q.force - (q.v - was[k].v) * (q.mass / h), q.pull - (q.df - was[k].df) * mass[k] * (1 / h)};
         wrong += dot(rest[k].u, rest[k].u) + dot(rest[k].h, rest[k].h) / (q.reach * q.reach);
-        const D side = q.volume / q.reach, f = (root(dot(q.load, q.load)) + dim * stiff) * side;
-        all += f * f; whole += rest[k].u; held += q.mass * (1 + len(b.weight.at(q.x())));
+        const D side = q.volume / q.reach, hazy = grain * (len(q.v) + len(was[k].v)) * q.mass / h / close, f = (root(dot(q.load, q.load)) + dim * stiff) * side + hazy;  // hazy – чего не различают скорости: чем короче шаг, тем больше сила из одного и того же зерна
+        all += f * f; whole += rest[k].u; held += q.mass * (1 + len(b.weight.at(q.x()))) + hazy / 5;
       }
-      for (int k = 0; k < b.touches; k++) { const D f = len(b.touch[k].force); all += f * f * 4; held += f; }
+      for (int k = 0; k < b.touches; k++) { const D f = len(b.touch[k].force); all += f * f * 4; held += f + b.touch[k].firm * grain / (5 * close) * len(b.block[b.skin[b.touch[k].skin].block].x()); }  // места точек округлены, и упор это чувствует: точнее силу не узнать
       if (meet) for (int k = 0; k < meet->grips; k++) held += len(meet->grip[k].force);
       if (!b.alone) worst = most(worst, len(whole) / held / 5);
     }
@@ -218,7 +248,7 @@ class Slow {
       }
       for (int k = 0; k < b.seams; k++) {
         const Seam& s = b.seam[k];
-        if (!s.whole) { rift(b, s, p, load, out); continue; }
+        if (!s.whole) { rift(e, k, s, p, load, out); continue; }
         V calm = gap[k]; M3 turn = p[s.b].h - p[s.a].h;
         s.answer(calm, turn);
         const V f = ((load[s.a] * s.normal + load[s.b] * s.normal) * D(0.5) + calm) * s.area;
@@ -226,9 +256,10 @@ class Slow {
         push(out[s.a], s.at_a, f * -1); push(out[s.b], s.at_b, f);
         out[s.a].h = out[s.a].h - turn; out[s.b].h = out[s.b].h + turn;
       }
+      V back_; if (hits) { V sum; for (int k = 0; k < b.touches; k++) if (b.around[b.touch[k].obstacle] == hits) { const Touch& t = b.touch[k]; const Skin& s = b.skin[t.skin]; sum += stiffly(p[s.block].u + p[s.block].h * s.at, t.normal, t.along, t.firm, t.holds * s.firm); } back_ = gives * sum; }
       for (int k = 0; k < b.touches; k++) {
         const Touch& t = b.touch[k]; const Skin& s = b.skin[t.skin];
-        push(out[s.block], s.at, stiffly(p[s.block].u + p[s.block].h * s.at, t.normal, t.along, t.firm, t.holds * s.firm));
+        push(out[s.block], s.at, stiffly(p[s.block].u + p[s.block].h * s.at - (hits && b.around[t.obstacle] == hits ? back_ : V{}), t.normal, t.along, t.firm, t.holds * s.firm));
       }
     }
     if (meet) for (int k = 0; k < meet->grips; k++) {
@@ -238,14 +269,20 @@ class Slow {
     }
   }
   // Надорванная грань отвечает по точкам: целая держит вместе с соседями, раскрытая слабее, разошедшаяся не держит совсем.
-  static void rift(const Body& b, const Seam& s, const Way* p, const M3* load, Way* out) {
-    for (int k = s.first; k < s.first + s.count; k++) {
-      const Joint& j = b.joint[k];
-      const Joint::Slack w = b.slack(s, j);
-      if (w.firm == 0) continue;
-      V f = w(p[s.b].u + p[s.b].h * j.at_b - p[s.a].u - p[s.a].h * j.at_a) * j.area;
-      if (j.whole()) f += (load[s.a] * s.normal + load[s.b] * s.normal) * (j.area / 2);
-      push(out[s.a], j.at_a, f * -1); push(out[s.b], j.at_b, f);
+  struct Rib { V at_a, at_b, n, way; D firm, side, less, area; bool whole; };
+  static inline Rib rib[most_][Body::maxJoints]; static inline int since[most_][Body::maxSeams + 1];
+  void ribs() {
+    for (int e = 0; e < bodies; e++) { const Body& b = *body[e]; int c = 0;
+      for (int k = 0; k < b.seams; k++) { since[e][k] = c; const Seam& s = b.seam[k]; if (s.whole) continue;
+        for (int i = s.first; i < s.first + s.count; i++) { const Joint& j = b.joint[i]; const Joint::Slack w = b.slack(s, j); if (w.firm == 0 && w.side == 0) continue; rib[e][c++] = {j.at_a, j.at_b, w.n, w.way, (w.firm - w.side) * j.area, w.side * j.area, w.less * j.area, j.area, j.whole()}; } }
+      since[e][b.seams] = c; }
+  }
+  static void rift(int e, int k, const Seam& s, const Way* p, const M3* load, Way* out) {
+    for (int i = since[e][k]; i < since[e][k + 1]; i++) {
+      const Rib& r = rib[e][i]; const V d = p[s.b].u + p[s.b].h * r.at_b - p[s.a].u - p[s.a].h * r.at_a;
+      V f = r.n * (r.firm * dot(r.n, d)) + d * r.side - r.way * (r.less * dot(r.way, d));
+      if (r.whole) f += (load[s.a] * s.normal + load[s.b] * s.normal) * (r.area / 2);
+      push(out[s.a], r.at_a, f * -1); push(out[s.b], r.at_b, f);
     }
   }
   // Упор пружинит вдоль нормали, трение – поперёк; туда, куда скользит, не пружинит.
@@ -260,7 +297,7 @@ class Slow {
       Body& b = *body[e];
       for (int k = 0; k < b.seams; k++) {
         const Seam& s = b.seam[k]; const D firm = s.bears * s.area;
-        if (!s.whole) { for (int j = s.first; j < s.first + s.count; j++) { const Joint& t = b.joint[j]; const D f = b.slack(s, t).firm * t.area; lean(from[e] + s.a, t.at_a, f); lean(from[e] + s.b, t.at_b, f); } continue; }
+        if (!s.whole) { for (int j = s.first; j < s.first + s.count; j++) { const Joint& t = b.joint[j]; const auto q_ = b.slack(s, t); const D f = most(q_.firm, q_.side) * t.area; lean(from[e] + s.a, t.at_a, f); lean(from[e] + s.b, t.at_b, f); } continue; }
         for (int side = 0; side < 2; side++) {
           const int i = side ? s.b : s.a, g = from[e] + i; const Slope& o = b.block[i].slope;
           lean(g, side ? s.at_b : s.at_a, firm);
@@ -325,7 +362,7 @@ class Slow {
   double push_ = 0;  // работа неуравновешенных сил вдоль поправки
   void solve() {
     for (int k = 0; k < n; k++) first[k] = rest[k];
-    easing(); gather(); relax();
+    ribs(); easing(); gather(); relax();
     for (int k = 0; k < n; k++) fix[k] = {}, look_[k] = eased[k];
     double size = both(rest, eased); const double goal = size * 1e-2, within = inner * 1e-2;
     for (int i = 0; i < tries && (size > goal || inner > within); i++, tried++) {

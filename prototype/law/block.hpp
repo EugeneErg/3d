@@ -17,6 +17,7 @@ struct Block {
   Slope slope;                // как ответит на малую добавку
   D mass = 0, volume = 0, reach = 0;  // кг, м³, м до дальнего угла
   D firm = 0;                 // предел сейчас, Па
+  D spare = PLENTY;  // запас
   D hurry = 1;                // во сколько раз дрожит быстрее, чем в покое: сжатый блок тоньше, у вытянутых цепей жёсткость больше
   int leant = 0;              // какие опоры его держали, по биту на опору: отскочил на миг – ещё не отпустило
   int group = 0;              // кусок, которому принадлежит
@@ -34,7 +35,7 @@ struct Block {
   // Вещество внутри отвечает на форму. passed – сколько секунд прошло с прошлого ответа. Возвращает, сколько Дж ушло в тепло.
   D resist(const Matter& m, D passed) {
     const Reply r = ask(m, whole, in, firm, passed);
-    slope = r.slope;
+    slope = r.slope; spare = r.spare;
     if (r.flows) firm = worked(m, in.flowed);
     back = upturned(whole);
     load = r.stress * back;

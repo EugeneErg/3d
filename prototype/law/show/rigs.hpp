@@ -19,14 +19,14 @@ class Rig {
   }
   // Один шаг опыта, dt – по его часам; limit – прямых шагов за вызов. true – разрыв не досчитан, звать ещё.
   virtual bool step(D dt, int limit) {
-    run->go(*body, dt, limit);
+    run->go(*body, run->snapping ? 0 : dt, limit);
     // Датчик силы не поспевает за звоном: показывает среднее за кадр. Не нашлось равновесия – верить нечему, остаётся прежнее.
-    if (!run->slow.stuck || run->steps) { const D weight = most(run->steps, 1); sum += force() * weight; count += weight; }
+    if (run->lived) sum += force() * run->lived, count += run->lived;
     if (run->snapping) return true;
     if (count > 0) reading = sum / count;
     sum = count = 0;
     const D now = shows(); peak = most(peak, now);
-    ended = run->parted || (loosens() && body->cracked() && now < peak / 10);  // дальше машина давила бы щебень
+    ended = run->parted || (loosens() && body->cracked() && now < peak * spared());  // дальше машина давила бы щебень
     return false;
   }
   virtual D travels() const = 0;                    // ход машины: по горизонтали графика
@@ -47,6 +47,7 @@ class Rig {
   virtual D force() const { return 0; }  // сила сейчас на исходную площадь, Па
   virtual void build(const Matter& m, float grain, unsigned dice) = 0;
   virtual bool loosens() const { return true; }
+  virtual D spared() const { return D(0.1); }  // упала ниже этой доли наибольшей – опыт кончен
   D pushed(int obstacle, V way) const { D f = 0; for (int k = 0; k < body->touches; k++) if (body->touch[k].obstacle == obstacle) f += dot(body->touch[k].force, way); return f; }
 };
 
@@ -75,7 +76,7 @@ class Puller : public Rig {
   bool loosens() const override { return false; }
   D force() const override { return body->pulled(1).y / (4 * wide_ * wide_); }
   void build(const Matter& m, float grain, unsigned dice) override {
-    body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
+    body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice, taper);
     low = high = Clutch{}; high.pace = {0, pace, 0}; for (int k = 0; k < Body::maxBlocks; k++) upper[k] = kept[k] = false;
     body->clasp(low, {0, -1, 0}); body->clasp(high, {0, 1, 0});
   }
@@ -83,6 +84,7 @@ class Puller : public Rig {
 
 class Presser : public Rig {
   static constexpr float wide_ = 0.015f, tall = 0.03f;
+  D spared() const override { return D(0.7); }  // пресс в лаборатории останавливается сам, когда сила упала на 20–40 %, по памяти
   Plate bed, ram;
  public:
   D travels() const override { return 1 - ram.at.y / (2 * tall); }
@@ -133,7 +135,7 @@ class Cutter : public Rig {
   }
 };
 
-// Выстрел стальным шаром в брусок, который просто лежит. Здесь важна волна, поэтому весь опыт – прямым счётом.
+// Выстрел стальным шаром в брусок, который просто лежит. Здесь важна волна, поэтому шаги короткие.
 class Gun : public Rig {
   static constexpr float half = 0.03f, radius = 0.0045f, ahead = 0.03f, near_ = 1e-5f;  // м; ahead – сколько ещё лететь, near_ – отсюда считает закон
   Ball shot; D sunk = 0;
@@ -149,15 +151,15 @@ class Gun : public Rig {
     left += dt;
     const D away = shot.x().x - radius - half - near_;
     if (flies) { const D fly = least(left, away / pace); shot.move(fly); left -= fly; flies = fly < away / pace; }  // до касания бруску отвечать не на что
-    while (left > 0 && limit-- > 0 && !ended) { body->step(); left -= body->dt; sunk = most(sunk, half - shot.x().x + radius); ended = body->done(); }
-    return left > 0 && !ended;
+    if (left > 0 || run->snapping) { run->go(*body, run->snapping ? 0 : left, limit, &shot); left = 0; sunk = most(sunk, half - shot.x().x + radius); ended = body->done() || run->parted || run->slow.stuck; }
+    return run->snapping && !ended;
   }
  protected:
   D left = 0; bool flies = true;  // ещё не долетел
   void build(const Matter& m, float grain, unsigned dice) override {
     shot = Ball{}; shot.radius = radius; shot.mass = iron.density * D(4.18879) * radius * radius * radius; left = sunk = 0; flies = true;
     shot.start = {half + radius + ahead, half, 0}; shot.v = {-pace, 0, 0};
-    body->open(brisk(m), {half, half, half}, {{half, 0, 0}, grain, 0.02f}, dice);
+    body->open(m, {half, half, half}, {{half, 0, 0}, grain, 0.02f}, dice);
     body->meet(shot);
   }
 };

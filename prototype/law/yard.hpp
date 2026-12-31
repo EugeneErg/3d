@@ -6,7 +6,7 @@
 #pragma once
 #include "../../core/include/stiff/world.hpp"
 #include "crumb.hpp"
-#include "slow.hpp"
+#include "strike.hpp"
 #include "solid.hpp"
 namespace law {
 inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
@@ -106,7 +106,7 @@ class Yard {
   int hitter = -1; stiff::real fine_ = 0.03f;  // каким шаром бьют; –1 – не шаром
   Pane pane[2][Skin::most_];          // ближайшие к ним стены в их осях
   D short_ = near_;                   // м, сколько оставалось до касания, когда закон взял тела
-  Meeting meet; Slow slow; double calm = 0, wait = 0; bool touched = false;  // сколько тишина; сколько ждать касания; коснулись ли уже
+  Meeting meet; Strike slow; D stride = 0; bool going = false; double calm = 0, wait = 0; bool touched = false;  // сколько тишина; сколько ждать касания; коснулись ли уже
   int room() { for (int k = 0; k < things; k++) if (!thing[k].alive) return k; return things < most_ ? things++ : -1; }
   void drop(Thing& t) { if (t.id >= 0) world.remove(t.id); t.id = -1; }
   V velocity(const stiff::Body& b, V x) const { return wide(b.v) + cross(wide(b.w), x - wide(b.x)); }
@@ -265,30 +265,32 @@ class Yard {
       q.body.forces(0, false); taken += q.body.energy();  // силы – чтобы у нового куска был сосчитан запас в гранях
     }
     if (pair[1] >= 0) meet.open(thing[pair[0]].body, thing[pair[0]].place, thing[pair[1]].body, thing[pair[1]].place);
-    busy = true; calm = 0; touched = resting = false; cracks_ = 0; first_ = rush; wait = 5 * short_ / rush; blows++;
+    busy = true; going = false; stride = settling(); calm = 0; touched = resting = false; cracks_ = 0; first_ = rush; wait = 5 * short_ / rush; blows++;
   }
-  // Один прямой шаг удара. true – удар кончился.
+  // Один круг удара. true – удар кончился.
   bool blow() {
-    Body &a = thing[pair[0]].body, *b = pair[1] < 0 ? nullptr : &thing[pair[1]].body;
-    if (!touched ? calm > wait + 3 * a.dt : calm > lasting()) {
-      const double now = a.book.cracks + (b ? b->book.cracks : 0);
-      if (!touched || !brittle() || now - cracks_ < grown * a.m.price * a.seam[0].area) return true;
-      calm = 0; cracks_ = now;  // ещё рвётся: ждём следующую волну
+    Body &a = thing[pair[0]].body, *b = pair[1] < 0 ? nullptr : &thing[pair[1]].body; Ball* ball = hitter < 0 ? nullptr : &shot[hitter].ball;
+    if (!going) {
+      if (!touched ? calm > wait + 3 * settling() : calm > lasting()) {
+        const double now = a.book.cracks + (b ? b->book.cracks : 0);
+        if (!touched || !brittle() || now - cracks_ < grown * a.m.price * a.seam[0].area) return true;
+        calm = 0; cracks_ = now;  // ещё рвётся: ждём следующую волну
+      }
+      Body* list[2] = {&a, b}; slow.begin(list, b ? 2 : 1, b ? &meet : nullptr, ball, stride); going = true;
     }
-    a.forces(0, false);
-    if (b) b->forces(0, false), a.dt = b->dt = least(a.dt, b->dt);
-    const V was = hitter < 0 ? V{} : shot[hitter].ball.v;
-    a.lean();
-    if (b) b->lean(), meet.press(a.dt);
-    const bool struck = hitter >= 0 && len(shot[hitter].ball.v - was) > 0;
-    a.go(); if (b) b->go();
-    if (hitter >= 0) shot[hitter].ball.move(a.dt);
-    clock += a.dt; told = clock - met;
-    const bool on = hitter >= 0 ? struck : a.leaning || (b && (b->leaning || meet.grips));
+    const V was = ball ? ball->v : V{};
+    const Strike::Now now_ = slow.round();
+    if (now_ == Strike::seeking) return false;
+    going = false;
+    if (now_ == Strike::failed) { stride /= 4; return stride < least_ / 100; }  // не нашлось и на тысячной доле шага – отдаём миру как есть
+    const D dt = slow.lasted; stride = least(settling(), stride * 2);
+    clock += dt; told = clock - met;
+    bool struck = false; if (ball) for (int k = 0; k < a.touches; k++) struck |= a.around[a.touch[k].obstacle] == ball;
+    const bool on = ball ? struck : a.leaning || (b && (b->leaning || meet.grips));
     if (on && !touched) touched = true, looked = clock, last_ = between();
     const bool rests = on && spent();  // касаются, но сила уже ничего не меняет
     if (rests && !brittle()) return true;
-    if (on && !rests && !resting) calm = 0; else calm += a.dt;
+    if (on && !rests && !resting) calm = 0; else calm += dt;
     if (on && !resting && !rests) cracks_ = a.book.cracks + (b ? b->book.cracks : 0);
     resting = on && (rests || (resting && clock - looked < settling()));
     return false;
@@ -443,7 +445,7 @@ class Yard {
     }
     for (int k = 0, now = stones; k < now; k++) if (stone[k].alive && got[k] > 0 && stone[k].crumb.hit(got[k]) && stone[k].crumb.parts(matter[stone[k].stuff], got[k])) cleave(stone[k], got[k], along[k]);
   }
-  D springy(int stuff) const { const Matter& m = matter[stuff]; return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
+  D springy(int stuff) const { const Matter& m = matter[stuff]; return young(m); }  // модуль Юнга
   // Обломок лопнул от joules вдоль way (в осях мира). Сжатое рвётся поперёк: трещина идёт вдоль силы и поперёк самого длинного, что осталось (Hiramatsu и Oka).
   // Раскол забрал свою работу, остаток – половинкам поровну: хватит и на них – расколются тоже. Так размер осколков выходит из энергии удара.
   void cleave(Stone& s, D joules, V way) {
