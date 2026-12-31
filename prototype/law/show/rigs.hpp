@@ -21,7 +21,7 @@ class Rig {
   virtual bool step(D dt, int limit) {
     run->go(*body, run->snapping ? 0 : dt, limit);
     // Датчик силы не поспевает за звоном: показывает среднее за кадр. Не нашлось равновесия – верить нечему, остаётся прежнее.
-    if (!run->slow.stuck || run->steps) { const D weight = most(run->steps, 1); sum += force() * weight; count += weight; }
+    if (run->lived) sum += force() * run->lived, count += run->lived;
     if (run->snapping) return true;
     if (count > 0) reading = sum / count;
     sum = count = 0;

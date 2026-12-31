@@ -8,9 +8,10 @@ class Steady {
   bool snapping = false;  // отпущенное время ещё не прожито: круги кончились
   bool parted = false;    // захваты держат разные куски: дальше они живут порознь
   int steps = 0;          // кругов за вызов
+  int lived = 0;          // найденных равновесий за вызов: только после них силам касаний можно верить
   void open() { snapping = parted = going = false; steps = 0; owes = now = 0; stride = PLENTY; slow.open(); }  // новое тело: прежнего не помним
   void go(Body& b, D dt, int limit = 1 << 30, Ball* ball = nullptr) {
-    steps = 0; slow.stuck = false;
+    steps = lived = 0; slow.stuck = false;
     if (parted) return;
     owes += dt;
     // Удар нельзя перешагнуть: за шаг волна проходит не больше половины тела, а шар – не больше восьмой доли радиуса. Точность.
@@ -24,7 +25,7 @@ class Steady {
       if (got == Strike::seeking) continue;
       going = false;
       if (got == Strike::failed) { stride = now / 4; if (stride < dt / 1000000) { slow.stuck = true; owes = 0; stride = PLENTY; } continue; }
-      owes -= slow.lasted;
+      owes -= slow.lasted; lived++;
       stride = now * 2; b.calm = b.touched ? 0 : b.calm + slow.lasted;
       if (b.cracked() && b.bonds && b.severed()) { parted = true; owes = 0; break; }
       if (ball && b.done()) { owes = 0; break; }
