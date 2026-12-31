@@ -13,13 +13,13 @@ class Strike : public Slow {
   void begin(Body* const* list, int count, Meeting* meet_, Ball* ball, D dt) {
     D slow_ = 0; for (int e = 0; e < count; e++) slow_ = most(slow_, list[e]->quietness());
     part = middle(dt / (slow_ / 4)); dt *= part;
-    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0; had = whole();
+    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0; had = whole(); for (int e = 0; e < bodies; e++) record(e);
     if (ball) kept = *ball, from_ = ball->moved, began = ball->v + ball->weight.at(ball->x()) * dt, goes = began * dt, heavy = ball->mass / (dt * dt);
   }
   // Один круг. failed – шаг не дался, всё как было до него: звать begin с шагом мельче.
   Now round() {
     tried = 0; stuck = broke = false; rounds_++;
-    if (!attempt(step_)) { back(step_); if (hits) *hits = kept; again = false; return failed; }
+    if (!attempt(step_)) { back(step_); for (int e = 0; e < bodies; e++) undo(e); if (hits) *hits = kept; again = false; return failed; }
     int torn = 0, learnt = 0;
     for (int e = 0; e < bodies; e++) { Body& b = *body[e]; const double was_ = b.book.cracks; learnt += b.learn(); torn += tear(b); adopt(e, b.book.cracks - was_); }
     calm = torn ? 0 : calm + 1;
@@ -63,6 +63,21 @@ class Strike : public Slow {
   void recount(int e) { Body& b = *body[e]; b.touches = pushes[e]; b.touched = touched[e]; b.leaning = leaning[e]; for (int k = 0; k < b.touches; k++) b.touch[k] = pushed[e][k]; }  // сила за шаг – та, что в середине: её и показывают датчики
   void remember(int e) { const Body& b = *body[e]; pushes[e] = b.touches; touched[e] = b.touched; leaning[e] = b.leaning; for (int k = 0; k < b.touches; k++) pushed[e][k] = b.touch[k]; paid[e] = b.book; for (int k = 0; k < b.feeling(); k++) { const Skin& s = b.skin[k]; Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = s.bent[o], t.sunk[o] = s.sunk[o]; t.met = s.met; } }
   void remind(int e) { Body& b = *body[e]; b.book = paid[e]; for (int k = 0; k < b.feeling(); k++) { Skin& s = b.skin[k]; const Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) s.bent[o] = t.by[o], s.sunk[o] = t.sunk[o]; s.met = t.met; } }
+  // Каким тело было до шага. Шаг не дался – значит, его не было, и трещин в нём тоже: иначе упругость вернулась бы, а работа, взятая из неё трещинами, осталась.
+  static inline Seam seam0[most_][Body::maxSeams]; static inline Joint joint0[most_][Body::maxJoints]; static inline M3 settled0[most_][Body::maxBlocks]; static inline bool tip0[most_][Body::maxBlocks];
+  int opened0[most_]; bool eased0[most_]; Ledger book0[most_];
+  void record(int e) {
+    const Body& b = *body[e]; opened0[e] = b.opened; eased0[e] = b.eased; book0[e] = b.book;
+    for (int k = 0; k < b.seams; k++) seam0[e][k] = b.seam[k];
+    for (int k = 0; k < b.joints; k++) joint0[e][k] = b.joint[k];
+    for (int k = 0; k < b.blocks; k++) settled0[e][k] = b.block[k].settled, tip0[e][k] = b.block[k].in.tip;
+  }
+  void undo(int e) {
+    Body& b = *body[e]; b.opened = opened0[e]; b.eased = eased0[e]; b.book = book0[e];
+    for (int k = 0; k < b.seams; k++) b.seam[k] = seam0[e][k];
+    for (int k = 0; k < b.joints; k++) b.joint[k] = joint0[e][k];
+    for (int k = 0; k < b.blocks; k++) b.block[k].settled = settled0[e][k], b.block[k].in.tip = tip0[e][k];
+  }
   double had = 0;
   // Вся энергия сейчас, Дж: движение, запас в веществе, гранях и касаниях, тепло и трещины.
   double whole() {
