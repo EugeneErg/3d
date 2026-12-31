@@ -14,6 +14,9 @@ class Cells {
  public:
   static constexpr int most = 420, rounds = 3;  // rounds – сколько раз подвинуть зерно в середину своего блока (Lloyd): ровные блоки дрожат медленнее
   int count = 0; Vec3 seed[most];
+  // Вдоль волокон блок длиннее. В веществе, которое по одной оси жёстче в k раз, напряжение устроено как в обычном, если сжать эту ось в k^¼ раз (Suo, 1990, по памяти): в том пространстве блоки и круглые.
+  Vec3 along[families]; stiff::real squeezed[families] = {};  // куда и какую долю квадрата длины убрать: 1 – k^–½
+  Vec3 seen(Vec3 d) const { Vec3 r = d; for (int f = 0; f < families; f++) r = r - along[f] * (squeezed[f] * dot(d, along[f])); return r; }
   stiff::real waist = 0;  // на какую долю концы бруска (по y) шире середины: так точат образцы на растяжение
   void scatter(Vec3 half, const Grain& grain, unsigned dice) {
     count = 0;
@@ -24,7 +27,7 @@ class Cells {
       const stiff::real h = grain.at(s);
       bool good = true;
       for (int a = 0; a < 3 && good; a++) good = stiff::abs(s[a]) < half[a] - h * 0.3f;
-      for (int o = 0; o < count && good; o++) { const Vec3 d = seed[o] - s; const stiff::real apart = (h + grain.at(seed[o])) / 2; good = dot(d, d) > apart * apart; }
+      for (int o = 0; o < count && good; o++) { const Vec3 d = seed[o] - s; const stiff::real apart = (h + grain.at(seed[o])) / 2; good = dot(d, seen(d)) > apart * apart; }
       if (good) seed[count++] = s, missed = 0; else missed++;
     }
     static Vec3 middle[most];
@@ -38,7 +41,7 @@ class Cells {
     if (waist > 0) for (int a = 0; a < 3; a += 2) for (int side = -1; side < 2; side += 2) {
       Vec3 n{}; n[a] = stiff::real(side); n.y = (seed[k].y > 0 ? -1 : 1) * waist * half[a] / half.y; const stiff::real l = length(n); p.cut(n * (1 / l), half[a] / l, -1, false);
     }
-    for (int o = 0; o < count; o++) if (o != k) { const Vec3 d = seed[o] - seed[k]; const stiff::real l = length(d); if (!p.cut(d * (1 / l), dot(d, (seed[o] + seed[k]) * 0.5f) / l, o, true)) break; }
+    for (int o = 0; o < count; o++) if (o != k) { const Vec3 d = seen(seed[o] - seed[k]); const stiff::real l = length(d); if (!p.cut(d * (1 / l), dot(d, (seed[o] + seed[k]) * 0.5f) / l, o, true)) break; }
     return p;
   }
 };

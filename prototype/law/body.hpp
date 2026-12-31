@@ -30,6 +30,7 @@ class Body {
   void open(const Matter& matter, Vec3 half, const Grain& grain, unsigned dice, stiff::real waist = 0) {
     m = matter; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = 0; calm = 0; book = {};
     static Cells cells; cells.waist = waist;
+    for (int k = 0; k < families; k++) cells.along[k] = {along[k].x, along[k].y, along[k].z}, cells.squeezed[k] = m.strands[k].stiff > 0 ? 1 - 1 / root(1 + m.strands[k].stiff / young(m)) : 0;
     cells.scatter(half, grain, dice);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y);
     for (int k = 0; k < blocks; k++) for (int q = 0; q < shape[k].faces; q++) if (shape[k].face[q].neighbour < 0) bare(k, shape[k].face[q]);
@@ -207,14 +208,15 @@ class Body {
       else for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; j.gap = apart(s, j.at_a, j.at_b); if (j.whole()) stretch(j.gap, j.area); }
     }
   }
-  struct Side { V n, pulls; Stay stay; Grasp grasp; };  // нормаль сейчас; напряжение соседей на грани; упор; сколько грань держит
+  struct Side { V n, pulls; Stay stay; Grasp grasp; Bridge bridge; };  // нормаль сейчас; напряжение соседей на грани; упор; сколько грань держит
   Side sideOf(const Seam& s) const {
     const Block &a = block[s.a], &b = block[s.b];
     V n = a.back * s.normal; const D far = len(n), left = far * det(a.whole);  // left – какая доля площади осталась: силы здесь на исходную, а прочность – на нынешнюю
     n = n * (1 / far);
     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
-    const D holds = s.strength * left * least(sound(m, a.in), sound(m, b.in));
-    return {n, pulls, {s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}, {holds, cohesion(m) * s.fibrous * left * least(sound(m, a.in), sound(m, b.in)), m.rubs}};
+    const Bridge bridge = bridged(m, a.slope, n, pulls);
+    const D holds = (s.strength + bridge.tears) * left * least(sound(m, a.in), sound(m, b.in));
+    return {n, pulls, {s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}, {holds, cohesion(m) * (1 + bridge.tears / m.tears) * left * least(sound(m, a.in), sound(m, b.in)), m.rubs}, bridge};
   }
   void ease(Seam& s, D far, D area) {
     const D spare = least(block[s.a].spare, block[s.b].spare);
@@ -244,7 +246,7 @@ class Body {
     Block &a = block[s.a], &b = block[s.b]; const Side w = sideOf(s); const M3 turn = a.f();
     s.whole = false; eased = true;
     for (int k = s.first; k < s.first + s.count; k++) {
-      Joint& j = joint[k]; j.gap = apart(s, j.at_a, j.at_b); Ledger one_; j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, one_, true); opened++;
+      Joint& j = joint[k]; j.gap = apart(s, j.at_a, j.at_b); j.price = m.price + w.bridge.price; j.tears = m.tears + w.bridge.tears; Ledger one_; j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, one_, true); opened++;
       a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
     }
   }
@@ -263,7 +265,7 @@ class Body {
     for (int k = s.first; k < s.first + s.count; k++) {
       Joint& j = joint[k];
       if (cut) j.sever(m, w.n, s.firm, turn, book);
-      const bool was = j.whole();
+      const bool was = j.whole(); if (was) j.price = m.price + w.bridge.price, j.tears = m.tears + w.bridge.tears;
       const V f = (was ? j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, book) : j.open(m, w.n, s.firm, s.wide, turn, book)) * j.area;
       a.push(j.at_a, f); b.push(j.at_b, f * -1);
       if (!was) law::add(a.pull, f, j.shift, -1), law::add(a.pull, j.presses, flip(a.back) * j.off, j.area);
@@ -337,13 +339,13 @@ class Body {
     const D area = sizeOf(shape[k], a), reach = most(len(block[o].rest - block[k].rest), 1e-4);
     if (area < 1e-9 || seams >= room.seams) return;
     const D strength = strengthOf(m, area * reach, luck((block[k].rest + block[o].rest) * D(0.5), dice));
-    const V over = block[k].rest - block[o].rest; const D fibrous = 1 + cut(m, along, wide(a.normal), &Strands::tears) / m.tears, price = m.price + cut(m, along, wide(a.normal), &Strands::price);
+    const V over = block[k].rest - block[o].rest;
     Seam& s = seam[seams++];
-    s = Seam{k, o, {}, {}, wide(a.normal), 0, (stiffness(k, area, wide(a.normal)) + stiffness(o, area, wide(a.normal))) / 4, strength * fibrous, fibrous, joints};
+    s = Seam{k, o, {}, {}, wide(a.normal), 0, (stiffness(k, area, wide(a.normal)) + stiffness(o, area, wide(a.normal))) / 4, strength, joints};
     sow(shape[k], a, 1, [&](V p, D part) {
       if (joints >= room.joints || skins + 2 > room.skins) return;
       skin[skins++] = cover(k, p, part, area, wide(a.normal)); skin[skins++] = cover(o, p + over, part, area, wide(a.normal));
-      joint[joints] = Joint{}; joint[joints].price = price; joint[joints].tears = m.tears * fibrous; joint[joints].at_a = p; joint[joints].at_b = p + over; joint[joints++].area = part;
+      joint[joints] = Joint{}; joint[joints].price = m.price; joint[joints].tears = m.tears; joint[joints].at_a = p; joint[joints].at_b = p + over; joint[joints++].area = part;
       s.count++; s.area += part; s.at_a += p * part;
     });
     s.at_a = s.at_a * (1 / s.area); s.at_b = s.at_a + over;

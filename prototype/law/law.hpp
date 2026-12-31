@@ -121,6 +121,13 @@ inline double woven(const Matter& m, const V* along, const M3& f, const Inside& 
   double all = 0; for (int k = 0; k < families; k++) if (m.strands[k].stiff > 0) all += stored(m.strands[k], D(__builtin_log(len(f * along[k]))), in.folded[k]);
   return all;
 }
+// Что добавляют площадке волокна, которые через неё проходят: Па и Дж/м². Держат они только вдоль себя, поэтому важно и сколько их на площадке (n), и насколько вдоль них её тянут (pulls): поперёк волокна не рвутся, а раздвигаются.
+struct Bridge { D tears = 0, price = 0; };
+inline Bridge bridged(const Matter& m, const Slope& now, V n, V pulls) {
+  Bridge b; const D all = len(pulls); if (all <= 0) return b;
+  for (int k = 0; k < families; k++) if (m.strands[k].stiff > 0) { D c = dot(n, now.thread[k].way) * dot(pulls, now.thread[k].way) / all; if (c < 0) c = -c; b.tears += m.strands[k].tears * c; b.price += m.strands[k].price * c; }
+  return b;
+}
 // Сколько волокон режет площадка с такой нормалью: доля каждого семейства – cos² угла между ними. what – что складываем.
 inline D cut(const Matter& m, const V* along, V normal, D Strands::*what) { D all = 0; for (int k = 0; k < families; k++) { const D c = dot(normal, along[k]); all += m.strands[k].*what * c * c; } return all; }
 inline D young(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
