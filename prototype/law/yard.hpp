@@ -340,7 +340,7 @@ class Yard {
     return bites(t, dot(o.v - s.velocity - cross(s.spin, low - s.middle), n), 1 / o.mass + 1 / s.mass + dot(turns, s.loose * turns));
   }
   // Сколько Дж в самой форме: упругий запас и дрожь.
-  static double alive(const Body& b) { double e = 0; for (int i = 0; i < b.blocks; i++) e += b.block[i].energy(b.m); return e; }
+  static double alive(const Body& b) { double e = 0; for (int i = 0; i < b.blocks; i++) e += b.block[i].energy(b.m, b.along); return e; }
   // Дрожь после удара идёт в осях летящего тела; для столкновений мир узнаёт новую форму, когда она успокоится.
   void quiver(Thing& t) {
     const D dt = least(t.owed, t.stride); t.owed = 0;

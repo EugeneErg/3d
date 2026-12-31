@@ -291,7 +291,7 @@ class Slow {
   // Грубая обратная: каждый блок сам по себе.
   void easing() {
     static M3 q[maxAll];
-    for (int k = 0; k < n; k++) { const Block& o = *at[k]; light[k] = o.mass / (h * h); q[k] = mass[k] * (1 / (h * h)) + one() * (o.volume * (o.slope.swells / 3 + o.slope.shears)); }
+    for (int k = 0; k < n; k++) { const Block& o = *at[k]; light[k] = o.mass / (h * h); q[k] = mass[k] * (1 / (h * h)) + one() * (o.volume * (o.slope.swells / 3 + o.slope.shears)); for (int f = 0; f < families; f++) if (o.slope.thread[f].stiff > 0) for (int e = 0; e < bodies; e++) if (k >= from[e] && k < from[e + 1]) add(q[k], body[e]->along[f], body[e]->along[f], o.volume * o.slope.thread[f].stiff); }
     auto lean = [&](int k, V x, D firm) { light[k] += firm; add(q[k], x, x, firm); };
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
@@ -301,7 +301,8 @@ class Slow {
         for (int side = 0; side < 2; side++) {
           const int i = side ? s.b : s.a, g = from[e] + i; const Slope& o = b.block[i].slope;
           lean(g, side ? s.at_b : s.at_a, firm);
-          light[g] += (o.swells / 3 + o.shears) * s.area * s.area / (4 * b.block[i].volume); q[g] = q[g] + s.spread * firm;
+          D strung = 0; for (int f = 0; f < families; f++) { const D c = dot(s.normal, b.along[f]); strung += most(0, o.thread[f].stiff) * c * c; }
+          light[g] += (o.swells / 3 + o.shears + strung) * s.area * s.area / (4 * b.block[i].volume); q[g] = q[g] + s.spread * firm;
         }
       }
       for (int k = 0; k < b.touches; k++) { const Skin& s = b.skin[b.touch[k].skin]; lean(from[e] + s.block, s.at, most(b.touch[k].firm, s.firm * b.touch[k].holds)); }

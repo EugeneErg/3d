@@ -63,7 +63,7 @@ class After {
   template <class Act> static void each(Body& b, int g, Act act) { for (int k = 0; k < b.blocks; k++) if (b.block[k].group == g) act(b.block[k], k); }
   bool trembles() const {
     double joules = 0; D volume = 0;
-    for (int k = 0; k < body->blocks; k++) joules += body->block[k].energy(body->m), volume += body->block[k].volume;
+    for (int k = 0; k < body->blocks; k++) joules += body->block[k].energy(body->m, body->along), volume += body->block[k].volume;
     return marks(body->m, D(joules), volume);
   }
   // Кусок g – телом в мир; at – где его оси.

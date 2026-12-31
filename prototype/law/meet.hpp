@@ -139,7 +139,7 @@ class Meeting {
       const V foot = y + c.back * (hit.normal * hit.deep);  // место на самой грани, под точкой
       hit.deep += m.skew;
       if (hit.deep <= 0) { m.bent = {}; return true; }
-      const D fa = t.firm, fb = b.firmOf(c.block, sizeOf(p, p.face[face])) * t.area, firm = fa * fb / (fa + fb);
+      const D fa = t.firm, fb = b.firmOf(c.block, sizeOf(p, p.face[face]), wide(p.face[face].normal)) * t.area, firm = fa * fb / (fa + fb);
       V along; D holds;
       const V f = law::press(rubs, hit, m.bent, rush, firm, dt, a.book, along, holds);  // в осях b
       // Упор давит на грань, трение – там, где точка. Глубина меняется со скоростью именно грани: приложи упор к точке внутри, и растяжение блока между ними давало бы работу из ничего.

@@ -33,8 +33,8 @@ struct Block {
   // Как изменится load, если форма вместе с гранями изменится на more: ответ вещества и поворот уже имеющегося напряжения. Без второго не найти шейку: она и есть потеря устойчивости.
   M3 tangent(const M3& more) const { const M3 l = more * flip(back); return slope(l) * back + l * load; }
   // Вещество внутри отвечает на форму. passed – сколько секунд прошло с прошлого ответа. Возвращает, сколько Дж ушло в тепло.
-  D resist(const Matter& m, D passed) {
-    const Reply r = ask(m, whole, in, firm, passed);
+  D resist(const Matter& m, const V* along, D passed) {
+    Reply r = ask(m, whole, in, firm, passed); weave(m, along, whole, in, r);
     slope = r.slope; spare = r.spare;
     if (r.flows) firm = worked(m, in.flowed);
     back = upturned(whole);
@@ -55,7 +55,7 @@ struct Block {
     df = df + pull * lazy * dt; bent = bent + df * dt;
   }
   D moving() const { return (mass * dot(v, v) + dot(df * inverse(lazy), df)) / 2; }  // Дж движения вместе с изменением формы
-  double energy(const Matter& m) const { return moving() + stored(m, whole, in) * volume; }
+  double energy(const Matter& m, const V* along) const { return moving() + (stored(m, whole, in) + woven(m, along, whole, in)) * volume; }
 };
 
 struct Ledger { double heat = 0, cracks = 0, rubbed = 0, springs = 0; double all() const { return heat + cracks + rubbed + springs; } };  // Дж; springs – запас в связях и касаниях сейчас

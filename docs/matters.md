@@ -48,3 +48,5 @@
 13. [Rosa Porriño](https://www.mdpi.com/2073-4352/16/10/671): другой гранит, 10–12 МПа на изгиб.
 14. Buzzi, Guccione и др., 2021, [сборник RSS](https://rss2021.sciencesconf.org/data/pages/RSS2021_proceedings.pdf), таблица 1: разброс силы 5,3–6,5.
 15. [Appl. Sci. 2020](https://doi.org/10.3390/app10062175): 38 ± 8 в пробе на раскалывание.
+16. [FHWA-HRT-04-097, таблица 15](https://www.fhwa.dot.gov/publications/research/safety/04097/sec1x0.cfm): южная сосна вдоль и поперёк волокон; значения при влажности 12 % посчитаны из подгонок.
+17. [Wood Sci. Technol. 2024](https://link.springer.com/article/10.1007/s00226-024-01595-6): работа разрыва вдоль волокон, ель 221, берёза 656 Дж/м².

@@ -110,5 +110,21 @@ constexpr Matter rubber = {  // резина Treloar
   .spread = 20,                      // память
   .rubs = 0.8,                       // память
 };
-// Для короткого удара: объём не жёстче 17 сдвигов, иначе прямой шаг мельчает впустую.
+namespace pine {  // южная сосна, влажность 12 %, чистая, без сучков: подгонки FHWA-HRT-04-097, таблица 15 [16]
+constexpr double along = 1.501e10, across = 8.54e8;      // опыт: модуль Юнга вдоль и поперёк волокон, Па [16]
+constexpr double poisson = 0.35;                         // память: поперёк
+constexpr double pulled = 1.422e8, split = 4.48e6;       // опыт: растяжение вдоль и поперёк, Па [16]
+constexpr double folded = 5.28e7, crushed = 1.03e7;      // опыт: сжатие вдоль и поперёк, Па [16]
+}
+constexpr Matter wood = {
+  .shear = shearOf(pine::across, pine::poisson), .bulk = bulkOf(pine::across, pine::poisson),
+  .density = 570,                    // память: кг/м³
+  .firm = pine::crushed,
+  .tears = pine::split,
+  .price = 221,                      // опыт: Дж/м², ель вдоль волокон [17]; для сосны не нашли
+  .spread = 5,                       // память
+  .rubs = 0.4,                       // память
+  .clings = 1.73e7,                  // опыт: сдвиг вдоль волокон, Па [16]
+  .strands = {{pine::along - pine::across, pine::pulled - pine::split, pine::folded - pine::crushed, 1e4}},  // память: работа разрыва поперёк волокон, 10 кДж/м²
+};
 }

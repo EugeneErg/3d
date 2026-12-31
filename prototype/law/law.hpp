@@ -4,17 +4,19 @@
 namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
-struct Inside { M3 slack = one(); D flowed = 0, pores = 0, wide = 0; bool tip = false; };  // wide – размер блока, м; tip – рядом уже готовая трещина
+struct Inside { M3 slack = one(); D flowed = 0, pores = 0, wide = 0; bool tip = false; D folded[families] = {}; };  // wide – размер блока, м; tip – рядом уже готовая трещина
   // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
 // Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль way: течёт – мягче, цепи у предела – жёстче. Па.
 struct Slope {
   D swells = 0, shears = 0, yields = 0; M3 way;
+  struct Thread { V way; D stiff = 0; } thread[families];  // волокна: куда смотрят сейчас, единица, и насколько жёстки
   M3 operator()(const M3& more) const {  // more – добавка растяжения в нынешних осях
     M3 e = (more + flip(more)) * D(0.5);
-    const D even = (e.a[0][0] + e.a[1][1] + e.a[2][2]) / 3, along = yields * dot(way, e);
+    const D even = (e.a[0][0] + e.a[1][1] + e.a[2][2]) / 3, along = yields * dot(way, e); const M3 all = e;
     for (int i = 0; i < 3; i++) e.a[i][i] -= even;
     e = e * shears - way * along;
     for (int i = 0; i < 3; i++) e.a[i][i] += 3 * swells * even;
+    for (const Thread& t : thread) if (t.stiff != 0) add(e, t.way, t.way, t.stiff * dot(t.way, all * t.way));
     return e;
   }
 };
@@ -107,6 +109,20 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
   for (int i = 0; i < 3; i++) r.stress.a[i][i] -= press;
   return r;
 }
+// Волокна добавляют к ответу своё. along – куда смотрит каждое семейство в покое, единицы.
+inline void weave(const Matter& m, const V* along, const M3& f, Inside& in, Reply& r) {
+  for (int k = 0; k < families; k++) if (m.strands[k].stiff > 0) {
+    const V now = f * along[k]; const D far = len(now); const V way = now * (1 / far);
+    const Tug t = tug(m.strands[k], D(__builtin_log(far)), in.folded[k]);
+    add(r.stress, way, way, t.pull); r.slope.thread[k] = {way, t.follows - 2 * t.pull}; r.lost += t.lost;
+  }
+}
+inline double woven(const Matter& m, const V* along, const M3& f, const Inside& in) {
+  double all = 0; for (int k = 0; k < families; k++) if (m.strands[k].stiff > 0) all += stored(m.strands[k], D(__builtin_log(len(f * along[k]))), in.folded[k]);
+  return all;
+}
+// Сколько волокон режет площадка с такой нормалью: доля каждого семейства – cos² угла между ними. what – что складываем.
+inline D cut(const Matter& m, const V* along, V normal, D Strands::*what) { D all = 0; for (int k = 0; k < families; k++) { const D c = dot(normal, along[k]); all += m.strands[k].*what * c * c; } return all; }
 inline D young(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
 // Длина, на которой трещина набирает полную работу, м (Hillerborg, 1976): слабое место мельче неё само тело не рвёт, поэтому и прочность меняется от места к месту не чаще.
 inline D zone(const Matter& m) { return young(m) * m.price / (m.tears * m.tears); }
@@ -126,6 +142,7 @@ inline D stretching(const Matter& m) {
 }
 // Сцепление: с какой силой сопротивляется сдвигу несжатое место, Па. Выводится из измеренного сжатия столбика.
 inline D cohesion(const Matter& m) {
+  if (m.clings > 0) return m.clings;
   const D side = (3 + 2 * m.leans) / (3 - m.leans), crushed = m.firm * (side + 2) / 3, a = 2 * (1 + m.rubs * m.rubs) * m.tears, b = crushed + a, pulls = m.rubs * m.tears;
   return most(m.tears, (b - root(b * b - crushed * crushed - 2 * a * pulls * m.rubs)) / (2 * m.rubs));  // круг Мора сжатого столбика касается кривой Grasp; у металла сжатие кончается течением, и сцепление не меньше прочности
 }

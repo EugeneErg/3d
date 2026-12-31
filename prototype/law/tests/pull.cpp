@@ -13,15 +13,16 @@ namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : "ilgr"; const float grain = argc > 2 ? atof(argv[2]) : .008f; const D pace = (argc > 3 ? atof(argv[3]) : 20) / 1000, dt = (argc > 4 ? atof(argv[4]) : 16.667) / 1000; const bool loud = argc > 5 && atoi(argv[5]);
-  struct { char key; const char* name; Matter m; } set[] = {{'i', "железо", iron}, {'l', "свинец", lead}, {'g', "гранит", granite}, {'r', "резина", rubber}};
+  struct { char key; const char* name; Matter m; } set[] = {{'i', "железо", iron}, {'l', "свинец", lead}, {'g', "гранит", granite}, {'r', "резина", rubber}, {'w', "дерево вдоль", wood}, {'x', "дерево поперёк", wood}};
   setbuf(stdout, nullptr);
   for (auto& s : set) for (unsigned dice : {77123u, 1234577u, 998877u}) {
     if (!strchr(only, s.key)) continue;
     auto b = std::make_unique<Large>(); auto run = std::make_unique<Steady>(); Clutch low, high;
     constexpr float wide_ = .012f, tall = .08f;
+    if (s.key == 'x') std::swap(b->along[0], b->along[1]);
     b->open(s.m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice, taper);
     // Хрупкое рвётся на долях миллиметра: тянем медленнее, чтобы увидеть подъём.
-    const D slow = s.key == 'g' ? pace / 1000 : s.key == 'r' ? pace * 5 : pace;
+    const D slow = s.key == 'g' ? pace / 1000 : s.key == 'w' || s.key == 'x' ? pace / 50 : s.key == 'r' ? pace * 5 : pace;
     high.pace = {0, slow, 0}; b->clasp(low, {0, -1, 0}); b->clasp(high, {0, 1, 0});
     double work = 0, all = 0, worst = 0, top = 0, topAt = 0, next = 0; int frames = 0, direct = 0, stuck = 0; const double area = 4 * wide_ * wide_; bool gone = false;
     D share = 1; double was = 0;

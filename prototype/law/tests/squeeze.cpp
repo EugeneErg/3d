@@ -12,12 +12,13 @@ namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : "gilr"; const float grain = argc > 2 ? atof(argv[2]) : .008f; const D pace = (argc > 3 ? atof(argv[3]) : 10) / 1000; const bool loud = argc > 4 && atoi(argv[4]); const D slim = argc > 5 ? atof(argv[5]) : 2, rubs = argc > 6 ? atof(argv[6]) : .2;
-  struct { char key; const char* name; Matter m; D slower, until; } set[] = {{'g', "гранит", granite, 1000, .02}, {'i', "железо", iron, 1, .4}, {'l', "свинец", lead, 1, .4}, {'r', "резина", rubber, 1, .4}};
+  struct { char key; const char* name; Matter m; D slower, until; } set[] = {{'g', "гранит", granite, 1000, .02}, {'i', "железо", iron, 1, .4}, {'l', "свинец", lead, 1, .4}, {'r', "резина", rubber, 1, .4}, {'w', "дерево вдоль", wood, 10, .1}, {'x', "дерево поперёк", wood, 10, .3}};
   setbuf(stdout, nullptr);
   constexpr float wide_ = .015f; const float tall = wide_ * slim; const double area = 4 * wide_ * wide_;
   for (auto& s : set) for (unsigned dice : {77123u, 1234577u, 998877u}) {
     if (!strchr(only, s.key)) continue;
     auto b = std::make_unique<Large>(); auto run = std::make_unique<Steady>(); Plate low, high;
+    if (s.key == 'x') std::swap(b->along[0], b->along[1]);
     b->open(s.m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
     low.normal = {0, 1, 0}; low.at = {0, 0, 0}; high.normal = {0, -1, 0}; high.at = {0, 2 * tall, 0}; high.pace = pace / s.slower; low.slides = high.slides = rubs;
     b->meet(low); b->meet(high);

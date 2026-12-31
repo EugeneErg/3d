@@ -21,13 +21,14 @@ struct Stay {
 struct Joint {
   V at_a, at_b;
   D area;
+  D price = 0, tears = 0;  // работа трещины здесь, Дж/м²; обычная прочность, Па
   D worn = 0, peak = 0;    // наибольшее раскрытие после надрыва, м; 0 – цела. Напряжение, при котором надорвалась
   V gap, shift;            // расхождение сейчас; начало отсчёта раскрытия – чтобы сила при надрыве не прыгнула
   V slid;                  // сдвиг, от которого трение отсчитывает упругую часть
   V presses, off;          // чем берега давят друг на друга, Па, и насколько точка b съехала вдоль грани a, м: давят они там, где касаются
 
   bool whole() const { return worn == 0; }
-  D last(const Matter& m, D firm) const { return 2 * m.price / most(peak, m.tears) + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины. Надорвалась под малой нагрузкой – раскроется не дальше обычного, а работы возьмёт меньше
+  D last(D firm) const { return 2 * price / most(peak, tears) + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины. Надорвалась под малой нагрузкой – раскроется не дальше обычного, а работы возьмёт меньше
   bool spent = false;      // работа трещины истрачена, берега свободны. Помним, а не сравниваем worn с last: в разных местах они округляются по-разному, и порванная грань местами числилась целой
   bool dead() const { return spent; }
   bool strangers() const { return worn >= PLENTY; }  // берега съехали дальше самой грани: соседями больше не будут
@@ -41,7 +42,7 @@ struct Joint {
     if (!now && !grasp.torn(t, len(f - n * t))) return f;
     peak = len(f - n * least(t, 0)); worn = peak / firm;
     // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга. Берега сходятся там, где разошлись: отсчёт – от нынешнего расхождения.
-    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); spent = true; grips = 0; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
+    if (t > 0 && 2 * worn > last(firm)) { worn = last(firm); spent = true; grips = 0; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
     shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
     const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
     book.cracks -= fresh; book.springs += fresh;
@@ -50,7 +51,7 @@ struct Joint {
   // Блок рядом рассечён трещиной целиком: держаться не за что. Работу она уже взяла в нём самом, здесь остаётся отдать запас.
   void sever(const Matter& m, V n, D firm, const M3& turn, Ledger& book) {
     if (whole() || dead()) return;
-    const V apart = gap + turn * shift; const D up = most(dot(apart, n), 0), end = last(m, firm), first = peak / firm;
+    const V apart = gap + turn * shift; const D up = most(dot(apart, n), 0), end = last(firm), first = peak / firm;
     const V side = apart - n * dot(apart, n);
     book.cracks += area * firm / 2 * least(1, most(0, first / worn * (end - worn) / (end - first))) * (dot(side, side) + up * up);
     worn = end; spent = true; slid = side;
@@ -62,7 +63,7 @@ struct Joint {
     const V apart = gap + turn * shift; const D up = dot(apart, n); const V side = apart - n * up;
     off = side;
     if (spent) return rub(firm, side, up, n, book);
-    const D left = holds(m, firm), across = up > 0 ? left : 1;
+    const D left = holds(firm), across = up > 0 ? left : 1;
     book.springs += area * firm / 2 * (dot(side, side) * left + up * up * across);
     slid = side; presses = n * (firm * up * (across - left));
     return side * (firm * left) + n * (firm * up * across);
@@ -75,9 +76,9 @@ struct Joint {
     if (spent) {
       if (dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return false; }
       const D now = m.rubs * most(0, -up), was = grips; grips = now;
-      return (now > was ? now - was : was - now) * firm > D(0.05) * m.tears;
+      return (now > was ? now - was : was - now) * firm > D(0.05) * tears;
     }
-    const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
+    const D end = last(firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
     if (far <= worn * D(1.01)) return false;
     const D next = least(end, most(far, worn + (end - first) / teeth));
     cracks += area * peak / 2 * end / (end - first) * (next - worn);
@@ -86,13 +87,13 @@ struct Joint {
   }
   static constexpr D teeth = 8;
   D grips = 0;             // предел трения, м упругого сдвига: какой был в последнем равновесии
-  D holds(const Matter& m, D firm) const { const D end = last(m, firm), first = peak / firm; return least(1, most(0, first / worn * (end - worn) / (end - first))); }
+  D holds(D firm) const { const D end = last(firm), first = peak / firm; return least(1, most(0, first / worn * (end - worn) / (end - first))); }
   // Как точка отвечает на малую добавку, Па/м: along – вдоль грани, up – поперёк; туда, куда скользит (way), не пружинит.
   struct Slack { D firm = 0, side = 0, less = 0; V way, n; V operator()(V d) const { const V u = n * dot(n, d); return u * firm + (d - u) * side - way * (less * dot(way, d)); } };
   Slack slack(const Matter& m, D firm, const M3& turn, V n) const {
     if (strangers()) return {};
     const V apart = gap + turn * shift; const D up = dot(apart, n);
-    if (!spent) { const D left = firm * holds(m, firm); return {up < 0 ? firm : left, left, 0, {}, n}; }
+    if (!spent) { const D left = firm * holds(firm); return {up < 0 ? firm : left, left, 0, {}, n}; }
     if (up >= 0) return {};
     const V bent = apart - n * up - slid0; const D far = len(bent);
     if (far <= grips) return {firm, firm, 0, {}, n};
@@ -116,6 +117,7 @@ struct Seam {
   int a, b;                      // блоки
   V at_a, at_b, normal;          // середина грани в обоих блоках; нормаль от a к b, в покое
   D area, firm, strength;        // м²; Па/м; Па, именно этого места
+  D fibrous = 1;                 // во сколько раз грань крепче от волокон, которые она режет
   int first = 0, count = 0;      // её точки
   D wide = 0; M3 spread;         // м до дальней точки; второй момент точек, м²
   bool whole = true;             // false – какая-то точка надорвалась, дальше считаем по точкам
