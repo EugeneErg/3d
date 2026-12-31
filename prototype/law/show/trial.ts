@@ -51,10 +51,10 @@ async function start(): Promise<void> {
   const open = (): void => {
     const way = Number(which.value), test = tests[way]!, kinds = Number(choice.value) === every ? names.map((_, k) => k) : [Number(choice.value)];
     core.open(middle, middle);
-    samples = kinds.map((kind, k) => { const t = test.trials[kind]!; const off = (k - (kinds.length - 1) / 2) * test.apart; core.add(kind, way, t.grain, t.pace, t.fast ?? 1, middle + (test.loads ? off : 0), middle + (test.loads ? 0 : off), dice);  // стреляют вдоль x, поэтому тот ряд – поперёк
+    samples = kinds.map((kind, k) => { const t = test.trials[kind]!; const off = (k - (kinds.length - 1) / 2) * test.apart; core.add(kind, way, t.grain, t.pace, t.fast ?? 1, middle + (test.lies ? 0 : off), middle + (test.lies ? off : 0), dice);
       return new Sample(core, k, test, t); });
     worst = usual = tall = 0; going = true; find("hold").textContent = "Пауза";
-    camera.yaw = test.loads ? (samples.length > 1 ? 0.25 : 0.5) : samples.length > 1 ? -1.25 : -1.15; camera.pitch = samples.length > 1 ? 0.2 : 0.12;
+    camera.yaw = test.wide ? 0.35 : !test.lies ? (samples.length > 1 ? 0.25 : 0.5) : samples.length > 1 ? -1.25 : -1.15; camera.pitch = samples.length > 1 ? 0.2 : 0.12;
     const one = samples.length === 1 ? samples[0]!.trial : undefined, haste = one?.fast && one.fast > 1 ? ` Показ ускорен в ${one.fast} раз.` : one?.fast && !test.loads ? ` Показ замедлен в ${Math.round(1 / one.fast)} раз.` : "";
     find("note").textContent = one ? one.note + haste : "Числа у каждого вещества свои; подробности и кривая – если выбрать одно.";
     find("realName").textContent = one?.real ?? "в жизни"; chart.hidden = !one;
@@ -68,7 +68,7 @@ async function start(): Promise<void> {
   const frameAll = (): void => {
     const high = Math.max(...samples.map((s) => core.top(s.k))), wide = canvas.clientWidth / canvas.clientHeight;
     if (Math.abs(high - tall) > 0.002 && !samples.some((s) => s.parted)) {
-      const span = samples.length > 1 ? samples.length * samples[0]!.test.apart : 0, far = (h: number): number => Math.max(h * (wide < 1 ? 1.75 : 1.5) + (samples[0]!.test.loads ? 0.12 : 0.26), (span * 1.05) / Math.min(wide, 2) + 0.05);
+      const span = Math.max(samples.length > 1 ? samples.length * samples[0]!.test.apart : 0, samples[0]!.test.wide ?? 0), far = (h: number): number => Math.max(h * (wide < 1 ? 1.75 : 1.5) + (samples[0]!.test.loads ? 0.12 : 0.26), (span * 1.05) / Math.min(wide, 2) + 0.05);
       camera.distance = tall ? (camera.distance * far(high)) / far(tall) : far(high); tall = high;
     }
     camera.approach([middle, tall / 2, middle], camera.distance);

@@ -64,11 +64,11 @@ class Body {
   bool done() const { return calm > quiet; }
   D quietness() const { return quiet; }
   void meet(Obstacle& o) { for (int k = 0; k < skins; k++) skin[k].sunk[obstacles] = k < outer ? 0 : -1; around[obstacles++] = &o; }
-  // Приклеить к захвату наружную кожу, которая смотрит в сторону way.
-  void clasp(Clutch& o, V way) {
+  // Приклеить к захвату наружную кожу, которая смотрит в сторону way: всю или полоску шириной 2·within посередине тела, поперёк line.
+  void clasp(Clutch& o, V way, V line = {}, D within = PLENTY) {
     meet(o);
     for (int k = 0; k < patches; k++) for (int s = patch[k].first; s < patch[k].first + patch[k].count; s++)
-      if (bonds < maxBonds && dot(patch[k].out, way) > D(0.99)) bond[bonds++] = {s, obstacles - 1, &o, block[skin[s].block].shift(skin[s].at)};
+      if (const D far = dot(block[skin[s].block].rest + skin[s].at, line); far * far < within * within && bonds < maxBonds && dot(patch[k].out, way) > D(0.99)) bond[bonds++] = {s, obstacles - 1, &o, block[skin[s].block].shift(skin[s].at)};
   }
   V pulled(int o) const { V f; for (int k = 0; k < bonds; k++) if (bond[k].obstacle == o) f += tug(bond[k]); return f; }  // с какой силой захват держит тело, Н
   double energy() const {
@@ -234,12 +234,41 @@ class Body {
     a.pull = a.pull + f.turn; b.pull = b.pull - f.turn;
   }
  public:
-  // Насколько грань перегружена: 1 – на пределе. Судим по средней силе: она уравновешена, а в отдельной точке упор рисует напряжение, которого в веществе нет.
-  D strained(const Seam& s) const {
+  // Внутри блока напряжение одно, а в изогнутом теле оно от края к краю меняется. Уклон – по соседям, наименьшими квадратами (patch recovery, Zienkiewicz и Zhu, 1992); через трещину не смотрим.
+  struct Fall { M3 by[3]; V at(V n, V r) const { return (by[0] * r.x + by[1] * r.y + by[2] * r.z) * n; } };  // на сколько меняется load на метр вдоль каждой оси
+  void fall(Fall* out) const {
+    static M3 spans[maxBlocks];
+    for (int k = 0; k < blocks; k++) spans[k] = {}, out[k] = {};
+    for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; s.whole) {
+      const V d = block[s.b].rest - block[s.a].rest; const D w = s.area / dot(d, d); const M3 more = block[s.b].load - block[s.a].load; const D q[3] = {d.x * w, d.y * w, d.z * w};
+      for (int side = 0; side < 2; side++) { const int e = side ? s.b : s.a; law::add(spans[e], d, d, w); for (int i = 0; i < 3; i++) out[e].by[i] = out[e].by[i] + more * q[i]; }
+    }
+    constexpr D blind = 0.01f;  // куда соседей почти нет, туда уклона не выдумываем. Точность
+    for (int k = 0; k < blocks; k++) {
+      const M3& s = spans[k]; const D all = s.a[0][0] + s.a[1][1] + s.a[2][2]; if (all <= 0) continue;
+      const M3 back = inverse(s + one() * (all * blind)); const Fall was = out[k];
+      for (int i = 0; i < 3; i++) out[k].by[i] = was.by[0] * back.a[i][0] + was.by[1] * back.a[i][1] + was.by[2] * back.a[i][2];
+    }
+  }
+  // Насколько грань перегружена: 1 – на пределе. Не в точке – там упор рисует напряжение, которого в веществе нет, – а в среднем по полосе у самого нагруженного края.
+  // Шире полосы, чем нужно трещине, чтобы пойти, смотреть незачем; грань уже неё судим целиком (theory of critical distances, line method: Neuber; Taylor, 2007).
+  D strained(const Seam& s, const Fall* falls) const {
     if (!s.whole) return 0;
     const Side w = sideOf(s); if (w.grasp.tears <= 0) return 2;
-    const V gap = apart(s, s.at_a, s.at_b), f = w.pulls + gap * w.stay.at(len(gap)); const D t = dot(f, w.n);
-    return w.grasp.load(t, len(f - w.n * t));
+    const V gap = apart(s, s.at_a, s.at_b), f = w.pulls + gap * w.stay.at(len(gap));
+    auto load = [&](V f) { const D t = dot(f, w.n); return w.grasp.load(t, len(f - w.n * t)); };
+    const D middle = load(f), strip = critical(m, along, s.normal, w.bridge);
+    if (2 * s.wide <= strip) return middle;
+    const Fall &a = falls[s.a], &b = falls[s.b]; V steep;
+    { const V q[3] = {a.by[0] * s.normal + b.by[0] * s.normal, a.by[1] * s.normal + b.by[1] * s.normal, a.by[2] * s.normal + b.by[2] * s.normal}; steep = V{dot(q[0], w.n), dot(q[1], w.n), dot(q[2], w.n)}; }
+    steep = steep - s.normal * dot(steep, s.normal); const D g = len(steep); if (g <= 0) return middle; steep = steep * (1 / g);
+    D up = 0, down = 0;  // докуда грань тянется вдоль уклона и против
+    const Polyhedron& p = shape[s.a];
+    for (int q = 0; q < p.faces; q++) if (p.face[q].neighbour == s.b) for (int c = 0; c < p.face[q].count; c++) { const D far = dot(wide(p.vertex[p.loop[p.face[q].first + c]]) - s.at_a, steep); up = most(up, far); down = least(down, far); }
+    if (up - down <= strip) return middle;
+    // Полоса выведена для трещины, которая раскрывается; сжатый край не раскроется, его судим вместе со всей гранью.
+    auto edge = [&](D far) { const V r = steep * far, there = f + (a.at(s.normal, r) + b.at(s.normal, r)) * D(0.5); return dot(there, w.n) > 0 ? load(there) : 0; };
+    return most(middle, most(edge(up - strip / 2), edge(down + strip / 2)));
   }
   // Надорвать грань в нынешнем равновесии.
   void tear(Seam& s) {

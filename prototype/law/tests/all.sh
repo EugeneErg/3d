@@ -3,7 +3,7 @@
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull bend neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
@@ -28,6 +28,10 @@ within "гранит сжать" $($at/squeeze g .01 10 0 | get 'наиболь�
 within "гранит растянуть" $($at/pull g .01 20 16.667 0 | get 'наибольшее \([0-9.]*\)' | mean) 10 15.5
 within "сталь растянуть" $($at/pull i .012 .2 1666.7 0 | get 'наибольшее \([0-9.]*\)' | mean) 380 475
 within "свинец растянуть" $($at/pull l .012 .2 1666.7 0 | get 'наибольшее \([0-9.]*\)' | mean) 12 17
+echo "Изгиб балки"
+debt "сосна, МПа" $($at/bend w .0075 .022 0 .0075 1 | get 'прочность \([0-9.]*\)' | mean) 112
+# Камень на изгиб крепче, чем на разрыв, в 1,35–2,3 раза (AMR 891–892, 2014).
+within "гранит, МПа" $($at/bend g .009 1.3 | get 'прочность \([0-9.]*\)' | mean) 17 29
 echo "Шейка, пять нарезок"
 for w in i l; do $at/neck $w 5 > $at/n$w; debt "не досчитались за 40 с, $w" $((5 - $(get "порвалось \([0-9]*\)" < $at/n$w))) 0; done
 debt "сталь, удлинение, %" $(get "удлинение \([0-9.]*\)" < $at/ni) 40

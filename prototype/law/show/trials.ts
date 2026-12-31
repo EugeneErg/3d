@@ -6,8 +6,8 @@ import type { Axes, Known, Point, Range } from "./chart.ts";
 export const names = ["Сталь", "Свинец", "Резина", "Гранит", "Дерево вдоль волокон", "Дерево поперёк"], stuffs: readonly Stuff[] = [iron, lead, rubber, granite, wood, wood];
 /** pace – м/с, как в лаборатории; fast – во сколько раз показ быстрее (меньше единицы – медленнее); digits – знаков у чисел по горизонтали; end – на каком ходе кончить; first – кончить на первом надрыве: дальше счёт ещё не держит; real – чем названа рыжая колонка, если это не измерение. */
 export interface Trial { pace: number; fast?: number; grain: number; digits: number; known: Known; extra?: Range; at?: number; end?: number; first?: boolean; real?: string; note: string }
-/** across, up – во сколько раз умножить метры и паскали ядра, чтобы вышли единицы графика; spared – упала сила ниже этой доли наибольшей, значит разрушился; loads – нагружают до разрушения, как в лаборатории, а не бьют; first – наибольшее ищем только до первого надрыва; until и extra – строки таблицы, extra – с множителем; apart – м между образцами, когда показаны все. */
-export interface Test { title: string; axes: Axes; across: number; up: number; loads: boolean; spared?: number; first?: boolean; peak: string; until?: string; extra?: readonly [string, number]; apart: number; trials: readonly Trial[] }
+/** across, up – во сколько раз умножить метры и паскали ядра, чтобы вышли единицы графика; spared – упала сила ниже этой доли наибольшей, значит разрушился; loads – нагружают до разрушения, как в лаборатории, а не бьют; first – наибольшее ищем только до первого надрыва; until и extra – строки таблицы, extra – с множителем; apart – м между образцами, когда показаны все; lies – образец лежит вдоль x, и ряд идёт поперёк; wide – м в ширину, если он длиннее, чем высок. */
+export interface Test { title: string; axes: Axes; across: number; up: number; loads: boolean; spared?: number; first?: boolean; peak: string; until?: string; extra?: readonly [string, number]; apart: number; lies?: boolean; wide?: number; trials: readonly Trial[] }
 
 /** Сжатие между плитами: истинное напряжение – из растяжения, площадь растёт, как велит объём, трение о плиты добавляет μ·d/3h (Siebel, по памяти). Образец 3×3×6 см, трение 0,2. */
 const pressed = (at: number, stress: number): number => stress * (1 + (0.2 * 0.03 / Math.sqrt(1 - at)) / (3 * 0.06 * (1 - at)));
@@ -38,7 +38,15 @@ export const tests: readonly Test[] = [
     { pace: 0.02, grain: 0.004, digits: 0, known: {}, note: "Нож идёт вдоль волокон: раскалывает их. С опытом не сверено." },
     { pace: 0.02, grain: 0.004, digits: 0, known: {}, note: "Нож режет волокна поперёк: раз в десять труднее, края рваные. С опытом не сверено." },
   ] },
-  { title: "Выстрел", axes: { across: "от касания, мс", up: "мм" }, across: 1e3, up: 1e3, loads: false, peak: "Глубина, мм", extra: ["Отскочил, м/с", 1], apart: 0.12, trials: [
+  { title: "Изгиб", axes: { across: "прогиб, мм", up: "МПа" }, across: 1e3, up: 1e-6, loads: true, lies: true, wide: 0.42, spared: 0.5, peak: "Прочность на изгиб, МПа", until: "Прогиб до излома, мм", apart: 0.07, trials: [
+    { pace: 2.2e-5, fast: 60, grain: 0.009, digits: 0, known: {}, end: 30, note: "Гнётся и остаётся согнутой, ломаться и не должна. Измеренной кривой для такого бруска не нашли." },
+    { pace: 2.2e-5, fast: 60, grain: 0.009, digits: 0, known: {}, end: 30, note: "Гнётся почти без сопротивления и остаётся согнутым. С опытом не сверено." },
+    { pace: 2e-3, grain: 0.009, digits: 0, known: {}, end: 30, note: "Прогибается и после опыта распрямляется. С опытом не сверено." },
+    { pace: 4e-5, grain: 0.009, digits: 2, known: { peak: [17, 29] }, real: "у камней", note: "На изгиб камень крепче, чем на разрыв, в 1,35–2,3 раза: растянут только нижний край. Рыжее – это правило для наших 12,5 МПа; закон его не знает." },
+    { pace: 2.2e-5, fast: 60, grain: 0.0075, digits: 0, known: { peak: [88, 112] }, end: 30, note: "Честная проверка: прочность на изгиб закону не задана. Сверху волокна складываются, снизу рвутся, как в жизни. Держит примерно на шестую часть больше самой крепкой южной сосны из справочника." },
+    { pace: 2.2e-5, fast: 20, grain: 0.009, digits: 0, known: {}, end: 30, note: "Волокна идут поперёк балки: раскалывается между ними, раз в десять легче. С опытом не сверено." },
+  ] },
+  { title: "Выстрел", axes: { across: "от касания, мс", up: "мм" }, across: 1e3, up: 1e3, loads: false, lies: true, peak: "Глубина, мм", extra: ["Отскочил, м/с", 1], apart: 0.12, trials: [
     { pace: 300, fast: 1 / 5000, grain: 0.0025, digits: 2, known: {}, note: "Стальной шар 9 мм, 300 м/с. Вмятина. С опытом ещё не сверено." },
     { pace: 300, fast: 1 / 5000, grain: 0.0025, digits: 2, known: {}, note: "Стальной шар 9 мм, 300 м/с. Воронка, шар почти останавливается. С опытом ещё не сверено." },
     { pace: 20, fast: 1 / 500, grain: 0.004, digits: 1, known: {}, note: "Здесь только 20 м/с: быстрее 30 шар у нас проскакивает резину насквозь почти без сопротивления, это ошибка счёта." },

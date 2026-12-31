@@ -2,6 +2,21 @@
 #pragma once
 #include "../pose.hpp"
 struct Corner { float at[3], normal[3], rest[3], look, heat; };
+// Валик вдоль z: двадцать четыре грани, для мира и для рисунка один и тот же.
+inline stiff::Polyhedron barrel(float radius, float half) {
+  stiff::Polyhedron p = stiff::Polyhedron::box({radius, radius, half});
+  stiff::Vec3 n{1, 0, 0};
+  for (int k = 0; k < 24; k++) { if (k % 6) p.cut(n, radius, -1, false); n = {n.x * 0.9659258f - n.y * 0.2588190f, n.x * 0.2588190f + n.y * 0.9659258f, 0}; }  // каждый раз на 15°
+  return p;
+}
+inline int solid(Corner* into, const stiff::Polyhedron& p, law::V at, float stuff) {
+  int c = 0;
+  for (int f = 0; f < p.faces; f++) for (int t = 1; t + 1 < p.face[f].count; t++) for (int u = 0; u < 3; u++) {
+    const law::V v = law::wide(p.vertex[p.loop[p.face[f].first + (u ? t + u - 1 : 0)]]), n = law::wide(p.face[f].normal);
+    into[c++] = {{float(v.x + at.x), float(v.y + at.y), float(v.z + at.z)}, {float(n.x), float(n.y), float(n.z)}, {float(v.x), float(v.y), float(v.z)}, stuff, 293};
+  }
+  return c;
+}
 inline int slab(Corner* into, law::V low, law::V high, float stuff) {  // плита: двенадцать треугольников
   int c = 0;
   for (int a = 0; a < 3; a++) for (int e = 0; e < 2; e++) for (int t = 0; t < 6; t++) {

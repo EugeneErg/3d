@@ -131,6 +131,8 @@ inline Bridge bridged(const Matter& m, const Slope& now, V n, V pulls) {
 // Сколько волокон режет площадка с такой нормалью: доля каждого семейства – cos² угла между ними. what – что складываем.
 inline D cut(const Matter& m, const V* along, V normal, D Strands::*what) { D all = 0; for (int k = 0; k < families; k++) { const D c = dot(normal, along[k]); all += m.strands[k].*what * c * c; } return all; }
 inline D young(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.shear); }  // модуль Юнга
+// На какой длине напряжение должно дойти до прочности, чтобы трещина пошла, м: 2/π · (вязкость / прочность)², а вязкость² – модуль поперёк площадки на работу (Taylor, 2007; Irwin, 1957).
+inline D critical(const Matter& m, const V* along, V normal, const Bridge& b) { const D holds = m.tears + b.tears; return D(2 / 3.14159265) * (young(m) + cut(m, along, normal, &Strands::stiff)) * (m.price + b.price) / (holds * holds); }
 // Длина, на которой трещина набирает полную работу, м (Hillerborg, 1976): слабое место мельче неё само тело не рвёт, поэтому и прочность меняется от места к месту не чаще.
 inline D zone(const Matter& m) { return young(m) * m.price / (m.tears * m.tears); }
 // Прочность места (Weibull): среднее – для образца 100 см³, у меньшего объёма слабых мест меньше. luck – случай, от 0 до 1.

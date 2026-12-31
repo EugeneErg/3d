@@ -50,3 +50,6 @@
 15. [Appl. Sci. 2020](https://doi.org/10.3390/app10062175): 38 ± 8 в пробе на раскалывание.
 16. [FHWA-HRT-04-097, таблица 15](https://www.fhwa.dot.gov/publications/research/safety/04097/sec1x0.cfm): южная сосна вдоль и поперёк волокон; значения при влажности 12 % посчитаны из подгонок.
 17. [Wood Sci. Technol. 2024](https://link.springer.com/article/10.1007/s00226-024-01595-6): работа разрыва вдоль волокон, ель 221, берёза 656 Дж/м².
+18. Работа разрыва поперёк волокон: [обзор в EFM, 2024](https://diva-portal.org/smash/get/diva2:1848739/FULLTEXT01.pdf) 1–20 кДж/м², ель ситхинская 16; [Leiden, 1976](https://repository.naturalis.nl/pub/508217/LBS1976003001015.pdf) она же 18; распилом: бук 3,6, ель 2,9 ([BioResources](https://bioresources.cnr.ncsu.edu/resources/fracture-toughness-and-shear-yield-strength-determination-for-two-selected-species-of-central-european-provenance/)). Выдержки.
+19. Изгиб южной сосны, 12 %: 88 (ладанная), 90, 100 (болотная), 112 МПа (Эллиота); сжатие вдоль 49–58. Wood Handbook, гл. 5, через [пересказ](https://builderology.com/wood-species/southern-yellow-pine/): сам справочник не открылся.
+20. Камни на изгиб крепче, чем на прямой разрыв, в 1,35–2,3 раза: [AMR 891–892](https://www.scientific.net/AMR.891-892.863.pdf), выдержка.

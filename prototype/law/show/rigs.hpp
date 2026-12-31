@@ -7,6 +7,7 @@
 namespace law {
 constexpr D slides = 0.2f;  // трение гладкой стальной плиты, по памяти
 struct Slab { V low, high; };
+struct Barrel { V at; D radius, half; };  // валик вдоль z: середина, радиус, половина длины
 
 // Общее: образец, часы, конец опыта и осколки. Высоты – от низа образца; лежит он на base над полом.
 class Rig {
@@ -33,6 +34,7 @@ class Rig {
   virtual D shows() const { return reading; }       // что меряют: по вертикали
   virtual D extra() const { return 0; }             // ещё одно число для таблицы
   virtual int slabs(Slab* out) const = 0;           // части машины, как их рисовать
+  virtual int barrels(Barrel*) const { return 0; }  // валики машины: стоят и после опыта
   virtual const Ball* ball() const { return nullptr; }
   virtual bool stays(int) const { return true; }    // стоит ли часть машины на месте и после опыта: о неё ударяются осколки
   virtual bool holds(int) const { return false; }   // держит ли машина этот блок и после опыта
@@ -132,6 +134,28 @@ class Cutter : public Rig {
     hold.at = {-0.002f, 2 * half, 0}; hold.face = {0, -1, 0}; hold.side = {1, 0, 0};
     body->meet(hold); body->meet(knife); body->meet(die);
     for (int k = 0; k < 2; k++) cheek[k] = Plate{}, cheek[k].normal = {0, 0, k ? D(-1) : D(1)}, cheek[k].at = {0, 0, k ? D(deep) : -D(deep)}, cheek[k].slides = 0, body->meet(cheek[k]);
+  }
+};
+
+// Изгиб: балка на двух валиках, посередине её держит и опускает планка. Малый образец ASTM D143: 25×25×410 мм, пролёт 356. Планка вместо нажима – чтобы балка не каталась под ним.
+class Bender : public Rig {
+  static constexpr float half = 0.0125f, reach = 0.205f, wide_ = 0.02f, pad = 0.006f;  // pad – половина планки
+  static constexpr D span = 0.356f;
+  Clutch hand; Roller prop[2];
+ public:
+  D travels() const override { return -hand.moved.y; }  // прогиб, м
+  D top() const override { return 2 * half + 0.03f; }
+  D base() const override { return 2 * half; }
+  bool stays(int) const override { return false; }
+  int slabs(Slab* out) const override { const D low = 2 * half + hand.moved.y + gone; out[0] = {{-pad, low, -wide_}, {pad, low + 0.03f, wide_}}; return 1; }
+  int barrels(Barrel* out) const override { for (int k = 0; k < 2; k++) out[k] = {prop[k].at, prop[k].radius, wide_}; return 2; }
+ protected:
+  D spared() const override { return D(0.5); }  // сломанной балкой считаем ту, что держит меньше половины
+  D force() const override { return -body->pulled(0).y * 3 * span / (2 * 8 * half * half * half); }  // напряжение у края по формуле упругой балки, 3FL/2bh²: так прочность на изгиб пишут в справочниках
+  void build(const Matter& m, float grain, unsigned dice) override {
+    body->open(m, {reach, half, half}, {{0, 0, 0}, grain, grain}, dice);
+    hand = Clutch{}; hand.pace = {0, -pace, 0}; body->clasp(hand, {0, 1, 0}, {1, 0, 0}, pad);
+    for (int k = 0; k < 2; k++) prop[k] = Roller{}, prop[k].radius = half, prop[k].at = {(k ? 1 : -1) * span / 2, -half, 0}, body->meet(prop[k]);
   }
 };
 

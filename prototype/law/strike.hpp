@@ -89,9 +89,9 @@ class Strike : public Slow {
   }
   // Рвутся те, кто перегружен сильнее всех, с кем делит блок.
   static int tear(Body& b) {
-    static D load[Body::maxSeams], top[Body::maxBlocks]; static int cut[Body::maxSeams]; int n = 0;
+    static D load[Body::maxSeams], top[Body::maxBlocks]; static Body::Fall falls[Body::maxBlocks]; b.fall(falls); static int cut[Body::maxSeams]; int n = 0;
     for (int k = 0; k < b.blocks; k++) top[k] = 1;
-    for (int k = 0; k < b.seams; k++) { const Seam& s = b.seam[k]; load[k] = b.strained(s); top[s.a] = most(top[s.a], load[k]); top[s.b] = most(top[s.b], load[k]); }
+    for (int k = 0; k < b.seams; k++) { const Seam& s = b.seam[k]; load[k] = b.strained(s, falls); top[s.a] = most(top[s.a], load[k]); top[s.b] = most(top[s.b], load[k]); }
     for (int k = 0; k < b.seams; k++) if (const Seam& s = b.seam[k]; load[k] > 1 && load[k] >= top[s.a] && load[k] >= top[s.b]) cut[n++] = k;
     for (int k = 0; k < n; k++) b.tear(b.seam[cut[k]]);
     return n;

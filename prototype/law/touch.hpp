@@ -56,6 +56,17 @@ struct Plate : Obstacle {
   double energy() const override { return 0; }
   void move(D dt) override { at += normal * (pace * dt); }
 };
+// Валик: стоит или едет сам. На таких лежит балка, таким же её продавливают.
+struct Roller : Obstacle {
+  V at, axis{0, 0, 1}, pace; D radius = 0, slides = 0;  // точка на оси; куда ось, единица; м/с; м; трение
+  D rubs() const override { return slides; }
+  bool drives() const override { return dot(pace, pace) > 0; }
+  Near feel(V x) const override { V d = x - at; d -= axis * dot(d, axis); const D l = len(d); return {radius - l, d * (1 / most(l, D(1e-9)))}; }
+  V speed() const override { return pace; }
+  void take(V) override {}
+  double energy() const override { return 0; }
+  void move(D dt) override { at += pace * dt; }
+};
 // Нож: угол между двумя гранями, кромка скруглена. Стоит или едет сам, как пресс. Он же – опора с краем и прижим.
 struct Blade : Obstacle {
   V at, face, side, pace; D edge = 2e-4f, slides = 0.2f;  // кромка; куда толкают её грани, перпендикулярно друг другу; м/с; радиус скругления, м; трение

@@ -125,6 +125,6 @@ constexpr Matter wood = {
   .spread = 5,                       // память
   .rubs = 0.4,                       // память
   .clings = 1.73e7,                  // опыт: сдвиг вдоль волокон, Па [16]
-  .strands = {{pine::along - pine::across, pine::pulled - pine::split, pine::folded - pine::crushed, 1e4}},  // память: работа разрыва поперёк волокон, 10 кДж/м²
+  .strands = {{pine::along - pine::across, pine::pulled - pine::split, pine::folded - pine::crushed, 1e4}},  // опыт: работа разрыва поперёк волокон, Дж/м²; у разных авторов и пород 1–20 тысяч, для сосны не нашли [18]
 };
 }
