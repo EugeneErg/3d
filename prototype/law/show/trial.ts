@@ -10,9 +10,10 @@ import { number, plot, type Point, type Range } from "./chart.ts";
 import { type Machine, Sample } from "./sample.ts";
 import { walk } from "./stage.ts";
 import { names, stuffs, tests } from "./trials.ts";
+import { Tally } from "../../../pages/tally.ts";
 
 interface Core extends Machine {
-  memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(x: number, z: number): void; add(kind: number, test: number, grain: number, pace: number, fast: number, x: number, z: number, dice: number): void;
+  memory: WebAssembly.Memory; objects(): number; particles(): number; __wasm_call_ctors(): void; open(x: number, z: number): void; add(kind: number, test: number, grain: number, pace: number, fast: number, x: number, z: number, dice: number): void;
   fall(dt: number): void; top(k: number): number; corners(): number; drawCorners(): number; balls(): number; drawBalls(): number;
 }
 const scene = { kind: "stiff", title: "", hint: "", vessel: [4, 3, 4], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
@@ -72,6 +73,7 @@ async function start(): Promise<void> {
     }
     camera.approach([middle, tall / 2, middle], camera.distance);
   };
+  const tally = new Tally(() => ({ objects: core.objects(), particles: core.particles() }));
   const frame = (now: number): void => {
     const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60);
     last = now;
@@ -89,6 +91,7 @@ async function start(): Promise<void> {
     table(one ? rows(one) : samples.map((s, k) => chief(s, `${names[k]}: ${s.trial.at ? `МПа при ${s.trial.at} %` : s.test.axes.up}`)));
     const done = samples.filter((s) => s.settled).length, state = !one ? (done < samples.length ? `Готово ${done} из ${samples.length}.` : "Все готовы.") : one.broken ? "Разрушился." : one.over ? (one.torn ? "Надорван, но не разошёлся." : "Готово, цел.") : one.torn ? "Трещит." : one.test.loads ? "Нагружаем." : "Летит.";
     find("time").textContent = `${state} Счёт на кадр ${number(usual, 1)} мс, худший ${worst.toFixed(0)} мс`;
+    tally.frame(now);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

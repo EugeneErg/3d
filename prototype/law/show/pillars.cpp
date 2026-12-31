@@ -54,4 +54,6 @@ EXPORT float crushed(int k) {
 EXPORT const Corner* corners() { return corner; }
 EXPORT int drawCorners() { return court.corners(yard, corner, room); }
 EXPORT const Round* balls() { return round_; }
+EXPORT int objects() { return Court::crowd(yard).objects; }
+EXPORT int particles() { return Court::crowd(yard).particles; }
 EXPORT int drawBalls() { return Court::balls(yard, round_); }

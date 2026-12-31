@@ -7,9 +7,10 @@ import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
 import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
 import { walk, where } from "./stage.ts";
+import { Tally } from "../../../pages/tally.ts";
 
 interface Core {
-  memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(a: number, b: number, x: number, y: number, z: number, dice: number): void;
+  memory: WebAssembly.Memory; objects(): number; particles(): number; __wasm_call_ctors(): void; open(a: number, b: number, x: number, y: number, z: number, dice: number): void;
   hurl(speed: number, how: number): void; live(seconds: number, steps: number): number; busy(): number; blows(): number; told(): number; extra(): number;
   parts(k: number): number; whole(k: number): number; crumbled(): number; balls(): number; drawBalls(): number; crushed(k: number): number; at(k: number, axis: number): number; corners(): number; drawCorners(): number;
 }
@@ -39,6 +40,7 @@ async function start(): Promise<void> {
   find("fresh").onclick = () => { dice += 7919; open(); };
   for (const id of ["pair", "pull"]) find(id).onchange = open;
   for (const id of ["speed", "how", "pace"]) find(id).onchange = hurl;
+  const tally = new Tally(() => ({ objects: core.objects(), particles: core.particles() }));
   const frame = (now: number): void => {
     const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60), pace = slow ? Number(pick("pace")) : 1;
     last = now;
@@ -62,6 +64,7 @@ async function start(): Promise<void> {
     find("time").textContent = (core.blows() > counted
       ? `Бросок ${thrown}: последний удар ${number(core.told() * 1000, 2)} мс, счёт ${cost.toFixed(0)} мс на ${frames} кадр., худший кадр ${worst.toFixed(0)} мс` + (core.busy() ? "" : `, лишней энергии ${number(core.extra() * 100, 1)} %`)
       : `Бросок ${thrown}, худший кадр ${worst.toFixed(0)} мс`) + sandy;
+    tally.frame(now);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

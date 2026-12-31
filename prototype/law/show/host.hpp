@@ -1,7 +1,11 @@
 // Что странице нужно от машины: степень, логарифм и память. Своей библиотеки в WebAssembly нет.
 #pragma once
 #define EXPORT extern "C" __attribute__((visibility("default")))
-namespace law { using D = float; D power(D x, D y); }
+namespace law {
+using D = float; D power(D x, D y);
+// Сколько в сцене того, что едет целиком, и того, из чего оно сложено: блоков тел и отдельных крупинок. Целый шар – один блок.
+struct Crowd { int objects = 0, particles = 0; };
+}
 extern "C" double log(double x) {  // натуральный логарифм: своя библиотека не подключена
   union { double d; unsigned long long u; } v = {x};
   if (!(x > 0)) return -1e300;

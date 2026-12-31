@@ -54,4 +54,4 @@
 | Договор ядра, план | `docs/core-contract.md`, `docs/core-plan.md` |
 | Тепло и кипение | `docs/core-heat.md` |
 
-`npm run engine` – сторож чисел и сборка в `dist/engine.html`. `npx tsc -p engine` – типы. Проверки физики – `engine/tests/world.js`, им нужна видеокарта.
+**`npm run pages` – общая страница со всеми сценами, `dist/pages/`; показываем только её.** `npm run engine` – сторож чисел и сборка в `dist/engine.html`. `npx tsc -p engine` – типы. Проверки физики – `engine/tests/world.js`, им нужна видеокарта.

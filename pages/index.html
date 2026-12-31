@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Физика вещества</title>
+<meta name="claude:search" content="Все сцены физики вещества на одной странице: шар и столбы, испытания на разрыв и сжатие рядом с измеренным в жизни, столкновение брусков, кубы, вода, кипение, лёд, лабиринт. Сцену выбирают в списке сверху; рядом всегда видно, сколько в ней предметов, частиц и кадров в секунду.">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden;background:#cddde8;color:#10222e;font:15px/1.3 -apple-system,system-ui,sans-serif}
+header{flex:none;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:6px 12px;background:#fff}
+select{flex:1 1 200px;min-width:0;max-width:340px;min-height:44px;padding:0 10px;font:inherit;font-size:16px;font-weight:600;color:inherit;background:#eef4f8;border:1px solid #10222e33;border-radius:10px}
+select:focus-visible{outline:3px solid #f08a3c;outline-offset:2px}
+p{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+iframe{flex:1;min-height:0;width:100%;border:0;display:block}
+</style></head><body>
+<header><select id="scene" aria-label="Сцена"></select>
+<p>предметов <b id="objects">…</b> · частиц <b id="particles">…</b> · кадров/с <b id="beat">…</b></p></header>
+<iframe id="stage" title="Сцена"></iframe>
+<!--app-->
+</body></html>

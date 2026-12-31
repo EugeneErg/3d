@@ -7,9 +7,10 @@ import type { Shapes } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
 import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
 import { tapped, walk, where } from "./stage.ts";
+import { Tally } from "../../../pages/tally.ts";
 
 interface Core {
-  memory: WebAssembly.Memory; __wasm_call_ctors(): void; open(dice: number): void;
+  memory: WebAssembly.Memory; objects(): number; particles(): number; __wasm_call_ctors(): void; open(dice: number): void;
   hurl(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number): number; live(seconds: number, steps: number): number; busy(): number; blows(): number;
   parts(k: number): number; whole(k: number): number; crumbled(): number; crushed(k: number): number; corners(): number; drawCorners(): number; balls(): number; drawBalls(): number;
 }
@@ -39,6 +40,7 @@ async function start(): Promise<void> {
     const hit = core.hurl(from[0]!, from[1]!, from[2]!, way[0]!, way[1]!, way[2]!, Number(pick("speed")));
     if (hit > 0) thrown++, worst = cost = 0, word = ""; else if (hit < 0) word = "Шаров слишком много: начните заново";
   });
+  const tally = new Tally(() => ({ objects: core.objects(), particles: core.particles() }));
   const frame = (now: number): void => {
     const dt = Math.min(1 / 30, last ? (now - last) / 1000 : 1 / 60);
     last = now;
@@ -57,6 +59,7 @@ async function start(): Promise<void> {
       p.innerHTML = `<b>${names[k]}</b>${state}`;
     });
     find("time").textContent = word || `Бросков: ${thrown}. Счёт ударов ${cost.toFixed(0)} мс, худший кадр ${worst.toFixed(0)} мс${core.crumbled() ? `, рассыпалось в крошку: ${core.crumbled()}` : ""}`;
+    tally.frame(now);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

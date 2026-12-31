@@ -26,7 +26,6 @@ export class Menu {
     this.light_ = list("Свет", LIGHTS.map(l => l.name), undefined, () => stage.shine(this.light)); this.pull = list("Тяжесть", WEIGHTS, undefined, () => this.pulls(this.pull.value));
     for (const [id, a] of asks) { this.lists[id] = list(a.title, Object.keys(a.answers), a.usual, again); this.lists[id].id = id; }
     this.pull.id = "pull"; this.light_.id = "light";
-    for (const [id, { title, usual }] of Object.entries(CATALOG)) { const b = document.createElement("button"); b.id = id; b.textContent = title; b.onclick = () => { for (const [q, v] of Object.entries(usual ?? {})) this.lists[q as AskName].value = v; this.open(id); }; $("scenes").append(b); }
     const speed = $<HTMLInputElement>("speed"); speed.max = String(PACES.length - 1); speed.value = String(PACES.indexOf(1));
     speed.oninput = () => { stage.pace = PACES[Number(speed.value)]!; $("pace").textContent = stage.pace ? `×${number(stage.pace, 2).replace(/,?0+$/, "")}` : "пауза"; };
     $("more").onclick = () => this.show($("menu").hidden); $("shut").onclick = () => this.show(false); $("again").onclick = again;
@@ -40,13 +39,15 @@ export class Menu {
   /** Сменить тяжесть на ходу. */
   pulls(name: string): void { this.pull.value = name; this.stage.diary.note("pull", name); this.settle(this.stage.scene); }
 
+  /** Прийти в сцену, как в первый раз: с её обычными ответами. */
+  enter(name: string): void { for (const [q, v] of Object.entries(CATALOG[name]?.usual ?? {})) this.lists[q as AskName].value = v; this.open(name); }
+
   show(open: boolean): void { $("menu").hidden = !open; $("more").setAttribute("aria-expanded", String(open)); }
 
   open(name: string, keepLook = false): void {
     const entry = CATALOG[name]; if (!entry) throw new Error(`Нет такой сцены: ${name}`);
     if (this.which !== name) this.light_.selectedIndex = entry.dark ? 1 : 0;
     this.which = name; $("title").textContent = entry.title;
-    for (const n of Object.keys(CATALOG)) $(n).setAttribute("aria-pressed", String(n === name));
     for (const [id] of asks) this.lists[id].parentElement!.hidden = !entry.asks?.includes(id);
     const answers = Object.fromEntries(asks.map(([id, a]) => [id, a.answers[this.lists[id].value]])) as Answers, scene = entry.make(answers);
     this.settle(scene); this.stage.build(scene, this.light, keepLook);

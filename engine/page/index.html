@@ -12,7 +12,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #menu header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}#menu h1{margin:0}
 #menu .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}#menu .row button{padding:0 4px}
 #menu label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0}#menu label select{flex:0 1 62%;min-width:0}
-[hidden]{display:none!important}
+[hidden]{display:none!important}#say:empty{display:none}
 button,select{font:inherit;min-height:44px;padding:0 14px;border:1px solid #10222e33;border-radius:10px;background:#fff;color:inherit}
 button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}button:disabled{opacity:.5}
 :focus-visible{outline:3px solid #f08a3c;outline-offset:2px}
@@ -35,7 +35,6 @@ button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}but
 </div>
 <div id="menu" hidden>
 <header><h1 id="title">Волна</h1><button id="shut">Закрыть</button></header>
-<div class="row" id="scenes"></div>
 <div id="asks"></div>
 <div class="row"><button id="measure">Замер</button><button id="book">Учёт</button><button id="check">Проверка</button></div>
 </div>

@@ -83,6 +83,8 @@ EXPORT int drawCorners(int only, int sliced) {
   for (int k = 0; k < most_; k++) if (only < 0 || only == k) c += (sliced ? half : whole)[k].draw(body[k], now[k], side(k).x, side(k).z, float(k), 293, corner + c, room - c);
   return c;
 }
+EXPORT int objects() { int n = most_; for (int k = 0; k < most_; k++) n += pieces(k); return n; }  // куски и шары
+EXPORT int particles() { int n = most_; for (int k = 0; k < most_; k++) n += body[k].blocks; return n; }
 EXPORT const Round* balls() { return round_; }
 EXPORT int drawBalls(int only) {
   int n = 0;

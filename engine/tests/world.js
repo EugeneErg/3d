@@ -58,7 +58,8 @@ await check("смесь", async () => {
 });
 await check("лабиринт", async () => {
   set("pull", "Земля"); b.open("maze"); b.stop(); await b.run(1500); const f = await b.read("flow"); let big = 0, all = 0; for (let i = 3; i < f.length; i += 4) { all += f[i]; if (f[i] > 2) big += f[i]; } const v = await look();
-  say("частиц", v.n, v.n === 15000, "15000"); say("сжато, доля", (big / all).toFixed(3), big / all < .06, "< 0,06");
+  // Лоток сверху открыт: через край капле выплеснуться можно, пропасть без следа – нет.
+  const over = v.all - v.n; say("частиц осталось и выплеснулось", `${v.n} и ${over}`, v.all === 15000 && over < 15, "вместе 15000, выплеснулось < 0,1 %"); say("сжато, доля", (big / all).toFixed(3), big / all < .06, "< 0,06");
   const p = await b.read(), s = b.scene(); let tray = 0; for (let i = 0; i < p.length; i += 4) if (p[i] > 33 * s.size) tray++; say("дошло до лотка", tray, tray > 3000, "> 3000");
 });
 // Точный ответ для плиты и слоя над ней: то же уравнение тепла, но в одной черте и в сорок раз мельче.

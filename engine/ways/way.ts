@@ -7,6 +7,8 @@ import type { Audit } from "./gpu/auditor";
 /** Всё ли в порядке с жителями мира: сколько твёрдых на месте, сколько улетело за край, у скольких место – уже не число. */
 export interface Health { firm: number; gone: number; bad: number; /** Скольким соседям не хватило места: их касаний мир не видел. */ lost: number }
 
+export interface Crowd { objects: number; particles: number }
+
 /** Способ вести мир. Кто пользуется, не знает, частицы внутри или тела. */
 export interface Way {
   readonly count: number;
@@ -14,8 +16,8 @@ export interface Way {
   readonly edition: number; readonly layout: number;
   /** Больше не поместится. */
   readonly full: boolean;
-  /** Кто здесь живёт и сколько их – для строки состояния. */
-  readonly crowd: { many: number; name: string };
+  /** Сколько сейчас того, что едет целиком, и частиц вещества. Осколки и куски льда знает только видеокарта, поэтому ответ не сразу. */
+  crowd(): Promise<Crowd>;
   /** Что показать художнику. */
   readonly sight: { grains?: Grains; things?: Things };
   /** Что умеет только мир, где есть чему течь. */

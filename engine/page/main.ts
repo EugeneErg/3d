@@ -3,13 +3,15 @@ import { offer } from "./copy";
 import { Detail } from "./detail";
 import { Ledger } from "./ledger";
 import { measure } from "./measure";
+import { Tally } from "../../pages/tally";
+import { CATALOG } from "./catalog";
 import { Menu } from "./menu";
 import { Stage } from "./stage";
 import { checkup } from "./checkup";
 import { Trouble } from "./trouble";
 import { tools } from "./tools";
 import { touch } from "./touch";
-import { $, number, panel, say } from "./ui";
+import { $, panel, say } from "./ui";
 
 /** Собирает страницу: видеокарта, сцена, меню, пальцы. Каждая часть живёт в своём файле и о других не знает. */
 async function start(): Promise<void> {
@@ -34,9 +36,12 @@ async function start(): Promise<void> {
   };
   $("measure").onclick = alone(() => measure(stage, menu, detail)); $("check").onclick = alone(() => checkup(stage, menu, trouble));
   $("copy").onclick = () => { menu.show(false); offer(stage, menu, trouble, detail.beat).catch(e => say(String(e))); };
-  tools(stage); menu.open("wave");
+  // Какую сцену показать, говорит адрес: его меняет общая страница.
+  const asked = () => { const name = location.hash.slice(1); return name in CATALOG ? name : "wave"; };
+  tools(stage); menu.enter(asked()); addEventListener("hashchange", () => menu.enter(asked()));
   Object.assign(globalThis, { bench: bench(stage, menu, trouble) });
 
+  const tally = new Tally(() => stage.way.crowd());
   let flying = 0, shown = 0;
   const loop = () => {
     requestAnimationFrame(loop);
@@ -46,7 +51,8 @@ async function start(): Promise<void> {
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);
-    if (t - shown > 400) { shown = t; if (!trouble.show()) say(`${number(stage.way.crowd.many)} ${stage.way.crowd.name} · ${number(1000 / detail.beat)} кадров/с${stage.way.full && stage.tool ? " · больше не поместится" : ""}${ledger.note}`); }
+    tally.frame(t);
+    if (t - shown > 400) { shown = t; if (!trouble.show()) say([stage.way.full && stage.tool ? "Больше не поместится" : "", ledger.note].filter(Boolean).join(" · ")); }
   };
   requestAnimationFrame(loop);
   gpu.queue.onSubmittedWorkDone().then(() => stage.prepare()).catch(() => { /* соберутся, когда понадобятся */ });

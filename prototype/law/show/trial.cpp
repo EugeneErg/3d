@@ -75,6 +75,9 @@ EXPORT int drawCorners() {
   }
   return c;
 }
+// Плиты и ножи машин неподвижны и в счёт не идут.
+EXPORT int objects() { int n = 0; D share; for (int k = 0; k < benches; k++) n += bench[k].body.pieces(share) + (bench[k].rig->ball() != nullptr); return n; }
+EXPORT int particles() { int n = 0; for (int k = 0; k < benches; k++) n += bench[k].body.blocks + (bench[k].rig->ball() != nullptr); return n; }
 EXPORT const Round* balls() { return round_; }
 EXPORT int drawBalls() {
   int n = 0;

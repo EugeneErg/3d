@@ -26,7 +26,7 @@ export class Ledger {
     if (from !== stage.way.flows) return;
     if (this.whose !== from) { this.whose = from; this.first = now; }
     const kg = scene.kinds.reduce((s, _, k) => s + scene.pours[k]! * a.homes[0]![k]!, 0), t = warmthOf(scene.kinds, a.homes[0]!);
-    this.note = scene.grip ? " · брусок можно вести пальцем" : from.warm ? ` · ${number(t - 273.15, 1)} °C · ${number(kg, 2)} кг` : "";
+    this.note = scene.grip ? "Брусок можно вести пальцем" : from.warm ? `${number(t - 273.15, 1)} °C · ${number(kg, 2)} кг` : "";
     if (this.open) this.show(scene.kinds.map(k => k.name), a, now);
   }
 

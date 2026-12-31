@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 const SEES = {
   math: [], device: [], matter: ["math"], laws: ["math", "matter"], body: ["math"], world: ["math", "matter", "body"],
   ways: ["math", "device", "matter", "laws", "body", "world"], view: ["math", "device", "matter", "laws", "body", "world", "ways/sight"],
-  page: ["math", "device", "matter", "laws", "body", "world", "ways", "view"], tests: ["math", "device", "matter", "laws", "body", "world", "ways", "view"],
+  page: ["math", "device", "matter", "laws", "body", "world", "ways", "view", "../pages/tally"], tests: ["math", "device", "matter", "laws", "body", "world", "ways", "view"],
 };
 /** Частицы и тела – соседи: общее у них лежит рядом, а друг о друге они не знают. Обоих знает только берег (shore), а его – никто. */
 const APART = [[/^ways\/gpu\/bodies\//, /^ways\/gpu\/(?!bodies\/|census)/], [/^ways\/gpu\/(?!bodies\/|shore\/)/, /^ways\/gpu\/bodies\//], [/^ways\/gpu\/(?!shore\/)/, /^ways\/gpu\/shore\//]];

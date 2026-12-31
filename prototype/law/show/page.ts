@@ -8,9 +8,10 @@ import { ballSize } from "../../../web/src/infrastructure/stiffEngine.ts";
 import { StiffRenderer } from "../../../web/src/infrastructure/stiffRenderer.ts";
 import { OrbitCamera } from "../../../web/src/ui/orbitCamera.ts";
 import { walk, where } from "./stage.ts";
+import { Tally } from "../../../pages/tally.ts";
 
 interface Core {
-  memory: WebAssembly.Memory; __wasm_call_ctors(): void;
+  memory: WebAssembly.Memory; objects(): number; particles(): number; __wasm_call_ctors(): void;
   open(speed: number, fine: number, rough: number, dice: number): void; think(k: number, steps: number): number; known(k: number): number; foresee(): number; show(time: number): void;
   pieces(k: number): number; largest(k: number): number; dented(k: number): number;
   corners(): number; drawCorners(only: number, sliced: number): number; balls(): number; drawBalls(only: number): number;
@@ -68,6 +69,7 @@ async function start(): Promise<void> {
   find<HTMLSelectElement>("speed").onchange = (e) => { speed = Number((e.target as HTMLSelectElement).value); open(); };
   walk(canvas, camera);
 
+  const tally = new Tally(() => ({ objects: shot.core.objects(), particles: shot.core.particles() }));
   const frame = (now: number): void => {
     const from = performance.now();
     if (running && shot.thought) time += Math.min(0.05, last ? (now - last) / 1000 : 0) / pace;
@@ -93,6 +95,7 @@ async function start(): Promise<void> {
       p.lastElementChild!.innerHTML = time <= 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : "цел");
     });
     find("time").textContent = !running ? "" : !shot.thought ? "считаю удар, шар вылетит, как будет готово" : Number.isNaN(spare) ? "шар летит" : spare >= 0 ? `готово за ${spare.toFixed(0)} мс до удара; счёт в кадре до ${worst.toFixed(0)} мс` : `опоздал на ${(-spare).toFixed(0)} мс; счёт в кадре до ${worst.toFixed(0)} мс`;
+    tally.frame(now);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

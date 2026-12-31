@@ -34,6 +34,14 @@ class Court {
     if (yard.flying(at, radius, stuff)) into[n++] = {narrow(at), radius, {}, float(stuff), 293};
     return n;
   }
+  static Crowd crowd(const Yard& yard) {
+    Crowd c; V at; D radius; int stuff, balls = yard.flying(at, radius, stuff), shots = 0;
+    for (int k = 0; k < yard.things; k++) if (yard.thing[k].alive) c.objects++, c.particles += yard.thing[k].body.blocks;
+    for (int k = 0; k < yard.stones; k++) if (yard.stone[k].alive) c.objects++, c.particles++;
+    for (int k = 0; k < yard.shots; k++) shots += yard.shot[k].alive;
+    for (int i = 0; i < yard.world.bodies; i++) balls += yard.world.body[i].alive && yard.world.body[i].ball;
+    return {c.objects + shots, c.particles + balls};  // остальные шары мира – крупинки: частицы, а не предметы
+  }
   // На каком расстоянии луч from + way·t входит в тело или обломок; way – единица. Мимо – отрицательное.
   static D pick(const Yard& yard, V from, V way) {
     D best = -1;

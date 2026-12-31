@@ -2,7 +2,7 @@ import { read } from "../../device/read";
 import { BODIES, FACET, FORM, GONE, MIX } from "../../world/records";
 import { thrown, type Throw } from "../../world/acts";
 import type { Drops, Grip, Hand, World } from "../../world/world";
-import type { Flows, Health, Way } from "../way";
+import type { Flows, Crowd, Health, Way } from "../way";
 import type { Play } from "../../world/scene";
 import type { Vec3 } from "../../math/vector";
 import { audit, type Audit } from "./auditor";
@@ -67,7 +67,8 @@ export class Solver implements Way, Flows {
   readonly flows = this;
   get firmly(): boolean { return this.firm !== null; }
   get sight() { return { grains: this }; }
-  get crowd() { return { many: this.count, name: "частиц" }; }
+  /** Гостей считает их хозяин, здесь – только куски из самих частиц. */
+  async crowd(): Promise<Crowd> { return { objects: this.freezes && !this.guests ? await this.pieces.many(this.gpu) : 0, particles: this.count }; }
 
   toss(tool: Throw, eye: Vec3, to: Vec3): void { this.add(thrown(tool, this.world, eye, to)); }
 

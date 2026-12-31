@@ -4,7 +4,7 @@ import type { Vec3 } from "../../../math/vector";
 import { tossed, type Throw } from "../../../world/acts";
 import type { Play } from "../../../world/scene";
 import type { Thing, Yard } from "../../../world/yard";
-import type { Health, Way } from "../../way";
+import type { Crowd, Health, Way } from "../../way";
 import { Calm, Census, fastestNow } from "../census";
 import type { BodyPipes } from "./pipes";
 import { Shelves } from "./shelves";
@@ -39,7 +39,8 @@ export class Bodies implements Way {
 
   get full(): boolean { return this.count >= this.seats; }
   /** Сколько тел может двигаться, вместе с осколками. Об осколках видеокарта рассказывает с опозданием на кадр-другой. */
-  get crowd() { return { many: this.moving + this.census.tally.flowing, name: "тел" }; }
+  private get afoot(): number { return this.moving + this.census.tally.flowing; }
+  async crowd(): Promise<Crowd> { return { objects: this.afoot, particles: 0 }; }
   readonly sight = { things: this };
   get body(): GPUBuffer { return this.shelves.body; }
   get shape(): GPUBuffer { return this.shelves.shape; }
@@ -93,7 +94,7 @@ export class Bodies implements Way {
     const looks = this.looks = Math.min(steps, Math.max(1, Math.ceil(fastestNow(tally, pull) * span / (HOP * this.least)))), each = this.each = Math.ceil(steps / looks);
     this.tell(span / (each * looks), each + 1, pull);
   }
-  step(pass: GPUComputePassEncoder): void { for (let look = 0; look < this.looks; look++) this.strokes.look(pass, this.each, this.crowd.many <= FEW); }
+  step(pass: GPUComputePassEncoder): void { for (let look = 0; look < this.looks; look++) this.strokes.look(pass, this.each, this.afoot <= FEW); }
   end(encoder: GPUCommandEncoder): void {
     const { shelves, strokes } = this; encoder.clearBuffer(shelves.crowd, 4, 4);
     this.census.take(encoder, pass => strokes.census(pass), () => encoder.copyBufferToBuffer(shelves.crowd, 0, shelves.counted, 0, 8));
