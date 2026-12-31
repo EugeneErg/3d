@@ -1,0 +1,211 @@
+--- /home/claude/3d/prototype/law/block.hpp	2026-12-30 19:56:45.345328199 +0000
++++ prototype/law/block.hpp	2026-12-31 00:07:37.041146629 +0000
+@@ -17,6 +17,7 @@
+   Slope slope;                // как ответит на малую добавку
+   D mass = 0, volume = 0, reach = 0;  // кг, м³, м до дальнего угла
+   D firm = 0;                 // предел сейчас, Па
++  D spare = PLENTY;  // запас
+   D hurry = 1;                // во сколько раз дрожит быстрее, чем в покое: сжатый блок тоньше, у вытянутых цепей жёсткость больше
+   int leant = 0;              // какие опоры его держали, по биту на опору: отскочил на миг – ещё не отпустило
+   int group = 0;              // кусок, которому принадлежит
+@@ -34,7 +35,7 @@
+   // Вещество внутри отвечает на форму. passed – сколько секунд прошло с прошлого ответа. Возвращает, сколько Дж ушло в тепло.
+   D resist(const Matter& m, D passed) {
+     const Reply r = ask(m, whole, in, firm, passed);
+-    slope = r.slope;
++    slope = r.slope; spare = r.spare;
+     if (r.flows) firm = worked(m, in.flowed);
+     back = upturned(whole);
+     load = r.stress * back;
+--- /home/claude/3d/prototype/law/body.hpp	2026-12-30 22:53:33.987990523 +0000
++++ prototype/law/body.hpp	2026-12-31 00:16:50.007045240 +0000
+@@ -192,10 +192,18 @@
+     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
+     const D holds = s.strength * left * least(sound(m, a.in), sound(m, b.in));
+     // Сжатую площадку сдвиг рвёт той же прочностью. У зернистого сцепление стирается в самом веществе (grinds): посчитать его и на грани – посчитать дважды.
+-    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, {holds, m.grinds < PLENTY ? PLENTY : holds, m.rubs}};
++    return {n, pulls, {s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}, {holds, m.leans > 0 ? 1 * cohesion(m) * left * least(sound(m, a.in), sound(m, b.in)) : holds, m.rubs}};
++  }
++  void ease(Seam& s, D far, D area) {
++    const D spare = least(block[s.a].spare, block[s.b].spare);
++    const D before = s.drawn; s.drawn = far;  // запас, который теряет ослабший упор, – тот, что был до этого шага
++    if (s.firm * far <= spare || spare >= s.eases) return;
++    const D slope = s.firm * least(1, m.firm / m.shear);
++    book.heat += area * (Stay{s.firm, s.eases, slope}.stored(least(before, far)) - Stay{s.firm, spare, slope}.stored(least(before, far))); s.eases = spare;
+   }
+   void hold(Seam& s) {
+     Block &a = block[s.a], &b = block[s.b];
++    { const M3 part = s.tilt * s.spread; ease(s, root(dot(s.gap, s.gap) + dot(part, s.tilt)), s.area); }
+     const Side w = sideOf(s);
+     const Seam::Pull f = s.hold(w.pulls, w.n, w.stay, w.grasp, book);
+     a.push(s.at_a, f.force); b.push(s.at_b, f.force * -1);
+@@ -208,6 +216,7 @@
+   }
+   void part(Seam& s) {
+     Block &a = block[s.a], &b = block[s.b];
++    { D far = 0, area = 0; for (int k = s.first; k < s.first + s.count; k++) if (joint[k].whole()) far = most(far, len(joint[k].gap)), area += joint[k].area; ease(s, far, area); }
+     const Side w = sideOf(s);
+     const M3 turn = a.f(); const bool cut = uncut(m, a.in) <= 0 || uncut(m, b.in) <= 0;
+     for (int k = s.first; k < s.first + s.count; k++) {
+--- /home/claude/3d/prototype/law/joint.hpp	2026-12-30 22:53:33.986981899 +0000
++++ prototype/law/joint.hpp	2026-12-31 00:16:50.007559081 +0000
+@@ -6,7 +6,8 @@
+ namespace law {
+ inline D straining(D t, D q) { return t / 2 + root(t * t / 4 + q * q); }  // наибольшее растяжение на площадке
+ // Рвётся ли площадка: растянутая – от растяжения, сжатая – скользит, если сдвиг одолел и сцепление, и трение (Camacho и Ortiz, 1996; Coulomb).
+-struct Grasp { D tears, clings, rubs; bool torn(D t, D q) const { return t > 0 ? straining(t, q) > tears : q + rubs * t > clings; } };
++struct Grasp { D tears, clings, rubs; D load(D t, D q) const { return t > 0 ? straining(t, q) / tears : q / (clings - rubs * t); }
++  bool torn(D t, D q) const { return t > 0 ? straining(t, q) > tears : q + rubs * t > clings; } };
+ 
+ // Упор: гасит дрожь между целыми блоками. Он – то же вещество, поэтому за limit слабеет до жёсткости порядка самого предела, но не отпускает: иначе грань раскрывалась бы сама, без сил.
+ struct Stay {
+@@ -31,12 +32,12 @@
+   bool strangers() const { return worn >= PLENTY; }  // берега съехали дальше самой грани: соседями больше не будут
+ 
+   // Цела: сила на грань a на единицу площади. pulls – напряжение соседей.
+-  V hold(const Matter& m, V pulls, V n, const Stay& stay, const Grasp& grasp, const M3& turn, Ledger& book) {
++  V hold(const Matter& m, V pulls, V n, const Stay& stay, const Grasp& grasp, const M3& turn, Ledger& book, bool now = false) {
+     const D far = len(gap), firm = stay.firm, calmed = stay.stored(far);
+     const V f = pulls + gap * stay.at(far);
+     const D t = dot(f, n);
+     book.springs += area * calmed;
+-    if (!grasp.torn(t, len(f - n * t))) return f;
++    if (!now && !grasp.torn(t, len(f - n * t))) return f;
+     peak = len(f - n * least(t, 0)); worn = peak / firm;
+     // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга. Берега сходятся там, где разошлись: отсчёт – от нынешнего расхождения.
+     if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); spent = true; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
+@@ -103,6 +104,7 @@
+   bool whole = true;             // false – какая-то точка надорвалась, дальше считаем по точкам
+   V gap; M3 tilt;                // среднее расхождение и его наклон
+   D bears = 0, less = 0;         // чем упор держит сейчас, Па/м; насколько мягче туда, куда он растянут
++  D eases = PLENTY, drawn = 0;
+   V way; M3 leans;               // куда растянут: среднее и наклон, вместе единица
+ 
+   struct Pull { V force; M3 turn; V even; M3 along; bool near; };  // Н на середину грани a; Н·м на её наклон; то же на площадь: в середине и вдоль грани; близок ли надрыв
+--- /home/claude/3d/prototype/law/law.hpp	2026-12-30 22:53:33.988390038 +0000
++++ prototype/law/law.hpp	2026-12-31 00:07:37.042974108 +0000
+@@ -18,7 +18,7 @@
+     return e;
+   }
+ };
+-struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
++struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; D spare = 0; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
+ 
+ // Чистый сдвиг пор не раздувает, но вытягивает и сливает их боками (Nahshon и Hutchinson, 2008): столько прибавляет он на единицу течения.
+ // Из двух опытов на мягкой стали SS275 (Cho и др., 2021): рвётся, утёкши на 1,1739 при T = 0,4588 и на 0,8709 при T = 0,0532 (сдвиг) – поры в обоих выросли одинаково. У Nahshon и Hutchinson для DH36 вышло бы 2,2. У свинца не измерено – долг.
+@@ -100,6 +100,7 @@
+     // У вершины трещины порваться легче: хватит, чтобы течение истратило работу трещины на каждый её квадратный метр (J Райса, 1968). Там, где поры закрываются, – не раскрывается.
+     if (cut || (grows && in.tip)) in.pores += m.pores * least(1, r.lost * in.wide / m.price);
+   }
++  if (!r.flows) r.spare = (third * holds(m, now, leans, press) - mu * size) / root(D(2));
+   // Где предел растёт с давлением, сжатие вдоль течения встречает и объём, и трение; форма там уже не пружинит.
+   if (r.flows) r.stiffer = most(r.stiffer, m.bulk * j * j * (1 + D(2) / 3 * leans) / (m.bulk + 4 * m.shear / 3));
+   r.stress = dev * mu;
+@@ -122,6 +123,7 @@
+   const D flowed = m.pores / D(swelling(1. / 3));  // при простом растяжении T = 1/3
+   return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
+ }
++inline D cohesion(const Matter& m) { const D side = (3 + 2 * m.leans) / (3 - m.leans); return m.firm * (side + 2) / (6 * root(side)); }
+ // Сколько Дж нужно, чтобы кусок лопнул, упёршись боком: удар прижимает его по Герцу, а сжатый с двух сторон рвётся поперёк, когда 2,8 · сила / (π · поперечник²) дойдёт до прочности (Hiramatsu и Oka, 1966).
+ // Кусок считаем шаром, опору – таким же веществом. Почти вся энергия уходит в упругость у пятна, поэтому её нужно в десятки раз больше, чем запасла бы сама прочность. Проверка: гнейс, 1 см, – 47 Дж/кг, измерено 56 (Tavares и King).
+ // Твёрдость: с какой силой на площадь вещество под пятном ещё держит, Па. Клин выдавливает его вбок, и чем больше трение внутри, тем труднее (Prandtl, 1921). По нашим числам: гранит 2, стекло 7 ГПа, лёд 36 МПа.
+--- /home/claude/3d/prototype/law/slow.hpp	2026-12-30 19:20:41.846024295 +0000
++++ prototype/law/slow.hpp	2026-12-31 00:16:50.008249974 +0000
+@@ -3,6 +3,7 @@
+ // Newton по силам; поправка – сопряжёнными направлениями, без матрицы: нужен только ответ сил на пробный сдвиг.
+ // Тел может быть несколько: толкая друг друга, они ищут равновесие вместе. Новых трещин этот путь не ведёт: грань, которая надорвалась бы, помечается в broke, дальше – прямой шаг (snap.hpp). Готовые трещины держит.
+ #pragma once
++#include <chrono>
+ #include "meet.hpp"
+ namespace law {
+ class Slow {
+@@ -74,6 +75,10 @@
+     return D(list[0]->time - was_);
+   }
+ 
++  D heavy = 0; M3 gives;  // ударник: масса/h² и обратная к сумме её и жёсткостей касаний
++  void yields(Body& b) { M3 all = one() * heavy; for (int k = 0; k < b.touches; k++) { const Touch& t = b.touch[k]; const D side = t.holds * b.skin[t.skin].firm; all = all + one() * side; add(all, t.normal, t.normal, t.firm - side); add(all, t.along, t.along, -side); } gives = inverse(all); }
++  void (*fresh_)() = nullptr; bool again = false;  // продолжить поиск того же шага: что-то надорвалось
++
+  private:
+   struct Way { V u; M3 h; };  // сдвиг блока и изменение формы – или сила и то, что тянет форму
+   struct Was { V moved, v; M3 bent, df, settled; Inside in; D firm; };
+@@ -111,7 +116,7 @@
+   void recall(Body& b, int e) {
+     b.opened = opened[e];  // сначала это: от него зависит, чьи точки мы запоминали
+     for (int k = 0; k < b.feeling(); k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; }
+-    for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j];
++    for (int k = 0; k < b.seams; k++) { const Seam& s = seam[e][k]; b.seam[k].eases = s.eases; b.seam[k].drawn = s.drawn; if (!s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j]; }
+     b.book = book[e];
+   }
+   // Вернуть всё, как было до попытки.
+@@ -133,11 +138,10 @@
+   }
+   bool attempt(D dt) {
+     h = dt;
+-    keep(); drive(dt);
+-    for (int k = 0; k < n; k++) go[k] = {at[k]->v * dt, at[k]->df * dt};
++    if (!again) { keep(); drive(dt); for (int k = 0; k < n; k++) go[k] = {at[k]->v * dt, at[k]->df * dt}; }
+     D now = look();
+     // Догадка – всё движется, как раньше. Если силы тянут против неё, вещество уже не течёт, а пружинит обратно: тогда вернее «стоит». Летящим телам эта догадка не годится.
+-    if (!meet && !(now < 0.2f) && !(both(rest, go) > 0)) { for (int k = 0; k < n; k++) go[k] = {}; now = look(); }
++    if (!again && !meet && !(now < 0.2f) && !(both(rest, go) > 0)) { for (int k = 0; k < n; k++) go[k] = {}; now = look(); }
+     double far = 1e30;  // работа поправки четыре круга назад (чётное: форма и объём правятся по очереди): не убыла вдвое – этот шаг слишком крупный, дальше только трата
+     for (int r = 0; r < rounds && now > close && tried <= limit; r++, took++) {
+       solve();
+@@ -156,18 +160,20 @@
+       }
+       now = next;
+     }
+-    for (int e = 0; e < bodies; e++) body[e]->time += dt;
++    if (!again) for (int e = 0; e < bodies; e++) body[e]->time += dt;
+     const bool fine = now <= close;  // не число – тоже нет
+     if (fine) left = most(left, now);
+     return fine;
+   }
+   // Силы при нынешней пробе. Возвращает долю неуравновешенного.
+-  D look() {
++  D look() { auto t0=std::chrono::steady_clock::now(); D r=look_2(); tL+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count(); nL++; return r; }
++  D look_2() {
+     for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved + go[k].u; q.bent = w.bent + go[k].h; q.v = go[k].u * (1 / h); q.df = go[k].h * (1 / h); q.in = w.in; q.firm = w.firm; q.settled = w.settled; }
+     torn = false;
+     for (int e = 0; e < bodies; e++) {
+       Body& b = *body[e];
+       recall(b, e);
++      if (fresh_) fresh_();
+       b.forces(h);
+       for (int k = 0; k < b.seams; k++) if (!b.seam[k].whole && seam[e][k].whole) torn = true, b.seam[k].whole = true;  // надорвалась бы сейчас. Старые трещины не заживают
+     }
+@@ -193,7 +199,9 @@
+     return share >= worst ? share : share < worst ? worst : D(1e9);  // не число – форма вывернулась: хуже некуда
+   }
+   // Как ответят силы на пробный сдвиг p. Знак – чтобы ответ был положительным.
+-  void answer(const Way* p_, Way* out_) {
++  double tA=0,tS=0,tL=0; int nA=0,nS=0,nL=0;
++  void answer(const Way* p_, Way* out_) { auto t0=std::chrono::steady_clock::now(); answer_(p_,out_); tA+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count(); nA++; }
++  void answer_(const Way* p_, Way* out_) {
+     static M3 whole[Body::maxBlocks], load[Body::maxBlocks];
+     static V gap[Body::maxSeams];
+     for (int e = 0; e < bodies; e++) {
+@@ -226,9 +234,10 @@
+         push(out[s.a], s.at_a, f * -1); push(out[s.b], s.at_b, f);
+         out[s.a].h = out[s.a].h - turn; out[s.b].h = out[s.b].h + turn;
+       }
++      V back_; if (heavy > 0) { V sum; for (int k = 0; k < b.touches; k++) { const Touch& t = b.touch[k]; const Skin& s = b.skin[t.skin]; sum += stiffly(p[s.block].u + p[s.block].h * s.at, t.normal, t.along, t.firm, t.holds * s.firm); } back_ = gives * sum; }
+       for (int k = 0; k < b.touches; k++) {
+         const Touch& t = b.touch[k]; const Skin& s = b.skin[t.skin];
+-        push(out[s.block], s.at, stiffly(p[s.block].u + p[s.block].h * s.at, t.normal, t.along, t.firm, t.holds * s.firm));
++        push(out[s.block], s.at, stiffly(p[s.block].u + p[s.block].h * s.at - back_, t.normal, t.along, t.firm, t.holds * s.firm));
+       }
+     }
+     if (meet) for (int k = 0; k < meet->grips; k++) {
+@@ -323,7 +332,8 @@
+   }
+   double both(const Way* a, const Way* c) const { double s = 0; for (int k = 0; k < n; k++) s += dot(a[k].u, c[k].u) + dot(a[k].h, c[k].h); return s; }
+   double push_ = 0;  // работа неуравновешенных сил вдоль поправки
+-  void solve() {
++  void solve() { auto t0=std::chrono::steady_clock::now(); solve_(); tS+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count(); nS++; }
++  void solve_() {
+     for (int k = 0; k < n; k++) first[k] = rest[k];
+     easing(); gather(); relax();
+     for (int k = 0; k < n; k++) fix[k] = {}, look_[k] = eased[k];
