@@ -133,7 +133,7 @@ class Body {
   int feeling() const { return opened ? skins : outer; }  // сколько точек кожи сейчас могут чего-то коснуться: скрытые – только у надорванного
   bool cracked() const { return opened > 0; }  // есть ли надорванные точки
   // Как точка надорванной грани отвечает на расхождение сейчас.
-  Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) return {sideOf(s).stay.at(len(j.gap)), 0, {}}; const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(m, s.firm, block[s.a].f(), n * (1 / len(n))); }
+  Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) { const D f = sideOf(s).stay.at(len(j.gap)); return {f, f, 0, {}, {}}; } const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(m, s.firm, block[s.a].f(), n * (1 / len(n))); }
   bool parted(const Seam& s) const {
     if (s.whole) return false;
     for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead()) return false;
@@ -192,22 +192,50 @@ class Body {
     const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
     const D holds = s.strength * left * least(sound(m, a.in), sound(m, b.in));
     // Сжатую площадку сдвиг рвёт той же прочностью. У зернистого сцепление стирается в самом веществе (grinds): посчитать его и на грани – посчитать дважды.
-    return {n, pulls, {s.firm, D(0.57735027) * calms * m.firm, s.firm * least(1, m.firm / m.shear)}, {holds, m.grinds < PLENTY ? PLENTY : holds, m.rubs}};
+    return {n, pulls, {s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}, {holds, m.leans > 0 ? 1 * cohesion(m) * left * least(sound(m, a.in), sound(m, b.in)) : holds, m.rubs}};
+  }
+  void ease(Seam& s, D far, D area) {
+    const D spare = least(block[s.a].spare, block[s.b].spare);
+    const D before = s.drawn; s.drawn = far;  // запас, который теряет ослабший упор, – тот, что был до этого шага
+    if (s.firm * far <= spare || spare >= s.eases) return;
+    const D slope = s.firm * least(1, m.firm / m.shear);
+    book.heat += area * (Stay{s.firm, s.eases, slope}.stored(least(before, far)) - Stay{s.firm, spare, slope}.stored(least(before, far))); s.eases = spare;
   }
   void hold(Seam& s) {
     Block &a = block[s.a], &b = block[s.b];
+    { const M3 part = s.tilt * s.spread; ease(s, root(dot(s.gap, s.gap) + dot(part, s.tilt)), s.area); }
     const Side w = sideOf(s);
     const Seam::Pull f = s.hold(w.pulls, w.n, w.stay, w.grasp, book);
     a.push(s.at_a, f.force); b.push(s.at_b, f.force * -1);
     a.pull = a.pull + f.turn; b.pull = b.pull - f.turn;
-    if (!f.near) return;
-    for (int k = s.first; k < s.first + s.count && s.whole; k++) {
-      const V here = f.even + f.along * (joint[k].at_a - s.at_a); const D t = dot(here, w.n);
-      s.whole = !w.grasp.torn(t, len(here - w.n * t));
+  }
+ public:
+  // Насколько грань перегружена: 1 – на пределе. Судим по средней силе: она уравновешена, а в отдельной точке упор рисует напряжение, которого в веществе нет.
+  D strained(const Seam& s) const {
+    if (!s.whole) return 0;
+    const Side w = sideOf(s); if (w.grasp.tears <= 0) return 2;
+    const V gap = apart(s, s.at_a, s.at_b), f = w.pulls + gap * w.stay.at(len(gap)); const D t = dot(f, w.n);
+    return w.grasp.load(t, len(f - w.n * t));
+  }
+  // Надорвать грань в нынешнем равновесии.
+  void tear(Seam& s) {
+    Block &a = block[s.a], &b = block[s.b]; const Side w = sideOf(s); const M3 turn = a.f();
+    s.whole = false; eased = true;
+    for (int k = s.first; k < s.first + s.count; k++) {
+      Joint& j = joint[k]; j.gap = apart(s, j.at_a, j.at_b); Ledger one_; j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, one_, true); opened++;
+      a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
     }
   }
+  // Раскрытые грани запоминают, что с ними стало. Возвращает, у скольких изменилось заметно.
+  int learn() {
+    int changed = 0; D cracks = 0;
+    for (int k = 0; k < seams; k++) if (Seam& s = seam[k]; !s.whole) { const Side w = sideOf(s); const M3 turn = block[s.a].f(); for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; if (j.whole()) continue; j.gap = apart(s, j.at_a, j.at_b); changed += j.learn(m, w.n, s.firm, s.wide, turn, cracks); } if (parted(s)) block[s.a].in.tip = block[s.b].in.tip = true; }
+    book.cracks += cracks; return changed;
+  }
+ private:
   void part(Seam& s) {
     Block &a = block[s.a], &b = block[s.b];
+    { D far = 0, area = 0; for (int k = s.first; k < s.first + s.count; k++) if (joint[k].whole()) far = most(far, len(joint[k].gap)), area += joint[k].area; ease(s, far, area); }
     const Side w = sideOf(s);
     const M3 turn = a.f(); const bool cut = uncut(m, a.in) <= 0 || uncut(m, b.in) <= 0;
     for (int k = s.first; k < s.first + s.count; k++) {
@@ -233,6 +261,7 @@ class Body {
   }
   static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
   bool press(Skin& s, int o) {
+    s.soiled = true;
     Block& b = block[s.block];
     Near near = around[o]->feel(b.place(s.at));
     if (s.sunk[o] != 0) { const D in = most(near.deep, 0); s.sunk[o] = s.sunk[o] < 0 ? in : least(s.sunk[o], in); near.deep -= s.sunk[o]; }
@@ -292,7 +321,7 @@ class Body {
     sow(shape[k], a, 1, [&](V p, D part) {
       if (joints >= room.joints || skins + 2 > room.skins) return;
       skin[skins++] = cover(k, p, part); skin[skins++] = cover(o, p + over, part);
-      joint[joints++] = Joint{p, p + over, part};
+      joint[joints] = Joint{}; joint[joints].at_a = p; joint[joints].at_b = p + over; joint[joints++].area = part;
       s.count++; s.area += part; s.at_a += p * part;
     });
     s.at_a = s.at_a * (1 / s.area); s.at_b = s.at_a + over;
@@ -346,5 +375,5 @@ template <int blocks_, int seams_, int joints_, int skins_, int patches_, int to
   Block b[blocks_]; Polyhedron p[blocks_]; Seam s[seams_]; Joint j[joints_]; Skin k[skins_]; Patch q[patches_]; Touch t[touches_];
 };
 using Large = Room<Body::maxBlocks, Body::maxSeams, Body::maxJoints, Body::maxSkins, Body::maxPatches, Body::maxTouches>;
-using Small = Room<128, 640, 3600, 8000, 700, 1>;  // брусок или столб и его куски
+using Small = Room<128, 640, 3600, 8000, 700, 1200>;  // брусок или столб и его куски
 }

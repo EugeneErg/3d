@@ -18,7 +18,7 @@ struct Slope {
     return e;
   }
 };
-struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
+struct Reply { M3 stress; Slope slope; D lost = 0, stiffer = 1; bool flows = false; D spare = 0; };  // Kirchhoff, Па; Дж/м³ ушло в тепло; во сколько раз жёстче, чем в покое
 
 // Чистый сдвиг пор не раздувает, но вытягивает и сливает их боками (Nahshon и Hutchinson, 2008): столько прибавляет он на единицу течения.
 // Из двух опытов на мягкой стали SS275 (Cho и др., 2021): рвётся, утёкши на 1,1739 при T = 0,4588 и на 0,8709 при T = 0,0532 (сдвиг) – поры в обоих выросли одинаково. У Nahshon и Hutchinson для DH36 вышло бы 2,2. У свинца не измерено – долг.
@@ -100,6 +100,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
     // У вершины трещины порваться легче: хватит, чтобы течение истратило работу трещины на каждый её квадратный метр (J Райса, 1968). Там, где поры закрываются, – не раскрывается.
     if (cut || (grows && in.tip)) in.pores += m.pores * least(1, r.lost * in.wide / m.price);
   }
+  if (!r.flows) r.spare = (third * holds(m, now, leans, press) - mu * size) / root(D(2));
   // Где предел растёт с давлением, сжатие вдоль течения встречает и объём, и трение; форма там уже не пружинит.
   if (r.flows) r.stiffer = most(r.stiffer, m.bulk * j * j * (1 + D(2) / 3 * leans) / (m.bulk + 4 * m.shear / 3));
   r.stress = dev * mu;
@@ -122,6 +123,7 @@ inline D stretching(const Matter& m) {
   const D flowed = m.pores / D(swelling(1. / 3));  // при простом растяжении T = 1/3
   return springs + (m.hardens > 0 ? m.firm * (power(1 + m.hardens * flowed, 1 + m.power) - 1) / (m.hardens * (1 + m.power)) : m.firm * flowed);
 }
+inline D cohesion(const Matter& m) { const D side = (3 + 2 * m.leans) / (3 - m.leans); return m.firm * (side + 2) / (6 * root(side)); }
 // Сколько Дж нужно, чтобы кусок лопнул, упёршись боком: удар прижимает его по Герцу, а сжатый с двух сторон рвётся поперёк, когда 2,8 · сила / (π · поперечник²) дойдёт до прочности (Hiramatsu и Oka, 1966).
 // Кусок считаем шаром, опору – таким же веществом. Почти вся энергия уходит в упругость у пятна, поэтому её нужно в десятки раз больше, чем запасла бы сама прочность. Проверка: гнейс, 1 см, – 47 Дж/кг, измерено 56 (Tavares и King).
 // Твёрдость: с какой силой на площадь вещество под пятном ещё держит, Па. Клин выдавливает его вбок, и чем больше трение внутри, тем труднее (Prandtl, 1921). По нашим числам: гранит 2, стекло 7 ГПа, лёд 36 МПа.

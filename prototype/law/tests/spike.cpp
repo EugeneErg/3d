@@ -12,7 +12,7 @@ static double now() { return std::chrono::duration<double, std::milli>(std::chro
 int main(int argc, char** argv) {
   const D speed = argc > 1 ? atof(argv[1]) : 10; const int rounds = argc > 2 ? atoi(argv[2]) : 3;
   static stiff::World world; auto yard = std::make_unique<Yard>(world);
-  const Matter row[2] = {brisk(rubber), granite}; const char* names[2] = {"резина", "гранит"};
+  const Matter row[2] = {rubber, granite}; const char* names[2] = {"резина", "гранит"};
   for (int m = 0; m < 2; m++) {
     world.open({.96f, .6f, .7f}); world.gravity.add({.48f, -6.371e6f, .35f}, 3.982e14f);
     stiff::Stuff s; s.density = row[m].density; s.friction = row[m].rubs; s.bounce = .3f; world.addStuff(s); s.bounce = .1f; s.rolling = .3f; world.addStuff(s);

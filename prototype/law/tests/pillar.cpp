@@ -12,7 +12,7 @@ namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : "gckilr"; const float fine = argc > 2 ? atof(argv[2]) : .035f; const int dices = argc > 3 ? atoi(argv[3]) : 2; const float high = argc > 4 ? atof(argv[4]) : .32f, speed = argc > 5 ? atof(argv[5]) : 11;
-  struct { char key; const char* name; Matter m; } set[] = {{'g', "гранит", granite}, {'c', "лёд", ice}, {'k', "стекло", glass}, {'i', "сталь", iron}, {'l', "свинец", lead}, {'r', "резина", brisk(rubber)}};
+  struct { char key; const char* name; Matter m; } set[] = {{'g', "гранит", granite}, {'c', "лёд", ice}, {'k', "стекло", glass}, {'i', "сталь", iron}, {'l', "свинец", lead}, {'r', "резина", rubber}};
   setbuf(stdout, nullptr);
   static stiff::World world; static Yard yard{world};
   for (auto& s : set) for (int n = 0; n < dices; n++) if (strchr(only, s.key)) {

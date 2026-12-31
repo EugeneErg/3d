@@ -17,7 +17,7 @@ const kinds: Stuff[] = [granite, ice, glass, steel, lead, rubber], names = ["Г�
 const stuffs: Stuff[] = [...kinds, ...kinds.map((s) => ({ ...sand, color: s.color })), steel];  // вторая шестёрка – их песок, последним – шар
 const vessel = [2, 1.4, 1] as const, scene = { kind: "stiff", title: "", hint: "", vessel, heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
 const share = 10;  // мс кадра, которые можно отдать удару: остальное – рисунку
-const handful = 10;  // шагов между взглядами на часы
+const handful = 1;  // кругов поиска между взглядами на часы
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const many = (n: number): string => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "кусок" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "куска" : "кусков"}`;
 

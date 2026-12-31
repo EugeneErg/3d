@@ -17,7 +17,7 @@ const Yard::Thing* chief(int k) {
 }
 // Пять столбов из веществ a…e: гранит, лёд, стекло, сталь, свинец, резина.
 EXPORT void open(int a, int b, int c, int d, int e, int dice) {
-  const Matter row[kinds] = {granite, ice, glass, iron, lead, brisk(rubber)}; const int what[count] = {a, b, c, d, e};
+  const Matter row[kinds] = {granite, ice, glass, iron, lead, rubber}; const int what[count] = {a, b, c, d, e};
   world.open(hall); world.gravity.add({hall.x / 2, -6.371e6f, hall.z / 2}, 3.982e14f);  // Земля
   for (int sand = 0; sand < 2; sand++) for (const Matter& m : row) {
     stiff::Stuff s; s.density = m.density; s.friction = m.rubs; s.bounce = sand ? 0.1f : 0.3f; s.rolling = sand ? 0.3f : 0; world.addStuff(s);

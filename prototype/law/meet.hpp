@@ -106,7 +106,7 @@ class Meeting {
       const V mid = turn[e] * q.place(p.at) + shift[e];
       const bool near = len(mid - s.middle) < s.wide + wide_;
       for (int j = p.first; j < p.first + p.count; j++) {
-        Skin& t = a.skin[j];
+        Skin& t = a.skin[j]; t.soiled = true;
         if (!near) { t.met = {}; continue; }
         const V x = turn[e] * q.place(t.at) + shift[e];
         if (!touch(e, a, b, s, t, x, rubs, dt)) t.met = {};

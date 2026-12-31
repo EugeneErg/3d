@@ -1,0 +1,54 @@
+// Событие за событием: равновесие с инерцией, потом рвётся перегруженное сильнее всех соседей, потом снова равновесие в тот же миг – и только потом время идёт дальше.
+// Порядок один на все вещества: потечёт тело или лопнет, решают его числа. Имя способа – sequentially linear analysis; в нагруженной области рождается одна трещина (Koschier и др., 2014).
+// Поиск разбит на круги: кадр не ждёт, пока шаг будет найден весь.
+#pragma once
+#include "slow.hpp"
+namespace law {
+class Strike : public Slow {
+ public:
+  enum Now { seeking, found, failed };
+  int rounds_ = 0;  // кругов на нынешний шаг
+  // Начать шаг. ball – ударник или никого; meet – касание двух тел или никого.
+  void begin(Body* const* list, int count, Meeting* meet_, Ball* ball, D dt) {
+    D slow_ = 0; for (int e = 0; e < count; e++) slow_ = most(slow_, list[e]->quietness());
+    part = middle(dt / (slow_ / 4)); dt *= part;
+    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0;
+    if (ball) kept = *ball, from_ = ball->moved, began = ball->v + ball->weight.at(ball->x()) * dt, goes = began * dt, heavy = ball->mass / (dt * dt);
+  }
+  // Один круг. failed – шаг не дался, всё как было до него: звать begin с шагом мельче.
+  Now round() {
+    tried = 0; stuck = broke = false; rounds_++;
+    if (!attempt(step_)) { back(step_); if (hits) *hits = kept; again = false; return failed; }
+    int torn = 0, learnt = 0;
+    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; const double was_ = b.book.cracks; learnt += b.learn(); torn += tear(b); adopt(e, b.book.cracks - was_); }
+    calm = torn ? 0 : calm + 1;
+    if (torn || (learnt && calm < patient)) { again = true; return rounds_ < most_rounds ? seeking : done(); }
+    return done();
+  }
+
+ private:
+  static constexpr int patient = 8, most_rounds = 400;  // кругов ждём, пока уляжется трение; кругов на шаг. Точность
+  // Равновесие ищем посреди шага, а дальше тела продолжают то же движение: крупный шаг не съедает энергию (правило средней точки). Но чем медленнее опыт, тем ближе к концу: дрожи там уже нет, и продолжать её незачем.
+  // z – сколько раз волна прошла тело за шаг; от ½ до 1 (exponential fitting: Liniger и Willoughby, 1970, по памяти).
+  static D middle(D z) { return z < D(0.01) ? D(0.5) + z / 12 : z > 50 ? 1 - 1 / z : 1 / (1 - power(D(exact::exp(1)), -z)) - 1 / z; }
+  D part = 1;  // где сейчас середина, доля шага
+  D step_ = 0; int calm = 0; Ball kept;
+  Now done() {
+    again = false; const D on = 1 / part - 1;
+    for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved += (q.moved - w.moved) * on; q.bent = q.bent + (q.bent - w.bent) * on; q.v += (q.v - w.v) * on; q.df = q.df + (q.df - w.df) * on; }
+    for (int e = 0; e < bodies; e++) body[e]->time += step_ * on;
+    drive(step_ * on);
+    if (hits) hits->v = kept.v + (goes * (1 / step_) - kept.v) * (1 / part), hits->moved = from_ + goes * (1 / part);
+    return found;
+  }
+  // Рвутся те, кто перегружен сильнее всех, с кем делит блок.
+  static int tear(Body& b) {
+    static D load[Body::maxSeams], top[Body::maxBlocks]; static int cut[Body::maxSeams]; int n = 0;
+    for (int k = 0; k < b.blocks; k++) top[k] = 1;
+    for (int k = 0; k < b.seams; k++) { const Seam& s = b.seam[k]; load[k] = b.strained(s); top[s.a] = most(top[s.a], load[k]); top[s.b] = most(top[s.b], load[k]); }
+    for (int k = 0; k < b.seams; k++) if (const Seam& s = b.seam[k]; load[k] > 1 && load[k] >= top[s.a] && load[k] >= top[s.b]) cut[n++] = k;
+    for (int k = 0; k < n; k++) b.tear(b.seam[cut[k]]);
+    return n;
+  }
+};
+}

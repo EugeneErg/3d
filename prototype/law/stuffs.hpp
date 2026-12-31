@@ -111,6 +111,4 @@ constexpr Matter rubber = {  // резина Treloar
   .rubs = 0.8,                       // память
 };
 // Для короткого удара: объём не жёстче 17 сдвигов, иначе прямой шаг мельчает впустую.
-constexpr D slack = 17;              // подобрано: сжимаемость в ударе, чтобы считать быстрее. Уйдёт, когда прямой шаг станет дешевле
-constexpr Matter brisk(Matter m) { m.bulk = m.bulk < slack * m.shear ? m.bulk : slack * m.shear; return m; }
 }
