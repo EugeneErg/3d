@@ -1,5 +1,5 @@
 import { SCENES } from "./scenes";
-import { reported } from "./tally";
+import { reported, TOLD } from "./tally";
 
 // Общая страница: какая сцена, сколько в ней всего и сколько кадров. Что внутри сцены, она не знает.
 const find = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -17,8 +17,7 @@ const show = (id: string | null) => {
 };
 pick.onchange = () => { location.hash = pick.value; };
 addEventListener("hashchange", () => show(location.hash.slice(1)));
-addEventListener("message", e => {
-  if (e.source !== stage.contentWindow || !reported(e.data)) return;
-  find("objects").textContent = number(e.data.objects); find("particles").textContent = number(e.data.particles); find("beat").textContent = number(e.data.beat);
-});
+const hear = (told: unknown) => { if (reported(told)) for (const id of ["objects", "particles", "beat"] as const) find(id).textContent = number(told[id]); };
+addEventListener(TOLD, e => hear((e as CustomEvent).detail));
+addEventListener("message", e => hear(e.data));
 show(location.hash.slice(1) || kept.get());
