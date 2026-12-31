@@ -19,7 +19,7 @@ interface Core {
 const names = ["Гранит", "Железо", "Свинец", "Резина"], stuffs: Stuff[] = [granite, iron, lead, rubber, steel];
 const scene = { kind: "stiff", title: "", hint: "", vessel: [0.6, 0.3, 0.6], heatPace: 1, pools: [], bodies: [], planets: [] } as unknown as StiffScene;
 // Удар известен заранее, пока шар летит: считаем его понемногу в каждом кадре.
-const flight = 1.1, budget = 11, tick = 1 / 60, front = 5, fine = 0.012, rough = 0.02;  // с полёта на экране; мс счёта на кадр; шаг мира, с; на сколько шагов мир впереди экрана; м под шаром и вдали
+const flight = 1.1, budget = 11, waiting = 45, tick = 1 / 60, front = 5, fine = 0.012, rough = 0.02;  // с полёта на экране; мс счёта на кадр: в полёте и пока ждём вылета, тогда показывать нечего; шаг мира, с; на сколько шагов мир впереди экрана; м под шаром и вдали
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 /** Один удар по четырём кубам: расчёт, мс счёта на каждый куб, досчитан ли. */
@@ -74,7 +74,7 @@ async function start(): Promise<void> {
     const from = performance.now();
     if (running && shot.thought) time += Math.min(0.05, last ? (now - last) / 1000 : 0) / pace;
     // Удар известен, как только выбраны скорость и нарезка: считаем его и до нажатия. Не успели – шар ещё не вылетел: ждать у руки можно, застывать в полёте нельзя.
-    const { core, spent } = shot, free = (): boolean => performance.now() - from < budget;
+    const { core, spent } = shot, free = (): boolean => performance.now() - from < (running && !shot.thought ? waiting : budget);
     while (!shot.thought && free()) think(shot);
     if (running && shot.thought) {
       while (clock < time || (free() && clock < Math.max(time, 0) + front * tick && known(shot) > clock + 2 * tick)) clock = core.foresee();
@@ -94,7 +94,7 @@ async function start(): Promise<void> {
       const n = core.pieces(k), dent = core.dented(k) * 1000;
       p.lastElementChild!.innerHTML = time <= 0 ? "" : `счёт ${spent[k]!.toFixed(0)} мс<br>` + (n > 1 ? `кусков ${n}, большой ${(core.largest(k) * 100).toFixed(0)} %` : dent > 0.3 && k !== 3 ? `вмятина ${dent.toFixed(1)} мм` : "цел");
     });
-    find("time").textContent = !running ? "" : !shot.thought ? "считаю удар, шар вылетит, как будет готово" : Number.isNaN(spare) ? "шар летит" : spare >= 0 ? `готово за ${spare.toFixed(0)} мс до удара; счёт в кадре до ${worst.toFixed(0)} мс` : `опоздал на ${(-spare).toFixed(0)} мс; счёт в кадре до ${worst.toFixed(0)} мс`;
+    find("time").textContent = !running ? "" : !shot.thought ? `считаю удар: готово кубов ${names.filter((_, k) => core.known(k) > 1e8).length} из ${names.length}. Дольше всех резина. Потом вылетит шар` : Number.isNaN(spare) ? "шар летит" : spare >= 0 ? `готово за ${spare.toFixed(0)} мс до удара; счёт в кадре до ${worst.toFixed(0)} мс` : `опоздал на ${(-spare).toFixed(0)} мс; счёт в кадре до ${worst.toFixed(0)} мс`;
     tally.frame(now);
     requestAnimationFrame(frame);
   };

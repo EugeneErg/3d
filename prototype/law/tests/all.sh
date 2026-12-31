@@ -71,4 +71,6 @@ within "лёд, частей" $(whole лёд tail) 2 120
 within "лёд, ударов не больше" $(grep лёд $at/c | get "ударов \([0-9]*\)" | sort -n | tail -1) 1 120
 within "сталь, частей не больше" $(whole сталь tail) 1 1
 within "сбоев счёта" $(grep -c nan $at/c) 0 0
+echo "Страницы: видно ли что-нибудь после удара"
+npm run -s pages > /dev/null && node prototype/law/tests/scenes.mjs || bad=1
 rm -rf $at; [ $bad = 0 ] && { [ $owed = 0 ] && echo "Всё сошлось." || echo "Сошлось всё, кроме известных долгов: $owed."; } || { echo "Есть расхождения: страницы не обновлять."; exit 1; }

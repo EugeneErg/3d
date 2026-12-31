@@ -10,6 +10,7 @@ inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
 class After {
  public:
   bool here = false;
+  After() { open(); }
   void open() { here = lively = false; round = -1; for (int& c : carrier) c = -1; }
   // Опыт ещё идёт, а часть блоков уже вышла из счёта: они уезжают в мир сразу.
   void shed(stiff::World& world, Body& b, V place, int stuff_) {

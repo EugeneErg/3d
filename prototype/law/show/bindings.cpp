@@ -38,7 +38,7 @@ EXPORT void open(float speed, float fine, float rough, int dice) {
     ball[k].radius = 0.05f; ball[k].mass = 4.08f; ball[k].start = {0, 0.15f, 0}; ball[k].moved = {}; ball[k].v = {0, -speed, 0};
     b.weight = ball[k].weight = {&world.gravity, {one(), side(k)}};
     b.meet(ground); b.meet(ball[k]);
-    ahead[k].open(b, ball[k]); after[k].here = false;
+    ahead[k].open(b, ball[k]); after[k].open();
     whole[k].open(b, false); half[k].open(b, true);
   }
 }
