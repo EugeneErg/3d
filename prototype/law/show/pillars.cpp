@@ -5,9 +5,9 @@
 using namespace law;
 namespace {
 stiff::World world; Yard yard{world}; Court court;
-constexpr int room = 300000, kinds = 6, count = 5, steel = 2 * kinds;  // вещества, их песок, потом шар
+constexpr int room = 300000, kinds = 6, steel = 2 * kinds;  // вещества, их песок, потом шар
 Corner corner[room]; Round round_[stiff::World::maxBodies];
-constexpr Vec3 hall{2, 1.4f, 1}, half{0.09f, 0.32f, 0.12f};  // м, комната и полуразмеры столба – с прежней страницы
+constexpr Vec3 hall{2.38f, 1.4f, 1}, half{0.09f, 0.32f, 0.12f};  // м; столбы – с прежней страницы, комната шире на шестой
 constexpr float radius = 0.1f, fine = 0.035f;                 // м, шар 33 кг; размер блока у места удара
 const Yard::Thing* chief(int k) {
   const Yard::Thing* best = nullptr;
@@ -15,9 +15,9 @@ const Yard::Thing* chief(int k) {
   return best;
 }
 }
-// Пять столбов из веществ a…e: гранит, лёд, стекло, сталь, свинец, резина.
-EXPORT void open(int a, int b, int c, int d, int e, int dice) {
-  const Matter row[kinds] = {granite, ice, glass, iron, lead, rubber}; const int what[count] = {a, b, c, d, e};
+// Шесть столбов: гранит, лёд, стекло, сталь, свинец, резина.
+EXPORT void open(int dice) {
+  const Matter row[kinds] = {granite, ice, glass, iron, lead, rubber};
   world.open(hall); world.gravity.add({hall.x / 2, -6.371e6f, hall.z / 2}, 3.982e14f);  // Земля
   for (int sand = 0; sand < 2; sand++) for (const Matter& m : row) {
     stiff::Stuff s; s.density = m.density; s.friction = m.rubs; s.bounce = sand ? 0.1f : 0.3f; s.rolling = sand ? 0.3f : 0; world.addStuff(s);
@@ -29,7 +29,7 @@ EXPORT void open(int a, int b, int c, int d, int e, int dice) {
     float n[3] = {}, x[3] = {}; n[a] = far ? -1 : 1; x[a] = far ? hall[a] : 0;
     yard.wall[yard.walls++] = {{x[0], x[1], x[2]}, {n[0], n[1], n[2]}, D(pane::young / (1 - pane::poisson * pane::poisson)), glass.rubs};
   }
-  for (int k = 0; k < count; k++) { yard.add(row[what[k]], what[k], kinds + what[k], half, {{0, 0, 0}, 0.1f, 0.1f}, unsigned(dice + 911 * k), k); yard.put(k, {one(), {0.24f + 0.38f * k, 0, 0.5f}}, {}); }
+  for (int k = 0; k < kinds; k++) { yard.add(row[k], k, kinds + k, half, {{0, 0, 0}, 0.1f, 0.1f}, unsigned(dice + 911 * k), k); yard.put(k, {one(), {0.24f + 0.38f * k, 0, 0.5f}}, {}); }
 }
 // Бросить шар вдоль луча. 0 – луч ни во что не попал, –1 – шаров уже слишком много.
 EXPORT int hurl(float x, float y, float z, float dx, float dy, float dz, float speed) {
