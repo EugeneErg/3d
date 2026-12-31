@@ -57,13 +57,14 @@ async function start(): Promise<void> {
     samples = kinds.map((kind, k) => { const t = test.trials[kind]!; const off = (k - (kinds.length - 1) / 2) * test.apart; core.add(kind, way, t.grain, t.pace, t.fast ?? 1, middle + (test.lies ? 0 : off), middle + (test.lies ? off : 0), dice);
       return new Sample(core, k, test, t); });
     worst = usual = tall = 0; going = true; find("hold").textContent = "Пауза";
-    camera.yaw = test.wide ? 0.35 : !test.lies ? (samples.length > 1 ? 0.25 : 0.5) : samples.length > 1 ? -1.25 : -1.15; camera.pitch = samples.length > 1 ? 0.2 : 0.12;
+    camera.yaw = test.wide ? 0.35 : !test.lies ? (samples.length > 1 ? 0.25 : 0.5) : samples.length > 1 ? -1.25 : -1.15; camera.pitch = test.together && samples.length > 1 ? 0.42 : samples.length > 1 ? 0.2 : 0.12;
     const one = samples.length === 1 ? samples[0]!.trial : undefined, haste = one?.fast && one.fast > 1 ? ` Показ ускорен в ${one.fast} раз.` : one?.fast && !test.loads ? ` Показ замедлен в ${Math.round(1 / one.fast)} раз.` : "";
-    find("note").textContent = one ? one.note + haste : "Числа у каждого вещества свои; подробности и кривая – если выбрать одно.";
-    find("realName").textContent = one?.real ?? "в жизни"; chart.hidden = !one;
+    find("note").textContent = one ? one.note + haste : test.note ?? "Числа у каждого вещества свои; подробности и кривая – если выбрать одно.";
+    find("realName").textContent = (one ? one.real : test.real) ?? "в жизни"; chart.hidden = !one;
   };
   open();
-  which.onchange = choice.onchange = open;
+  which.onchange = () => { if (tests[Number(which.value)]!.together) choice.value = String(every); open(); };
+  choice.onchange = open;
   find("fresh").onclick = () => { dice += 7919; open(); };
   find("hold").onclick = () => { going = !going; find("hold").textContent = going ? "Пауза" : "Дальше"; };
   const table = (all: readonly Row[]): void => { find("rows").replaceChildren(...all.map((row) => { const tr = document.createElement("tr"); row.forEach((text, k) => { const td = document.createElement("td"); td.className = ["", "real", "ours"][k]!; td.textContent = text; tr.append(td); }); return tr; })); };

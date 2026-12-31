@@ -37,7 +37,7 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
   void open(const law::Body& b, bool half) {
     using namespace law;
     static V seen[most_];
-    knots = 0;
+    knots = 0; tied = false; for (bool& o : split) o = false;
     for (int i = 0; i < b.blocks; i++) {
       shape[i] = b.shape[i]; empty[i] = false;
       if (half) {
@@ -57,9 +57,9 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
   }
   int draw(law::Body& b, const law::Scene& now, float x, float z, float stuff, float heat, Corner* into, int room, float chips = 0, float rods = 0) {
     using namespace law;
-    for (auto& row : opened) for (bool& o : row) o = false;
-    for (int s = 0; s < b.seams; s++) if (const Seam& j = b.seam[s]; b.parted(j)) part(j.a, j.b), part(j.b, j.a);
-    D share; b.pieces(share);
+    bool same = tied;
+    for (int s = 0; s < b.seams; s++) if (const bool now_ = crossed(b, b.seam[s]); now_ != split[s]) split[s] = now_, same = false;
+    if (!same) tie(b);
     settle(b, now);
     int c = 0;
     for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
@@ -71,11 +71,10 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
         V flat = back * wide(a.normal); flat = flat * (1 / len(flat));
         for (int t = 1; t + 1 < a.count; t++) for (int u = 0; u < 3; u++) {
           if (c >= room) return c;
-          const int at = shape[i].loop[a.first + (u ? t + u - 1 : 0)], o = shared[i][at];
-          const bool joined = whose[o] == q.group;
-          const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = grained(b, own + q.rest);
+          const int at = shape[i].loop[a.first + (u ? t + u - 1 : 0)], o = up[i][at];
+          const V own = wide(shape[i].vertex[at]), p = sum[o] * (1. / many[o]), r = grained(b, own + q.rest);
           V n = flat;
-          if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
+          if (a.neighbour < 0) n = lean[o][side(a.normal)], n = n * (1 / len(n));
           into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, (q.stone > 0 ? chips : q.stone < 0 ? rods : stuff) + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
         }
       }
@@ -93,29 +92,44 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
   static constexpr int most_ = blocks_ * 40, sliced = -2;
   stiff::Polyhedron shape[blocks_]; bool empty[blocks_];
   short shared[blocks_][stiff::Polyhedron::maxVertices]; int knots = 0;  // какие углы блоков в покое – одна точка
-  static inline bool opened[blocks_][stiff::Polyhedron::maxFaces];
-  static inline law::V sum[most_], lean[most_][6];
-  static inline int many[most_], whose[most_];
+  static constexpr int corners_ = blocks_ * stiff::Polyhedron::maxVertices;
+  bool opened[blocks_][stiff::Polyhedron::maxFaces], split[law::Body::maxSeams] = {}, tied = false;  // какие грани видны изнутри; через какие прошла трещина; связаны ли углы
+  int up[blocks_][stiff::Polyhedron::maxVertices];  // общее место угла: одно у блоков, которые в нём сходятся целыми гранями
+  static inline law::V sum[corners_], lean[corners_][6]; static inline int many[corners_];  // нужны только внутри draw
+
+  // Трещина прошла грань, когда надорвана каждая её точка: дальше берега расходятся, и это уже видно.
+  static bool crossed(const law::Body& b, const law::Seam& s) {
+    if (s.whole) return false;
+    for (int k = s.first; k < s.first + s.count; k++) if (b.joint[k].whole() && !b.joint[k].dead()) return false;
+    return true;
+  }
+  void tie(const law::Body& b) {
+    static int of[corners_]; constexpr int row = stiff::Polyhedron::maxVertices; tied = true;
+    auto find = [&](int k) { while (of[k] != k) k = of[k] = of[of[k]]; return k; };
+    for (int k = 0; k < b.blocks * row; k++) of[k] = k;
+    for (auto& f : opened) for (bool& o : f) o = false;
+    for (int s = 0; s < b.seams; s++) {
+      const law::Seam& j = b.seam[s]; if (empty[j.a] || empty[j.b]) continue;
+      if (split[s]) { part(j.a, j.b); part(j.b, j.a); continue; }
+      for (int v = 0; v < shape[j.a].vertices; v++) for (int w = 0; w < shape[j.b].vertices; w++) if (shared[j.a][v] == shared[j.b][w]) of[find(j.a * row + v)] = find(j.b * row + w);
+    }
+    for (int i = 0; i < b.blocks; i++) for (int v = 0; v < row; v++) up[i][v] = find(i * row + v);
+  }
 
   void part(int own, int other) { for (int f = 0; f < shape[own].faces; f++) if (!empty[own] && shape[own].face[f].neighbour == other) opened[own][f] = true; }
   static int side(stiff::Vec3 n) { const int a = stiff::abs(n.x) > 0.9f ? 0 : stiff::abs(n.y) > 0.9f ? 1 : 2; return 2 * a + (n[a] > 0); }
-  // Угол, общий у неразошедшихся блоков, рисуется в среднем месте и со средним наклоном: блоки в целом теле – точность счёта, а не трещины и грани.
+  // Угол, общий у блоков с целой гранью между ними, рисуется в среднем месте и со средним наклоном: блоки в целом теле – точность счёта, а не трещины и грани.
   void settle(const law::Body& b, const law::Scene& now) {
     using namespace law;
-    for (int o = 0; o < knots; o++) { sum[o] = {}; many[o] = 0; whose[o] = -1; for (V& l : lean[o]) l = {}; }
+    for (int o = 0; o < b.blocks * stiff::Polyhedron::maxVertices; o++) { sum[o] = {}; many[o] = 0; for (V& l : lean[o]) l = {}; }
     for (int i = 0; i < b.blocks; i++) if (!empty[i]) {
-      const Block& q = b.block[i];
       const M3 back = upturned(now.block[i].f);
-      for (int v = 0; v < shape[i].vertices; v++) {
-        const int o = shared[i][v];
-        if (whose[o] < 0) whose[o] = q.group;
-        if (whose[o] == q.group) sum[o] += now.block[i].place(wide(shape[i].vertex[v])), many[o]++;
-      }
+      for (int v = 0; v < shape[i].vertices; v++) { const int o = up[i][v]; sum[o] += now.block[i].place(wide(shape[i].vertex[v])); many[o]++; }
       for (int f = 0; f < shape[i].faces; f++) {
         const stiff::Face& a = shape[i].face[f];
         if (a.neighbour >= 0) continue;
         const V n = back * wide(a.normal) * sizeOf(shape[i], a);
-        for (int e = 0; e < a.count; e++) { const int o = shared[i][shape[i].loop[a.first + e]]; if (whose[o] == q.group) lean[o][side(a.normal)] += n; }
+        for (int e = 0; e < a.count; e++) lean[up[i][shape[i].loop[a.first + e]]][side(a.normal)] += n;
       }
     }
   }

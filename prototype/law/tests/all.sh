@@ -3,7 +3,7 @@
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull bend slice apart grip neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull bend slice apart grip beam neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
@@ -44,6 +44,11 @@ $at/grip .012 .2 77123 5 85042 1234 > $at/r
 within "сцепление, МПа" $(get 'наибольшее \([0-9.]*\)' < $at/r | mean) 6.4 8.6
 within "осталось через 2,5 мм, %" $(get '2,5 мм [0-9.]* (\([0-9]*\) %.*' < $at/r | mean) 55 71
 within "энергии набралось сверх работы, %" $(sed -n 's/.*работа \([0-9.]*\) Дж, набралось \([0-9.]*\);.*/\1 \2/p' $at/r | awk '{x=($2/$1-1)*100; if(x>m||NR==1)m=x} END{print m}') -2 0.5
+echo "Балка из бетона, простая и с прутом"
+$at/beam .018 .05 1.5 0 77123 1234 > $at/n
+# Простая по формуле норм 3,4 кН; с прутом, когда течёт сталь, – 9,0. У нас сталь сразу упрочняется, и крупные блоки у трещины держат растяжение.
+within "простая, кН" $(grep простая $at/n | get 'наибольшее \([0-9.]*\)' | mean) 2.7 4.1
+debt "с прутом, кН" $(grep прутом $at/n | get 'наибольшее \([0-9.]*\)' | mean) 10.4
 echo "Гильотина, дерево"
 $at/slice wx 77123 85042 92961 100880 116718 7932 > $at/sl
 # До 31 декабря: вытяжка до 6 раз (автор: «дерево разрослось»), куски улетали сквозь пол, счёт вяз на их кувырке.

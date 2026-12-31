@@ -40,6 +40,7 @@ class Rig {
   virtual bool stays(int) const { return true; }    // стоит ли часть машины на месте и после опыта: о неё ударяются осколки
   virtual bool holds(int) const { return false; }   // держит ли машина этот блок и после опыта
   virtual V shift(int) const { return {}; }         // куда уведён блок вместе с захватом
+  virtual D swells() const { return 1; }            // во сколько раз увеличить на картинке всё, что сдвинулось: у балки прогиб меньше её сотой доли. На счёт не влияет
   virtual D base() const { return 0.02f; }
   virtual D top() const = 0;                        // до какой высоты всё это тянется
   virtual void finish() {}                          // опыт только что кончился
@@ -157,6 +158,31 @@ class Bender : public Rig {
     body->open(m, {reach, half, half}, {{0, 0, 0}, grain, grain}, dice);
     hand = Clutch{}; hand.pace = {0, -pace, 0}; body->clasp(hand, {0, 1, 0}, {1, 0, 0}, pad);
     for (int k = 0; k < 2; k++) prop[k] = Roller{}, prop[k].radius = half, prop[k].at = {(k ? 1 : -1) * span / 2, -half, 0}, body->meet(prop[k]);
+  }
+};
+
+// Бетонная балка 80×80×400 мм на двух валиках через 360 мм, сверху посередине её опускает планка. caged – внизу стальной прут 8 мм.
+class Beam : public Rig {
+  static constexpr float half = 0.04f, reach = 0.2f, wide_ = 0.05f, pad = 0.005f, radius = 0.004f, cover = 0.015f, step = 0.025f;  // pad – половина планки; cover – от низа до оси прута; step – длина блока прута
+  static constexpr D span = 0.36f, roll = 0.0125f;
+  Clutch hand; Roller prop[2];
+ public:
+  bool caged = false;
+  D swells() const override { return 10; }
+  D travels() const override { return -hand.moved.y; }
+  D top() const override { return 2 * half + 0.03f; }
+  D base() const override { return 0.06f; }
+  bool stays(int) const override { return false; }
+  int slabs(Slab* out) const override { const D low = 2 * half + (ended ? D(1) : swells()) * hand.moved.y + gone; out[0] = {{-pad, low, -wide_}, {pad, low + 0.03f, wide_}}; return 1; }
+  int barrels(Barrel* out) const override { for (int k = 0; k < 2; k++) out[k] = {prop[k].at, prop[k].radius, wide_}; return 2; }
+ protected:
+  D force() const override { return -body->pulled(0).y; }  // Н
+  bool loosens() const override { return false; }  // простая висит на последних точках: планка идёт, пока балка не разойдётся
+  void build(const Mix& m, float grain, unsigned dice) override {
+    Cage cage{iron, gripped}; cage.step = step; if (caged) cage.rod[cage.rods++] = {{0, cover - half, 0}, {1, 0, 0}, radius};
+    body->open(m, {reach, half, half}, {{0, 0, 0}, grain, 1.6f * grain, {1, 0, 0}}, dice, 0, cage);
+    hand = Clutch{}; hand.pace = {0, -pace, 0}; body->clasp(hand, {0, 1, 0}, {1, 0, 0}, pad);
+    for (int k = 0; k < 2; k++) prop[k] = Roller{}, prop[k].radius = roll, prop[k].at = {(k ? 1 : -1) * span / 2, -roll, 0}, body->meet(prop[k]);
   }
 };
 

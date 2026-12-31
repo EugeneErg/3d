@@ -6,15 +6,16 @@
 using namespace law;
 namespace {
 constexpr int chips = 3;  // чем рисовать камни в бетоне: гранит, как в stuffs у страницы
-constexpr int most_ = 7, kinds = 7, room = 140000;  // образцов рядом; веществ, дальше по счёту – сталь машин
+constexpr int most_ = 7, kinds = 8, room = 140000;  // образцов рядом; веществ, дальше по счёту – сталь машин
 struct Bench {
-  Large body; Steady run; Puller puller; Presser presser; Cutter cutter; Bender bender; Gun gun; Drawer drawer; Rig* rig; After after; Drawing<> drawing; Scene now;
+  Large body; Steady run; Puller puller; Presser presser; Cutter cutter; Bender bender; Gun gun; Drawer drawer; Beam beam; Rig* rig; After after; Drawing<> drawing; Scene now;
   V at; D fast; int kind;  // где стоит; во сколько раз показ быстрее опыта; вещество
 } bench[most_];
 stiff::World world; Slow slow;  // куда падают осколки; чем распрямлять уцелевшее
 int benches = 0, stuff[most_], steel; bool flying = false;  // есть ли в мире что-то, пока опыты ещё идут
 Corner corner[room];
 struct Round { float at[3], radius, turn[4], stuff, heat; } round_[most_];
+Pose swollen(const Block& q, D times) { const V x = q.x(), r = q.rest; const M3 f = q.f(); return {r + (x - r) * times, one() + (f - one()) * times}; }  // сдвиг и деформация блока, увеличенные для глаза
 V middle(const Bench& b) { return b.at + V{0, b.rig->base(), 0}; }
 }
 // Сколько образцов и где середина ряда. Дальше – по одному add.
@@ -24,8 +25,9 @@ EXPORT void open(float x, float z) {
   stiff::Stuff s; s.density = iron.density; s.friction = slides; steel = world.addStuff(s);
 }
 EXPORT void add(int kind, int way, float grain, float pace, float fast, float x, float z, int dice) {
-  static const Mix row[kinds] = {iron, lead, rubber, granite, wood, wood, concrete};  // дерево дважды: вдоль волокон и поперёк
-  Bench& b = bench[benches]; Rig* const rigs[6] = {&b.puller, &b.presser, &b.cutter, &b.bender, &b.gun, &b.drawer}; constexpr int bends = 3, shoots = 4;
+  static const Mix row[kinds] = {iron, lead, rubber, granite, wood, wood, concrete, concrete};  // дерево дважды: вдоль волокон и поперёк; бетон дважды: простой и с прутом
+  constexpr int caged = 7;
+  Bench& b = bench[benches]; Rig* const rigs[7] = {&b.puller, &b.presser, &b.cutter, &b.bender, &b.gun, &b.drawer, &b.beam}; b.beam.caged = kind == caged; constexpr int bends = 3, shoots = 4;
   b.rig = rigs[way]; b.at = {x, 0, z}; b.fast = fast; b.kind = kind; b.after.open();
   const bool lies = way == bends || way == shoots; const V loads = lies ? V{1, 0, 0} : V{0, 1, 0}, aside = lies ? V{0, 1, 0} : V{1, 0, 0};  // «вдоль» – как лежит брусок: у балки волокна идут по длине, у выстрела – навстречу шару
   b.body.along[0] = kind == 5 ? aside : loads;
@@ -73,7 +75,7 @@ EXPORT int drawCorners() {
   int c = 0;
   for (int k = 0; k < benches; k++) {
     Bench& b = bench[k]; const V at = middle(b);
-    if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) if (!b.after.took(i)) b.now.block[i] = {b.body.block[i].x(), b.body.block[i].f()}; if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
+    if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) if (!b.after.took(i)) b.now.block[i] = swollen(b.body.block[i], b.rig->ended ? D(1) : b.rig->swells()); if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += b.rig->shift(i) + V{0, at.y, 0};
     c += b.drawing.draw(b.body, b.now, at.x, at.z, float(b.kind), 293, corner + c, room - 144 - c, chips, kinds);
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += (b.rig->shift(i) + V{0, at.y, 0}) * -1;

@@ -3,11 +3,11 @@ import type { Stuff } from "../../../web/src/domain/stiff.ts";
 import { granite, iron, lead, mortar, rubber, wood } from "../../../web/src/domain/stiff.ts";
 import type { Axes, Known, Point, Range } from "./chart.ts";
 
-export const names = ["Сталь", "Свинец", "Резина", "Гранит", "Дерево вдоль волокон", "Дерево поперёк", "Бетон"], stuffs: readonly Stuff[] = [iron, lead, rubber, granite, wood, wood, mortar];
+export const names = ["Сталь", "Свинец", "Резина", "Гранит", "Дерево вдоль волокон", "Дерево поперёк", "Бетон", "Бетон с прутом"], stuffs: readonly Stuff[] = [iron, lead, rubber, granite, wood, wood, mortar, mortar];
 /** pace – м/с, как в лаборатории; fast – во сколько раз показ быстрее (меньше единицы – медленнее); digits – знаков у чисел по горизонтали; end – на каком ходе кончить; first – кончить на первом надрыве: дальше счёт ещё не держит; real – чем названа рыжая колонка, если это не измерение. */
 export interface Trial { pace: number; fast?: number; grain: number; digits: number; known: Known; extra?: Range; at?: number; end?: number; first?: boolean; real?: string; note: string }
-/** across, up – во сколько раз умножить метры и паскали ядра, чтобы вышли единицы графика; spared – упала сила ниже этой доли наибольшей, значит разрушился; loads – нагружают до разрушения, как в лаборатории, а не бьют; first – наибольшее ищем только до первого надрыва; until и extra – строки таблицы, extra – с множителем; apart – м между образцами, когда показаны все; lies – образец лежит вдоль x, и ряд идёт поперёк; wide – м в ширину, если он длиннее, чем высок; null вместо рецепта – этого опыта для вещества нет. */
-export interface Test { title: string; axes: Axes; across: number; up: number; loads: boolean; spared?: number; first?: boolean; peak: string; until?: string; extra?: readonly [string, number]; apart: number; lies?: boolean; wide?: number; trials: readonly (Trial | null)[] }
+/** across, up – во сколько раз умножить метры и паскали ядра, чтобы вышли единицы графика; spared – упала сила ниже этой доли наибольшей, значит разрушился; loads – нагружают до разрушения, как в лаборатории, а не бьют; first – наибольшее ищем только до первого надрыва; until и extra – строки таблицы, extra – с множителем; apart – м между образцами, когда показаны все; lies – образец лежит вдоль x, и ряд идёт поперёк; wide – м в ширину, если он длиннее, чем высок; together – открывать сразу все рядом; real, note – подписи, когда показаны все; null вместо рецепта – этого опыта для вещества нет. */
+export interface Test { title: string; axes: Axes; across: number; up: number; loads: boolean; spared?: number; first?: boolean; peak: string; until?: string; extra?: readonly [string, number]; apart: number; lies?: boolean; wide?: number; together?: boolean; real?: string; note?: string; trials: readonly (Trial | null)[] }
 
 /** Сжатие между плитами: истинное напряжение – из растяжения, площадь растёт, как велит объём, трение о плиты добавляет μ·d/3h (Siebel, по памяти). Образец 3×3×6 см, трение 0,2. */
 const pressed = (at: number, stress: number): number => stress * (1 + (0.2 * 0.03 / Math.sqrt(1 - at)) / (3 * 0.06 * (1 - at)));
@@ -62,5 +62,10 @@ export const tests: readonly Test[] = [
   { title: "Прут из бетона", axes: { across: "ход прута, мм", up: "МПа" }, across: 1e3, up: 1e-6, loads: true, peak: "Сцепление, МПа", apart: 0.14, trials: [
     null, null, null, null, null, null,
     { pace: 2e-4, fast: 5, grain: 0.012, digits: 1, known: { peak: [6.4, 7.8] }, note: "Гладкий стальной прут 10 мм в бетонной плите 5 см, его тянут вверх. Сила – на поверхность прута в бетоне. Сначала держит сцепление, потом прут ползёт с трением, которое слабеет: через 2,5 мм в опыте остаётся 63 %. Сцепление закон знает из опыта, а расколется ли плита – нет." },
+  ] },
+  { title: "Балка из бетона", axes: { across: "прогиб, мм", up: "кН" }, across: 1e3, up: 1e-3, loads: true, lies: true, together: true, real: "по расчёту", note: "Две одинаковые балки 80×80×400 мм, у второй внизу стальной прут 8 мм. Сдвиги на картинке увеличены в 10 раз: на деле прогиб всего 2 мм. Кривая – если выбрать одну.", peak: "Наибольшая нагрузка, кН", apart: 0.2, wide: 0.6, trials: [
+    null, null, null, null, null, null,
+    { pace: 5e-5, fast: 2, grain: 0.018, digits: 2, known: { peak: [3.4, 3.4] }, real: "по расчёту", end: 2, note: "Балка 80×80×400 мм без прута: лопается сразу. Рыжее – по формуле норм для бетона на изгиб (по памяти). Сдвиги на картинке увеличены в 10 раз." },
+    { pace: 5e-5, fast: 2, grain: 0.018, digits: 2, known: { peak: [9, 9] }, real: "по расчёту", end: 2, note: "Та же балка, внизу стальной прут 8 мм. Низ трескается, но прут держит, пока не потечёт. Рыжее – расчёт инженера: сила текучей стали на её плечо. У нас больше: сталь сразу упрочняется, и бетон между трещинами ещё немного помогает. Сдвиги на картинке увеличены в 10 раз." },
   ] },
 ];

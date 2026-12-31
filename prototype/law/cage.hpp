@@ -8,5 +8,6 @@ struct Cage {
   Matter steel; Weld bond;  // вещество прутьев; как держатся за то, во что залиты
   static constexpr int most = 8;  // места под прутья. Точность
   Rod rod[most] = {}; int rods = 0;
+  stiff::real step = 0;           // длина блока вдоль прута, м; 0 – с его толщину
 };
 }

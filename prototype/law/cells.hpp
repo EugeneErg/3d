@@ -34,7 +34,7 @@ class Cells {
     for (int n = 0; n < cage.rods; n++) {
       const Rod& r = cage.rod[n]; const stiff::real wide_ = r.radius * snug, far = length(half) + length(r.at); stiff::real low = -far, high = far;  // дальше угла бруска прут не нужен
       for (int a = 0; a < 3; a++) if (r.way[a] != 0) { const stiff::real x = (-half[a] - r.at[a]) / r.way[a], y = (half[a] - r.at[a]) / r.way[a]; low = stiff::max(low, stiff::min(x, y)); high = stiff::min(high, stiff::max(x, y)); }
-      const int steps = stiff::max(1, int((high - low) / (2 * wide_) + 0.5f));
+      const int steps = stiff::max(1, int((high - low) / (cage.step > 0 ? cage.step : 2 * wide_) + 0.5f));
       Vec3 p = cross(r.way, stiff::abs(r.way.x) < 0.5f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}); p = p * (1 / length(p)); const Vec3 q = cross(r.way, p);
       for (int i = 0; i < steps && count + sides < most; i++) {
         const Vec3 c = r.at + r.way * (low + (high - low) * (i + 0.5f) / steps); post[count] = -1 - n; seed[count++] = c;
