@@ -283,7 +283,7 @@ class Yard {
     if (now_ == Strike::seeking) return false;
     going = false;
     if (now_ == Strike::failed) { stride /= 4; return stride < least_ / 100; }  // не нашлось и на тысячной доле шага – отдаём миру как есть
-    const D dt = stride; stride = least(settling(), stride * 2);
+    const D dt = slow.lasted; stride = least(settling(), stride * 2);
     clock += dt; told = clock - met;
     bool struck = false; if (ball) for (int k = 0; k < a.touches; k++) struck |= a.around[a.touch[k].obstacle] == ball;
     const bool on = ball ? struck : a.leaning || (b && (b->leaning || meet.grips));

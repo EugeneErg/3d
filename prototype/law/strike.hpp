@@ -8,11 +8,12 @@ class Strike : public Slow {
  public:
   enum Now { seeking, found, failed };
   int rounds_ = 0;  // кругов на нынешний шаг
+  D lasted = 0;     // сколько прожил последний найденный шаг, с: бывает короче заказанного
   // Начать шаг. ball – ударник или никого; meet – касание двух тел или никого.
   void begin(Body* const* list, int count, Meeting* meet_, Ball* ball, D dt) {
     D slow_ = 0; for (int e = 0; e < count; e++) slow_ = most(slow_, list[e]->quietness());
     part = middle(dt / (slow_ / 4)); dt *= part;
-    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0;
+    take(list, count, meet_); hits = ball; step_ = dt; again = false; rounds_ = calm = 0; had = 0; for (int e = 0; e < bodies; e++) had += lively(e);
     if (ball) kept = *ball, from_ = ball->moved, began = ball->v + ball->weight.at(ball->x()) * dt, goes = began * dt, heavy = ball->mass / (dt * dt);
   }
   // Один круг. failed – шаг не дался, всё как было до него: звать begin с шагом мельче.
@@ -33,14 +34,28 @@ class Strike : public Slow {
   static D middle(D z) { return z < D(0.01) ? D(0.5) + z / 12 : z > 50 ? 1 - 1 / z : 1 / (1 - power(D(exact::exp(1)), -z)) - 1 / z; }
   D part = 1;  // где сейчас середина, доля шага
   D step_ = 0; int calm = 0; Ball kept;
+  // Продолжаем, но не дальше, чем позволяет энергия: больше, чем было, минус растраченное за шаг, взяться неоткуда (Dinev, Liu и Kavan, 2018, по памяти).
   Now done() {
-    again = false; const D on = 1 / part - 1;
-    for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved += (q.moved - w.moved) * on; q.bent = q.bent + (q.bent - w.bent) * on; q.v += (q.v - w.v) * on; q.df = q.df + (q.df - w.df) * on; }
+    again = false; double now = 0; for (int e = 0; e < bodies; e++) now += lively(e);
+    const double may = had > now ? had : now;
+    static Way here[maxAll], fast[maxAll];
+    for (int k = 0; k < n; k++) here[k] = {at[k]->moved, at[k]->bent}, fast[k] = {at[k]->v, at[k]->df};
+    const V rush = hits ? goes * (1 / step_) : V{};
+    auto put = [&](D on) {
+      for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = here[k].u + (here[k].u - w.moved) * on; q.bent = here[k].h + (here[k].h - w.bent) * on; q.v = fast[k].u + (fast[k].u - w.v) * on; q.df = fast[k].h + (fast[k].h - w.df) * on; }
+      if (hits) hits->v = rush + (rush - kept.v) * on;
+      double all = 0; for (int e = 0; e < bodies; e++) all += lively(e); return all;
+    };
+    D on = 1 / part - 1;
+    if (put(on) > may) { D low = 0; for (int i = 0; i < 6; i++) { const D mid = (low + on) / 2; (put(mid) > may ? on : low) = mid; } on = low; put(on); }
     for (int e = 0; e < bodies; e++) body[e]->time += step_ * on;
     drive(step_ * on);
-    if (hits) hits->v = kept.v + (goes * (1 / step_) - kept.v) * (1 / part), hits->moved = from_ + goes * (1 / part);
+    if (hits) hits->moved = from_ + goes * (1 + on);
+    lasted = step_ * (1 + on);
     return found;
   }
+  double had = 0;
+  double lively(int e) { Body& b = *body[e]; const double lost = b.book.heat + b.book.cracks + b.book.rubbed; return b.lively() + lost + (hits ? double(hits->mass) * dot(hits->v, hits->v) / 2 : 0); }
   // Рвутся те, кто перегружен сильнее всех, с кем делит блок.
   static int tear(Body& b) {
     static D load[Body::maxSeams], top[Body::maxBlocks]; static int cut[Body::maxSeams]; int n = 0;

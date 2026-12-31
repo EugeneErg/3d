@@ -76,6 +76,13 @@ class Body {
     for (int k = 0; k < blocks; k++) e += block[k].energy(m);
     return e;
   }
+  // Сколько в теле движения и упругости в этот миг, Дж: без тепла и без того, что запасли касания.
+  double lively() {
+    strain(); double e = 0;
+    for (int k = 0; k < blocks; k++) e += block[k].energy(m);
+    for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; s.whole) { const V gap = apart(s, s.at_a, s.at_b); e += s.area * Stay{s.firm, s.eases, s.firm * least(1, m.firm / m.shear)}.stored(root(dot(gap, gap) + dot(s.tilt * s.spread, s.tilt))); }
+    return e;
+  }
   // Все силы в этот миг. dt – шаг, за который трётся кожа; 0 – самый крупный, при котором прямой счёт ещё устойчив.
   void forces(D step, bool leans = true) {
     book.springs = 0;
