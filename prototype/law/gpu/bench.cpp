@@ -46,7 +46,7 @@ EXPORT int hand(int what) {
       const Body& b = body[e]; const Block& q = b.block[k]; int bare = 0, own = 0; D face = 0;
       for (int f = 0; f < b.shape[k].faces; f++) bare += b.shape[k].face[f].neighbour < 0, face = most(face, sizeOf(b.shape[k], b.shape[k].face[f]));
       for (int s = 0; s < b.seams; s++) own += (b.seam[s].a == k) + (b.seam[s].b == k);
-      put(q.rest, q.mass); put(q.lazy); put({q.volume, q.reach, b.firmOf(k, face)}, bits(e)); put(plane, b.shape[k].faces, link, own); put(bare, 0, 0, 0);
+      put(q.rest, q.mass); put(q.lazy); put({q.volume, q.reach, b.firmOf(k, face, {})}, bits(e)); put(plane, b.shape[k].faces, link, own); put(bare, 0, 0, 0);
       plane += b.shape[k].faces; link += own;
     }
   }
