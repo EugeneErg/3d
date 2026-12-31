@@ -36,6 +36,17 @@ class Cells {
       for (int k = 0; k < count; k++) seed[k] = middle[k];
     }
   }
+  // Камни: чей каждый блок, 0 – основы. Случайный блок – середина камня, к нему все свободные не дальше половины поперечника; пока не наберётся доля объёма.
+  void strew(stiff::real share, stiff::real size, Vec3 half, unsigned dice, int* stone) const {
+    static stiff::real big[most]; stiff::real all = 0, laid = 0;
+    for (int k = 0; k < count; k++) { stone[k] = 0; if (share > 0) { stiff::Moments m; m.add(cell(k, half)); all += big[k] = m.volume; } }
+    for (int n = 1; laid < share * all;) {
+      dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; const int c = int(dice % unsigned(count));
+      if (stone[c]) continue;
+      for (int k = 0; k < count; k++) if (!stone[k] && (k == c || length(seed[k] - seed[c]) < size / 2)) stone[k] = n, laid += big[k];
+      n++;
+    }
+  }
   Polyhedron cell(int k, Vec3 half) const {
     Polyhedron p = Polyhedron::box({half.x * (1 + waist), half.y, half.z * (1 + waist)});
     if (waist > 0) for (int a = 0; a < 3; a += 2) for (int side = -1; side < 2; side += 2) {

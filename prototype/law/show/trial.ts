@@ -47,9 +47,12 @@ async function start(): Promise<void> {
   const renderer = new StiffRenderer(gl, canvas), camera = new OrbitCamera(), chart = find<HTMLCanvasElement>("chart"), choice = find<HTMLSelectElement>("stuff"), which = find<HTMLSelectElement>("test");
   tests.forEach((t, k) => which.add(new Option(t.title, String(k)))); [...names, "Все сразу"].forEach((n, k) => choice.add(new Option(n, String(k))));
   walk(canvas, camera);
-  let dice = 77123, last = 0, worst = 0, usual = 0, going = true, tall = 0, samples: Sample[] = [];
+  let dice = 77123, last = 0, worst = 0, usual = 0, going = true, tall = 0, samples: Sample[] = [], kinds: number[] = [];
   const open = (): void => {
-    const way = Number(which.value), test = tests[way]!, kinds = Number(choice.value) === every ? names.map((_, k) => k) : [Number(choice.value)];
+    const way = Number(which.value), test = tests[way]!;
+    names.forEach((_, k) => { choice.options[k]!.disabled = !test.trials[k]; });
+    if (choice.selectedOptions[0]?.disabled) choice.value = "0";
+    kinds = Number(choice.value) === every ? names.map((_, k) => k).filter((k) => test.trials[k]) : [Number(choice.value)];
     core.open(middle, middle);
     samples = kinds.map((kind, k) => { const t = test.trials[kind]!; const off = (k - (kinds.length - 1) / 2) * test.apart; core.add(kind, way, t.grain, t.pace, t.fast ?? 1, middle + (test.lies ? 0 : off), middle + (test.lies ? off : 0), dice);
       return new Sample(core, k, test, t); });
@@ -88,7 +91,7 @@ async function start(): Promise<void> {
     renderer.draw(scene, { corners: view(core.corners(), corners * 11), balls: view(core.balls(), balls * ballSize), drops: new Float32Array(), dropSize: 1 } as unknown as Shapes, [...stuffs, steel], camera);
     const one = samples.length === 1 ? samples[0]! : undefined;
     if (one) plot(chart, one.trial.known, one.test.axes, one.line);
-    table(one ? rows(one) : samples.map((s, k) => chief(s, `${names[k]}: ${s.trial.at ? `МПа при ${s.trial.at} %` : s.test.axes.up}`)));
+    table(one ? rows(one) : samples.map((s, k) => chief(s, `${names[kinds[k]!]}: ${s.trial.at ? `МПа при ${s.trial.at} %` : s.test.axes.up}`)));
     const done = samples.filter((s) => s.settled).length, state = !one ? (done < samples.length ? `Готово ${done} из ${samples.length}.` : "Все готовы.") : one.broken ? "Разрушился." : one.over ? (one.torn ? "Надорван, но не разошёлся." : "Готово, цел.") : one.torn ? "Трещит." : one.test.loads ? "Нагружаем." : "Летит.";
     find("time").textContent = `${state} Счёт на кадр ${number(usual, 1)} мс, худший ${worst.toFixed(0)} мс`;
     tally.frame(now);

@@ -55,7 +55,7 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
       }
     }
   }
-  int draw(law::Body& b, const law::Scene& now, float x, float z, float stuff, float heat, Corner* into, int room) {
+  int draw(law::Body& b, const law::Scene& now, float x, float z, float stuff, float heat, Corner* into, int room, float chips = 0) {
     using namespace law;
     for (auto& row : opened) for (bool& o : row) o = false;
     for (int s = 0; s < b.seams; s++) if (const Seam& j = b.seam[s]; b.parted(j)) part(j.a, j.b), part(j.b, j.a);
@@ -76,7 +76,7 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
           const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = grained(b, own + q.rest);
           V n = flat;
           if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
-          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, stuff + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
+          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, (q.stone ? chips : stuff) + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
         }
       }
     }

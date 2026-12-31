@@ -2,7 +2,7 @@
 // Вид: «опыт» – измерено, источник назван; «память» – помню, источника нет: долг; «подобрано» – меняет ответ, а измеренного нет: долг.
 // Номер [n] – источник в docs/matters.md. Что из чего следует, считает matter.hpp.
 #pragma once
-#include "matter.hpp"
+#include "mix.hpp"
 namespace law {
 namespace gneiss {  // гранит из Чантая
 constexpr double young = 4.071e10;   // опыт: Па [4]
@@ -131,4 +131,26 @@ constexpr Matter wood = {
     keepsOf(pine::stays * pine::folded, pine::crushed, pine::folded, pine::along, pine::across),
     3e-4}},                          // подобрано: м, на каком укорочении сила падает до полки; измеренного не нашли. Втрое меньше – ответ тот же на 1–2 %, втрое больше – сжатый столбик крепче измеренного
 };
+namespace mortar_ {  // раствор 1:3 с кварцевым песком, вода к цементу 0,4 [22]
+constexpr double young = 2.554e10;   // опыт: Па [22]
+constexpr double poisson = 0.2;      // память
+constexpr double crushed = 4.6e7;    // опыт: сжатый кубик, Па [22]
+constexpr double rubs = 0.7;         // память
+}
+constexpr Matter mortar = {
+  .shear = shearOf(mortar_::young, mortar_::poisson), .bulk = bulkOf(mortar_::young, mortar_::poisson),
+  .density = 2200,                   // память: кг/м³
+  .firm = firmOf(mortar_::crushed, mortar_::rubs), .leans = leansOf(mortar_::rubs),
+  .tears = 2.38e6,                   // опыт: Па [22]
+  .price = 72.3,                     // опыт: Дж/м² [22]
+  .spread = 12,                      // память
+  .grinds = 0.002,                   // подобрано: взято у гранита, для раствора не измерено
+  .stays = 0.3,                      // подобрано: то же
+  .rubs = mortar_::rubs,
+};
+// Бетон: 40 % щебня по 18 мм. Прочности его здесь нет: она должна получиться.
+constexpr Mix concrete = {mortar, granite,
+  {8.2e5, 13.4,                      // опыт: граница этого раствора с шершавым изломом, 0,54–1,01 МПа; 2,5–25 Дж/м², середина пяти проб [22]
+   1.8e6},                           // опыт: сдвиг границы, 0,79–2,79 МПа [22]
+  0.4f, 0.018f};
 }

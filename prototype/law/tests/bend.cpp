@@ -13,7 +13,7 @@ namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 int main(int argc, char** argv) {
   const char* only = argc > 1 ? argv[1] : "wg"; const float grain = argc > 2 ? atof(argv[2]) : .0075f; const D pace = (argc > 3 ? atof(argv[3]) : 1.3) / 1000; const bool loud = argc > 4 && atoi(argv[4]); const float least_ = argc > 5 ? atof(argv[5]) : grain; const D tick = argc > 6 ? atof(argv[6]) : 1 / 60.f; const D pad = argc > 7 ? atof(argv[7]) : .006;
-  struct { char key; const char* name; Matter m; D slower, until; } set[] = {{'w', "дерево вдоль", wood, 1, .03}, {'x', "дерево поперёк", wood, 4, .03}, {'g', "гранит", granite, 30, .01}, {'i', "железо", iron, 1, .03}, {'l', "свинец", lead, 1, .03}, {'r', "резина", rubber, 1, .03}};
+  struct { char key; const char* name; Mix m; D slower, until; } set[] = {{'w', "дерево вдоль", wood, 1, .03}, {'x', "дерево поперёк", wood, 4, .03}, {'m', "раствор", mortar, 30, .01}, {'b', "бетон", concrete, 30, .01}, {'g', "гранит", granite, 30, .01}, {'i', "железо", iron, 1, .03}, {'l', "свинец", lead, 1, .03}, {'r', "резина", rubber, 1, .03}};
   setbuf(stdout, nullptr);
   constexpr float half = .0125f, reach = .205f; const D span = .356f; const double form = 3 * span / (2 * 8 * half * half * half);  // Па на ньютон
   for (auto& s : set) for (unsigned dice : {77123u, 1234577u, 998877u}) {

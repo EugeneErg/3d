@@ -81,6 +81,10 @@ export const granite: Stuff = {
   name: "Гранит", look: "rock", color: [0.62, 0.56, 0.52], structure: graniteStructure, density: densityOf(graniteStructure), young: 5e10, tensile: 1e7, toughness: 1.7e6, hardness: 3e9,
   friction: 0.7, bounce: 0.25, heatCapacity: 790, conductivity: 2.8,
 };
+/** Cement mortar: matte grey, no grains to be seen. */
+export const mortar: Stuff = {
+  name: "Раствор", look: "rubber", color: [0.66, 0.66, 0.63], density: 2200, young: 2.55e10, tensile: 2.4e6, toughness: 1.34e6, hardness: 1e9, friction: 0.7, bounce: 0.2, heatCapacity: 900, conductivity: 1,
+};
 export const ice: Stuff = {
   name: "Лёд", look: "clear", color: [0.94, 0.97, 1],
   // 918 kg/m3 of pure ice less the bubbles

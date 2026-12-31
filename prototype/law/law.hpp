@@ -135,8 +135,8 @@ inline D young(const Matter& m) { return 9 * m.bulk * m.shear / (3 * m.bulk + m.
 inline D critical(const Matter& m, const V* along, V normal, const Bridge& b) { const D holds = m.tears + b.tears; return D(2 / 3.14159265) * (young(m) + cut(m, along, normal, &Strands::stiff)) * (m.price + b.price) / (holds * holds); }
 // Длина, на которой трещина набирает полную работу, м (Hillerborg, 1976): слабое место мельче неё само тело не рвёт, поэтому и прочность меняется от места к месту не чаще.
 inline D zone(const Matter& m) { return young(m) * m.price / (m.tears * m.tears); }
-// Прочность места (Weibull): среднее – для образца 100 см³, у меньшего объёма слабых мест меньше. luck – случай, от 0 до 1.
-inline D strengthOf(const Matter& m, D volume, D luck) { const D z = zone(m); return m.tears * power(-__builtin_log(luck) * D(1e-4) / most(volume, z * z * z), 1 / m.spread); }
+// Прочность места (Weibull): среднее – для образца 100 см³, у меньшего объёма слабых мест меньше. Зона крупнее самого образца – он весь одно место, и измерено именно оно. luck – случай, от 0 до 1.
+inline D strengthOf(const Matter& m, D volume, D luck) { const D z = zone(m); return m.tears * power(-__builtin_log(luck) * D(1e-4) / most(volume, least(z * z * z, D(1e-4))), 1 / m.spread); }
 // Работа до разрыва на растяжение, Дж/м³: сперва пружинит до предела или до разрыва, потом течёт, пока поры не сольются.
 inline D stretching(const Matter& m) {
   const D top = least(m.tears, m.firm);

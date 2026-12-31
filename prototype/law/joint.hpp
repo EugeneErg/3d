@@ -81,8 +81,9 @@ struct Joint {
     const D end = last(firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
     if (far <= worn * D(1.01)) return false;
     const D next = least(end, most(far, worn + (end - first) / teeth));
-    cracks += area * peak / 2 * end / (end - first) * (next - worn);
+    const D was = holds(firm);
     worn = next; spent = far >= end || next >= end; grips = m.rubs * most(0, -up);
+    cracks += area * firm / 2 * (was - (spent ? 0 : holds(firm))) * far * far;  // ровно столько, сколько отдала пружина: по кривой вышло бы больше, ступенька заходит дальше нынешнего раскрытия
     return true;
   }
   static constexpr D teeth = 8;

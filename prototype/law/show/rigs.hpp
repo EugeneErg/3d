@@ -14,7 +14,7 @@ class Rig {
  public:
   Large* body = nullptr; Steady* run = nullptr;
   bool ended = false; D gone = 0;  // опыт кончен; на сколько машину отвели после него, м
-  void open(Large& b, Steady& r, const Matter& m, D pace_, float grain, unsigned dice) {
+  void open(Large& b, Steady& r, const Mix& m, D pace_, float grain, unsigned dice) {
     body = &b; run = &r; run->open(); ended = false; gone = peak = sum = count = reading = 0; pace = pace_;
     build(m, grain, dice);
   }
@@ -47,7 +47,7 @@ class Rig {
  protected:
   D pace = 0, peak = 0, sum = 0, count = 0, reading = 0;
   virtual D force() const { return 0; }  // сила сейчас на исходную площадь, Па
-  virtual void build(const Matter& m, float grain, unsigned dice) = 0;
+  virtual void build(const Mix& m, float grain, unsigned dice) = 0;
   virtual bool loosens() const { return true; }
   virtual D spared() const { return D(0.1); }  // упала ниже этой доли наибольшей – опыт кончен
   D pushed(int obstacle, V way) const { D f = 0; for (int k = 0; k < body->touches; k++) if (body->touch[k].obstacle == obstacle) f += dot(body->touch[k].force, way); return f; }
@@ -77,7 +77,7 @@ class Puller : public Rig {
  protected:
   bool loosens() const override { return false; }
   D force() const override { return body->pulled(1).y / (4 * wide_ * wide_); }
-  void build(const Matter& m, float grain, unsigned dice) override {
+  void build(const Mix& m, float grain, unsigned dice) override {
     body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice, taper);
     low = high = Clutch{}; high.pace = {0, pace, 0}; for (int k = 0; k < Body::maxBlocks; k++) upper[k] = kept[k] = false;
     body->clasp(low, {0, -1, 0}); body->clasp(high, {0, 1, 0});
@@ -98,7 +98,7 @@ class Presser : public Rig {
   }
  protected:
   D force() const override { return pushed(1, {0, -1, 0}) / (4 * wide_ * wide_); }
-  void build(const Matter& m, float grain, unsigned dice) override {
+  void build(const Mix& m, float grain, unsigned dice) override {
     body->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice);
     bed = ram = Plate{}; bed.normal = {0, 1, 0}; ram.at = {0, 2 * tall, 0}; ram.pace = pace; bed.slides = ram.slides = slides;
     body->meet(bed); body->meet(ram);
@@ -126,7 +126,7 @@ class Cutter : public Rig {
  protected:
   D force() const override { return pushed(1, {0, -1, 0}) / (4 * half * deep); }
   bool loosens() const override { return false; }  // сколотый край ещё не срез: режем, пока не разойдётся
-  void build(const Matter& m, float grain, unsigned dice) override {
+  void build(const Mix& m, float grain, unsigned dice) override {
     body->open(m, {reach, half, deep}, {{float(gap / 2), 0, 0}, grain, 0.012f, {1, 0, 0}}, dice);
     die = knife = hold = Blade{}; die.slides = hold.slides = 0.6f;
     die.face = {0, 1, 0}; die.side = {1, 0, 0};
@@ -152,7 +152,7 @@ class Bender : public Rig {
  protected:
   D spared() const override { return D(0.5); }  // сломанной балкой считаем ту, что держит меньше половины
   D force() const override { return -body->pulled(0).y * 3 * span / (2 * 8 * half * half * half); }  // напряжение у края по формуле упругой балки, 3FL/2bh²: так прочность на изгиб пишут в справочниках
-  void build(const Matter& m, float grain, unsigned dice) override {
+  void build(const Mix& m, float grain, unsigned dice) override {
     body->open(m, {reach, half, half}, {{0, 0, 0}, grain, grain}, dice);
     hand = Clutch{}; hand.pace = {0, -pace, 0}; body->clasp(hand, {0, 1, 0}, {1, 0, 0}, pad);
     for (int k = 0; k < 2; k++) prop[k] = Roller{}, prop[k].radius = half, prop[k].at = {(k ? 1 : -1) * span / 2, -half, 0}, body->meet(prop[k]);
@@ -180,7 +180,7 @@ class Gun : public Rig {
   }
  protected:
   D left = 0; bool flies = true;  // ещё не долетел
-  void build(const Matter& m, float grain, unsigned dice) override {
+  void build(const Mix& m, float grain, unsigned dice) override {
     shot = Ball{}; shot.radius = radius; shot.mass = iron.density * D(4.18879) * radius * radius * radius; left = sunk = 0; flies = true;
     shot.start = {half + radius + ahead, half, 0}; shot.v = {-pace, 0, 0};
     body->open(m, {half, half, half}, {{half, 0, 0}, grain, 0.02f}, dice);
