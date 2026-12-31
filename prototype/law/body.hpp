@@ -158,6 +158,20 @@ class Body {
     return n;
   }
 
+  // Обломок, который трещина пересекла насквозь, больше ничего не держит: его половинки разлетаются, а блок у нас один и вытянулся бы в иглу. Пока его никто не касается, он летит жёстким.
+  // Как разлетаются половинки, не показываем; энергия этого – в тепло.
+  void shed() {
+    static bool held[maxBlocks]; for (int k = 0; k < blocks; k++) held[k] = uncut(m, block[k].in) > 0;
+    for (int k = 0; k < seams; k++) if (!parted(seam[k])) held[seam[k].a] = held[seam[k].b] = true;
+    for (int k = 0; k < touches; k++) held[skin[touch[k].skin].block] = true;
+    for (int k = 0; k < blocks; k++) if (!held[k]) {
+      Block& q = block[k]; const double was = q.moving(); const M3 f = q.f(), s = inverse(q.lazy), now = f * s * flip(f), turns = q.df * s * flip(f);
+      M3 i = one() * (now.a[0][0] + now.a[1][1] + now.a[2][2]) - now;
+      q.df = spinning(inverse(i) * V{turns.a[2][1] - turns.a[1][2], turns.a[0][2] - turns.a[2][0], turns.a[1][0] - turns.a[0][1]}) * f;
+      book.heat += was - q.moving();
+    }
+  }
+
   // Разошлось ли: первые две опоры – те, между которыми рвут, – держали тело, но ни один кусок не держится сразу за обе. Остальные опоры только направляют.
   bool severed() {
     static int leant[maxBlocks]; int all = 0;

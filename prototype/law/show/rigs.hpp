@@ -26,7 +26,7 @@ class Rig {
     if (count > 0) reading = sum / count;
     sum = count = 0;
     const D now = shows(); peak = most(peak, now);
-    ended = run->parted || (loosens() && body->cracked() && now < peak / 10);  // дальше машина давила бы щебень
+    ended = run->parted || (loosens() && body->cracked() && now < peak * spared());  // дальше машина давила бы щебень
     return false;
   }
   virtual D travels() const = 0;                    // ход машины: по горизонтали графика
@@ -47,6 +47,7 @@ class Rig {
   virtual D force() const { return 0; }  // сила сейчас на исходную площадь, Па
   virtual void build(const Matter& m, float grain, unsigned dice) = 0;
   virtual bool loosens() const { return true; }
+  virtual D spared() const { return D(0.1); }  // упала ниже этой доли наибольшей – опыт кончен
   D pushed(int obstacle, V way) const { D f = 0; for (int k = 0; k < body->touches; k++) if (body->touch[k].obstacle == obstacle) f += dot(body->touch[k].force, way); return f; }
 };
 
@@ -83,6 +84,7 @@ class Puller : public Rig {
 
 class Presser : public Rig {
   static constexpr float wide_ = 0.015f, tall = 0.03f;
+  D spared() const override { return D(0.7); }  // пресс в лаборатории останавливается сам, когда сила упала на 20–40 %, по памяти
   Plate bed, ram;
  public:
   D travels() const override { return 1 - ram.at.y / (2 * tall); }

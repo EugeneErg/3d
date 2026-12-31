@@ -53,7 +53,7 @@ class Strike : public Slow {
     D on = 1 / part - 1;
     if (put(on) > may) { D low = 0; for (int i = 0; i < 6; i++) { const D mid = (low + on) / 2; (put(mid) > may ? on : low) = mid; } on = low; put(on); }
     for (int e = 0; e < bodies; e++) body[e]->time += step_ * on;
-    for (int e = 0; e < bodies; e++) recount(e);
+    for (int e = 0; e < bodies; e++) recount(e), body[e]->shed();
     lasted = step_ * (1 + on);
     return found;
   }

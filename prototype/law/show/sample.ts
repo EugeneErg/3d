@@ -30,7 +30,7 @@ export class Sample {
     this.torn = !!core.torn(k);
     if (!test.loads) { this.line.push([x, y]); this.peak = Math.max(this.peak, y); this.until = x; this.extra = core.extra(k); this.over = broken; return; }
     if (!busy && !broken && !this.fallen) { this.line.push([x, y]); if (!(test.first && was)) this.peak = Math.max(this.peak, y); this.extra = core.extra(k); }  // пока рвётся, всё звенит: сила скачет
-    if (!(this.fallen ||= this.torn && y < this.peak / 10)) this.until = x;  // как у ASTM E8: до падения силы ниже десятой доли наибольшей
+    if (!(this.fallen ||= this.torn && y < this.peak * (test.spared ?? 0.1))) this.until = x;  // у растяжения – десятая доля, как у ASTM E8
     this.over = broken || (!!trial.first && this.torn) || (!!trial.end && x >= trial.end);
     if (this.dropped) return;
     if (this.fallen) { this.dropped = true; this.line.push([this.until, 0]); }  // опыт кончился; дальше тянется последний лоскут, сила в нём звенит
