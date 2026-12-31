@@ -18,8 +18,17 @@
      back = upturned(whole);
      load = r.stress * back;
 --- /home/claude/3d/prototype/law/body.hpp	2026-12-30 22:53:33.987990523 +0000
-+++ prototype/law/body.hpp	2026-12-31 00:16:50.007045240 +0000
-@@ -192,10 +192,18 @@
++++ prototype/law/body.hpp	2026-12-31 00:21:52.132939727 +0000
+@@ -133,7 +133,7 @@
+   int feeling() const { return opened ? skins : outer; }  // сколько точек кожи сейчас могут чего-то коснуться: скрытые – только у надорванного
+   bool cracked() const { return opened > 0; }  // есть ли надорванные точки
+   // Как точка надорванной грани отвечает на расхождение сейчас.
+-  Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) return {sideOf(s).stay.at(len(j.gap)), 0, {}}; const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(m, s.firm, block[s.a].f(), n * (1 / len(n))); }
++  Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) { const D f = sideOf(s).stay.at(len(j.gap)); return {f, f, 0, {}, {}}; } const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(m, s.firm, block[s.a].f(), n * (1 / len(n))); }
+   bool parted(const Seam& s) const {
+     if (s.whole) return false;
+     for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead()) return false;
+@@ -192,22 +192,50 @@
      const V pulls = (a.load * s.normal + b.load * s.normal) * D(0.5);
      const D holds = s.strength * left * least(sound(m, a.in), sound(m, b.in));
      // Сжатую площадку сдвиг рвёт той же прочностью. У зернистого сцепление стирается в самом веществе (grinds): посчитать его и на грани – посчитать дважды.
@@ -39,16 +48,54 @@
      const Side w = sideOf(s);
      const Seam::Pull f = s.hold(w.pulls, w.n, w.stay, w.grasp, book);
      a.push(s.at_a, f.force); b.push(s.at_b, f.force * -1);
-@@ -208,6 +216,7 @@
+     a.pull = a.pull + f.turn; b.pull = b.pull - f.turn;
+-    if (!f.near) return;
+-    for (int k = s.first; k < s.first + s.count && s.whole; k++) {
+-      const V here = f.even + f.along * (joint[k].at_a - s.at_a); const D t = dot(here, w.n);
+-      s.whole = !w.grasp.torn(t, len(here - w.n * t));
++  }
++ public:
++  // Насколько грань перегружена: 1 – на пределе. Судим по средней силе: она уравновешена, а в отдельной точке упор рисует напряжение, которого в веществе нет.
++  D strained(const Seam& s) const {
++    if (!s.whole) return 0;
++    const Side w = sideOf(s); if (w.grasp.tears <= 0) return 2;
++    const V gap = apart(s, s.at_a, s.at_b), f = w.pulls + gap * w.stay.at(len(gap)); const D t = dot(f, w.n);
++    return w.grasp.load(t, len(f - w.n * t));
++  }
++  // Надорвать грань в нынешнем равновесии.
++  void tear(Seam& s) {
++    Block &a = block[s.a], &b = block[s.b]; const Side w = sideOf(s); const M3 turn = a.f();
++    s.whole = false; eased = true;
++    for (int k = s.first; k < s.first + s.count; k++) {
++      Joint& j = joint[k]; j.gap = apart(s, j.at_a, j.at_b); Ledger one_; j.hold(m, w.pulls, w.n, w.stay, w.grasp, turn, one_, true); opened++;
++      a.stretch(a.settled, inverse(a.f()) * j.gap, s.normal, j.area); b.stretch(b.settled, inverse(b.f()) * j.gap, s.normal, j.area);
+     }
    }
++  // Раскрытые грани запоминают, что с ними стало. Возвращает, у скольких изменилось заметно.
++  int learn() {
++    int changed = 0; D cracks = 0;
++    for (int k = 0; k < seams; k++) if (Seam& s = seam[k]; !s.whole) { const Side w = sideOf(s); const M3 turn = block[s.a].f(); for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; if (j.whole()) continue; j.gap = apart(s, j.at_a, j.at_b); changed += j.learn(m, w.n, s.firm, s.wide, turn, cracks); } if (parted(s)) block[s.a].in.tip = block[s.b].in.tip = true; }
++    book.cracks += cracks; return changed;
++  }
++ private:
    void part(Seam& s) {
      Block &a = block[s.a], &b = block[s.b];
 +    { D far = 0, area = 0; for (int k = s.first; k < s.first + s.count; k++) if (joint[k].whole()) far = most(far, len(joint[k].gap)), area += joint[k].area; ease(s, far, area); }
      const Side w = sideOf(s);
      const M3 turn = a.f(); const bool cut = uncut(m, a.in) <= 0 || uncut(m, b.in) <= 0;
      for (int k = s.first; k < s.first + s.count; k++) {
+@@ -232,7 +260,9 @@
+     if (touches < room.touches) touch[touches++] = {b.skin, b.obstacle, f, {0, 1, 0}, {}, 1, s.firm};
+   }
+   static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
++  int soiled[maxSkins]; int soils = 0;  // чья память менялась с тех пор, как её восстановили
+   bool press(Skin& s, int o) {
++    if (soils < maxSkins) soiled[soils++] = int(&s - skin);
+     Block& b = block[s.block];
+     Near near = around[o]->feel(b.place(s.at));
+     if (s.sunk[o] != 0) { const D in = most(near.deep, 0); s.sunk[o] = s.sunk[o] < 0 ? in : least(s.sunk[o], in); near.deep -= s.sunk[o]; }
 --- /home/claude/3d/prototype/law/joint.hpp	2026-12-30 22:53:33.986981899 +0000
-+++ prototype/law/joint.hpp	2026-12-31 00:16:50.007559081 +0000
++++ prototype/law/joint.hpp	2026-12-31 00:20:53.259926421 +0000
 @@ -6,7 +6,8 @@
  namespace law {
  inline D straining(D t, D q) { return t / 2 + root(t * t / 4 + q * q); }  // наибольшее растяжение на площадке
@@ -59,7 +106,7 @@
  
  // Упор: гасит дрожь между целыми блоками. Он – то же вещество, поэтому за limit слабеет до жёсткости порядка самого предела, но не отпускает: иначе грань раскрывалась бы сама, без сил.
  struct Stay {
-@@ -31,12 +32,12 @@
+@@ -31,15 +32,15 @@
    bool strangers() const { return worn >= PLENTY; }  // берега съехали дальше самой грани: соседями больше не будут
  
    // Цела: сила на грань a на единицу площади. pulls – напряжение соседей.
@@ -73,8 +120,91 @@
 +    if (!now && !grasp.torn(t, len(f - n * t))) return f;
      peak = len(f - n * least(t, 0)); worn = peak / firm;
      // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга. Берега сходятся там, где разошлись: отсчёт – от нынешнего расхождения.
-     if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); spent = true; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
-@@ -103,6 +104,7 @@
+-    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); spent = true; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
++    if (t > 0 && 2 * worn > last(m, firm)) { worn = last(m, firm); spent = true; grips = 0; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
+     shift = inverse(turn) * (f * (1 / firm) - gap); slid = (f - n * t) * (1 / firm);
+     const D fresh = area * (peak * worn / 2 - calmed);  // запас упора в новом отсчёте – не новая энергия
+     book.cracks -= fresh; book.springs += fresh;
+@@ -53,41 +54,57 @@
+     book.cracks += area * firm / 2 * least(1, most(0, first / worn * (end - worn) / (end - first))) * (dot(side, side) + up * up);
+     worn = end; spent = true; slid = side;
+   }
+-  // Слабеет по мере раскрытия, потом упирается и трётся.
+-  V open(const Matter& m, V n, D firm, D wide, const M3& turn, Ledger& book) {
++  // Надорванная. Пока ищут равновесие, она – простая пружина: сколько осталось сцепления и каков предел трения, известно заранее, и меняет их только learn. Иначе предел зависит от ответа, и поиск ходит по кругу.
++  V open(const Matter& m, V n, D firm, D, const M3& turn, Ledger& book) {
+     presses = {};
+     if (strangers()) return {};
+-    const V apart = gap + turn * shift;
+-    const D up = dot(apart, n);
+-    const V side = apart - n * up;
++    const V apart = gap + turn * shift; const D up = dot(apart, n); const V side = apart - n * up;
+     off = side;
+-    if (dead() && dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return {}; }  // 2 · wide – поперечник грани
+-    if (dead()) return rub(m, firm, side, up, n, book);
+-    const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
+-    if (far > worn) book.cracks += area * peak / 2 * end / (end - first) * (least(far, end) - worn), worn = far, spent = far >= end;
+-    const D left = least(1, most(0, first / worn * (end - worn) / (end - first))), across = up > 0 ? left : 1;
++    if (spent) return rub(firm, side, up, n, book);
++    const D left = holds(m, firm), across = up > 0 ? left : 1;
+     book.springs += area * firm / 2 * (dot(side, side) * left + up * up * across);
+     slid = side; presses = n * (firm * up * (across - left));
+     return side * (firm * left) + n * (firm * up * across);
+   }
+-  // Как раскрытая точка отвечает на малую добавку: firm – во все стороны, Па/м; вдоль way – на less мягче: открываясь дальше, она слабеет, и ответ там отрицательный.
+-  struct Slack { D firm = 0, less = 0; V way; V operator()(V d) const { return d * firm - way * (less * dot(way, d)); } };
++  // Равновесие найдено: запомнить, насколько раскрылась и с какой силой теперь трётся. true – изменилось заметно, равновесие надо искать снова.
++  // Слабеет ступеньками, не мельче teeth-й доли пути (saw-tooth, Rots): у каждой ступеньки ответ положительный. strong – с чем сравнивать, Па.
++  bool learn(const Matter& m, V n, D firm, D wide, const M3& turn, D& cracks) {
++    if (whole() || strangers()) return false;
++    const V apart = gap + turn * shift; const D up = dot(apart, n); const V side = apart - n * up;
++    if (spent) {
++      if (dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return false; }
++      const D now = m.rubs * most(0, -up), was = grips; grips = now;
++      return (now > was ? now - was : was - now) * firm > D(0.05) * m.tears;
++    }
++    const D end = last(m, firm), first = peak / firm, far = root(most(up, 0) * most(up, 0) + dot(side, side));
++    if (far <= worn * D(1.01)) return false;
++    const D next = least(end, most(far, worn + (end - first) / teeth));
++    cracks += area * peak / 2 * end / (end - first) * (next - worn);
++    worn = next; spent = far >= end || next >= end; grips = m.rubs * most(0, -up);
++    return true;
++  }
++  static constexpr D teeth = 8;
++  D grips = 0;             // предел трения, м упругого сдвига: какой был в последнем равновесии
++  D holds(const Matter& m, D firm) const { const D end = last(m, firm), first = peak / firm; return least(1, most(0, first / worn * (end - worn) / (end - first))); }
++  // Как точка отвечает на малую добавку, Па/м: along – вдоль грани, up – поперёк; туда, куда скользит (way), не пружинит.
++  struct Slack { D firm = 0, side = 0, less = 0; V way, n; V operator()(V d) const { const V u = n * dot(n, d); return u * firm + (d - u) * side - way * (less * dot(way, d)); } };
+   Slack slack(const Matter& m, D firm, const M3& turn, V n) const {
+     if (strangers()) return {};
+     const V apart = gap + turn * shift; const D up = dot(apart, n);
+-    if (up < 0) return {firm, 0, {}};
+-    if (dead()) return {};
+-    const D end = last(m, firm), first = peak / firm, far = len(apart), left = firm * least(1, most(0, first / worn * (end - worn) / (end - first)));
+-    if (far < worn * D(0.99999)) return {left, 0, {}};
+-    return {left, left + peak / (end - first), apart * (1 / far)};
++    if (!spent) { const D left = firm * holds(m, firm); return {up < 0 ? firm : left, left, 0, {}, n}; }
++    if (up >= 0) return {};
++    const V bent = apart - n * up - slid0; const D far = len(bent);
++    if (far <= grips) return {firm, firm, 0, {}, n};
++    const D side = firm * grips / most(far, D(1e-12)); return {firm, side, side, bent * (1 / most(far, D(1e-12))), n};
+   }
+ 
+  private:
+-  V rub(const Matter& m, D firm, V side, D open, V n, Ledger& book) {
++  V slid0;                 // откуда считали сдвиг в этой пробе
++  V rub(D firm, V side, D open, V n, Ledger& book) {
++    slid0 = slid;
+     if (open >= 0) { slid = side; return {}; }
+-    V bent = side - slid;
+-    const D far = len(bent), limit = m.rubs * -open;
+-    if (far > limit) { book.rubbed += area * firm * limit * (far - limit); bent = bent * (limit / far); slid = side - bent; }
++    V bent = side - slid; const D far = len(bent);
++    if (far > grips) { book.rubbed += area * firm * grips * (far - grips); bent = bent * (grips / far); slid = side - bent; }
+     book.springs += area * firm / 2 * (dot(bent, bent) + open * open);
+     presses = n * (open * firm);
+     return bent * firm + presses;
+@@ -103,6 +120,7 @@
    bool whole = true;             // false – какая-то точка надорвалась, дальше считаем по точкам
    V gap; M3 tilt;                // среднее расхождение и его наклон
    D bears = 0, less = 0;         // чем упор держит сейчас, Па/м; насколько мягче туда, куда он растянут
@@ -110,7 +240,7 @@
  // Кусок считаем шаром, опору – таким же веществом. Почти вся энергия уходит в упругость у пятна, поэтому её нужно в десятки раз больше, чем запасла бы сама прочность. Проверка: гнейс, 1 см, – 47 Дж/кг, измерено 56 (Tavares и King).
  // Твёрдость: с какой силой на площадь вещество под пятном ещё держит, Па. Клин выдавливает его вбок, и чем больше трение внутри, тем труднее (Prandtl, 1921). По нашим числам: гранит 2, стекло 7 ГПа, лёд 36 МПа.
 --- /home/claude/3d/prototype/law/slow.hpp	2026-12-30 19:20:41.846024295 +0000
-+++ prototype/law/slow.hpp	2026-12-31 00:16:50.008249974 +0000
++++ prototype/law/slow.hpp	2026-12-31 00:21:52.133643744 +0000
 @@ -3,6 +3,7 @@
  // Newton по силам; поправка – сопряжёнными направлениями, без матрицы: нужен только ответ сил на пробный сдвиг.
  // Тел может быть несколько: толкая друг друга, они ищут равновесие вместе. Новых трещин этот путь не ведёт: грань, которая надорвалась бы, помечается в broke, дальше – прямой шаг (snap.hpp). Готовые трещины держит.
@@ -130,16 +260,40 @@
   private:
    struct Way { V u; M3 h; };  // сдвиг блока и изменение формы – или сила и то, что тянет форму
    struct Was { V moved, v; M3 bent, df, settled; Inside in; D firm; };
-@@ -111,7 +116,7 @@
-   void recall(Body& b, int e) {
+@@ -108,16 +113,28 @@
+       book[e] = b.book; opened[e] = b.opened;
+     }
+   }
+-  void recall(Body& b, int e) {
++  void recall(Body& b, int e, bool all = false) {
      b.opened = opened[e];  // сначала это: от него зависит, чьи точки мы запоминали
-     for (int k = 0; k < b.feeling(); k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; }
+-    for (int k = 0; k < b.feeling(); k++) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; }
 -    for (int k = 0; k < b.seams; k++) if (const Seam& s = seam[e][k]; !s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j];
-+    for (int k = 0; k < b.seams; k++) { const Seam& s = seam[e][k]; b.seam[k].eases = s.eases; b.seam[k].drawn = s.drawn; if (!s.whole) for (int j = s.first; j < s.first + s.count; j++) b.joint[j] = joint[e][j]; }
++    auto one_ = [&](int k) { const Bent& t = bent[e][k]; for (int o = 0; o < Skin::most_; o++) b.skin[k].bent[o] = t.by[o], b.skin[k].sunk[o] = t.sunk[o]; b.skin[k].met = t.met; };
++    if (all) for (int k = 0; k < b.feeling(); k++) one_(k); else for (int k = 0; k < b.soils; k++) if (b.soiled[k] < b.feeling()) one_(b.soiled[k]);
++    b.soils = 0;
++    for (int k = 0; k < b.seams; k++) { const Seam& s = seam[e][k]; b.seam[k].eases = s.eases; b.seam[k].drawn = s.drawn; if (!s.whole) for (int j = s.first; j < s.first + s.count; j++) { if (all) b.joint[j] = joint[e][j]; else { Joint& q = b.joint[j]; const Joint& o = joint[e][j]; q.slid = o.slid; q.worn = o.worn; q.spent = o.spent; } } }
      b.book = book[e];
    }
++  // Что порвалось и чему научились грани, начало шага тоже знает: заживать нечему. Место и память скольжения – прежние.
++  void adopt() {
++    Body& b = *body[0];
++    for (int k = 0; k < b.seams; k++) { Seam& to = seam[0][k]; const Seam& s = b.seam[k]; const bool fresh = to.whole && !s.whole; to.whole = s.whole;
++      if (!s.whole) for (int j = s.first; j < s.first + s.count; j++) { Joint& o = joint[0][j]; const Joint& q = b.joint[j]; if (fresh) o = q; else o.worn = q.worn, o.spent = q.spent, o.grips = q.grips; } }
++    for (int k = 0; k < n; k++) was[k].settled = at[k]->settled, was[k].in.tip = at[k]->in.tip;
++    if (b.opened && !opened[0]) for (int k = b.outer; k < b.skins; k++) { Bent& t = bent[0][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = {}, t.sunk[o] = -1; t.met = b.skin[k].met; }
++    opened[0] = b.opened; book[0].cracks = book[0].cracks + b.book.cracks - cracks0;
++  }
++  double cracks0 = 0; double tq[3]={};
    // Вернуть всё, как было до попытки.
-@@ -133,11 +138,10 @@
+   void back(D dt) {
+     for (int k = 0; k < n; k++) { Block& q = *at[k]; const Was& w = was[k]; q.moved = w.moved; q.bent = w.bent; q.v = w.v; q.df = w.df; q.in = w.in; q.firm = w.firm; q.settled = w.settled; }
+-    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; for (int k = 0; k < b.seams; k++) b.seam[k] = seam[e][k]; recall(b, e); b.time -= dt; }
++    for (int e = 0; e < bodies; e++) { Body& b = *body[e]; for (int k = 0; k < b.seams; k++) b.seam[k] = seam[e][k]; recall(b, e, true); b.time -= dt; }
+     drive(-dt);
+   }
+   // Не уравновесилось – значит, за шаг слишком многое изменилось: начинаем его заново двумя половинами.
+@@ -133,11 +150,10 @@
    }
    bool attempt(D dt) {
      h = dt;
@@ -153,7 +307,7 @@
      double far = 1e30;  // работа поправки четыре круга назад (чётное: форма и объём правятся по очереди): не убыла вдвое – этот шаг слишком крупный, дальше только трата
      for (int r = 0; r < rounds && now > close && tried <= limit; r++, took++) {
        solve();
-@@ -156,18 +160,20 @@
+@@ -156,19 +172,21 @@
        }
        now = next;
      }
@@ -171,12 +325,15 @@
      torn = false;
      for (int e = 0; e < bodies; e++) {
        Body& b = *body[e];
-       recall(b, e);
-+      if (fresh_) fresh_();
-       b.forces(h);
+-      recall(b, e);
+-      b.forces(h);
++      auto q0=std::chrono::steady_clock::now(); recall(b, e); auto q1=std::chrono::steady_clock::now();
++      if (fresh_) fresh_(); auto q2=std::chrono::steady_clock::now();
++      b.forces(h); auto q3=std::chrono::steady_clock::now(); tq[0]+=(q1-q0).count()*1e-3; tq[1]+=(q2-q1).count()*1e-3; tq[2]+=(q3-q2).count()*1e-3;
        for (int k = 0; k < b.seams; k++) if (!b.seam[k].whole && seam[e][k].whole) torn = true, b.seam[k].whole = true;  // надорвалась бы сейчас. Старые трещины не заживают
      }
-@@ -193,7 +199,9 @@
+     if (meet) meet->press(h);
+@@ -193,7 +211,9 @@
      return share >= worst ? share : share < worst ? worst : D(1e9);  // не число – форма вывернулась: хуже некуда
    }
    // Как ответят силы на пробный сдвиг p. Знак – чтобы ответ был положительным.
@@ -187,7 +344,16 @@
      static M3 whole[Body::maxBlocks], load[Body::maxBlocks];
      static V gap[Body::maxSeams];
      for (int e = 0; e < bodies; e++) {
-@@ -226,9 +234,10 @@
+@@ -218,7 +238,7 @@
+       }
+       for (int k = 0; k < b.seams; k++) {
+         const Seam& s = b.seam[k];
+-        if (!s.whole) { rift(b, s, p, load, out); continue; }
++        if (!s.whole) { rift(e, k, s, p, load, out); continue; }
+         V calm = gap[k]; M3 turn = p[s.b].h - p[s.a].h;
+         s.answer(calm, turn);
+         const V f = ((load[s.a] * s.normal + load[s.b] * s.normal) * D(0.5) + calm) * s.area;
+@@ -226,9 +246,10 @@
          push(out[s.a], s.at_a, f * -1); push(out[s.b], s.at_b, f);
          out[s.a].h = out[s.a].h - turn; out[s.b].h = out[s.b].h + turn;
        }
@@ -199,7 +365,45 @@
        }
      }
      if (meet) for (int k = 0; k < meet->grips; k++) {
-@@ -323,7 +332,8 @@
+@@ -238,14 +259,20 @@
+     }
+   }
+   // Надорванная грань отвечает по точкам: целая держит вместе с соседями, раскрытая слабее, разошедшаяся не держит совсем.
+-  static void rift(const Body& b, const Seam& s, const Way* p, const M3* load, Way* out) {
+-    for (int k = s.first; k < s.first + s.count; k++) {
+-      const Joint& j = b.joint[k];
+-      const Joint::Slack w = b.slack(s, j);
+-      if (w.firm == 0) continue;
+-      V f = w(p[s.b].u + p[s.b].h * j.at_b - p[s.a].u - p[s.a].h * j.at_a) * j.area;
+-      if (j.whole()) f += (load[s.a] * s.normal + load[s.b] * s.normal) * (j.area / 2);
+-      push(out[s.a], j.at_a, f * -1); push(out[s.b], j.at_b, f);
++  struct Rib { V at_a, at_b, n, way; D firm, side, less, area; bool whole; };
++  static inline Rib rib[most_][Body::maxJoints]; static inline int from_[most_][Body::maxSeams + 1];
++  void ribs() {
++    for (int e = 0; e < bodies; e++) { const Body& b = *body[e]; int c = 0;
++      for (int k = 0; k < b.seams; k++) { from_[e][k] = c; const Seam& s = b.seam[k]; if (s.whole) continue;
++        for (int i = s.first; i < s.first + s.count; i++) { const Joint& j = b.joint[i]; const Joint::Slack w = b.slack(s, j); if (w.firm == 0 && w.side == 0) continue; rib[e][c++] = {j.at_a, j.at_b, w.n, w.way, (w.firm - w.side) * j.area, w.side * j.area, w.less * j.area, j.area, j.whole()}; } }
++      from_[e][b.seams] = c; }
++  }
++  static void rift(int e, int k, const Seam& s, const Way* p, const M3* load, Way* out) {
++    for (int i = from_[e][k]; i < from_[e][k + 1]; i++) {
++      const Rib& r = rib[e][i]; const V d = p[s.b].u + p[s.b].h * r.at_b - p[s.a].u - p[s.a].h * r.at_a;
++      V f = r.n * (r.firm * dot(r.n, d)) + d * r.side - r.way * (r.less * dot(r.way, d));
++      if (r.whole) f += (load[s.a] * s.normal + load[s.b] * s.normal) * (r.area / 2);
++      push(out[s.a], r.at_a, f * -1); push(out[s.b], r.at_b, f);
+     }
+   }
+   // Упор пружинит вдоль нормали, трение – поперёк; туда, куда скользит, не пружинит.
+@@ -260,7 +287,7 @@
+       Body& b = *body[e];
+       for (int k = 0; k < b.seams; k++) {
+         const Seam& s = b.seam[k]; const D firm = s.bears * s.area;
+-        if (!s.whole) { for (int j = s.first; j < s.first + s.count; j++) { const Joint& t = b.joint[j]; const D f = b.slack(s, t).firm * t.area; lean(from[e] + s.a, t.at_a, f); lean(from[e] + s.b, t.at_b, f); } continue; }
++        if (!s.whole) { for (int j = s.first; j < s.first + s.count; j++) { const Joint& t = b.joint[j]; const auto q_ = b.slack(s, t); const D f = most(q_.firm, q_.side) * t.area; lean(from[e] + s.a, t.at_a, f); lean(from[e] + s.b, t.at_b, f); } continue; }
+         for (int side = 0; side < 2; side++) {
+           const int i = side ? s.b : s.a, g = from[e] + i; const Slope& o = b.block[i].slope;
+           lean(g, side ? s.at_b : s.at_a, firm);
+@@ -323,9 +350,10 @@
    }
    double both(const Way* a, const Way* c) const { double s = 0; for (int k = 0; k < n; k++) s += dot(a[k].u, c[k].u) + dot(a[k].h, c[k].h); return s; }
    double push_ = 0;  // работа неуравновешенных сил вдоль поправки
@@ -207,5 +411,8 @@
 +  void solve() { auto t0=std::chrono::steady_clock::now(); solve_(); tS+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t0).count(); nS++; }
 +  void solve_() {
      for (int k = 0; k < n; k++) first[k] = rest[k];
-     easing(); gather(); relax();
+-    easing(); gather(); relax();
++    ribs(); easing(); gather(); relax();
      for (int k = 0; k < n; k++) fix[k] = {}, look_[k] = eased[k];
+     double size = both(rest, eased); const double goal = size * 1e-2, within = inner * 1e-2;
+     for (int i = 0; i < tries && (size > goal || inner > within); i++, tried++) {
