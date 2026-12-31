@@ -51,7 +51,7 @@ async function start(): Promise<void> {
   const open = (): void => {
     const way = Number(which.value), test = tests[way]!;
     names.forEach((_, k) => { choice.options[k]!.disabled = !test.trials[k]; });
-    if (choice.selectedOptions[0]?.disabled) choice.value = "0";
+    if (choice.selectedOptions[0]?.disabled) choice.value = String(test.trials.findIndex((t) => t));
     kinds = Number(choice.value) === every ? names.map((_, k) => k).filter((k) => test.trials[k]) : [Number(choice.value)];
     core.open(middle, middle);
     samples = kinds.map((kind, k) => { const t = test.trials[kind]!; const off = (k - (kinds.length - 1) / 2) * test.apart; core.add(kind, way, t.grain, t.pace, t.fast ?? 1, middle + (test.lies ? 0 : off), middle + (test.lies ? off : 0), dice);

@@ -56,6 +56,11 @@ struct Plate : Obstacle {
   double energy() const override { return 0; }
   void move(D dt) override { at += normal * (pace * dt); }
 };
+// Плита с дырой: прут проходит насквозь, а то, во что он залит, упирается.
+struct Collar : Plate {
+  D hole = 0;  // радиус дыры вокруг оси через at, м
+  Near feel(V x) const override { V d = x - at; d -= normal * dot(d, normal); return dot(d, d) < hole * hole ? Near{D(-1e9), normal} : Plate::feel(x); }
+};
 // Валик: стоит или едет сам. На таких лежит балка, таким же её продавливают.
 struct Roller : Obstacle {
   V at, axis{0, 0, 1}, pace; D radius = 0, slides = 0;  // точка на оси; куда ось, единица; м/с; м; трение

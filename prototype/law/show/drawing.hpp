@@ -3,10 +3,10 @@
 #include "../pose.hpp"
 struct Corner { float at[3], normal[3], rest[3], look, heat; };
 // Валик вдоль z: двадцать четыре грани, для мира и для рисунка один и тот же.
-inline stiff::Polyhedron barrel(float radius, float half) {
-  stiff::Polyhedron p = stiff::Polyhedron::box({radius, radius, half});
+inline stiff::Polyhedron barrel(float radius, float half, bool upright = false) {
+  stiff::Polyhedron p = upright ? stiff::Polyhedron::box({radius, half, radius}) : stiff::Polyhedron::box({radius, radius, half});
   stiff::Vec3 n{1, 0, 0};
-  for (int k = 0; k < 24; k++) { if (k % 6) p.cut(n, radius, -1, false); n = {n.x * 0.9659258f - n.y * 0.2588190f, n.x * 0.2588190f + n.y * 0.9659258f, 0}; }  // каждый раз на 15°
+  for (int k = 0; k < 24; k++) { if (k % 6) p.cut(upright ? stiff::Vec3{n.x, 0, n.y} : n, radius, -1, false); n = {n.x * 0.9659258f - n.y * 0.2588190f, n.x * 0.2588190f + n.y * 0.9659258f, 0}; }  // каждый раз на 15°
   return p;
 }
 inline int solid(Corner* into, const stiff::Polyhedron& p, law::V at, float stuff) {
@@ -55,7 +55,7 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
       }
     }
   }
-  int draw(law::Body& b, const law::Scene& now, float x, float z, float stuff, float heat, Corner* into, int room, float chips = 0) {
+  int draw(law::Body& b, const law::Scene& now, float x, float z, float stuff, float heat, Corner* into, int room, float chips = 0, float rods = 0) {
     using namespace law;
     for (auto& row : opened) for (bool& o : row) o = false;
     for (int s = 0; s < b.seams; s++) if (const Seam& j = b.seam[s]; b.parted(j)) part(j.a, j.b), part(j.b, j.a);
@@ -76,7 +76,7 @@ template <int blocks_ = law::Body::maxBlocks> class Drawing {
           const V own = wide(shape[i].vertex[at]), p = joined ? sum[o] * (1. / many[o]) : now.block[i].place(own), r = grained(b, own + q.rest);
           V n = flat;
           if (a.neighbour < 0 && joined) n = lean[o][side(a.normal)], n = n * (1 / len(n));
-          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, (q.stone ? chips : stuff) + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
+          into[c++] = {{float(p.x) + x, float(p.y), float(p.z) + z}, {float(n.x), float(n.y), float(n.z)}, {float(r.x), float(r.y), float(r.z)}, (q.stone > 0 ? chips : q.stone < 0 ? rods : stuff) + (a.neighbour >= 0 || a.fresh ? 0.5f : 0.f), heat};
         }
       }
     }

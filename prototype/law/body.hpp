@@ -10,9 +10,9 @@ class Body {
   static constexpr int maxBlocks = Cells::most, maxSeams = maxBlocks * 10, maxJoints = 24000, maxSkins = 60000, maxPatches = maxBlocks * 4, maxTouches = 6000, maxBonds = 2000;  // у самого большого тела
   static constexpr D dense = 0.4;  // м между точками кожи на метр блока. Точность
   static constexpr D grip = 5e9f;  // Па/м, упор не мягче этого: 1 МПа вдавливает не глубже 0,2 мм, иначе мягкое тело видно утоплено в опору. Точность
-  Matter m, inlay, glue;  // основа; камни в ней; граница между ними. У однородного все три – одно
-  const Matter& of(int k) const { return block[k].stone ? inlay : m; }
-  const Matter& of(const Seam& s) const { const int a = block[s.a].stone, b = block[s.b].stone; return a == b ? of(s.a) : glue; }  // чем держится грань
+  Matter m, inlay, glue, steel, sleeve;  // основа; камни в ней; граница между ними; прутья; как они держатся. У однородного всё это – одно
+  const Matter& of(int k) const { const int s = block[k].stone; return s > 0 ? inlay : s < 0 ? steel : m; }
+  const Matter& of(const Seam& s) const { const int a = block[s.a].stone, b = block[s.b].stone; return a == b ? of(s.a) : a < 0 || b < 0 ? sleeve : glue; }  // чем держится грань
   V along[families] = {{0, 1, 0}, {1, 0, 0}, {0, 0, 1}};  // куда смотрят волокна в покое, единицы: как выпилили кусок
   Block* block; Polyhedron* shape; int blocks = 0;  // shape – в покое, от своей середины
   Seam* seam; int seams = 0;
@@ -30,11 +30,11 @@ class Body {
   D dt = 0, calm = 0;  // calm – сколько времени ни одна подвижная опора не касается
 
   Body(const Body&) = delete; Body& operator=(const Body&) = delete;
-  void open(const Mix& mix, Vec3 half, const Grain& grain, unsigned dice, stiff::real waist = 0) {
-    m = mix.base; inlay = mix.inlay; glue = mix.glue(); blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = 0; calm = 0; book = {};
+  void open(const Mix& mix, Vec3 half, const Grain& grain, unsigned dice, stiff::real waist = 0, const Cage& cage = {}) {
+    m = mix.base; inlay = mix.inlay; glue = mix.glue(); steel = cage.rods ? cage.steel : m; sleeve = cage.rods ? welded(m, cage.bond) : m; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = 0; calm = 0; book = {};
     static Cells cells; cells.waist = waist;
     for (int k = 0; k < families; k++) cells.along[k] = {along[k].x, along[k].y, along[k].z}, cells.squeezed[k] = m.strands[k].stiff > 0 ? 1 - 1 / root(1 + m.strands[k].stiff / young(m)) : 0;
-    cells.scatter(half, grain, dice);
+    cells.scatter(half, grain, dice, cage);
     static int stone[Cells::most]; cells.strew(mix.share, mix.size, half, dice, stone);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y, stone[k]);
     for (int k = 0; k < blocks; k++) for (int q = 0; q < shape[k].faces; q++) if (shape[k].face[q].neighbour < 0) bare(k, shape[k].face[q]);
@@ -45,7 +45,7 @@ class Body {
   }
   // Стать куском другого тела: блоки группы g со всем, что они помнят. Сломанные грани становятся кожей. Шаг берём прежний: у куска связей меньше, дрожит он не быстрее.
   void take(const Body& o, int g) {
-    m = o.m; inlay = o.inlay; glue = o.glue; for (int k = 0; k < families; k++) along[k] = o.along[k];
+    m = o.m; inlay = o.inlay; glue = o.glue; steel = o.steel; sleeve = o.sleeve; for (int k = 0; k < families; k++) along[k] = o.along[k];
     blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = o.eased; time = 0; calm = 0; book = {}; weight = o.weight; facing = o.facing;
     dt = calmest = o.calmest; quiet = o.quiet;
     static int own[maxBlocks];
@@ -69,9 +69,10 @@ class Body {
   D quietness() const { return quiet; }
   void meet(Obstacle& o) { for (int k = 0; k < skins; k++) skin[k].sunk[obstacles] = k < outer ? 0 : -1; around[obstacles++] = &o; }
   // Приклеить к захвату наружную кожу, которая смотрит в сторону way: всю или полоску шириной 2·within посередине тела, поперёк line.
-  void clasp(Clutch& o, V way, V line = {}, D within = PLENTY) {
+  // only – взяться только за этот прут, −1, −2 …
+  void clasp(Clutch& o, V way, V line = {}, D within = PLENTY, int only = 0) {
     meet(o);
-    for (int k = 0; k < patches; k++) for (int s = patch[k].first; s < patch[k].first + patch[k].count; s++)
+    for (int k = 0; k < patches; k++) if (!only || block[patch[k].block].stone == only) for (int s = patch[k].first; s < patch[k].first + patch[k].count; s++)
       if (const D far = dot(block[skin[s].block].rest + skin[s].at, line); far * far < within * within && bonds < maxBonds && dot(patch[k].out, way) > D(0.99)) bond[bonds++] = {s, obstacles - 1, &o, block[skin[s].block].shift(skin[s].at)};
   }
   V pulled(int o) const { V f; for (int k = 0; k < bonds; k++) if (bond[k].obstacle == o) f += tug(bond[k]); return f; }  // с какой силой захват держит тело, Н
@@ -398,7 +399,7 @@ class Body {
     const int o = a.neighbour;
     const D area = sizeOf(shape[k], a), reach = most(len(block[o].rest - block[k].rest), 1e-4);
     if (area < 1e-9 || seams >= room.seams) return;
-    const Matter& m = block[k].stone == block[o].stone ? of(k) : glue;
+    const Matter& m = of(Seam{k, o});
     const D strength = strengthOf(m, area * reach, luck(zone(m), (block[k].rest + block[o].rest) * D(0.5), dice));
     const V over = block[k].rest - block[o].rest;
     Seam& s = seam[seams++];

@@ -27,6 +27,9 @@ struct Joint {
   V slid;                  // сдвиг, от которого трение отсчитывает упругую часть
   V presses, off;          // чем берега давят друг на друга, Па, и насколько точка b съехала вдоль грани a, м: давят они там, где касаются
 
+  // Склейка, которая после надрыва не отпускает, а скользит (прут в бетоне): сколько держит на сдвиг, Па, и через сколько метров хода уже ничего. Слабеет прямой; 0 – не из таких.
+  D hugs = 0, lets = 0;
+  bool drags() const { return hugs > 0 && !spent; }
   bool whole() const { return worn == 0; }
   D last(D firm) const { return 2 * price / most(peak, tears) + peak / firm; }  // раскрытие, при котором истрачена вся работа трещины. Надорвалась под малой нагрузкой – раскроется не дальше обычного, а работы возьмёт меньше
   bool spent = false;      // работа трещины истрачена, берега свободны. Помним, а не сравниваем worn с last: в разных местах они округляются по-разному, и порванная грань местами числилась целой
@@ -40,6 +43,13 @@ struct Joint {
     const D t = dot(f, n);
     book.springs += area * calmed;
     if (!now && !grasp.torn(t, len(f - n * t))) return f;
+    if (m.slips > 0) {  // отрыв она больше не держит, сдвиг – держит
+      const V side = f - n * t; const D press = least(t, 0);
+      hugs = m.clings; lets = 2 * m.slips / m.clings; peak = len(f - n * press); worn = most(peak, m.tears) / firm; grips = (hugs - m.rubs * press) / firm;
+      shift = inverse(turn) * (f * (1 / firm) - gap); slid = {};
+      const D fresh = area * ((dot(side, side) + press * press) / (2 * firm) - calmed); book.cracks -= fresh; book.springs += fresh;
+      return side + n * press;
+    }
     peak = len(f - n * least(t, 0)); worn = peak / firm;
     // Мягкое: сам упор прогнут сильнее, чем раскрывается трещина. Следить не за чем, рвётся сразу. Сжатое – нет: берега ещё держат друг друга. Берега сходятся там, где разошлись: отсчёт – от нынешнего расхождения.
     if (t > 0 && 2 * worn > last(firm)) { worn = last(firm); spent = true; grips = 0; shift = inverse(turn) * gap * -1; slid = {}; book.springs -= area * calmed; book.cracks += area * calmed; return {}; }
@@ -51,6 +61,7 @@ struct Joint {
   // Блок рядом рассечён трещиной целиком: держаться не за что. Работу она уже взяла в нём самом, здесь остаётся отдать запас.
   void sever(const Matter& m, V n, D firm, const M3& turn, Ledger& book) {
     if (whole() || dead()) return;
+    if (hugs > 0) { const V apart = gap + turn * shift, side = apart - n * dot(apart, n), bent = side - slid; book.cracks += area * firm / 2 * dot(bent, bent); spent = true; slid = side; return; }
     const V apart = gap + turn * shift; const D up = most(dot(apart, n), 0), end = last(firm), first = peak / firm;
     const V side = apart - n * dot(apart, n);
     book.cracks += area * firm / 2 * least(1, most(0, first / worn * (end - worn) / (end - first))) * (dot(side, side) + up * up);
@@ -62,7 +73,7 @@ struct Joint {
     if (strangers()) return {};
     const V apart = gap + turn * shift; const D up = dot(apart, n); const V side = apart - n * up;
     off = side;
-    if (spent) return rub(firm, side, up, n, book);
+    if (spent || hugs > 0) return rub(firm, side, up, n, book);
     const D left = holds(firm), across = up > 0 ? left : 1;
     book.springs += area * firm / 2 * (dot(side, side) * left + up * up * across);
     slid = side; presses = n * (firm * up * (across - left));
@@ -73,6 +84,11 @@ struct Joint {
   bool learn(const Matter& m, V n, D firm, D wide, const M3& turn, D& cracks) {
     if (whole() || strangers()) return false;
     const V apart = gap + turn * shift; const D up = dot(apart, n); const V side = apart - n * up;
+    if (drags()) {  // отошла дальше, чем рвётся отрыв, или проехала всё – свободна
+      const D left = 1 - len(slid) / lets; spent = left <= 0 || up > 2 * price / tears;
+      const D now = m.rubs * most(0, -up) + (spent ? 0 : hugs * left / firm), was = grips; grips = now;
+      return (now > was ? now - was : was - now) * firm > D(0.05) * hugs;
+    }
     if (spent) {
       if (dot(apart, apart) > 4 * wide * wide) { worn = PLENTY; slid = {}; return false; }
       const D now = m.rubs * most(0, -up), was = grips; grips = now;
@@ -94,22 +110,23 @@ struct Joint {
   Slack slack(const Matter& m, D firm, const M3& turn, V n) const {
     if (strangers()) return {};
     const V apart = gap + turn * shift; const D up = dot(apart, n);
-    if (!spent) { const D left = firm * holds(firm); return {up < 0 ? firm : left, left, 0, {}, n}; }
-    if (up >= 0) return {};
-    const V bent = apart - n * up - slid0; const D far = len(bent);
-    if (far <= grips) return {firm, firm, 0, {}, n};
-    const D side = firm * grips / most(far, D(1e-12)); return {firm, side, side, bent * (1 / most(far, D(1e-12))), n};
+    if (!spent && hugs <= 0) { const D left = firm * holds(firm); return {up < 0 ? firm : left, left, 0, {}, n}; }
+    if (up >= 0 && spent) return {};
+    const V bent = apart - n * up - slid0; const D far = len(bent), near = up < 0 ? firm : 0;
+    if (far <= grips) return {near, firm, 0, {}, n};
+    const D side = firm * grips / most(far, D(1e-12)); return {near, side, side, bent * (1 / most(far, D(1e-12))), n};
   }
 
  private:
   V slid0;                 // откуда считали сдвиг в этой пробе
   V rub(D firm, V side, D open, V n, Ledger& book) {
     slid0 = slid;
-    if (open >= 0) { slid = side; return {}; }
+    if (open >= 0 && spent) { slid = side; return {}; }
+    const D press = least(open, 0);
     V bent = side - slid; const D far = len(bent);
     if (far > grips) { book.rubbed += area * firm * grips * (far - grips); bent = bent * (grips / far); slid = side - bent; }
-    book.springs += area * firm / 2 * (dot(bent, bent) + open * open);
-    presses = n * (open * firm);
+    book.springs += area * firm / 2 * (dot(bent, bent) + press * press);
+    presses = n * (press * firm);
     return bent * firm + presses;
   }
 };

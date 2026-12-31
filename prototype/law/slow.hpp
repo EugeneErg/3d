@@ -205,13 +205,13 @@ class Slow {
     D wrong = 0, all = 0, worst = 0;
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e];
-      auto stiffly = [](const Matter& m) { D s = m.bulk + 4 * m.shear / 3; for (const Strands& t : m.strands) s += t.stiff; return s; }; const D kinds[2] = {stiffly(b.m), stiffly(b.inlay)};
+      auto stiffly = [](const Matter& m) { D s = m.bulk + 4 * m.shear / 3; for (const Strands& t : m.strands) s += t.stiff; return s; }; const D kinds[3] = {stiffly(b.m), stiffly(b.inlay), stiffly(b.steel)};
       D held = 0; V whole;
       for (int k = from[e]; k < from[e + 1]; k++) {
         Block& q = *at[k];
         rest[k] = {q.force - (q.v - was[k].v) * (q.mass / h), q.pull - (q.df - was[k].df) * mass[k] * (1 / h)};
         wrong += dot(rest[k].u, rest[k].u) + dot(rest[k].h, rest[k].h) / (q.reach * q.reach);
-        const D side = q.volume / q.reach, hazy = grain * (len(q.v) + len(was[k].v)) * q.mass / h / close, f = (root(dot(q.load, q.load)) + dim * kinds[q.stone > 0]) * side + hazy;  // hazy – чего не различают скорости: чем короче шаг, тем больше сила из одного и того же зерна
+        const D side = q.volume / q.reach, hazy = grain * (len(q.v) + len(was[k].v)) * q.mass / h / close, f = (root(dot(q.load, q.load)) + dim * kinds[q.stone > 0 ? 1 : q.stone < 0 ? 2 : 0]) * side + hazy;  // hazy – чего не различают скорости: чем короче шаг, тем больше сила из одного и того же зерна
         all += f * f; whole += rest[k].u; held += q.mass * (1 + len(b.weight.at(q.x()))) + hazy / 5;
       }
       for (int k = 0; k < b.touches; k++) { const D f = len(b.touch[k].force); all += f * f * 4; held += f + b.touch[k].firm * grain / (5 * close) * len(b.block[b.skin[b.touch[k].skin].block].x()); }  // места точек округлены, и упор это чувствует: точнее силу не узнать

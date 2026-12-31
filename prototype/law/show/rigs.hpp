@@ -7,7 +7,8 @@
 namespace law {
 constexpr D slides = 0.2f;  // трение гладкой стальной плиты, по памяти
 struct Slab { V low, high; };
-struct Barrel { V at; D radius, half; };  // валик вдоль z: середина, радиус, половина длины
+constexpr int slabs_ = 6;  // частей у машины, самое большее
+struct Barrel { V at; D radius, half; bool upright = false; };  // валик вдоль z или стоймя: середина, радиус, половина длины
 
 // Общее: образец, часы, конец опыта и осколки. Высоты – от низа образца; лежит он на base над полом.
 class Rig {
@@ -156,6 +157,32 @@ class Bender : public Rig {
     body->open(m, {reach, half, half}, {{0, 0, 0}, grain, grain}, dice);
     hand = Clutch{}; hand.pace = {0, -pace, 0}; body->clasp(hand, {0, 1, 0}, {1, 0, 0}, pad);
     for (int k = 0; k < 2; k++) prop[k] = Roller{}, prop[k].radius = half, prop[k].at = {(k ? 1 : -1) * span / 2, -half, 0}, body->meet(prop[k]);
+  }
+};
+
+// Прут из бетона: плита упирается верхом в опору с дырой, прут 10 мм тянут вверх. Заделка – пять диаметров, как в опытах.
+class Drawer : public Rig {
+  static constexpr float half = 0.025f, wide_ = 0.05f, radius = 0.005f, high = 0.012f;  // high – толщина опоры
+  Clutch hand; Collar plate;
+ public:
+  D travels() const override { return hand.moved.y; }
+  bool holds(int k) const override { return body->block[k].stone < 0; }
+  V shift(int k) const override { return holds(k) ? V{0, gone, 0} : V{}; }
+  void leave(D dt) override { gone = least(D(0.05), gone + dt * D(0.04)); }
+  D base() const override { return 0.05f; }
+  D top() const override { return 2 * half + 0.06f; }
+  int slabs(Slab* out) const override {
+    const D y = 2 * half, w = wide_ + 0.008f, r = 2 * radius;
+    out[0] = {{-w, y, -w}, {w, y + high, -r}}; out[1] = {{-w, y, r}, {w, y + high, w}}; out[2] = {{-w, y, -r}, {-r, y + high, r}}; out[3] = {{r, y, -r}, {w, y + high, r}}; return 4;
+  }
+  int barrels(Barrel* out) const override { const D low = 2 * half + hand.moved.y + gone; out[0] = {{0, low + 0.03f, 0}, radius, 0.03f, true}; return 1; }  // прут над бетоном: его держит машина
+ protected:
+  D force() const override { return body->pulled(0).y / (2 * D(3.1415927) * radius * 2 * half); }  // на поверхность прута в бетоне
+  void build(const Mix& m, float grain, unsigned dice) override {
+    Cage cage{iron, gripped}; cage.rod[cage.rods++] = {{0, 0, 0}, {0, 1, 0}, radius};
+    body->open(m, {wide_, half, wide_}, {{0, 0, 0}, grain, 2 * grain}, dice, 0, cage);
+    hand = Clutch{}; hand.pace = {0, pace, 0}; body->clasp(hand, {0, 1, 0}, {}, PLENTY, -1);
+    plate = Collar{}; plate.at = {0, 2 * half, 0}; plate.normal = {0, -1, 0}; plate.hole = 2 * radius; plate.slides = slides; body->meet(plate);
   }
 };
 

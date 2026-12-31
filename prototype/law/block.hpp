@@ -23,7 +23,7 @@ struct Block {
   bool gone = false;          // вышел из счёта и замер: раскрошен или улетел (body.hpp, shed и release). Дальше его везёт мир жёстких тел
   double borne = 0;           // сколько Дж унёс
   V flew; M3 reeled;          // с какой скоростью уходил, вместе с вращением
-  int stone = 0;              // какому камню принадлежит; 0 – основе (mix.hpp)
+  int stone = 0;              // какому камню принадлежит, с единицы (mix.hpp); 0 – основе; −1, −2 … – какому пруту (cage.hpp)
   int group = 0;              // кусок, которому принадлежит
 
   V x() const { return rest + moved; }

@@ -8,7 +8,7 @@ namespace {
 constexpr int chips = 3;  // чем рисовать камни в бетоне: гранит, как в stuffs у страницы
 constexpr int most_ = 7, kinds = 7, room = 140000;  // образцов рядом; веществ, дальше по счёту – сталь машин
 struct Bench {
-  Large body; Steady run; Puller puller; Presser presser; Cutter cutter; Bender bender; Gun gun; Rig* rig; After after; Drawing<> drawing; Scene now;
+  Large body; Steady run; Puller puller; Presser presser; Cutter cutter; Bender bender; Gun gun; Drawer drawer; Rig* rig; After after; Drawing<> drawing; Scene now;
   V at; D fast; int kind;  // где стоит; во сколько раз показ быстрее опыта; вещество
 } bench[most_];
 stiff::World world; Slow slow;  // куда падают осколки; чем распрямлять уцелевшее
@@ -25,17 +25,17 @@ EXPORT void open(float x, float z) {
 }
 EXPORT void add(int kind, int way, float grain, float pace, float fast, float x, float z, int dice) {
   static const Mix row[kinds] = {iron, lead, rubber, granite, wood, wood, concrete};  // дерево дважды: вдоль волокон и поперёк
-  Bench& b = bench[benches]; Rig* const rigs[5] = {&b.puller, &b.presser, &b.cutter, &b.bender, &b.gun}; constexpr int bends = 3, shoots = 4;
+  Bench& b = bench[benches]; Rig* const rigs[6] = {&b.puller, &b.presser, &b.cutter, &b.bender, &b.gun, &b.drawer}; constexpr int bends = 3, shoots = 4;
   b.rig = rigs[way]; b.at = {x, 0, z}; b.fast = fast; b.kind = kind; b.after.open();
   const bool lies = way == bends || way == shoots; const V loads = lies ? V{1, 0, 0} : V{0, 1, 0}, aside = lies ? V{0, 1, 0} : V{1, 0, 0};  // «вдоль» – как лежит брусок: у балки волокна идут по длине, у выстрела – навстречу шару
   b.body.along[0] = kind == 5 ? aside : loads;
   b.rig->open(b.body, b.run, row[kind], pace, grain, unsigned(dice));
   b.drawing.open(b.body, false);
   stiff::Stuff s; const Mix& m = row[kind]; s.density = m.base.density * (1 - m.share) + m.inlay.density * m.share; s.friction = m.base.rubs; s.bounce = 0.1f; stuff[benches] = world.addStuff(s);
-Slab p[4]; const int n = b.rig->slabs(p);
+Slab p[slabs_]; const int n = b.rig->slabs(p);
   for (int i = 0; i < n; i++) if (b.rig->stays(i)) { const V h = (p[i].high - p[i].low) * D(.5), c = middle(b) + (p[i].low + p[i].high) * D(.5); world.addBox(steel, {c.x, c.y, c.z}, {h.x, h.y, h.z}, {}, true); }
   Barrel rolls[3]; const int r = b.rig->barrels(rolls);
-  for (int i = 0; i < r; i++) { const V c = middle(b) + rolls[i].at; const stiff::Polyhedron shape = barrel(rolls[i].radius, rolls[i].half); stiff::Body& o = world.body[world.addLump(steel, &shape, 1, {c.x, c.y, c.z}, {}, {})]; o.fixed = true; o.inverseMass = 0; o.inverseInertia = {}; }
+  for (int i = 0; i < r; i++) if (!rolls[i].upright) { const V c = middle(b) + rolls[i].at; const stiff::Polyhedron shape = barrel(rolls[i].radius, rolls[i].half, rolls[i].upright); stiff::Body& o = world.body[world.addLump(steel, &shape, 1, {c.x, c.y, c.z}, {}, {})]; o.fixed = true; o.inverseMass = 0; o.inverseInertia = {}; }
   benches++;
 }
 // Прожить dt секунд показа. Возвращает 1, пока разрыв не досчитан: звать снова, сколько позволит кадр.
@@ -75,12 +75,12 @@ EXPORT int drawCorners() {
     Bench& b = bench[k]; const V at = middle(b);
     if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) if (!b.after.took(i)) b.now.block[i] = {b.body.block[i].x(), b.body.block[i].f()}; if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += b.rig->shift(i) + V{0, at.y, 0};
-    c += b.drawing.draw(b.body, b.now, at.x, at.z, float(b.kind), 293, corner + c, room - 144 - c, chips);
+    c += b.drawing.draw(b.body, b.now, at.x, at.z, float(b.kind), 293, corner + c, room - 144 - c, chips, kinds);
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += (b.rig->shift(i) + V{0, at.y, 0}) * -1;
-    Slab p[4]; const int n = b.rig->slabs(p);
+    Slab p[slabs_]; const int n = b.rig->slabs(p);
     for (int i = 0; i < n && c + 36 <= room; i++) c += slab(corner + c, at + p[i].low, at + p[i].high, kinds);
     Barrel rolls[3]; const int r = b.rig->barrels(rolls);
-    for (int i = 0; i < r && c + 400 <= room; i++) c += solid(corner + c, barrel(rolls[i].radius, rolls[i].half), at + rolls[i].at, kinds);
+    for (int i = 0; i < r && c + 400 <= room; i++) c += solid(corner + c, barrel(rolls[i].radius, rolls[i].half, rolls[i].upright), at + rolls[i].at, kinds);
   }
   return c;
 }

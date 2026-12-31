@@ -153,7 +153,7 @@ inline D stretching(const Matter& m) {
 }
 // Сцепление: с какой силой сопротивляется сдвигу несжатое место, Па. Выводится из измеренного сжатия столбика.
 inline D cohesion(const Matter& m) {
-  if (m.clings > 0) return m.clings;
+  if (m.clings > 0) { const D pulls = m.rubs * m.tears; return (m.clings * m.clings + pulls * pulls) / (2 * pulls); }  // измерен сдвиг без сжатия: кривая Grasp проходит через него, а её сцепление – выше
   const D side = (3 + 2 * m.leans) / (3 - m.leans), crushed = m.firm * (side + 2) / 3, a = 2 * (1 + m.rubs * m.rubs) * m.tears, b = crushed + a, pulls = m.rubs * m.tears;
   return most(m.tears, (b - root(b * b - crushed * crushed - 2 * a * pulls * m.rubs)) / (2 * m.rubs));  // круг Мора сжатого столбика касается кривой Grasp; у металла сжатие кончается течением, и сцепление не меньше прочности
 }

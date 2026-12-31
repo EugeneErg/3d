@@ -32,9 +32,10 @@ float top=plan.w-texture(above,m).x*12.,low=texture(below,vec2(m.x,1.-m.y)).x*12
 // The floor fills most of the picture, so what it sees of the sky is found once for a whole frame.
 uniform sampler2D floorSky;float floorSees(vec3 p){vec2 m=(p.xz-plan.xy)/plan.z*.5+.5;return space>.5?0.:any(lessThan(m,vec2(0)))||any(greaterThan(m,vec2(1)))?1.:texture(floorSky,m).x;}
 // Two sources of light and nothing else: the sun, and the sky as far as it is seen. The third term is their light thrown back by the ground.
+// Under something that hangs above there is no sky, but the lit ground reaches its underside and comes back down: the same share as an underside gets.
 // Flames light things around them; in sunlight that is hardly seen, as in life.
 uniform vec4 flame;vec3 byFire(vec3 p,vec3 n){vec3 d=flame.xyz-p;float r2=dot(d,d)+.012;return vec3(1.,.52,.20)*max(dot(n,d)/sqrt(r2)*.75+.25,0.)*flame.w/r2;}
-vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return byFire(p,n)+vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=p.y<.006&&n.y>.999?floorSees(p):open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*(1.-up)*mix(.3,1.,sees)*(1.-space);return byFire(p,n)+fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
+vec3 daylight(vec3 p,vec3 n,float s){if(lamp>.5)return byFire(p,n)+vec3(.085,.075,.062)*(.55+.45*n.y)+vec3(1.,.86,.66)*max(dot(n,toward(p)),0.)*s*power_(p);float up=n.y*.5+.5,sees=p.y<.006&&n.y>.999?floorSees(p):open_(p,n);vec3 fromSky=vec3(.34,.42,.54)*up*sees,fromGround=vec3(.26,.25,.23)*((1.-up)*mix(.3,1.,sees)+up*(1.-sees)*.3)*(1.-space);return byFire(p,n)+fromSky+fromGround+vec3(.86,.82,.74)*max(dot(n,sun),0.)*s;}
 vec3 shine(vec3 base,vec3 n,vec3 ray,vec3 p,float gloss,float power){float s=lit(p+n*.004);vec3 h=normalize(toward(p)-ray);return base*daylight(p,n,s)+vec3(1.,.96,.9)*pow(max(dot(n,h),0.),power)*gloss*s*power_(p);}`;
 
 /** look: 0 rock, 2 metal, 3 sand, 4 wood; clear matter has a pass of its own */
