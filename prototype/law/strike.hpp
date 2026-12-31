@@ -53,12 +53,15 @@ class Strike : public Slow {
     D on = 1 / part - 1;
     if (put(on) > may) { D low = 0; for (int i = 0; i < 6; i++) { const D mid = (low + on) / 2; (put(mid) > may ? on : low) = mid; } on = low; put(on); }
     for (int e = 0; e < bodies; e++) body[e]->time += step_ * on;
+    for (int e = 0; e < bodies; e++) recount(e);
     lasted = step_ * (1 + on);
     return found;
   }
   // Память касаний в найденной середине: каждая проба продолжения начинает с неё.
   static inline Bent held[most_][Body::maxSkins]; Ledger paid[most_];
-  void remember(int e) { const Body& b = *body[e]; paid[e] = b.book; for (int k = 0; k < b.feeling(); k++) { const Skin& s = b.skin[k]; Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = s.bent[o], t.sunk[o] = s.sunk[o]; t.met = s.met; } }
+  static inline Touch pushed[most_][Body::maxTouches]; int pushes[most_]; bool touched[most_], leaning[most_];
+  void recount(int e) { Body& b = *body[e]; b.touches = pushes[e]; b.touched = touched[e]; b.leaning = leaning[e]; for (int k = 0; k < b.touches; k++) b.touch[k] = pushed[e][k]; }  // сила за шаг – та, что в середине: её и показывают датчики
+  void remember(int e) { const Body& b = *body[e]; pushes[e] = b.touches; touched[e] = b.touched; leaning[e] = b.leaning; for (int k = 0; k < b.touches; k++) pushed[e][k] = b.touch[k]; paid[e] = b.book; for (int k = 0; k < b.feeling(); k++) { const Skin& s = b.skin[k]; Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = s.bent[o], t.sunk[o] = s.sunk[o]; t.met = s.met; } }
   void remind(int e) { Body& b = *body[e]; b.book = paid[e]; for (int k = 0; k < b.feeling(); k++) { Skin& s = b.skin[k]; const Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) s.bent[o] = t.by[o], s.sunk[o] = t.sunk[o]; s.met = t.met; } }
   double had = 0;
   // Вся энергия сейчас, Дж: движение, запас в веществе, гранях и касаниях, тепло и трещины.

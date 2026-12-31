@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
     b->open(m, {wide_, tall, wide_}, {{0, 0, 0}, grain, grain}, dice[k]); high.pace = {0, D(1e-3 * 2 * tall), 0}; b->clasp(low, {0, -1, 0}); b->clasp(high, {0, 1, 0});
     const auto start = std::chrono::steady_clock::now();
     D top = 0; bool gone = false;  // разорван, когда сила упала ниже 2 % от наибольшей (ISO 6892-1, по памяти)
-    while (!gone && std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < patience) { run->go(*b, 1, 20000); const D f = b->pulled(1).y; top = most(top, f); gone = run->parted || f < top * D(0.02); }
+    while (!gone && std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < patience) { run->go(*b, run->snapping ? 0 : 1, 100); const D f = b->pulled(1).y; top = most(top, f); gone = run->parted || f < top * D(0.02); }
     broke += gone; sum += high.moved.y / (2 * tall);
   }
   printf("порвалось %d из %d, удлинение %.1f %%\n", broke, count, sum / count * 100);

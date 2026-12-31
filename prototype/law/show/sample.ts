@@ -5,7 +5,7 @@ import type { Test, Trial } from "./trials.ts";
 /** Что образец спрашивает у ядра; k – его номер там. */
 export interface Machine { press(k: number, dt: number, limit: number): number; parted(k: number): number; torn(k: number): number; split(k: number): number; travels(k: number): number; shows(k: number): number; extra(k: number): number }
 
-const handful = 60;  // прямых шагов между взглядами на часы
+const handful = 1;  // кругов поиска между взглядами на часы
 
 export class Sample {
   readonly line: Point[] = [[0, 0]];
