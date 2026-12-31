@@ -115,6 +115,7 @@ constexpr double along = 1.501e10, across = 8.54e8;      // опыт: модул
 constexpr double poisson = 0.35;                         // память: поперёк
 constexpr double pulled = 1.422e8, split = 4.48e6;       // опыт: растяжение вдоль и поперёк, Па [16]
 constexpr double folded = 5.28e7, crushed = 1.03e7;      // опыт: сжатие вдоль и поперёк, Па [16]
+constexpr double stays = 0.8;                            // опыт: сложившись, держит на 20 % меньше наибольшего и дальше не падает: ель [21]
 }
 constexpr Matter wood = {
   .shear = shearOf(pine::across, pine::poisson), .bulk = bulkOf(pine::across, pine::poisson),
@@ -125,6 +126,9 @@ constexpr Matter wood = {
   .spread = 5,                       // память
   .rubs = 0.4,                       // память
   .clings = 1.73e7,                  // опыт: сдвиг вдоль волокон, Па [16]
-  .strands = {{pine::along - pine::across, pine::pulled - pine::split, pine::folded - pine::crushed, 1e4}},  // опыт: работа разрыва поперёк волокон, Дж/м²; у разных авторов и пород 1–20 тысяч, для сосны не нашли [18]
+  .strands = {{pine::along - pine::across, pine::pulled - pine::split, foldsOf(pine::folded, pine::along, pine::across),
+    1e4,                             // опыт: работа разрыва поперёк волокон, Дж/м²; у разных авторов и пород 1–20 тысяч, для сосны не нашли [18]
+    keepsOf(pine::stays * pine::folded, pine::crushed, pine::folded, pine::along, pine::across),
+    3e-4}},                          // подобрано: м, на каком укорочении сила падает до полки; измеренного не нашли. Втрое меньше – ответ тот же на 1–2 %, втрое больше – сжатый столбик крепче измеренного
 };
 }

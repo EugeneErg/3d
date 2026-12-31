@@ -30,6 +30,9 @@ constexpr D priceOf(double tough, double young, double poisson) { return tough *
 constexpr double propped(double rubs) { const double r = exact::root(1 + rubs * rubs) + rubs; return r * r; }
 constexpr D leansOf(double rubs) { return 3 * (propped(rubs) - 1) / (propped(rubs) + 2); }
 constexpr D firmOf(double crushed, double rubs) { return 3 * crushed / (propped(rubs) + 2); }  // crushed – сколько держит сжатый столбик, Па
+// Какая часть сжатия вдоль – сами волокна. В миг, когда они складываются, вещество между ними сжато так же и держит своим модулем, до его предела ещё далеко; на полке оно уже течёт.
+constexpr D foldsOf(double folded, double along, double across) { return folded * (1 - across / along); }
+constexpr D keepsOf(double shelf, double crushed, double folded, double along, double across) { return (shelf - crushed) / foldsOf(folded, along, across); }
 constexpr D hardensOf(double strong, double firm, double power) { return exact::power(strong / firm, 1 / power); }  // измеренная кривая strong · утекло^power, начатая с предела firm
 // Поры: во сколько раз они растут быстрее самого течения, когда вещество тянут со всех сторон; T – среднее растяжение к пределу.
 constexpr double swelling(double T) { return exact::exp(1.5 * T) - exact::exp(-1.5 * T); }

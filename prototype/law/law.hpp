@@ -4,7 +4,7 @@
 namespace law {
 D power(D x, D y);  // степень; даёт тот, кто собирает
 
-struct Inside { M3 slack = one(); D flowed = 0, pores = 0, wide = 0; bool tip = false; D folded[families] = {}; };  // wide – размер блока, м; tip – рядом уже готовая трещина
+struct Inside { M3 slack = one(); D flowed = 0, pores = 0, wide = 0, run = 0; bool tip = false; D folded[families] = {}; };  // wide – размер блока, м; run – его длина вдоль волокон; tip – рядом уже готовая трещина
   // что вещество помнит: обратная мера того, как утекла его форма; сколько всего утекло; насколько выросли поры
 // Как напряжение изменится от малого добавочного растяжения (Simo): swells – на объём, shears – на форму, yields – насколько мягче вдоль way: течёт – мягче, цепи у предела – жёстче. Па.
 struct Slope {
@@ -113,7 +113,7 @@ inline Reply ask(const Matter& m, const M3& f, Inside& in, D now, D passed) {
 inline void weave(const Matter& m, const V* along, const M3& f, Inside& in, Reply& r) {
   for (int k = 0; k < families; k++) if (m.strands[k].stiff > 0) {
     const V now = f * along[k]; const D far = len(now); const V way = now * (1 / far);
-    const Tug t = tug(m.strands[k], D(__builtin_log(far)), in.folded[k]);
+    const Tug t = tug(m.strands[k], D(__builtin_log(far)), in.folded[k], in.run);
     add(r.stress, way, way, t.pull); r.slope.thread[k] = {way, t.follows - 2 * t.pull}; r.lost += t.lost;
   }
 }

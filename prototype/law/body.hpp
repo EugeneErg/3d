@@ -197,6 +197,8 @@ class Body {
 
  private:
   D calmest = 0, quiet = 0;               // шаг для тела в покое; сколько ждать после касания, с
+  // Блоки вытянуты вдоль волокон в (жёсткость вдоль / поперёк)^¼ раз (cells.hpp), отсюда и длина.
+  void sized(Block& b) const { b.in.wide = wideOf(b); b.in.run = b.in.wide * power(1 + m.strands[0].stiff / young(m), D(1) / 6); }
   static D wideOf(const Block& b) { return power(b.volume, 1. / 3); }
   V apart(const Seam& s, V at_a, V at_b) const { return block[s.b].shift(at_b) - block[s.a].shift(at_a); }  // в покое – ноль: точка одна
   void strain() {
@@ -336,7 +338,7 @@ class Body {
     stiff::Moments all; all.add(cell);
     const Vec3 c = all.centre();
     cell.move(c * -1);
-    shape[blocks - 1] = cell; b.volume = all.volume; b.in.wide = wideOf(b); b.mass = b.volume * m.density;
+    shape[blocks - 1] = cell; b.volume = all.volume; sized(b); b.mass = b.volume * m.density;
     b.rest = wide(c) + V{0, lift, 0};
     for (int v = 0; v < cell.vertices; v++) b.reach = most(b.reach, len(wide(cell.vertex[v])));
     stiff::Moments own; own.add(cell);
@@ -413,7 +415,7 @@ class Body {
       for (int k = 0; k < blocks; k++) now += 2 * block[k].moving();
       fast = root(now / size) / scale;
     }
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.moved = b.v = {}; b.bent = b.df = {}; b.in = {}; b.in.wide = wideOf(b); b.firm = worked(m, 0); }
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; b.moved = b.v = {}; b.bent = b.df = {}; b.in = {}; sized(b); b.firm = worked(m, 0); }
     book = {};
     return safe * 2 / root(fast);
   }
