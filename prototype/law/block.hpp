@@ -20,6 +20,9 @@ struct Block {
   D spare = PLENTY;  // запас
   D hurry = 1;                // во сколько раз дрожит быстрее, чем в покое: сжатый блок тоньше, у вытянутых цепей жёсткость больше
   int leant = 0;              // какие опоры его держали, по биту на опору: отскочил на миг – ещё не отпустило
+  bool gone = false;          // вышел из счёта и замер: раскрошен или улетел (body.hpp, shed и release). Дальше его везёт мир жёстких тел
+  double borne = 0;           // сколько Дж унёс
+  V flew; M3 reeled;          // с какой скоростью уходил, вместе с вращением
   int stone = 0;              // какому камню принадлежит; 0 – основе (mix.hpp)
   int group = 0;              // кусок, которому принадлежит
 
@@ -35,6 +38,7 @@ struct Block {
   M3 tangent(const M3& more) const { const M3 l = more * flip(back); return slope(l) * back + l * load; }
   // Вещество внутри отвечает на форму. passed – сколько секунд прошло с прошлого ответа. Возвращает, сколько Дж ушло в тепло.
   D resist(const Matter& m, const V* along, D passed) {
+    if (gone) { slope = {}; load = pull = {}; force = {}; back = one(); spare = PLENTY; hurry = 1; return 0; }
     Reply r = ask(m, whole, in, firm, passed); weave(m, along, whole, in, r);
     slope = r.slope; spare = r.spare;
     if (r.flows) firm = worked(m, in.flowed);
@@ -56,7 +60,9 @@ struct Block {
     df = df + pull * lazy * dt; bent = bent + df * dt;
   }
   D moving() const { return (mass * dot(v, v) + dot(df * inverse(lazy), df)) / 2; }  // Дж движения вместе с изменением формы
-  double energy(const Matter& m, const V* along) const { return moving() + (stored(m, whole, in) + woven(m, along, whole, in)) * volume; }
+  void leave(double joules) { borne = joules; flew = v; reeled = df; v = {}; df = {}; gone = true; leant = 0; }
+  void reclaim() { if (gone) v = flew, df = reeled, borne = 0, gone = false; }
+  double energy(const Matter& m, const V* along) const { if (gone) return borne; return moving() + (stored(m, whole, in) + woven(m, along, whole, in)) * volume; }
 };
 
 struct Ledger { double heat = 0, cracks = 0, rubbed = 0, springs = 0; double all() const { return heat + cracks + rubbed + springs; } };  // Дж; springs – запас в связях и касаниях сейчас

@@ -3,7 +3,7 @@
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull bend slice neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull bend slice apart neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
@@ -36,12 +36,16 @@ owe "бетон растянуть" $($at/pull b .0065 20 16.667 0 | get 'наи
 owe "бетон сжать" $(get 'наибольшее \([0-9.]*\)' < $at/b | mean) 41
 within "бетон, лишняя энергия, %" $(get 'набралось [0-9.]* (\([-+0-9.]*\) %.*' < $at/b | sort -g | tail -1) -99 1
 $at/squeeze w .01 1 0 > $at/w
+within "сосна сжать поперёк" $($at/squeeze x .01 1 0 | get 'наибольшее \([0-9.]*\)' | mean) 10 16
 within "сосна сжать вдоль" $(get 'наибольшее \([0-9.]*\)' < $at/w | mean) 50 56
 echo "Гильотина, дерево"
-$at/slice wx 77123 85042 92961 | get 'вытянулся в \([0-9.]*\)' > $at/sl
-# Одна нарезка из двадцати и раньше давала 1,7 (24 нарезки до и после правки 31 декабря – одно и то же), поэтому стережём среднее, а наибольшее – от игл: в той ошибке было 3,7.
-within "щепка вытянулась в среднем, раз" $(mean < $at/sl) 1 1.35
-within "самая длинная, раз" $(sort -n $at/sl | tail -1) 1 2
+$at/slice wx 77123 85042 92961 100880 116718 7932 > $at/sl
+# До 31 декабря: вытяжка до 6 раз (автор: «дерево разрослось»), куски улетали сквозь пол, счёт вяз на их кувырке.
+within "своя вытяжка щепки, раз" $(get 'вытяжка \([0-9.]*\)' < $at/sl | sort -n | tail -1) 1 1.25
+within "объём дерева ушёл, %" $(get 'ушёл на \([0-9.]*\)' < $at/sl | sort -n | tail -1) 0 3
+within "нож завяз, раз" $(grep -c ЗАВЯЗ $at/sl) 0 0
+echo "Образцы рядом не влияют друг на друга"
+within "разошлось блоков" $($at/apart 92961 | get 'разошлось \([0-9]*\) из.*' | mean) 0 0
 echo "Изгиб балки"
 debt "сосна, МПа" $($at/bend w .0075 .022 0 .0075 1 | get 'прочность \([0-9.]*\)' | mean) 112
 # Камень на изгиб крепче, чем на разрыв, в 1,35–2,3 раза (AMR 891–892, 2014).

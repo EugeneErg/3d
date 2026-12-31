@@ -28,6 +28,7 @@ class Steady {
       owes -= slow.lasted; lived++;
       stride = now * 2; b.calm = b.touched ? 0 : b.calm + slow.lasted;
       if (b.cracked() && b.bonds && b.severed()) { parted = true; owes = 0; break; }
+      if (b.cracked()) b.release();
       if (ball && b.done()) { owes = 0; break; }
     }
     snapping = going || owes > now / 2;

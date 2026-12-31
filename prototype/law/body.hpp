@@ -85,7 +85,7 @@ class Body {
   double lively() {
     strain(); double e = 0;
     for (int k = 0; k < blocks; k++) e += block[k].energy(of(k), along);
-    for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; s.whole) { const V gap = apart(s, s.at_a, s.at_b); e += s.area * Stay{s.firm, s.eases, s.firm * least(1, of(s).firm / of(s).shear)}.stored(root(dot(gap, gap) + dot(s.tilt * s.spread, s.tilt))); }
+    for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; s.whole && !loosed(s)) { const V gap = apart(s, s.at_a, s.at_b); e += s.area * Stay{s.firm, s.eases, s.firm * least(1, of(s).firm / of(s).shear)}.stored(root(dot(gap, gap) + dot(s.tilt * s.spread, s.tilt))); }
     return e;
   }
   // Все силы в этот миг. dt – шаг, за который трётся кожа; 0 – самый крупный, при котором прямой счёт ещё устойчив.
@@ -93,9 +93,9 @@ class Body {
     book.springs = 0;
     strain();
     D hurry = 1; const D passed = step > 0 ? step : dt * haste;  // опоры спешат – течёт быстрее, чем в жизни: скорость считаем по их времени
-    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(of(k), along, passed); b.force = alone ? V{} : weight.at(b.x()) * b.mass; hurry = most(hurry, b.hurry); }
+    for (int k = 0; k < blocks; k++) { Block& b = block[k]; book.heat += b.resist(of(k), along, passed); b.force = alone || b.gone ? V{} : weight.at(b.x()) * b.mass; hurry = most(hurry, b.hurry); }
     dt = step > 0 ? step : calmest / hurry;
-    for (int k = 0; k < seams; k++) if (seam[k].whole) hold(seam[k]); else part(seam[k]);
+    for (int k = 0; k < seams; k++) if (loosed(seam[k])) continue; else if (seam[k].whole) hold(seam[k]); else part(seam[k]);
     if (leans) lean();
   }
   // Опоры. Отдельно – когда шаг решает не само тело, а пара: трению нужен он.
@@ -145,7 +145,8 @@ class Body {
   int feeling() const { return opened ? skins : outer; }  // сколько точек кожи сейчас могут чего-то коснуться: скрытые – только у надорванного
   bool cracked() const { return opened > 0; }  // есть ли надорванные точки
   // Как точка надорванной грани отвечает на расхождение сейчас.
-  Joint::Slack slack(const Seam& s, const Joint& j) const { if (j.whole()) { const D f = sideOf(s).stay.at(len(j.gap)); return {f, f, 0, {}, {}}; } const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(of(s), s.firm, block[s.a].f(), n * (1 / len(n))); }
+  Joint::Slack slack(const Seam& s, const Joint& j) const { if (loosed(s)) return {}; if (j.whole()) { const D f = sideOf(s).stay.at(len(j.gap)); return {f, f, 0, {}, {}}; } const M3& back = block[s.a].back; const V n = back * s.normal; return j.slack(of(s), s.firm, block[s.a].f(), n * (1 / len(n))); }
+  bool loosed(const Seam& s) const { return block[s.a].gone || block[s.b].gone; }  // одна из сторон вышла из счёта: упираться не во что
   bool parted(const Seam& s) const {
     if (s.whole) return false;
     for (int k = s.first; k < s.first + s.count; k++) if (!joint[k].dead()) return false;
@@ -165,18 +166,36 @@ class Body {
     return n;
   }
 
-  // Трещина пересекла блок насквозь, и держаться ему больше не за что: она своё сделала, дальше это отдельный целый обломок. Иначе он так и держал бы сотую долю прочности и тёк под ножом, вытягиваясь в иглу.
-  // Как разлетаются половинки, не показываем; энергия этого – в тепло.
+  // Трещина пересекла блок насквозь, и держаться ему больше не за что. В первый раз он становится отдельным целым обломком: иначе держал бы сотую долю прочности и тёк под ножом, вытягиваясь в иглу.
+  // Во второй раз он мельче всего, что различает закон, и становится крошкой: масса, место и скорость прежние, упора нет. Так раздробленные ячейки делают частицами, а не удаляют (adaptive solid to SPH, LS-DYNA).
   void shed() {
     static bool held[maxBlocks]; for (int k = 0; k < blocks; k++) held[k] = uncut(of(k), block[k].in) > 0;
     for (int k = 0; k < seams; k++) if (!parted(seam[k])) held[seam[k].a] = held[seam[k].b] = true;
     for (int k = 0; k < blocks; k++) if (!held[k]) {
-      Block& q = block[k]; const double was = q.moving(); const M3 f = q.f(), s = inverse(q.lazy), now = f * s * flip(f), turns = q.df * s * flip(f);
+      Block& q = block[k]; if (q.gone) continue;
+      if (q.in.loose) { const double flies = q.mass * dot(q.v, q.v) / 2; book.heat += q.energy(of(k), along) - flies; q.leave(flies); continue; }
+      const double was = q.moving(); const M3 f = q.f(), s = inverse(q.lazy), now = f * s * flip(f), turns = q.df * s * flip(f);
       M3 i = one() * (now.a[0][0] + now.a[1][1] + now.a[2][2]) - now;
       q.df = spinning(inverse(i) * V{turns.a[2][1] - turns.a[1][2], turns.a[0][2] - turns.a[2][0], turns.a[1][0] - turns.a[0][1]}) * f;
       q.in.pores = 0; q.in.loose = true;
       book.heat += was - q.moving();
     }
+  }
+
+  // Улетевшее: кусок, который сейчас не касается ни одной из двух первых опор и отошёл от всех, кто касается, дальше, чем блоки достают. Закону в нём считать нечего, а кувырок в воздухе потребовал бы крошечных шагов на всё тело. Дальше он летит жёстким телом (after.hpp).
+  void release() {
+    static bool stays[maxBlocks], near_[maxBlocks]; D share; if (pieces(share) < 2) return;
+    for (int k = 0; k < blocks; k++) stays[k] = near_[k] = false;
+    bool any = false;
+    for (int k = 0; k < touches; k++) if (touch[k].obstacle < 2) stays[block[skin[touch[k].skin].block].group] = any = true;
+    if (!any) return;
+    for (int i = 0; i < blocks; i++) if (const int g = block[i].group; !block[i].gone && !stays[g] && !near_[g]) for (int o = 0; o < blocks; o++) if (stays[block[o].group]) {
+      const D far = block[i].reach * len_(block[i].f()) + block[o].reach * len_(block[o].f()); const V d = block[i].x() - block[o].x();
+      if (dot(d, d) < far * far) { near_[g] = true; break; }
+    }
+    const double had = lively(); any = false;
+    for (int k = 0; k < blocks; k++) if (Block& q = block[k]; !q.gone && !stays[q.group] && !near_[q.group]) q.leave(q.energy(of(k), along)), any = true;
+    if (any) book.heat += had - lively();  // что было запасено в гранях между ушедшими
   }
 
   // Разошлось ли: первые две опоры – те, между которыми рвут, – держали тело, но ни один кусок не держится сразу за обе. Остальные опоры только направляют.
@@ -196,6 +215,7 @@ class Body {
   D firmOf(int k, D face, V normal) const { return most(stiffness(k, face, normal), grip); }  // упор кожи блока k на его грани, Па/м
 
  protected:
+  static D len_(const M3& f) { return root(dot(f, f)); }  // во сколько раз самое большее вытянут блок
   struct Capacity { int seams, joints, skins, patches, touches; } room;
   Body() = default;
 
@@ -247,7 +267,7 @@ class Body {
   void fall(Fall* out) const {
     static M3 spans[maxBlocks];
     for (int k = 0; k < blocks; k++) spans[k] = {}, out[k] = {};
-    for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; s.whole) {
+    for (int k = 0; k < seams; k++) if (const Seam& s = seam[k]; s.whole && !loosed(s)) {
       const V d = block[s.b].rest - block[s.a].rest; const D w = s.area / dot(d, d); const M3 more = block[s.b].load - block[s.a].load; const D q[3] = {d.x * w, d.y * w, d.z * w};
       for (int side = 0; side < 2; side++) { const int e = side ? s.b : s.a; law::add(spans[e], d, d, w); for (int i = 0; i < 3; i++) out[e].by[i] = out[e].by[i] + more * q[i]; }
     }
@@ -261,7 +281,7 @@ class Body {
   // Насколько грань перегружена: 1 – на пределе. Не в точке – там упор рисует напряжение, которого в веществе нет, – а в среднем по полосе у самого нагруженного края.
   // Шире полосы, чем нужно трещине, чтобы пойти, смотреть незачем; грань уже неё судим целиком (theory of critical distances, line method: Neuber; Taylor, 2007).
   D strained(const Seam& s, const Fall* falls) const {
-    if (!s.whole) return 0;
+    if (!s.whole || loosed(s)) return 0;
     const Side w = sideOf(s); if (w.grasp.tears <= 0) return 2;
     const V gap = apart(s, s.at_a, s.at_b), f = w.pulls + gap * w.stay.at(len(gap));
     auto load = [&](V f) { const D t = dot(f, w.n); return w.grasp.load(t, len(f - w.n * t)); };
@@ -291,7 +311,7 @@ class Body {
   // Раскрытые грани запоминают, что с ними стало. Возвращает, у скольких изменилось заметно.
   int learn() {
     int changed = 0; D cracks = 0;
-    for (int k = 0; k < seams; k++) if (Seam& s = seam[k]; !s.whole) { const Side w = sideOf(s); const M3 turn = block[s.a].f(); for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; if (j.whole()) continue; j.gap = apart(s, j.at_a, j.at_b); changed += j.learn(of(s), w.n, s.firm, s.wide, turn, cracks); } if (parted(s)) block[s.a].in.tip = block[s.b].in.tip = true; }
+    for (int k = 0; k < seams; k++) if (Seam& s = seam[k]; !s.whole && !loosed(s)) { const Side w = sideOf(s); const M3 turn = block[s.a].f(); for (int i = s.first; i < s.first + s.count; i++) { Joint& j = joint[i]; if (j.whole()) continue; j.gap = apart(s, j.at_a, j.at_b); changed += j.learn(of(s), w.n, s.firm, s.wide, turn, cracks); } if (parted(s)) block[s.a].in.tip = block[s.b].in.tip = true; }
     book.cracks += cracks; return changed;
   }
  private:
@@ -324,6 +344,7 @@ class Body {
   }
   static inline bool close[maxBlocks][Skin::most_]; static inline D swell[maxBlocks];  // нужны только внутри lean
   bool press(Skin& s, int o) {
+    if (block[s.block].gone) return false;
     s.soiled = true;
     Block& b = block[s.block];
     Near near = around[o]->feel(b.place(s.at));

@@ -24,6 +24,8 @@ struct Matter {
 };
 // Как из измеренного получить строку.
 constexpr D shearOf(double young, double poisson) { return young / 2 / (1 + poisson); }
+// То же для волокнистого, которое сдвигают вдоль волокон (Sih, Paris и Irwin, 1965): податливости вдоль, поперёк и на сдвиг – разные.
+constexpr D slipsOf(double tough, double along, double across, double shear, double poisson) { return tough * tough / along / exact::root(2) * exact::root(exact::root(along / across) + (along / shear - 2 * poisson) / 2); }
 constexpr D bulkOf(double young, double poisson) { return young / 3 / (1 - 2 * poisson); }
 constexpr D priceOf(double tough, double young, double poisson) { return tough * tough * (1 - poisson * poisson) / young; }  // из вязкости разрушения, Па·√м (Irwin, 1957)
 // Трение внутри, как у скола: во сколько раз прибавка вдоль больше прибавки с боков, tan²(45° + φ/2) (Coulomb); отсюда предел и его рост от давления.

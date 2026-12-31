@@ -12,21 +12,21 @@ struct Bench {
   V at; D fast; int kind;  // где стоит; во сколько раз показ быстрее опыта; вещество
 } bench[most_];
 stiff::World world; Slow slow;  // куда падают осколки; чем распрямлять уцелевшее
-int benches = 0, stuff[most_], steel;
+int benches = 0, stuff[most_], steel; bool flying = false;  // есть ли в мире что-то, пока опыты ещё идут
 Corner corner[room];
 struct Round { float at[3], radius, turn[4], stuff, heat; } round_[most_];
 V middle(const Bench& b) { return b.at + V{0, b.rig->base(), 0}; }
 }
 // Сколько образцов и где середина ряда. Дальше – по одному add.
 EXPORT void open(float x, float z) {
-  benches = 0;
+  benches = 0; flying = false;
   world.open({2 * x, 1, 2 * z}); world.gravity.clear(); world.gravity.add({x, -6.371e6f, z}, 3.982e14f);
   stiff::Stuff s; s.density = iron.density; s.friction = slides; steel = world.addStuff(s);
 }
 EXPORT void add(int kind, int way, float grain, float pace, float fast, float x, float z, int dice) {
   static const Mix row[kinds] = {iron, lead, rubber, granite, wood, wood, concrete};  // дерево дважды: вдоль волокон и поперёк
   Bench& b = bench[benches]; Rig* const rigs[5] = {&b.puller, &b.presser, &b.cutter, &b.bender, &b.gun}; constexpr int bends = 3, shoots = 4;
-  b.rig = rigs[way]; b.at = {x, 0, z}; b.fast = fast; b.kind = kind; b.after.here = false;
+  b.rig = rigs[way]; b.at = {x, 0, z}; b.fast = fast; b.kind = kind; b.after.open();
   const bool lies = way == bends || way == shoots; const V loads = lies ? V{1, 0, 0} : V{0, 1, 0}, aside = lies ? V{0, 1, 0} : V{1, 0, 0};  // «вдоль» – как лежит брусок: у балки волокна идут по длине, у выстрела – навстречу шару
   b.body.along[0] = kind == 5 ? aside : loads;
   b.rig->open(b.body, b.run, row[kind], pace, grain, unsigned(dice));
@@ -41,7 +41,11 @@ Slab p[4]; const int n = b.rig->slabs(p);
 // Прожить dt секунд показа. Возвращает 1, пока разрыв не досчитан: звать снова, сколько позволит кадр.
 EXPORT int press(int k, float dt, int limit) {
   Bench& b = bench[k];
-  if (!b.rig->ended) return b.rig->step(dt * b.fast, limit);
+  if (!b.rig->ended) {
+    const int more = b.rig->step(dt * b.fast, limit);
+    if (b.fast >= 1) b.after.shed(world, b.body, middle(b), stuff[k]), flying |= b.after.carries();  // у замедленного показа свои часы: там всё ждёт конца опыта
+    return more;
+  }
   if (!b.after.here) {
     b.rig->finish();
     if (const Ball* o = b.rig->ball()) b.after.take(world, b.body, *o, middle(b), stuff[k], steel); else b.after.take(world, b.body, middle(b), stuff[k]);
@@ -52,10 +56,10 @@ EXPORT int press(int k, float dt, int limit) {
 }
 // Осколки всех образцов живут в одном мире.
 EXPORT void fall(float dt) {
-  bool any = false; for (int k = 0; k < benches; k++) any |= bench[k].after.here;
+  bool any = flying; for (int k = 0; k < benches; k++) any |= bench[k].after.here;
   if (!any) return;
   world.step(dt);
-  for (int k = 0; k < benches; k++) if (Bench& b = bench[k]; b.after.here) b.after.live(world, slow, dt), b.after.see(world, middle(b), 0, b.now);
+  for (int k = 0; k < benches; k++) if (Bench& b = bench[k]; b.after.here || b.after.carries()) { if (b.after.here) b.after.live(world, slow, dt); b.after.see(world, middle(b), 0, b.now); }
 }
 EXPORT int parted(int k) { return bench[k].rig->ended; }
 EXPORT int split(int k) { D share; return bench[k].body.pieces(share) > 1; }
@@ -69,7 +73,7 @@ EXPORT int drawCorners() {
   int c = 0;
   for (int k = 0; k < benches; k++) {
     Bench& b = bench[k]; const V at = middle(b);
-    if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) b.now.block[i] = {b.body.block[i].x(), b.body.block[i].f()}; if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
+    if (!b.after.here) { for (int i = 0; i < b.body.blocks; i++) if (!b.after.took(i)) b.now.block[i] = {b.body.block[i].x(), b.body.block[i].f()}; if (const Ball* o = b.rig->ball()) b.now.ball = o->x(); }
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += b.rig->shift(i) + V{0, at.y, 0};
     c += b.drawing.draw(b.body, b.now, at.x, at.z, float(b.kind), 293, corner + c, room - 144 - c, chips);
     for (int i = 0; i < b.body.blocks; i++) b.now.block[i].x += (b.rig->shift(i) + V{0, at.y, 0}) * -1;

@@ -10,11 +10,21 @@ inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
 class After {
  public:
   bool here = false;
+  void open() { here = lively = false; round = -1; for (int& c : carrier) c = -1; }
+  // Опыт ещё идёт, а часть блоков уже вышла из счёта: они уезжают в мир сразу.
+  void shed(stiff::World& world, Body& b, V place, int stuff_) {
+    body = &b; stuff = stuff_; bool any = false;
+    for (int k = 0; k < b.blocks; k++) any |= b.block[k].gone && carrier[k] < 0;
+    if (!any) return;
+    D share; b.pieces(share);
+    for (int g = 0; g < b.blocks; g++) if (b.block[g].group == g && b.block[g].gone && carrier[g] < 0) { each(b, g, [](Block& q, int) { q.v = q.flew; q.df = q.reeled; }); const Solid s = solid(b, g); give(world, g, s, {one(), place}, s.velocity, s.spin); each(b, g, [](Block& q, int) { q.v = {}; q.df = {}; }); }
+  }
   // Место тела в мире – place; stuff – номер его вещества.
   void take(stiff::World& world, Body& b, V place, int stuff_) {
+    for (int k = 0; k < b.blocks; k++) if (carrier[k] < 0) b.block[k].reclaim();
     D share; const int parts = b.pieces(share);
     body = &b; stuff = stuff_; round = -1; here = true; stride = 1; lively = false;
-    for (int g = 0; g < b.blocks; g++) if (b.block[g].group == g) {
+    for (int g = 0; g < b.blocks; g++) if (b.block[g].group == g && carrier[g] < 0) {
       const Solid s = solid(b, g);
       give(world, g, s, {one(), place}, s.velocity, s.spin);
       if (parts == 1) { strip(b, s.middle, s.velocity, s.spin); lively = trembles(); }
@@ -45,7 +55,7 @@ class After {
   }
   // Где блоки сейчас: каждый едет на своём теле.
   void see(const stiff::World& world, V place, double time, Scene& out) const {
-    for (int k = 0; k < body->blocks; k++) {
+    for (int k = 0; k < body->blocks; k++) if (carrier[k] >= 0) {
       const stiff::Body& b = world.body[carrier[k]]; const M3 turn = turned(b);
       out.block[k] = {wide_(b.x) - place + turn * stood[k].x, turn * stood[k].f};
     }
@@ -53,9 +63,12 @@ class After {
     out.time = time;
   }
 
+  bool took(int k) const { return carrier[k] >= 0; }
+  bool carries() const { if (body) for (int k = 0; k < body->blocks; k++) if (took(k)) return true; return false; }
+
  private:
   Body* body = nullptr; bool lively = false; D stride = 1;  // дрожит ли ещё; самый длинный шаг, который удаётся, с
-  int carrier[Body::maxBlocks], round = -1, stuff = 0;
+  int carrier[Body::maxBlocks] = {}, round = -1, stuff = 0;
   Pose stood[Body::maxBlocks];
 
   static V wide_(Vec3 v) { return {v.x, v.y, v.z}; }

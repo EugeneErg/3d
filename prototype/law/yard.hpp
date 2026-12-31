@@ -377,6 +377,7 @@ class Yard {
     if (hitter >= 0) { Shot& s = shot[hitter]; const Place& p = thing[pair[0]].place; s.id = world.addBall(s.stuff, narrow(p.out(s.ball.x())), s.ball.radius, narrow(p.turn * s.ball.v)); if (s.id >= 0) world.body[s.id].w = narrow(s.spin); else s.alive = false; }
     for (int k : pair) if (k >= 0) {
       Thing& t = thing[k]; D share; t.body.obstacles = 0;
+      for (int n = 0; n < t.body.blocks; n++) t.body.block[n].reclaim();  // раскрошенные летят дальше со своей скоростью
       if (t.body.pieces(share) > 1) shatter(t); else settle(t);
     }
   }

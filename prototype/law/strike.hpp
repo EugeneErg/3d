@@ -64,7 +64,8 @@ class Strike : public Slow {
   void remember(int e) { const Body& b = *body[e]; pushes[e] = b.touches; touched[e] = b.touched; leaning[e] = b.leaning; for (int k = 0; k < b.touches; k++) pushed[e][k] = b.touch[k]; paid[e] = b.book; for (int k = 0; k < b.feeling(); k++) { const Skin& s = b.skin[k]; Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) t.by[o] = s.bent[o], t.sunk[o] = s.sunk[o]; t.met = s.met; } }
   void remind(int e) { Body& b = *body[e]; b.book = paid[e]; for (int k = 0; k < b.feeling(); k++) { Skin& s = b.skin[k]; const Bent& t = held[e][k]; for (int o = 0; o < Skin::most_; o++) s.bent[o] = t.by[o], s.sunk[o] = t.sunk[o]; s.met = t.met; } }
   // Каким тело было до шага. Шаг не дался – значит, его не было, и трещин в нём тоже: иначе упругость вернулась бы, а работа, взятая из неё трещинами, осталась.
-  static inline Seam seam0[most_][Body::maxSeams]; static inline Joint joint0[most_][Body::maxJoints]; static inline M3 settled0[most_][Body::maxBlocks]; static inline bool tip0[most_][Body::maxBlocks];
+  // Память у каждого счёта своя: общая возвращала телу чужие грани (tests/apart.cpp).
+  Seam seam0[most_][Body::maxSeams]; Joint joint0[most_][Body::maxJoints]; M3 settled0[most_][Body::maxBlocks]; bool tip0[most_][Body::maxBlocks];
   int opened0[most_]; bool eased0[most_]; Ledger book0[most_];
   void record(int e) {
     const Body& b = *body[e]; opened0[e] = b.opened; eased0[e] = b.eased; book0[e] = b.book;

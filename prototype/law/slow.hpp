@@ -87,7 +87,7 @@ class Slow {
   Block* at[maxAll]; D h; bool torn;
   Way go[maxAll], fix[maxAll], rest[maxAll], look_[maxAll], pull[maxAll], eased[maxAll], first[maxAll];
   M3 mass[maxAll], ease[maxAll]; D light[maxAll];
-  static inline Joint joint[most_][Body::maxJoints];  // точки готовых трещин в начале шага; нужны только внутри step
+  Joint joint[most_][Body::maxJoints];  // точки готовых трещин в начале шага. Своя память у каждого счёта: шаг растянут на много вызовов, и между ними считают другие тела
   // Что было в начале шага: каждая проба начинает отсюда.
   Was was[maxAll]; Seam seam[most_][Body::maxSeams]; Bent bent[most_][Body::maxSkins]; Ledger book[most_]; int opened[most_];
 
@@ -318,10 +318,11 @@ class Slow {
     for (int e = 0; e < bodies; e++) {
       Body& b = *body[e]; Whole& w = whole_[e];
       D all = 0; w.hub = {};
-      for (int k = 0; k < b.blocks; k++) w.hub += b.block[k].x() * b.block[k].mass, all += b.block[k].mass;
-      w.hub = w.hub * (1 / all);
+      for (int k = 0; k < b.blocks; k++) if (!b.block[k].gone) w.hub += b.block[k].x() * b.block[k].mass, all += b.block[k].mass;
+      if (all > 0) w.hub = w.hub * (1 / all);
       for (auto& row : w.a) for (double& x : row) x = 0;
-      for (int k = 0; k < b.blocks; k++) for (int a = 0; a < 3; a++) {
+      if (all <= 0) { for (int i = 0; i < 6; i++) w.a[i][i] = 1; continue; }  // считать больше некого
+      for (int k = 0; k < b.blocks; k++) if (!b.block[k].gone) for (int a = 0; a < 3; a++) {
         const D m = b.block[k].mass / (h * h), wide = root(mass[from[e] + k].a[a][a] / b.block[k].mass);
         for (int s = -1; s < 2; s += 2) for (int o = 0; o < 3; o++) put(w, b.block[k].x() + axis[a] * (wide * s), axis[o], m / 6);
       }
@@ -346,6 +347,7 @@ class Slow {
     for (int e = 0; e < bodies; e++) {
       const Whole& w = whole_[e]; V f, t;
       for (int k = from[e]; k < from[e + 1]; k++) {
+        if (at[k]->gone) { eased[k] = {}; continue; }  // вышедшее из счёта стоит: ни общий сдвиг, ни чужие силы его не двигают
         eased[k] = {rest[k].u * light[k], rest[k].h * ease[k]};
         inner += dot(rest[k].u, eased[k].u) + dot(rest[k].h, eased[k].h);
         const M3 m = rest[k].h * flip(at[k]->whole);
@@ -356,7 +358,7 @@ class Slow {
       for (int i = 5; i >= 0; i--) { for (int k = i + 1; k < 6; k++) x[i] -= w.a[k][i] * x[k]; x[i] /= w.a[i][i]; }
       const V all{D(x[0]), D(x[1]), D(x[2])}, turn{D(x[3]), D(x[4]), D(x[5])};
       const M3 spin = spinning(turn);
-      for (int k = from[e]; k < from[e + 1]; k++) { eased[k].u += all + cross(turn, at[k]->x() - w.hub); eased[k].h = eased[k].h + spin * at[k]->whole; }
+      for (int k = from[e]; k < from[e + 1]; k++) if (!at[k]->gone) { eased[k].u += all + cross(turn, at[k]->x() - w.hub); eased[k].h = eased[k].h + spin * at[k]->whole; }
     }
   }
   double both(const Way* a, const Way* c) const { double s = 0; for (int k = 0; k < n; k++) s += dot(a[k].u, c[k].u) + dot(a[k].h, c[k].h); return s; }

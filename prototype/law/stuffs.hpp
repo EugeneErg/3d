@@ -113,6 +113,7 @@ constexpr Matter rubber = {  // резина Treloar
 namespace pine {  // южная сосна, влажность 12 %, чистая, без сучков: подгонки FHWA-HRT-04-097, таблица 15 [16]
 constexpr double along = 1.501e10, across = 8.54e8;      // опыт: модуль Юнга вдоль и поперёк волокон, Па [16]
 constexpr double poisson = 0.35;                         // память: поперёк
+constexpr double slid = 7.2e8;                           // память: модуль сдвига вдоль волокон, Па
 constexpr double pulled = 1.422e8, split = 4.48e6;       // опыт: растяжение вдоль и поперёк, Па [16]
 constexpr double folded = 5.28e7, crushed = 1.03e7;      // опыт: сжатие вдоль и поперёк, Па [16]
 constexpr double stays = 0.8;                            // опыт: сложившись, держит на 20 % меньше наибольшего и дальше не падает: ель [21]
@@ -129,7 +130,8 @@ constexpr Matter wood = {
   .strands = {{pine::along - pine::across, pine::pulled - pine::split, foldsOf(pine::folded, pine::along, pine::across),
     1e4,                             // опыт: работа разрыва поперёк волокон, Дж/м²; у разных авторов и пород 1–20 тысяч, для сосны не нашли [18]
     keepsOf(pine::stays * pine::folded, pine::crushed, pine::folded, pine::along, pine::across),
-    3e-4}},                          // подобрано: м, на каком укорочении сила падает до полки; измеренного не нашли. Втрое меньше – ответ тот же на 1–2 %, втрое больше – сжатый столбик крепче измеренного
+    3e-4,                            // подобрано: м, на каком укорочении сила падает до полки; измеренного не нашли. Втрое меньше – ответ тот же на 1–2 %, втрое больше – сжатый столбик крепче измеренного
+    slipsOf(2.06e6, pine::along, pine::across, pine::slid, pine::poisson)}},  // опыт: вязкость сдвига вдоль волокон, Па·√м, при 12 % влаги [16]; выходит 760 Дж/м²
 };
 namespace mortar_ {  // раствор 1:3 с кварцевым песком, вода к цементу 0,4 [22]
 constexpr double young = 2.554e10;   // опыт: Па [22]
