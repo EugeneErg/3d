@@ -15,7 +15,7 @@ import { Pieces } from "./pieces";
 import type { Pipes } from "./pipes";
 import { Rhythm } from "./rhythm";
 import { Strokes } from "./strokes";
-import { differs, setsAlone, unitsOf, type Units } from "./units";
+import { differs, rubsOf, setsAlone, thickOf, unitsOf, type Units } from "./units";
 
 /** Как быстро держатель ведёт кусок, м/с. */
 const ARM = 0.15;
@@ -93,7 +93,7 @@ export class Solver implements Way, Flows {
     if (differs(world, more.warmth)) this.windy = true;
     gpu.queue.writeBuffer(memory.place, this.count * 16, p.place); gpu.queue.writeBuffer(memory.motion, this.count * ROWS * 4, p.motion); gpu.queue.writeBuffer(memory.mixes, this.count * MIX * 4, p.mixes);
     let fast = 0; for (let q = 0; q < n; q++) fast = Math.max(fast, Math.hypot(more.drops[q * 6 + 3]!, more.drops[q * 6 + 4]!, more.drops[q * 6 + 5]!));
-    this.rhythm.wake(); this.census.joined(p.firm ? 0 : n, fast); this.count += n; this.edition++; this.layout++; p.holds.forEach((v, k) => { this.given[k]! += v; });
+    this.rhythm.wake(); this.census.joined(p.firm ? 0 : n, fast, p.firm ? 0 : thickOf(world, more.made, more.warmth)); this.count += n; this.edition++; this.layout++; p.holds.forEach((v, k) => { this.given[k]! += v; });
   }
 
   /** Меняет воздух комнаты: дальше снаружи приходит уже такой. */
@@ -113,7 +113,7 @@ export class Solver implements Way, Flows {
     }
     if (this.hand || this.hold) this.rhythm.wake();
     const { steps, flows, lapse, each, asleep: still } = this.rhythm.next(part, this.census.tally, this.warm), asleep = still && !this.guests; this.lapse = lapse; // спят ли гости, вода не знает
-    this.tell(span / steps, span);
+    this.tell(span / steps, span); const rubs = rubsOf(this.world, this.census.tally.thickest, span / steps);
     if (asleep && !lapse) return;
     firm?.begin?.(part, steps);
     this.edition++; if (!asleep) this.layout++;
@@ -124,7 +124,7 @@ export class Solver implements Way, Flows {
       if (flows || trades || s === 0) strokes.spread(crowd, firm);
       // Книга нужна и трению жидкости; где ничего не течёт – только обмену.
       if (flows || trades) strokes.exchange(crowd, trades, windy);
-      if (flows) strokes.press(firm);
+      if (flows) strokes.press(firm, rubs);
       if (!asleep) { strokes.move(crowd, flows); if (firm) strokes.carry(firm, flows); }
       if (windy && trades) strokes.blow();
       if (flows) strokes.loosen(crowd, firm);

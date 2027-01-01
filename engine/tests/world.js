@@ -59,8 +59,23 @@ await check("смесь", async () => {
 await check("лабиринт", async () => {
   set("pull", "Земля"); b.open("maze"); b.stop(); await b.run(1500); const f = await b.read("flow"); let big = 0, all = 0; for (let i = 3; i < f.length; i += 4) { all += f[i]; if (f[i] > 2) big += f[i]; } const v = await look();
   // Лоток сверху открыт: через край капле выплеснуться можно, пропасть без следа – нет.
-  const over = v.all - v.n; say("частиц осталось и выплеснулось", `${v.n} и ${over}`, v.all === 15000 && over < 15, "вместе 15000, выплеснулось < 0,1 %"); say("сжато, доля", (big / all).toFixed(3), big / all < .06, "< 0,06");
-  const p = await b.read(), s = b.scene(); let tray = 0; for (let i = 0; i < p.length; i += 4) if (p[i] > 33 * s.size) tray++; say("дошло до лотка", tray, tray > 3000, "> 3000");
+  // Выплеск – случай: тот же ход, если сдвинуть струю на сотую клетки, даёт то ноль, то два десятка. Поэтому среднее по четырём струям.
+  const p = await b.read(), spilt = [v.all - v.n]; say("сжато, доля", (big / all).toFixed(3), big / all < .06, "< 0,06");
+  const s = b.scene(); let tray = 0; for (let i = 0; i < p.length; i += 4) if (p[i] > 33 * s.size) tray++; say("дошло до лотка", tray, tray > 3000, "> 3000");
+  for (let k = 1; k < 4; k++) {
+    b.open("maze"); b.stop(); const s = b.scene(), pour = s.pour; let q = k * 7919 + 1; const near = () => { q = q * 48271 % 2147483647; return (q / 2147483647 - .5) * s.size * .02; };
+    s.pour = (f, g) => { const d = pour(f, g); return d && { ...d, drops: Float32Array.from(d.drops, (v, i) => i % 6 < 3 ? v + near() : v) }; }; b.build(s); await b.run(1500); const l = await look(); spilt.push(l.all - l.n);
+  }
+  say("частиц налито и выплеснулось в четырёх прогонах", `${v.all} и ${spilt.join(" ")}`, v.all === 15000 && spilt.reduce((a, n) => a + n / 4, 0) < 15, "15000, в среднем выплеснулось < 0,1 %");
+});
+// Как далеко ушёл край налитого от ближней стенки, м. Хвост в тысячную долю частиц – брызги.
+const edge = async h => { const p = await b.read(), x = []; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9) x.push(p[i] - h); x.sort((a, c) => a - c); return x[Math.floor(x.length * .999)] + h / 4; };
+await check("растекание", async () => {
+  // Столб воды рушится. Скорость края в шести опытах – от 1,14 до 1,74 √(gH) (arXiv 1308.0115, таблица 1).
+  const s = b.dam(60000), H = .8, c = Math.sqrt(9.81 * H); b.build(s); await b.run(17); const x = await edge(s.size); await b.run(8); const v = (await edge(s.size) - x) / (8 / 60) / c;
+  say("столб воды: скорость края, √(gH)", v.toFixed(2), v > 1.14 && v < 1.74, "1,14–1,74");
+  // Густое: край идёт как 1,411 (g A³ t / 3ν)^⅕ (Хапперт, 1982). Столбик помнит себя первую половину секунды, поэтому сверяем в конце первой.
+  for (const [n, nu] of [["HONEY", 7.43 / 1420], ["GLYCERIN", 1.41 / 1261]]) { const s = b.spread([b.STUFFS[n]]); b.build(s); await b.run(60); const x = await edge(s.size) / (1.411 * (9.81 * .0024 ** 3 / (3 * nu)) ** .2); say(`${b.STUFFS[n].name}: край через секунду, доля от формулы`, x.toFixed(2), Math.abs(x - 1) < .15, "1 ± 0,15"); }
 });
 // Точный ответ для плиты и слоя над ней: то же уравнение тепла, но в одной черте и в сорок раз мельче.
 const layer = (s, cold, warm, deep, time) => {

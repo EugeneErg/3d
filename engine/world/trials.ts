@@ -6,10 +6,10 @@ import { PER_CELL, ROOM } from "./usual";
 // Опыты с выбором: рецепт зависит от вещества, огня или числа частиц. Вещество здесь не называют: все температуры – от его паспорта.
 
 /** Бак 1,8 × 1,1 × 0,8 м со столбом воды такой ширины и высоты. */
-function tank(name: string, particles: number, wide: number, depth: number): Recipe {
+function tank(name: string, particles: number, wide: number, depth: number, stuff?: Substance): Recipe {
   const cell = Math.cbrt(PER_CELL * wide * depth * 0.8 / particles), box = [1.8, 1.1, 0.8].map(v => Math.round(v / cell) * cell) as Vec3;
   return {
-    name, vessel: box, cell, around: 0, above: 0, pane: { thick: 0.01 }, liquid: { warmth: ROOM, depth, wide }, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, Math.round(1.8 / cell) / 53)),
+    name, vessel: box, cell, around: 0, above: 0, pane: { thick: 0.01 }, liquid: { ...(stuff ? { stuff } : {}), warmth: ROOM, depth, wide }, topSpeed: 4, sweeps: Math.round(46 * Math.max(1, Math.round(1.8 / cell) / 53)),
     view: { look: [box[0] / 2 + cell, 0.36 + cell, box[2] / 2 + cell], distance: 2.9, turn: 0.55, tilt: 0.36 },
   };
 }
@@ -17,6 +17,19 @@ function tank(name: string, particles: number, wide: number, depth: number): Rec
 export const wave = (particles: number) => tank("Волна", particles, 0.62, 0.8);
 /** Налито ровно и должно остаться неподвижным. */
 export const calm = (particles: number) => tank("Покой", particles, 1.8, 0.4);
+
+/** Опыт Мартина и Мойса, 1952: столб вдвое выше своей ширины, 40 на 80 см. До дальней стенки – четыре с половиной ширины. */
+export const dam = (particles: number, stuff?: Substance) => tank("Плотина", particles, 0.4, 0.8, stuff);
+
+/** Столбик 4 × 6 см растекается по дну жёлоба. Желобов сколько веществ, вода первая. */
+export function spread(stuffs: readonly Substance[], cell = 0.004): Recipe {
+  const lane = Math.round(0.048 / cell) * cell, step = lane + cell, [first, ...rest] = stuffs, long = 0.24, column = 0.04, deep = 0.06;
+  return {
+    name: "Растекание", hint: "Столбики 4 × 6 см: от дальней стенки к ближней – вода, масло, глицерин, мёд. Через полсекунды мёд должен пройти около 11 см: так растекается густое в опытах (Хапперт, 1982).", vessel: [long, 0.068, stuffs.length * step - cell], cell, around: 0, above: 0, pane: { thick: 0.002 }, liquid: { stuff: first!, warmth: ROOM, depth: 0 }, topSpeed: 1.1,
+    pours: stuffs.map((stuff, k) => ({ stuff, low: [0, 0, k * step] as Vec3, high: [column, deep, k * step + lane] as Vec3 })), fences: rest.map((_, k) => k * step + lane),
+    view: { look: [long / 2 + cell, 0.02, stuffs.length * step / 2], distance: 0.52, turn: 0.5, tilt: 0.75 },
+  };
+}
 
 /** Кастрюля 30 × 30 см на плите. Без крышки ведём воздух ещё на четверть метра выше края: там и виден пар. */
 export function pot(stuff: Substance, outside: number, warmth: number, stove: number, top: Top = "open"): Recipe {

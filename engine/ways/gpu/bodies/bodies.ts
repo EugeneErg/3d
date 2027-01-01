@@ -73,7 +73,7 @@ export class Bodies implements Way {
     this.stirred(thing.fixed ? 0 : Math.hypot(...(thing.speed ?? [0, 0, 0]))); return true;
   }
   /** Мир изменили снаружи. fast – как быстро влетело то, что добавили. */
-  private stirred(fast: number): void { this.edition++; this.layout++; this.calm.wake(); this.census.joined(0, fast); }
+  private stirred(fast: number): void { this.edition++; this.layout++; this.calm.wake(); this.census.joined(0, fast, 0); }
 
   /** Записывает кусок мира длиной в part шестидесятых секунды. В одной отправке – один кадр. */
   frame(encoder: GPUCommandEncoder, part = 1): void {

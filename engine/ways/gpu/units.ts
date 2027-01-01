@@ -1,4 +1,6 @@
+import { MOLAR_GAS } from "../../laws/nature";
 import { gasHeat } from "../../matter/heat";
+import type { Substance } from "../../matter/substances";
 import { densityOf, type World } from "../../world/world";
 
 /** В чём ядро считает целые числа: килограммы и джоули книги и сверки. */
@@ -17,6 +19,21 @@ export function stepsOf(world: World): number {
   const { size, kinds, pours } = world, ripple = Math.sqrt(densityOf(world) * size ** 3 / (4 * Math.PI * kinds.reduce((s, m, k) => s + pours[k]! * m.tension, 0)));
   return Math.ceil(Math.max(world.topSpeed / 60 / (2.5 * size), 1 / 60 / (0.5 * ripple)));
 }
+
+/** Вязкость при температуре t, Па·с. То же, что viscosityAt в laws/change.wgsl. */
+const viscosityOf = (m: Substance, t: number) => m.viscosity * Math.exp(Math.min(m.loosens / MOLAR_GAS * (1 / t - 1 / m.boils), 20));
+/** Вихри мельче клетки – тоже вязкость, 0,17² клетки на сдвиг (stir), а за шаг скорость проходит не больше двух с половиной клеток, см. stepsOf. */
+const SWIRLS = 0.17 ** 2 * 2.5;
+/** До какой доли от начальной доводим ошибку трения. */
+const MISS = 0.01;
+/** Сколько обходов нужно трению слоёв, если вязкость самого густого на плотность – thick, м²/с, а шаг – dt. За шаг сдвиг расходится на √(thick · dt):
+ * чем это больше в клетках, тем дольше искать (Young, 1954). Больше, чем давлению, не даём: недосчитанное трение слабее настоящего, но ничего не разгоняет. */
+export function rubsOf(world: World, thick: number, dt: number): number {
+  const tied = 8 * (thick * dt / world.size ** 2 + SWIRLS), share = tied / (1 + tied), haste = 2 / (1 + Math.sqrt(1 - share ** 2));
+  return Math.min(world.sweeps, Math.ceil(Math.log(MISS) / Math.log(haste - 1)));
+}
+/** Вязкость на плотность у того, что наливают: made – какое вещество, не сказано – налитое. */
+export const thickOf = (world: World, made: number | undefined, warmth: number) => Math.max(...(made === undefined ? poured(world) : [world.kinds[made]!]).map(m => viscosityOf(m, Math.max(warmth, m.melts)) / m.density));
 
 /** Может ли налитое само застыть: есть ли здесь что-нибудь холоднее его точки плавления. */
 export function setsAlone(world: World): boolean {

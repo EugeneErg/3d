@@ -1,54 +1,24 @@
-// Слои тянут друг друга и цепляются за стенку. Сколько один потерял, столько другой получил. Прибавку применит edges. Скорость – до тяжести этого шага.
-@group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;
-@group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
-@group(0) @binding(7) var<storage, read_write> press: array<f32>;
-@group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
-fn kind(c: vec3i) -> f32 { if (any(c < vec3i(0)) || any(c >= vec3i(world.cells))) { return SOLID; } return before[node(vec3u(c))].w; }
-fn thick(i: u32, j: u32) -> f32 { return 0.5 * (ease[i].w + ease[j].w); }
-// Два слоя разной вязкости – сопротивления подряд (Патанкар, 1980).
-fn series(one: f32, two: f32) -> f32 { return 2 * one * two / max(one + two, 1e-30); }
-// Трение только выравнивает. Соседей шесть, и с каждым можно обменяться не больше чем шестой частью:
-// тогда новая скорость всегда лежит между старыми, и разогнать воду трением нельзя.
-const SIXTH = 1f / 6;
-// Грань скорости a между клетками i и j: чья она и сколько там весит кубометр. Ноль – ничего нет.
-struct Layer { i: u32, j: u32, firm: bool, density: f32 }
-fn layer(c: vec3i, a: u32) -> Layer {
-  let i = node(vec3u(c)); let j = i - stride()[a]; var l = Layer(i, j, taken(i, a) >= 0.5, 0f);
-  if (l.firm) { l.density = weightOf(owner_(i)); } else if (seen[i].z + seen[j].z > 0) { l.density = between(seen[i].z, seen[j].z); }
-  return l;
-}
-// Трение слоя жидкости о твёрдое, что движется мимо него со скоростью u, м²/с². Стенка это или кусок – закон один.
-fn grip(l: Layer, c: vec3i, a: u32, u: f32) -> f32 {
-  let i = select(l.i, l.j, seen[l.i].z == 0); var m = poured(i);
-  let all = blend(&m, told(i, WARMTH)); let own = all.viscosity / max(all.density, 1f); let h = world.size;
-  // Как быстро вода здесь меняет скорость: тяжесть и давление прошлого шага.
-  let x = (vec3f(c) + 0.5) * h; var y = x; y[a] -= h; let change = abs((height(y) - height(x)) / h - (press[l.i] - press[l.j]) / (l.density * world.dt));
-  return max(rub(u, 0.5 * h, own), sway(u, change, own));
+// Трение, начало. Тереть надо то движение, которое будет: с тяжестью, натяжением и давлением. Давление берём прошлое, а разницу потом доделает push (Van Kan, 1986).
+// Без него густое на стенке сползало бы не медленнее, чем успевает упасть за один шаг.
+fn ownOf(i: u32) -> f32 { if (before[i].w != LIQUID || seen[i].z == 0) { return 0f; } var m = poured(i); let all = blend(&m, told(i, WARMTH)); return all.viscosity / max(all.density, 1f); }
+// Слой тоньше двух клеток: скорость в нём меняется по параболе, и двух точек мало. Точный ответ (Нуссельт, 1916; Пуазёйль): плёнку с открытым верхом держит filmed,
+// щель шириной в клетку – каждая стенка как 6ν/h². Здесь – во сколько раз это больше ν/h². Тоньше одной частицы плёнки не бывает.
+fn slimness(c: vec3i, across: f32) -> f32 {
+  if (across == LIQUID) { return 0f; } if (across == SOLID) { return 6f; }
+  return filmed(1f, clamp(flow[node(vec3u(c))].w, 1 / world.rest, 1f));
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
-  let i = node(c); let q = vec3i(c); var gain = vec3f(0); let h = world.size;
+  let i = node(c); let q = vec3i(c); var hold = vec4f(0, 0, 0, ownOf(i)); var u = flow[i].xyz;
   for (var a = 0u; a < 3u; a++) {
-    var e = vec3i(0); e[a] = 1;
-    if (kind(q) != LIQUID || kind(q - e) != LIQUID) { continue; }
-    let me = layer(q, a); if (me.density == 0) { continue; } let u = before[i][a];
-    for (var k = 0u; k < 6u; k++) {
-      let b = k % 3u; var o = vec3i(0); o[b] = select(-1, 1, k > 2u); let r = q + o;
-      let hard = f32(kind(r) == SOLID) + f32(kind(r - e) == SOLID); let soft = kind(r) == LIQUID && kind(r - e) == LIQUID;
-      if (!soft && hard == 0) { continue; }
-      // За гранью – стенка, кусок или такая же жидкость. Стенка стоит и толчка не чувствует.
-      var he = Layer(me.i, me.j, true, HEAVY); var slip = -u;
-      if (soft) { he = layer(r, a); slip = before[he.i][a] - u; }
-      if (he.density == 0 || (me.firm && he.firm)) { continue; }
-      var push = 0f; // толчок на кубометр
-      if (me.firm || he.firm) {
-        if (b == a) { continue; } // спереди и сзади твёрдого не трение, а давление
-        var wet = me; if (me.firm) { wet = he; }
-        push = select(0.5 * hard, 1f, soft) * wet.density * grip(wet, select(q, r, me.firm), a, abs(slip)) / h * world.dt;
-      } else { push = series(thick(me.i, me.j), thick(he.i, he.j)) / (h * h) * world.dt * abs(slip); }
-      push = sign(slip) * min(push, SIXTH * min(me.density, he.density) * abs(slip));
-      gain[a] += push / me.density;
+    let e = along(a); if (ease[i][a] <= 0 || !(wet(q) || wet(q - e))) { continue; }
+    u[a] -= pushedBy(i, a); let l = layer(q, a); if (l.firm || l.density == 0) { continue; }
+    var hard = 0f; var slim = 0f;
+    for (var k = 0u; k < 12u; k++) {
+      let b = k % 3u; if (b == a) { continue; } let o = select(-1, 1, (k / 3u) % 2u == 1u) * along(b); let c2 = select(q, q - e, k > 5u);
+      if (kind(c2 + o) != SOLID || !wet(c2)) { continue; } hard += 1; slim = max(slim, slimness(c2, kind(c2 - o)));
     }
+    if (hard > 0) { let own = select(ownOf(l.i), ownOf(l.j), seen[l.i].z == 0); hold[a] = 0.5 * hard * l.density * max(grip(l, q, a, u[a], own), slim * own / world.size) * world.dt / world.size; }
   }
-  ease[i].x = gain.x; ease[i].y = gain.y; ease[i].z = gain.z;
+  walls[i] = hold; before[i] = vec4f(u, before[i].w); flow[i] = vec4f(u, flow[i].w);
 }

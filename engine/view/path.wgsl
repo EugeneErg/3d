@@ -4,7 +4,9 @@ struct Bar { low: vec4f, high: vec4f, tint: vec4f, eats: vec4f } // w: прел�
 const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёрдое прозрачное и непрозрачное
 // Прозрачное твёрдое, в котором сейчас луч: лёд и стекло гасят и гнут свет каждый по-своему.
 var<private> core: u32;
-fn bending(m: u32) -> f32 { return select(select(1f, eye.tint.w, m == FLOWS), eye.clears[core].w, m == HARD); }
+// Жидкость, которой луч идёт: сколько света в ней уже погасло, доля в степени e, и как она преломляет. Если жидкостей в сцене несколько, узнаём по дороге.
+var<private> drunk: vec3f; var<private> stream: f32;
+fn bending(m: u32) -> f32 { return select(select(1f, select(eye.tint.w, stream, eye.brews > 0), m == FLOWS), eye.clears[core].w, m == HARD); }
 // Где луч входит в брусок и где выходит; y < x – мимо. turn – единица на направление: делим один раз на луч, а не на каждый брусок.
 fn span(low: vec3f, high: vec3f, p: vec3f, turn: vec3f) -> vec2f { let a = (low - p) * turn; let b = (high - p) * turn; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
 fn faceOf(low: vec3f, high: vec3f, x: vec3f) -> vec3f { let q = (2 * x - low - high) / (high - low); let a = abs(q); return select(select(vec3f(0, 0, sign(q.z)), vec3f(0, sign(q.y), 0), a.y > a.z), vec3f(sign(q.x), 0, 0), a.x > max(a.y, a.z)); }
@@ -48,8 +50,8 @@ struct End { x: vec3f, d: vec3f, n: vec3f, which: i32, first: f32 } // which: -3
 fn travel(from_: vec3f, dir: vec3f, bent: bool, turns: i32) -> End {
   var p = from_; var d = dir; var m = VOID; var first = 0f; var gone = 0f;
   for (var k = 0; k < turns; k++) {
-    let wall = stops(p, d); let h = through(p, d, m, wall.t); let end = min(h.t, wall.t);
-    if (m != VOID) { left *= exp(-select(eye.eats, eye.clears[core].rgb, m == HARD) * end); } else { panes(p, d, end); }
+    drunk = vec3f(0); let wall = stops(p, d); let h = through(p, d, m, wall.t); let end = min(h.t, wall.t);
+    if (m != VOID) { left *= exp(-select(select(eye.eats * end, drunk, eye.brews > 0), eye.clears[core].rgb * end, m == HARD)); } else { panes(p, d, end); }
     gone += end;
     // Вещество лежит прямо на дне: воздуха между ними нет.
     if (h.into == 9u || wall.t - h.t < 0.001) { if (first == 0) { first = gone; } return End(select(p + d * wall.t, p, wall.which == -2), d, wall.n, wall.which, first); }

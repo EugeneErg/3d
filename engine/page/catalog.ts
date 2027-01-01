@@ -1,9 +1,9 @@
-import { SUBSTANCES, type Substance } from "../matter/substances";
+import { DYED, GLYCERIN, HONEY, OIL, SUBSTANCES, type Substance } from "../matter/substances";
 import { maze } from "../world/maze";
 import { cook, type Top } from "../world/recipe";
 import { RECIPES } from "../world/recipes";
 import type { Scene } from "../world/scene";
-import { calm, forge, pot, wave, type Case } from "../world/trials";
+import { calm, forge, pot, spread, wave, type Case } from "../world/trials";
 
 /** Вопрос меню: как зовётся и из чего выбирать. Первый ответ – обычный, если не сказано иначе. */
 export interface Ask { title: string; answers: Record<string, unknown>; usual?: string }
@@ -25,6 +25,7 @@ export type Answers = { [K in AskName]: (typeof ASKS)[K]["answers"][string] };
 export interface Entry { title: string; asks?: AskName[]; usual?: Partial<Record<AskName, string>>; /** Тёмная комната с фонарём: на белом небе пара не видно. */ dark?: boolean; make(a: Answers): Scene }
 export const CATALOG: Record<string, Entry> = {
   wave: { title: "Волна", asks: ["many"], make: a => cook(wave(a.many)) },
+  spread: { title: "Вода, масло, глицерин, мёд", make: () => cook(spread([DYED, OIL, GLYCERIN, HONEY])) },
   calm: { title: "Покой", asks: ["many"], make: a => cook(calm(a.many)) },
   // В кастрюле крышка собирала бы пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
   pot: { title: "Кипение", asks: ["what", "fire", "top"], usual: { top: "Верх открыт" }, dark: true, make: a => cook(pot(a.what, 1, a.what.boils - 1.5, a.fire, a.top)) },

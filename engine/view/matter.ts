@@ -10,6 +10,8 @@ export interface Matter<M extends Model = Model> {
   readonly variants: Record<string, number>[]; readonly variant: number;
   /** Бывает ли здесь туман. */
   readonly foggy: boolean;
+  /** Есть ли здесь разные жидкости: тогда луч спрашивает, что он проходит. */
+  readonly brews: boolean;
   show(scene: Sight, model: M): void;
   /** Перед кадром: что-то могло появиться впервые. */
   ready(): void;

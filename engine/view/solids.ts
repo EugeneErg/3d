@@ -15,7 +15,7 @@ const of = numbersIn(nest), LISTS = 2 + of("WIDE") * of("HIGH") * of("DEEP"), NE
 
 /** Мир из твёрдых тел: луч встречает саму форму. Строим только список, кто в какой клетке. */
 export class Solids implements Matter<Things> {
-  readonly part = record + nest + solids; readonly code = this.part + only; readonly variants = [{}]; readonly variant = 0; readonly foggy = false;
+  readonly part = record + nest + solids; readonly code = this.part + only; readonly variants = [{}]; readonly variant = 0; readonly foggy = false; readonly brews = false;
   private model!: Things; private readonly nest: GPUBuffer; private pipes: GPUComputePipeline[] | null = null; private shelves: GPUBindGroup[] = [];
   constructor(private readonly easel: Easel) { this.nest = easel.store(NEST); }
   show(_: Sight, model: Things): void { this.model = model; this.shelves = []; }

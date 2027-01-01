@@ -80,6 +80,6 @@ export class Painter {
     queue.writeBuffer(easel.field, 32, new Float32Array(shines.slice(0, 8)));
     queue.writeBuffer(easel.eye, 0, new Float32Array([
       ...camera.eye, camera.lens, ...camera.right, camera.aspect, ...camera.up, bars!.solids, ...camera.forward, bars!.all, width, height, RISE, matter.foggy ? 1 : 0, ...scene.cells, scene.size,
-      ...tones.poured, ...BURNS, PLATFORM, ...SOIL, 0, ...burn, 0, ...tones.kinds, ...tones.clears, ...tones.hazes, ...tones.drawn, ...this.grains, ...shines, this.glare.beat]));
+      ...tones.poured, ...BURNS, PLATFORM, ...SOIL, 0, ...burn, matter.brews ? 1 : 0, ...tones.kinds, ...tones.clears, ...tones.hazes, ...tones.drawn, ...this.grains, ...shines, this.glare.beat]));
   }
 }

@@ -16,6 +16,7 @@ export class Both implements Matter<Mixed> {
   get variants() { return this.grid.variants; }
   get variant(): number { return this.grid.variant; }
   get foggy(): boolean { return this.grid.foggy; }
+  get brews(): boolean { return this.grid.brews; }
   show(scene: Sight, { grains, things }: Mixed): void { this.grid.show(scene, grains); this.solids.show(scene, things); }
   ready(): void { this.grid.ready(); this.solids.ready(); }
   shelf(): Shelf { return { ...this.grid.shelf(), ...this.solids.shelf() }; }

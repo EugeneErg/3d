@@ -2,7 +2,7 @@
 @group(0) @binding(2) var<storage, read_write> seen: array<vec4f>;    // z – плотность, w – сглаженная наполненность
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
-@group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;   // лёгкость граней, приток
+@group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;   // лёгкость граней; w – вязкость, её посчитал swirl
 // Наполненность по соседству. За стенкой жидкости нет и мерить там нечего: берём её зеркально, по эту сторону.
 // Иначе вода видела бы сквозь тонкую стенку воздух снаружи и текла бы вдоль стекла сама собой.
 fn at(c: vec3i) -> vec2f {
@@ -31,8 +31,6 @@ fn bend(q: vec3u) -> f32 {
   if (any(c > world.cells)) { return; }
   let i = node(c); let st = stride(); let me = before[i].w;
   var e = vec3f(0);
-  // Что прибавило трение. Кусок узнает своё из before: прежняя скорость жидкости больше не нужна.
-  for (var a = 0u; a < 3u; a++) { let by = ease[i][a]; flow[i][a] += by; before[i][a] = select(0f, by, taken(i, a) >= 0.5); }
   for (var a = 0u; a < 3u; a++) {
     if (me == SOLID || c[a] == 0u) { continue; }
     let j = i - st[a]; let other = before[j].w;
@@ -49,5 +47,5 @@ fn bend(q: vec3u) -> f32 {
     let extra = world.tension * 0.5 * (bend(c) + bend(b)) * world.dt / (world.density * world.size);
     flow[i][a] += select(-e[a], e[a], wet) * extra;
   }
-  ease[i] = vec4f(e, 0);
+  ease[i] = vec4f(e, ease[i].w);
 }

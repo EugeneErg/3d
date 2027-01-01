@@ -1,6 +1,7 @@
 // Сетка возвращает движение частицам, и они едут. Стенки не пускают. Частица над поверхностью – брызга: летит сама.
 @group(0) @binding(2) var<storage, read_write> motion: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
+const THIRD = 1f / 3;
 // Скорость сетки в точке.
 fn stream(x: vec3f) -> vec3f {
   var v = vec3f(0);
@@ -52,6 +53,8 @@ override wet = 1;
   // Едем со скоростью середины пути, а не начала: иначе в каждом повороте частицу относило бы наружу.
   let way = mix(v, stream(travel(x, v * 0.5 * world.dt).at), deep);
   let t = travel(x, way * world.dt);
-  for (var c = 0u; c < 3u; c++) { if (t.hit[c] == 1u) { motion[p * 3u + c].x = 0; } }
+  // Капля, что лежит на стенке отдельно от большой воды, – плёнка толщиной в частицу: летит сама, но стенка её держит.
+  var hold = 0f; if (deep < 1 && any(t.hit == vec3u(1u))) { let all = blend(&m, denseWarmth(&m)); hold = (1 - deep) * filmed(all.viscosity / all.density, world.size * pow(world.rest, -THIRD)) * world.dt; }
+  for (var c = 0u; c < 3u; c++) { if (t.hit[c] == 1u) { motion[p * 3u + c].x = 0; } else { motion[p * 3u + c].x /= 1 + hold; } }
   place[p] = vec4f(settleAt(t.at), length(v));
 }

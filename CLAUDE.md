@@ -53,6 +53,7 @@
 | Дальше: вода и тело, тепло, лёд | `docs/core-ice.md` |
 | Сцены старых страниц на новом ядре | `docs/core-scenes.md` |
 | Договор ядра, план | `docs/core-contract.md`, `docs/core-plan.md` |
+| **Жидкость: вязкость, сверка с опытом** | `docs/core-liquid.md` |
 | Тепло и кипение | `docs/core-heat.md` |
 
 **`npm run pages` – общая страница со всеми сценами, `dist/pages/`; показываем только её.** `npm run engine` – сторож чисел и сборка в `dist/engine.html`. `npx tsc -p engine` – типы. Проверки физики – `engine/tests/world.js`, им нужна видеокарта.

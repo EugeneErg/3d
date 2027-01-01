@@ -49,14 +49,15 @@ export class Strokes {
     if (trades) { this.use(tasks.count); this.run(p.take, crowd); }
   }
 
-  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – кто здесь держит форму. */
-  press(firm: Firm | null): void {
+  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – кто здесь держит форму, rubs – сколько раз обойти грани, чтобы трение слоёв сошлось. */
+  press(firm: Firm | null, rubs: number): void {
     const { pipes: p, memory: { tasks }, world } = this;
     if (firm) { firm.stamp(this.pass); this.use(tasks.brace); this.over(p.clumps.mould); }
-    this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.drag, p.edges);
+    this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.edges);
     if (firm) { this.use(tasks.brace); this.over(p.clumps.brace); }
-    this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
     this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);
+    this.use(tasks.rub); this.over(p.drag); this.use(tasks.layers); for (let k = 0; k < rubs; k++) for (const pipe of p.shear) this.listed(pipe, 0); this.over(p.drawn);
+    this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
     this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, firm);
     this.use(tasks.speed); this.over(p.push); if (firm?.apart) { this.use(tasks.sway); this.over(p.clumps.part); this.use(tasks.speed); }
     this.over(p.extend[firm ? 0 : 1]!, p.slide);

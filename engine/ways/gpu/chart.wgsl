@@ -8,7 +8,9 @@
     let c = t * TILE + vec3u(k & 7u, (k >> 3u) & 3u, k >> 5u);
     if (any(c >= world.cells)) { continue; }
     let i = node(c); let me = before[i].w;
-    wet = wet || me == LIQUID; shut = shut || (me == AIR && label(i) > 0);
+    wet = wet || me == LIQUID;
+    // Плитке за водой принадлежит грань между ними.
+    for (var a = 0u; a < 3u; a++) { wet = wet || (c[a] > 0 && before[i - stride()[a]].w == LIQUID); } shut = shut || (me == AIR && label(i) > 0);
   }
   let n = t.x + g.x * (t.y + g.y * t.z);
   if (wet) { tiles[atomicAdd(&work[0], 1u)] = n; }

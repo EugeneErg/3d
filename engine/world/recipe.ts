@@ -24,6 +24,10 @@ export interface Recipe {
   stove?: number; outside?: number;
   /** Чем поливают и что налито: вещество, его температура, глубина и ширина столба (не сказано – до стенки). */
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
+  /** Что налито ещё: вещество и какое место оно занимает, от угла сосуда. */
+  pours?: { stuff: Substance; low: Vec3; high: Vec3; warmth?: number }[];
+  /** Перегородки поперёк сосуда: сколько метров от ближней стенки до каждой. Толщиной в клетку, из того же стекла. */
+  fences?: number[];
   bodies?: Body[];
   /** Тела хранятся формой, а не частицами: на сколько осколков завести место и мельче куба с какой стороной, м, их не отделять. Тепла такие сцены пока не знают. */
   shapes?: { shards: number; crumb: number };
@@ -42,7 +46,7 @@ export interface Recipe {
 /** Сколько тел можно добросить в сцену из форм. */
 const THROWN = 64;
 /** Что рецепт не сказал. */
-const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
+const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, pours: [], fences: [], bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
 type Whole = Recipe & Required<Pick<Recipe, keyof typeof plain>>;
 /** Где в мире то, о чём рецепт говорит от угла сосуда: внутренность, м, отступ до неё и номер каждого вещества. */
 interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec3; kinds: Substance[] }
@@ -51,7 +55,7 @@ interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec
 export function cook(recipe: Recipe): Scene {
   const all: Whole = { ...plain, ...recipe }, { cell: size, around, above, top, pane, base, stove, outside, liquid, tools, hurry, view } = all;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3, high = (brim + above) * size;
-  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around);
+  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around, all.fences.map(z => Math.round(z / size)));
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
   const kinds = kindsOf(all), frame: Frame = { wide, edge, high, kinds, spot: v => [v[0] + edge, v[1] + size, v[2] + edge] };
   // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.
@@ -66,23 +70,24 @@ export function cook(recipe: Recipe): Scene {
 }
 
 /** Все вещества сцены. Порядок первых четырёх – налитое, воздух, стекло, дно – знает vessel. */
-function kindsOf({ liquid, base, bodies, later, tools }: Whole): Substance[] {
-  return [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
+function kindsOf({ liquid, pours, base, bodies, later, tools }: Whole): Substance[] {
+  return [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...pours.map(p => p.stuff), ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
 }
 
 /** Всё, что в сцене из частиц: налитое, куски, что упадёт и потечёт само и на сколько частиц завести место. Тела-формы сюда не входят. */
-function grainsOf({ cell: size, liquid, bodies: all, shapes, held, later, jet, tools, spare }: Whole, { wide, edge, high, spot, kinds }: Frame): Pick<Scene, "lumps" | "capacity" | "start" | "puts" | "grip" | "pour"> {
+function grainsOf({ cell: size, liquid, pours, bodies: all, shapes, held, later, jet, tools, spare }: Whole, { wide, edge, high, spot, kinds }: Frame): Pick<Scene, "lumps" | "capacity" | "start" | "puts" | "grip" | "pour"> {
   const bodies = shapes ? [] : all, grid = (v: number) => Math.round(v * 2 / size) * size / 2; // края куска – на полуклетках: столько занимает частица
   const lay = ({ stuff, half, radius, at, warmth = ROOM }: Body): Drops => ({
     warmth, made: kinds.indexOf(stuff),
     ...(half ? brick(spot(at).map((v, a) => grid(v - half[a]!)) as Vec3, spot(at).map((v, a) => grid(v + half[a]!)) as Vec3, size) : ball(spot(at), radius!, size)),
   });
+  const more = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
   const puts = bodies.map(lay), falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts, at => shapes !== undefined && all.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
   const count = (d: Drops) => d.drops.length / 6, sum = (list: Drops[]) => list.reduce((n, d) => n + count(d), 0), before = start.length / 6;
   return {
     lumps: shapes ? [] : [...new Set([...puts, ...(falls ? [falls] : [])].map(d => d.made!).concat(tools.flatMap(t => t.kind === "throw" ? [kinds.indexOf(t.stuff)] : [])))],
-    capacity: before + sum(puts) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
-    start: () => start, puts, grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + sum(puts.slice(0, held.body)), spot, wide, high, size) : null,
+    capacity: before + sum(puts) + sum(more) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
+    start: () => start, puts: [...puts, ...more], grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + sum(puts.slice(0, held.body)), spot, wide, high, size) : null,
     pour: (f, g) => falls && f === later!.frame ? falls : run ? { drops: run(f, g), warmth: liquid.warmth } : null,
   };
 }

@@ -5,6 +5,7 @@
 @group(0) @binding(5) var soft: sampler;
 @group(0) @binding(14) var hollow: texture_3d<f32>; // однородные блоки, см. hollow
 @group(0) @binding(10) var plane: texture_3d<f32>;
+@group(0) @binding(18) var brew: texture_3d<f32>; // что гасит жидкость и как гнёт, см. brew
 override firm: bool = true; // бывает ли в этой сцене твёрдое
 const BLOCK = 4;
 fn grains(x: vec3f) -> vec4f { return textureSampleLevel(crust, soft, x / (eye.cells * eye.size), 0); }
@@ -54,6 +55,8 @@ fn corner(p: vec3f, d: vec3f, a: f32, b: f32, one: f32, two: f32) -> f32 {
   var lo = a; var hi = b; for (var k = 0; k < 7; k++) { let c = mix(lo, hi, 0.38); let e = mix(lo, hi, 0.62); let u = within(p + d * c).y; if (u > 0) { return c; } if (u > within(p + d * e).y) { hi = e; } else { lo = c; } }
   let t = 0.5 * (lo + hi); return select(-1f, t, within(p + d * t).y > 0);
 }
+fn brewAt(x: vec3f) -> vec4f { return textureLoad(brew, clamp(vec3i(x / eye.size), vec3i(0), vec3i(eye.cells) - 1), 0); }
+fn sip(m: u32, x: vec3f, long: f32) { if (m == FLOWS && eye.brews > 0) { drunk += brewAt(x).rgb * max(long, 0f); } }
 fn gone(c: vec3i) -> bool { return any(c < vec3i(0)) || any(c >= vec3i(eye.cells)); }
 // Идёт внутри вещества m до границы с другим или до end. Клетка за клеткой: в стенке вещества нет, и граница с ней точная.
 fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
@@ -65,7 +68,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     // Блок весь пуст или весь из воды, в которой луч и идёт, – сразу на его дальнюю грань.
     if (m < HARD && textureLoad(hollow, c / BLOCK, 0).x == f32(m + 1u)) {
       let low = c / BLOCK * BLOCK; let gate = (vec3f(low) + ahead * f32(BLOCK)) * eye.size; let far = (gate - p) / d; axis = select(select(2u, 1u, far.y < far.z), 0u, far.x < min(far.y, far.z));
-      t = max(far[axis], t); c = clamp(vec3i(floor((p + d * t) / eye.size)), low, low + BLOCK - 1); c[axis] = select(low[axis] - 1, low[axis] + BLOCK, go[axis] > 0); fresh = true;
+      let gate_ = max(far[axis], t); sip(m, p + d * 0.5 * (t + gate_), min(gate_, last) - t); t = gate_; c = clamp(vec3i(floor((p + d * t) / eye.size)), low, low + BLOCK - 1); c[axis] = select(low[axis] - 1, low[axis] + BLOCK, go[axis] > 0); fresh = true;
       if (gone(c)) { if (m != VOID && t < end - 1e-4) { hit = t; flat = true; into = VOID; } break; } continue;
     }
     let gate = ((vec3f(c) + ahead) * eye.size - p) / d; let next = select(select(2u, 1u, gate.y < gate.z), 0u, gate.x < min(gate.y, gate.z)); let leave = clamp(gate[next], t, last);
@@ -92,6 +95,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
       fresh = true;
     }
     let long = min(hit, leave) - t; let x = p + d * (t + 0.5 * long);
+    sip(m, x, long);
     if (m == VOID && eye.foggy > 0) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, vec3f(1), g.y, false); } }
     if (m == HARD && eye.metal == 0) { scatter(eye.mists[core / 4u][core % 4u], long, x, d, eye.kinds[core].rgb, 1f, true); }
     if (hit < 1e8) { break; }
@@ -110,7 +114,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     if (own.w < 9 && dot(own.xyz, own.xyz) > 0.01) { g = own.xyz; } else { for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = h; if (buried) { g[q] = darkAt(out.x - e).x - darkAt(out.x + e).x; } else { g[q] = within(out.x - e)[w] - within(out.x + e)[w]; } } }
     g = normalize(g + vec3f(0, 1e-6, 0));
   }
-  out.n = select(g, -g, dot(g, d) > 0); if (into == HARD) { core = madeOf(out.x - out.n * 0.3 * eye.size); } return out;
+  out.n = select(g, -g, dot(g, d) > 0); if (into == HARD) { core = madeOf(out.x - out.n * 0.3 * eye.size); } if (into == FLOWS && eye.brews > 0) { stream = brewAt(out.x - out.n * 0.3 * eye.size).w; } return out;
 }
 @group(0) @binding(11) var owner: texture_3d<u32>;
 @group(0) @binding(12) var<storage, read> place: array<vec4f>;

@@ -7,7 +7,7 @@ import { PASSPORT_BYTES } from "./passport";
 
 /** Счёт сверки: мест, кроме «снаружи», и чисел на место. */
 export const HOMES = 5, SLOTS = 9;
-type Task = "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "lean" | "clumps" | "muster" | "spread" | "count" | "gas" | "rub" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
+type Task = "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "lean" | "clumps" | "muster" | "spread" | "count" | "gas" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
 
 /** Память одной сцены на видеокарте: полки, чем они заполнены вначале и какой программе какие восемь нужны. О порядке счёта не знает. */
 export class Memory {
@@ -44,7 +44,7 @@ export class Memory {
     const book = make(nodes * PAGE * this.homes * 4), pile = this.pile = make(nodes * PILE * 4), before = this.before = make(nodes * 16), ease = make(nodes * 16), press = this.press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4), touch = make(stiff ? touches(nodes, capacity) * 4 : 4);
-    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(8);
+    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(12);
     this.boards = [book, pile];
     const { places, body, feel } = filling(world);
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(store, 0, body); gpu.queue.writeBuffer(seen, 0, feel);
@@ -58,7 +58,7 @@ export class Memory {
       sway: task(place, motion, clump, flow, before, press, seen, room), brace: task(place, motion, clump, flow, before, ease, seen, room), lean: task(place, motion, clump, press, before, mixes, seen, room),
       clumps: task(place, motion, clump, seen, touch, mixes, shape, room), muster: task(place, work, clump, seen, touch, mixes, shape, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
-      gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, room), cells: task(book, seen, pile, flow, before, store, press, room),
+      gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, gale), layers: task(list, seen, clump, flow, before, ease, press, gale), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
       slide: task(place, motion, pile, wind, before, gale, press, room), convey: task(book, seen, gale, wind, before, store, lift, room),
       chart: task(list, work, pile, flow, before, ease, press, room),
