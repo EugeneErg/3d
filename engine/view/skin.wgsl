@@ -8,11 +8,13 @@ struct Field { cells: vec3u, size: f32 }
 @group(0) @binding(5) var<storage, read_write> near: array<i32>; // см. fine: одиннадцать на клетку
 @group(0) @binding(7) var twine: texture_3d<f32>; // сплошные струи, см. twine
 @group(0) @binding(6) var<storage, read> sheet: array<vec2f>; // тонкий слой (ways/gpu/lay): к какой стенке лежит и высота поверхности над ней, клеток
-// Слой рисуем как большую воду: клетка и стенка под ним получают такие числа, чтобы между их серединами половина пришлась ровно на поверхность слоя.
+// Слой рисуем как большую воду: каждая клетка над стенкой и стенка под ним получают число с одного ровного склона, и половина приходится точно на поверхность слоя. К толщине в полторы клетки склон плавно переходит в наполненность.
+const DRY_ = -9f; // слоя здесь нет
+fn slope(y: f32, thick: f32, full: f32) -> f32 { return mix(0.25 + 0.5 * y, full, smoothstep(1f, 1.5, thick)); }
 fn thin(c: vec3u, wall: bool) -> f32 {
-  let m = field.cells + 1u; let i = c.x + m.x * (c.y + m.y * c.z); if (!wall) { return select(-1f, 0.25 + 0.5 * sheet[i].y, sheet[i].x > 0); }
-  for (var k = 0u; k < 6u; k++) { var q = vec3i(c); q[k % 3u] += select(1, -1, k > 2u); if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { continue; } let s = sheet[u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z))]; if (u32(s.x) == k + 1) { return 0.75 + 0.5 * s.y; } }
-  return -1f;
+  let m = field.cells + 1u; let i = c.x + m.x * (c.y + m.y * c.z); if (!wall) { let s = sheet[i]; return select(DRY_, slope(s.y, s.y + select(0f, 1f, s.x > 6), seen[i].w), s.x > 0); }
+  for (var k = 0u; k < 6u; k++) { var q = vec3i(c); q[k % 3u] += select(1, -1, k > 2u); if (any(q < vec3i(0)) || any(q >= vec3i(field.cells))) { continue; } let j = u32(q.x) + m.x * (u32(q.y) + m.y * u32(q.z)); let s = sheet[j]; if (u32(s.x) == k + 1) { return slope(s.y + 1, s.y, seen[j].w); } }
+  return DRY_;
 }
 // Соседей смотрит каждая клетка пачки, и соседи эти почти одни и те же: читаем их один раз на всю пачку, с каймой в клетку.
 const PACK = 4; const RIM = PACK + 2; const FAR = 216; // RIM в кубе
@@ -36,7 +38,7 @@ fn at(l: vec3i) -> i32 { return l.x + 1 + RIM * (l.y + 1 + RIM * (l.z + 1)); }
     low = min(low, f); high = max(high, f); firm += n;
     if (wall) { let far = abs(o.x) + abs(o.y) + abs(o.z); if (far <= near_) { full = select(max(full, f), f, far < near_); near_ = far; } }
   }
-  let low_ = thin(c, wall); if (low_ >= 0) { full = low_; } if (laid) { low = 0; high = 1; }
+  let low_ = thin(c, wall); if (low_ > DRY_) { full = low_; } if (laid) { low = 0; high = 1; }
   let t = textureLoad(twine, c, 0); let threads = !wall && t.w != 0; // и там, где её середина уже за концом нити: поверхность проходит между клетками
   var sure = 0f; if (busy == 0 && firm == 0) { sure = 4; if (high < 0.5) { sure = 1; } else if (low > 0.501) { sure = 2; } }
   textureStore(skin, c, vec4f(min(full, 1f), f32(wall), f32(threads), sure));

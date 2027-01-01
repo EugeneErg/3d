@@ -57,6 +57,12 @@ await check("струя", async () => {
     b.drop(); await b.run(300); say(`${name}: кран закрыт пять секунд, в воздухе частиц`, (await flies()).length, (await flies()).length <= 1, "нить оборвалась: 0 или одна капля на носике");
   }
 });
+await check("горка", async () => {
+  // Мёд льётся нитью на сухое дно сорок секунд. Высота по кольцам шириной в клетку – решение уравнения Хапперта для круглой лужи с постоянным притоком (docs/models/mound.py). И ни в одном столбике мёд не сжат: сетка этого не видит.
+  b.open("fill"); b.stop(); const s = b.scene(), h = s.size, at = [s.cells[0] * h * .5, h * 2, s.cells[2] * h * .5]; b.use(2, at); await b.run(2400); const p = await b.read(), x = await b.read("mixes"), ring = Array(5).fill(0), cols = {}, tops = {};
+  for (let i = 0; i < p.length / 4; i++) { if (p[i * 4 + 1] < -9 || x[i * 12 + 9] > 0) continue; const r = Math.hypot(p[i * 4] - at[0], p[i * 4 + 2] - at[2]) / h; if (r < 5) ring[Math.floor(r)]++; const k = Math.floor(p[i * 4] / h) + "," + Math.floor(p[i * 4 + 2] / h); cols[k] = (cols[k] ?? 0) + 1; }
+  const deep = ring.map((n, r) => n / 8 / (Math.PI * (2 * r + 1)) * h * 1e3), need = [11.9, 10.1, 9, 8, 7]; say("мёд: высота горки по кольцам, мм", deep.map(v => v.toFixed(1)).join(" "), deep.every((v, r) => Math.abs(v / need[r] - 1) < (r ? .25 : .5)), need.join(" ") + " ± 25 %, под нитью ± 50 %: там четыре столбика"); const most = Math.max(...Object.values(cols)) / 8; say("самый набитый столбик, клеток", most.toFixed(2), most < 2, "< 2: было 2,75");
+});
 await check("слой не дрожит", async () => {
   // Нет лишней энергии – частица только доползает, а не топчется: путь за полсекунды равен сдвигу. С подкачкой путь был впятеро длиннее.
   b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(48); b.drop(); await b.run(2400);

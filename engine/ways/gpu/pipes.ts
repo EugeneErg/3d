@@ -6,6 +6,7 @@ import change from "../../laws/change.wgsl";
 import boiling from "../../laws/boiling.wgsl";
 import dice from "../../math/dice.wgsl";
 import records from "../../world/records.wgsl";
+import thread from "../../world/thread.wgsl";
 import layout from "../../world/layout.wgsl";
 import book from "./book.wgsl";
 import cells from "./cells.wgsl";
@@ -81,6 +82,7 @@ import travel from "./travel.wgsl";
 import hull from "./hull.wgsl";
 import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
+import space from "./space.wgsl";
 import audit from "./audit.wgsl";
 import census from "./census.wgsl";
 import { build } from "../../device/build";
@@ -107,7 +109,7 @@ export class Pipes {
   readonly weigh; readonly spread; readonly reset; readonly chart;
   /** Обмен пишет в книгу, книга применяет к клеткам (enter) и частицам (take). */
   readonly count; readonly derive; readonly trade; readonly enter; readonly take;
-  readonly audit: GPUComputePipeline[]; readonly census; /** Струя из крана. */ readonly strand;
+  readonly audit: GPUComputePipeline[]; readonly census; /** Струя из крана. */ readonly strand; /** Частицы расходятся, если лежат теснее своего размера. */ readonly space: GPUComputePipeline[];
   /** Вода встречает тела. До трения и давления: где стоит тело, сетка движется с ним (mould) и поддаётся по его плотности (brace). Внутри решения: тело отвечает на толчок целиком (heed), его грани сдвигаются (sway). После: вода и тело снова врозь (part). */
   readonly mould; readonly brace; readonly heed; readonly sway; readonly part;
   readonly gentle: GPUComputePipeline[];
@@ -131,9 +133,10 @@ export class Pipes {
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
     this.level = [0, 1].map(twice => make("level", level, { twice })); this.film = make("film", sole + film); const thin = slab + sole; this.lay = make("lay", thin + lay); this.heap = make("heap", thin + heap); this.rise = [0, 1].map(last => make("rise", thin + rise, { last })); this.slope = make("slope", thin + slope); this.urge = make("urge", thin + urge); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + layers + sole + whose + edging + drag); this.drawn = make("drawn", hull + layers + drawn);
     this.shear = [0, 1, 2].flatMap(axis => [0, 1].map(colour => make("shear", tiles + hull + layers + shear, { axis, colour }))); this.edges = make("edges", hull + sole + edges); this.inflow = make("inflow", inflow);
-    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + under + stream + gather);
-    this.strand = make("strand", `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n${strand}`); this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway); this.part = make("part", hull + rim + part);
+    this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + under + stream + thread + gather);
+    this.strand = make("strand", `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n${thread}${strand}`); this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway); this.part = make("part", hull + rim + part);
     this.crowd = make("crowd", hull + crowd); this.shift = make("shift", travel + inside + under + shift);
+    this.space = [0, 1, 2, 3].map(task => make("space", travel + space, { task }));
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
     this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.grown = make("grown", cell + air + grown); this.even = make("even", pockets + even);
     this.berth = make("berth", cell + air + berth);

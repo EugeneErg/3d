@@ -12,7 +12,7 @@ fn level(x: vec3f) -> f32 {
 // Видна ли частица жидкости сама: у самой большой воды 0, она уже нарисована; дальше клетки от неё 1.
 fn drop(x: vec3f) -> f32 {
   let c = vec3u(clamp(x / field.size, vec3f(0), vec3f(field.cells) - 0.001)); let code = u32(sheet[c.x + (field.cells.x + 1u) * (c.y + (field.cells.y + 1u) * c.z)].x);
-  if (code > 0) { let a = (code - 1u) % 3u; let f = x[a] / field.size - f32(c[a]); if (select(f, 1 - f, code > 3u) < 0.5) { return 0f; } } // лежит в слое
+  if (code > 0) { let k = (code - 1u) % 6u; let a = k % 3u; let f = x[a] / field.size - f32(c[a]); if (select(f, 1 - f, k > 2u) < 0.5 + sheet[c.x + (field.cells.x + 1u) * (c.y + (field.cells.y + 1u) * c.z)].y) { return 0f; } } // лежит в слое
   let l = level(x); if (l > 0.5) { return 0f; } let h = field.size; var g = vec3f(0);
   for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = h; g[a] = 0.5 * (level(x + e) - level(x - e)); }
   let s = smoothstep(0.5, 1f, (0.5 - l) / max(length(g), 0.001)); return select(0f, s, s > 0.5);

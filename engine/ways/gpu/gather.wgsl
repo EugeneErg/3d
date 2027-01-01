@@ -7,8 +7,8 @@ const THIRD = 1f / 3;
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 // Сплошная струя: её частицу ведёт не сетка – нить бывает тоньше клетки, – а закон струи (strand). Здесь она только едет. Коснулась воды, стенки или тела – дальше она обычная вода.
 fn pour_(p: u32) {
-  let i = p * 3u; if (motion[i + 1u].w < 0) { return; } let x = place[p].xyz; let t = travel(x, vec3f(motion[i].x, motion[i + 1u].x, motion[i + 2u].x) * world.dt); // меньше нуля – ещё в кране
-  let n = node(cellOf(t.at)); if (any(t.hit != vec3u(0)) || before[n].w == LIQUID || flow[n].w > max(room[n].w, 0f)) { mixes[p].jet = 0; for (var c = 0u; c < 3u; c++) { motion[i + c] = vec4f(motion[i + c].x, 0, 0, 0); } }
+  let i = p * 3u; let own = threadOf(motion[i], motion[i + 1u], motion[i + 2u]); if (own.up < 0) { return; } let x = place[p].xyz; let t = travel(x, own.v * world.dt);
+  let n = node(cellOf(t.at)); if (any(t.hit != vec3u(0)) || before[n].w == LIQUID || flow[n].w > max(room[n].w, 0f)) { mixes[p].jet = 0; for (var c = 0u; c < 3u; c++) { motion[i + c] = vec4f(own.v[c], 0, 0, 0); } }
   place[p] = vec4f(settleAt(t.at), length(t.at - x) / world.dt);
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {

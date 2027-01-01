@@ -57,13 +57,13 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     }
     let gate = ((vec3f(c) + ahead) * eye.size - p) / d; let next = select(select(2u, 1u, gate.y < gate.z), 0u, gate.x < min(gate.y, gate.z)); let leave = clamp(gate[next], t, last);
     let here = textureLoad(skin, c, 0); plain = here.w == 4; threads = here.z > 0;
-    if (threads && m == VOID) { let s = enters(p, d, t, leave); if (s >= 0) { hit = s; into = FLOWS; } }
+    var spot = -1f; if (threads && m == VOID) { spot = enters(p, d, t, leave); } let upto = select(leave, spot, spot >= 0); // войдёт в нить – но прежде мог войти в лужу
     if (here.y > 0.5) { if (m != VOID) { hit = t; flat = true; into = VOID; break; } }
-    else if ((here.w == 1 && m == VOID) || (threads && hit < 1e8) || (here.w == 2 && m == FLOWS)) { fresh = true; }
+    else if ((here.w == 1 && m == VOID) || (here.w == 2 && m == FLOWS)) { fresh = true; }
     else {
       // На входе в клетку из стенки или снаружи – граница по грани клетки.
       if (m == VOID && !fresh && what(p + d * t) != VOID) { hit = t; flat = true; into = FLOWS; break; }
-      let half = 0.5 * (leave - t);
+      let half = 0.5 * (upto - t);
       for (var part = 0; part < 2 && hit > 1e8; part++) {
         var dry = t + half * f32(part); var wet = dry + half; if (what(p + d * wet) == m) { continue; }
         for (var s = 0; s < 8; s++) { let mid = 0.5 * (dry + wet); if (what(p + d * mid) == m) { dry = mid; } else { wet = mid; } }
@@ -71,6 +71,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
       }
       fresh = true;
     }
+    if (spot >= 0 && hit > 1e8) { hit = spot; into = FLOWS; }
     let long = min(hit, leave) - t; let x = p + d * (t + 0.5 * long);
     sip(m, x, long);
     if (m == VOID && eye.foggy > 0) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, vec3f(1), g.y, false); } }
@@ -82,7 +83,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   if (hit > 1e8) { plain = false; threads = false; return out; }
   out.t = hit; out.into = into; out.x = p + d * hit; var g = vec3f(0);
   // Поверхность смотрит туда, где вещества меньше.
-  if (flat) { g[axis] = -sign(d[axis]); } else if (spun(out.x)) { g = -normalize(axisFrom(out.x).xyz); } else { for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = eye.size; g[q] = within(out.x - e) - within(out.x + e); } g = normalize(g + vec3f(0, 1e-6, 0)); }
+  if (flat) { g[axis] = -sign(d[axis]); } else if (spun(out.x)) { g = -normalize(axisFrom(out.x).xyz); } else { threads = false; for (var q = 0u; q < 3u; q++) { var e = vec3f(0); e[q] = eye.size; g[q] = within(out.x - e) - within(out.x + e); } g = normalize(g + vec3f(0, 1e-6, 0)); }
   plain = false; threads = false;
   out.n = select(g, -g, dot(g, d) > 0); if (into == FLOWS && eye.brews > 0) { stream = brewAt(out.x - out.n * 0.3 * eye.size).w; } return out;
 }

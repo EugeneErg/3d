@@ -1,4 +1,5 @@
 import records from "../world/records.wgsl";
+import thread from "../world/thread.wgsl";
 import type { Grains } from "../ways/sight";
 import { run, type Easel } from "./easel";
 import type { Sight } from "./model";
@@ -10,7 +11,7 @@ export class Twine {
   private grid: GPUTexture | null = null; private best: GPUBuffer | null = null; private shelves: GPUBindGroup[] = [];
 
   constructor(private readonly easel: Easel) {
-    const module = easel.plain(records + twine), make = (entryPoint: string) => easel.gpu.createComputePipeline({ label: entryPoint, layout: "auto", compute: { module, entryPoint } });
+    const module = easel.plain(records + thread + twine), make = (entryPoint: string) => easel.gpu.createComputePipeline({ label: entryPoint, layout: "auto", compute: { module, entryPoint } });
     this.wipe = make("wipe"); this.mark = make("mark"); this.spin = make("spin");
   }
 

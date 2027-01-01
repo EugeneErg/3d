@@ -88,7 +88,8 @@ export class Strokes {
     const { pipes: p, memory: { tasks }, world } = this;
     this.use(tasks.room); this.over(p.crowd); this.use(tasks.need); this.over(p.ready[1]!);
     this.use(tasks.roomTiles); this.solve(Math.ceil(world.sweeps / 2), p.answer[1]!, null);
-    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd); firm?.clear(this.pass);
+    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd);
+    this.use(tasks.space); p.space.forEach((pipe, k) => this.run(pipe, k ? crowd : Math.ceil(this.memory.nodes / 64))); firm?.clear(this.pass);
   }
 
   /** pushed – кого давление толкает: он отвечает внутри решения, как и запертый газ, и для жидкости он твёрдый сразу, а не после. */
