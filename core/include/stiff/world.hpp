@@ -1359,7 +1359,15 @@ const Vec3 u = a.v - b.v;
         Body& b = body[i];
         if (!b.alive || b.inverseMass <= 0) continue;
         b.x += b.v * h;
-        b.q.turn(b.w * h);
+        if (b.ball) { b.q.turn(b.w * h); continue; }
+        // What keeps in free flight is the moment of momentum, not the spin: a plate thrown about its middle axis tumbles.
+        const Vec3 turns = b.q.matrix() * (inverse(b.localInverse).full() * back(b.q.matrix(), b.w));
+        const Mat3 loose = b.localInverse.full();
+        const auto spin = [&](const Quat& q) { const Mat3 r = q.matrix(); return r * (loose * back(r, turns)); };
+        Quat half = b.q;
+        half.turn(b.w * (h / 2));
+        b.q.turn(spin(half) * h);  // turned by the spin of the middle of the way: by that of its start the plate would gain energy for ever
+        b.w = spin(b.q);
       }
       solver.advanceGaps();
       solver.solve(true);
@@ -1386,12 +1394,15 @@ const Vec3 u = a.v - b.v;
     for (int i = 0; i < bodies; i++) {
       Body& b = body[i];
       const bool urged = dot(b.push, b.push) > 0;  // by water or wind
+      const bool afloat = dot(b.push, b.push) > dot(b.support, b.support);
       b.push = b.twist = {};
       if (!b.alive || b.fixed) continue;
       turnInertia(b);
       if (b.asleep()) { b.stays = 0; continue; }
+      // What is carried by water and not by a support has nothing to rest on: it neither falls asleep nor loses its motion to one.
+      if (afloat) { b.stays = 0; b.calm = min(b.calm, floatCalm); continue; }
       // What has gone nowhere for a second is at rest, however it trembles on its supports.
-      const Vec3 turned = {b.q.x * b.spot.w - b.q.w * b.spot.x, b.q.y * b.spot.w - b.q.w * b.spot.y, b.q.z * b.spot.w - b.q.w * b.spot.z};
+      const Vec3 now = {b.q.x, b.q.y, b.q.z}, then = {b.spot.x, b.spot.y, b.spot.z}, turned = now * b.spot.w - then * b.q.w - cross(then, now);
       if (urged || length(b.x - b.place) + 2 * length(turned) * min(b.radius, real(0.3)) > real(0.002)) b.stays = 0, b.place = b.x, b.spot = b.q;
       else if (++b.stays >= 60) { b.calm = Body::sleepAfter; b.v = b.w = {}; continue; }
       real speed = length(b.v) + length(b.w) * min(b.radius, real(0.3));

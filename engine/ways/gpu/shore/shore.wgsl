@@ -1,27 +1,31 @@
 // Берег: где вода встречает тела. Вода видит тело как набор точек, каждая отвечает за свой кусочек объёма. Точки стоят в осях тела и едут с ним,
-// поэтому объём, который тело вытесняет, не зависит от того, как оно легло на сетку.
-struct Point { at: vec3f, bulk: f32, who: u32 } // место в осях тела, м; сколько объёма, частиц; номер тела
-struct Points { many: u32, lost: u32, room: u32, spare: u32, from_: array<u32, STARTS>, list: array<Point> } // from_ – с какой точки начинается каждое тело
-const STARTS = 2048u; // тел не больше, с запасом на единицу
-@group(0) @binding(1) var<storage, read_write> bodies: array<Body>;
-@group(0) @binding(2) var<storage, read_write> shape: array<vec4f>;
-@group(0) @binding(7) var<storage, read_write> points: Points;
-// Своё в таблице кусков, на местах, которые нужны только кускам из частиц: сумма долей точек, скорость до шага.
-const BULKS = 37u; const WAS = 38u;
-fn swims(b: Body) -> bool { return b.alive != 0 && b.light > 0; }
-// Ящик вокруг тела в его осях и на сколько частей его делят точки: не крупнее шага частиц, полклетки.
-struct Crate { low: vec3f, high: vec3f, parts: vec3u }
-fn crateOf(b: Body) -> Crate {
-  var c = Crate(vec3f(0), vec3f(0), vec3u(1)); if (b.planes.y > 0) { c.low = vec3f(1e9); c.high = vec3f(-1e9); for (var k = 0u; k < b.corners.y; k++) { let v = shape[b.corners.x + k].xyz; c.low = min(c.low, v); c.high = max(c.high, v); } }
-  c.low -= b.round; c.high += b.round; c.parts = vec3u(max(ceil((c.high - c.low) / (0.5 * world.size) - 1e-3), vec3f(1))); return c;
+// поэтому объём, который тело вытесняет, не зависит от того, как оно легло на сетку. Тела и точки даёт процессор (cpu/soak.hpp).
+struct Hulk {
+  at: vec3f, light: f32,      // середина масс, м; light – обращённая масса, 1/кг
+  turn: vec4f,
+  speed: vec3f, bulk: f32,    // объём, м³
+  spin: vec3f, first: u32,    // с какой записи начинаются его выпуклые части (blocks) и сколько их
+  ease: vec3f, many: u32,     // обращённый момент инерции в осях тела: xx, yy, zz
+  skew: vec3f, spare0: f32,   // xy, xz, yz
+  drive: vec3f, spare1: f32,  // чем его ускоряет всё, кроме воды: тяжесть, опоры, удары, м/с²
+  whirl: vec3f, spare2: f32,  // и раскручивает
+  goal: vec3f, spare3: f32,   // где оно будет к концу кадра: в этом месте нарисованы его части
+  aim: vec4f,
+  water: vec3f, spare4: f32,  // сколько скорости и вращения дала вода с начала кадра: это читает процессор
+  swirl: vec3f, spare5: f32,
 }
-fn spaceOf(b: Body) -> f32 { return 1 / (b.light * world.kind[u32(b.kind)].packs); }
+struct Point { at: vec3f, bulk: f32, who: u32 } // место в осях тела, м; объём, м³; номер тела
+struct Points { many: u32, hulks: u32, spare: vec2u, list: array<Point> }
+@group(0) @binding(1) var<storage, read_write> hulks: array<Hulk>;
+@group(0) @binding(7) var<storage, read_write> points: Points;
 fn grainBulk() -> f32 { return world.size * world.size * world.size / world.rest; } // объём частицы, м³
+fn densityOf(h: Hulk) -> f32 { return 1 / (h.light * h.bulk * world.density); } // в долях налитого
+fn led(q: vec4f, by: vec3f) -> vec4f { let h = by / 2; return normalize(q + vec4f(h * q.w + cross(h, q.xyz), -dot(h, q.xyz))); } // поворот, доведённый на малый угол
 // Тело, каким его видит вода в этом шаге: на полпути до следующего места. Сила в середине пути, а не в начале, – и качка на воде сама собой не нарастает и не гаснет (шаг Верле, 1967).
-fn halfway(i: u32) -> Body { var b = bodies[i]; let t = world.dt / 2; b.at += b.speed * t; let h = b.spin * t / 2; b.turn = normalize(b.turn + vec4f(h * b.turn.w + cross(h, b.turn.xyz), -dot(h, b.turn.xyz))); return b; }
-// Точка p в мире. Доли точек приведены к точному объёму тела.
+fn halfway(i: u32) -> Hulk { var h = hulks[i]; let t = world.dt / 2; h.at += h.speed * t; h.turn = led(h.turn, h.spin * t); return h; }
+// Точка p в мире; bulk – сколько она вытесняет, частиц.
 struct Mark { x: vec3f, bulk: f32, r: u32, inside: bool }
 fn markOf(p: u32) -> Mark {
-  let q = points.list[p]; let b = halfway(q.who); let x = b.at + turned(b.turn, q.at); let top = vec3f(world.cells) * world.size;
-  return Mark(x, q.bulk * spaceOf(b) / grainBulk() * STAMP / f32(max(atomicLoad(&clump[body(q.who, BULKS)]), 1)), q.who, all(x > vec3f(0)) && all(x < top));
+  let q = points.list[p]; let h = halfway(q.who); let x = h.at + turned(h.turn, q.at); let top = vec3f(world.cells) * world.size;
+  return Mark(x, q.bulk / grainBulk(), q.who, all(x > vec3f(0)) && all(x < top));
 }

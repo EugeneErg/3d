@@ -1,5 +1,0 @@
-// Сколько кого в мире. Места для тел поделены: первые seats занимает страница, дальше – осколки, их ставит сама видеокарта.
-struct Crowd { shards: atomic<u32>, fastest: atomic<i32>, guests: u32, seats: u32, room: u32, broke: atomic<u32>, suspects: atomic<u32>, due: atomic<u32>, strayed: atomic<u32>, most: atomic<u32>, spare: vec2u, jolt: array<atomic<i32>> }
-// jolt – на тело: прибавка скорости, вращения, сколько касаний и с какой силой они давят все вместе, Н, сколько ему ещё можно проехать до следующего поиска, мкм, и чем его ускоряет то, что вокруг (вода), м/с² и рад/с², – дробными числами
-// broke – что-то раскололось, suspects – у скольких надо считать прочность, due – сколько её не выдержало; всё за один поиск касаний. strayed – кто-то уехал дальше, чем для него искали; most – сколько пар соседей было больше всего за всё время
-const DRIVES = 9u; fn driven(i: u32, k: u32) -> vec3f { return vec3f(bitcast<f32>(atomicLoad(&crowd.jolt[i * JOLT + DRIVES + k])), bitcast<f32>(atomicLoad(&crowd.jolt[i * JOLT + DRIVES + k + 1u])), bitcast<f32>(atomicLoad(&crowd.jolt[i * JOLT + DRIVES + k + 2u]))); }

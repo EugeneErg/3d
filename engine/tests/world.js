@@ -140,18 +140,18 @@ await check("два куска", async () => {
 // Тела-формы в воде: осадка по Архимеду, лежат на дне, сами никуда не едут.
 await check("берег", async () => {
   const lone = async (packs, seconds) => {
-    b.open("float"); b.stop(); const s = b.scene(), h = s.size, k = s.kinds.findIndex(m => m.name === "Сосна"), [plank] = s.yard.things.filter(t => !t.fixed), half = .05;
-    s.kinds = s.kinds.map((m, i) => i === k ? { ...m, packs } : m); s.yard = { ...s.yard, things: [...s.yard.things.filter(t => t.fixed), { ...plank, at: [2 * h + .504, h + .36, 2 * h + .306] }] };
+    b.open("float"); b.stop(); const s = b.scene(), h = s.size, k = s.kinds.findIndex(m => m.name === "Сосна"), [plank] = s.yard.things, half = .05;
+    s.kinds = s.kinds.map((m, i) => i === k ? { ...m, packs } : m); s.yard = { ...s.yard, things: [{ ...plank, at: [2 * h + .504, h + .36, 2 * h + .306] }] };
     const c = [2 * h + .504, h + .36, 2 * h + .306], wide = [.14, .05, .08], st = s.start(), keep = []; for (let i = 0; i < st.length; i += 6) if (!wide.every((v, a) => Math.abs(st[i + a] - c[a]) < v)) keep.push(...st.slice(i, i + 6)); s.start = () => new Float32Array(keep); b.build(s); await b.run(seconds * 60);
-    let y = 0, side = 0; for (let i = 0; i < 40; i++) { await b.run(15); const q = (await b.things()).find(q => !q.fixed); y += (q.at[1] - h) / 40; side += (q.speed[0] ** 2 + q.speed[2] ** 2) / 40; }
+    let y = 0, side = 0; for (let i = 0; i < 40; i++) { await b.run(15); const q = (await b.things())[0]; y += (q.at[1] - h) / 40; side += (q.speed[0] ** 2 + q.speed[2] ** 2) / 40; }
     const p = await b.read(); let n = 0; for (let i = 1; i < p.length; i += 4) if (p[i] > -9) n++;
     const room = 28 * 17 * h * h, body = .28 * .1 * .16; return { sunk: (n * (h / 2) ** 3 / room - y + half) / (2 * half - body / room), side: Math.sqrt(side) * 1e3, y, n };
   };
   for (const r of [.35, .5, .7]) { const q = await lone(r * 998, 40); say(`доска плотности ${r}: погружено, доля`, q.sunk.toFixed(3), Math.abs(q.sunk - r) < .02, `${r} ± 0,02`); say("сама поехала вбок, мм/с", q.side.toFixed(0), q.side < 20, "< 20: за 40 с всё успокоилось"); }
-  b.open("float"); b.stop(); await b.run(600); const rest = (await b.things()).filter(q => !q.fixed), h = b.scene().size, low = rest.filter(q => q.at[1] < .15), y = low.map(q => ((q.at[1] - h) * 1e3).toFixed(1)).join(" ");
+  b.open("float"); b.stop(); await b.run(600); const rest = await b.things(), h = b.scene().size, low = rest.filter(q => q.at[1] < .15), y = low.map(q => ((q.at[1] - h) * 1e3).toFixed(1)).join(" ");
   say("стекло и гранит лежат на дне: середины, мм", y, low.length === 2 && Math.abs(low[0].at[1] - h - .03) < .001 && Math.abs(low[1].at[1] - h - .08) < .001, "30 и 80 ± 1"); say("и стоят, мм/с", Math.max(...low.map(q => Math.hypot(...q.speed) * 1e3)).toFixed(2), low.every(q => Math.hypot(...q.speed) < 2e-3), "< 2");
   // Быстрый стальной шар в стекло под водой: ничего не пропало и не взорвалось.
-  const s = b.scene(); for (let k = 0; k < 6; k++) { b.use(0, [.4 + .05 * k, .1, .35]); await b.run(40); } await b.run(200); const v = await look(), all = (await b.things()).filter(q => !q.fixed), at = Math.max(...all.map(q => Math.hypot(...q.speed)));
+  const s = b.scene(); for (let k = 0; k < 6; k++) { b.use(0, [.4 + .05 * k, .1, .35]); await b.run(40); } await b.run(200); const v = await look(), all = await b.things(), at = Math.max(...all.map(q => Math.hypot(...q.speed)));
   say("после шести шаров: тел, самое быстрое тело и вода, м/с", `${all.length} ${at.toFixed(2)} ${v.max.toFixed(2)}`, all.length >= 10 && at < 1 && v.max < 3 && all.every(q => q.at.every(Number.isFinite)), "от 10, < 1 и < 3");
 });
 await check("рецепты", async () => {

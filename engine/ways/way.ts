@@ -32,6 +32,8 @@ export interface Way {
   health(): Promise<Health>;
   /** Состояние одной записью, чтобы переслать; пусто – слишком велико, его повторяют по записи действий. load ставит обратно в такую же сцену. */
   save(): Promise<Uint8Array<ArrayBuffer> | null>; load(state: Uint8Array): void;
+  /** Ждёт ответа видеокарты: до него следующий кадр не начать. Нет – не ждёт. */
+  readonly waits?: Promise<void> | null;
   /** Записывает кусок мира длиной в part шестидесятых секунды, не больше одной. В одной отправке – один кадр. */
   frame(encoder: GPUCommandEncoder, part?: number): void;
   free(): void;

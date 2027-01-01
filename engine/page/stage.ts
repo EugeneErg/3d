@@ -72,8 +72,8 @@ export class Stage {
 
   /** Двигает мир на кадр экрана: медленнее – меньшим куском, быстрее – несколькими кадрами мира. Каждый отправляем отдельно: у кадров разный шаг, а паспорт мира на видеокарте один. */
   advance(): void {
-    const { pace, way, gpu } = this, frame = (part?: number) => { const e = gpu.createCommandEncoder(); way.frame(e, part); gpu.queue.submit([e.finish()]); this.diary.time += part ?? 1; };
-    if (pace >= 1) { for (let k = 0; k < pace; k++) { this.pour(); frame(); } return; }
+    const { pace, way, gpu } = this; if (way.waits) return; const frame = (part?: number) => { const e = gpu.createCommandEncoder(); way.frame(e, part); gpu.queue.submit([e.finish()]); this.diary.time += part ?? 1; };
+    if (pace >= 1) { for (let k = 0; k < pace && !way.waits; k++) { this.pour(); frame(); } return; }
     if (pace > 0) { this.owed += pace; if (this.owed >= 1) { this.owed -= 1; this.pour(); } frame(pace); }
   }
 

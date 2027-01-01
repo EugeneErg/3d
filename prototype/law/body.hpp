@@ -154,10 +154,14 @@ class Body {
     return true;
   }
   // Куски – блоки, которые ещё держатся друг за друга. Возвращает их число; share – доля самого большого.
+  // Сечение Вороного оставляет между блоками лоскутки в доли мм². Два куска, которых держит один такой лоскуток, – уже два куска: иначе они разлетались на метры, а числились одним телом.
+  // Сетки зёрен чистят от них так же (regularization: Quey, Dawson и Barbe, 2011, по памяти). Точность.
+  static constexpr D sliver = 0.02f;  // сторона лоскутка, доля расстояния между блоками
+  bool joins(const Seam& s) const { const V far = block[s.b].rest - block[s.a].rest; return !parted(s) && s.area > sliver * sliver * dot(far, far); }
   int pieces(D& share) {
     for (int k = 0; k < blocks; k++) block[k].group = k;
     auto find = [&](int k) { while (block[k].group != k) k = block[k].group = block[block[k].group].group; return k; };
-    for (int k = 0; k < seams; k++) if (!parted(seam[k])) block[find(seam[k].a)].group = find(seam[k].b);
+    for (int k = 0; k < seams; k++) if (joins(seam[k])) block[find(seam[k].a)].group = find(seam[k].b);
     static D held[maxBlocks];
     int n = 0; D all = 0, top = 0;
     for (int k = 0; k < blocks; k++) held[k] = 0;

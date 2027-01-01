@@ -1,49 +1,51 @@
-import { numbersIn } from "../../../math/shared";
 import type { Vec3 } from "../../../math/vector";
-import type { Bodies } from "../bodies/bodies";
 import type { Firm } from "../firm";
 import type { Memory } from "../memory";
 import type { ShorePipes } from "./pipes";
-import shore from "./shore.wgsl";
 
-/** Чисел в записи точки и в начале полки, см. shore.wgsl. */
-const of = numbersIn(shore), POINT = 8, HEAD = 4 + of("STARTS");
+/** Тела, вошедшие в воду, как их отдаёт процессор (cpu/soak.hpp): сколько их, записи Hulk и точки – пусто, если точки прежние. */
+export interface Afloat { many: number; hulks: Float32Array; spread: number; points: Uint8Array | null }
+/** Чьи части рисуют и куда вода не должна попасть. */
+export interface Parts { body: GPUBuffer; shape: GPUBuffer; seams: GPUBuffer }
 
-/** Тела глазами воды: занимают место на сетке, получают давление и трение и едут своим ходом. */
+/** Байт в записях тела, точки и в начале полки точек, см. shore.wgsl; сколько тел и точек помещается – как в soak.hpp. */
+const HULK = 192, POINT = 32, HEAD = 16, HULKS = 4095, POINTS = 65536;
+
+/** Тела глазами воды: занимают место на сетке, получают давление и трение и едут. Чего вода о них не знает – опоры и удары, – приходит с процессора вместе с ними. */
 export class Coast implements Firm {
   readonly apart = true;
-  private readonly points: GPUBuffer; private readonly works: GPUBuffer; private readonly laying: GPUBindGroup; private readonly acting: GPUBindGroup; private readonly giving: GPUBindGroup; private readonly letting: GPUBindGroup;
-  private readonly all: Vec3; private readonly packs: number;
-  /** Точки расставлены в этом кадре. Форма меняется только от излома, поэтому чаще не нужно. */
-  private laid = false;
+  private readonly hulks: GPUBuffer; private readonly points: GPUBuffer; private readonly out: GPUBuffer;
+  private readonly acting: GPUBindGroup; private readonly letting: GPUBindGroup; private readonly all: Vec3;
+  private many = 0; private spread = 0; private told = false; private gone = false;
 
   /** crowd – сколько сейчас частиц воды. */
-  constructor(gpu: GPUDevice, private readonly pipes: ShorePipes, { world, place, clump, press, before, pile, room }: Memory, private readonly bodies: Bodies, cells: Vec3, rest: number, private readonly crowd: () => number) {
-    const { STORAGE, INDIRECT, COPY_SRC } = GPUBufferUsage;
-    // Твёрдого не больше, чем помещается в сосуде.
-    this.points = gpu.createBuffer({ size: (HEAD + cells[0] * cells[1] * cells[2] * rest * POINT) * 4, usage: STORAGE | COPY_SRC }); this.works = gpu.createBuffer({ size: 12, usage: STORAGE | INDIRECT });
-    const group = (fourth: GPUBuffer) => gpu.createBindGroup({ layout: pipes.layout, entries: [world, bodies.body, bodies.shape, clump, fourth, before, pile, this.points, room].map((buffer, binding) => ({ binding, resource: { buffer } })) });
-    this.laying = group(this.works); this.acting = group(press); this.giving = group(bodies.crowded); this.letting = group(place); this.all = cells.map(n => Math.ceil((n + 1) / 4)) as Vec3; this.packs = Math.ceil(bodies.slots / 64);
+  constructor(private readonly gpu: GPUDevice, private readonly pipes: ShorePipes, { world, place, clump, press, before, pile, room }: Memory, { body, shape, seams }: Parts, cells: Vec3, private readonly crowd: () => number) {
+    const { STORAGE, COPY_SRC, COPY_DST, MAP_READ } = GPUBufferUsage;
+    this.hulks = gpu.createBuffer({ size: HULKS * HULK, usage: STORAGE | COPY_SRC | COPY_DST }); this.points = gpu.createBuffer({ size: HEAD + POINTS * POINT, usage: STORAGE | COPY_DST }); this.out = gpu.createBuffer({ size: HULKS * HULK, usage: COPY_DST | MAP_READ });
+    const group = (...b: GPUBuffer[]) => gpu.createBindGroup({ layout: pipes.layout, entries: b.map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    this.acting = group(world, this.hulks, body, clump, press, before, pile, this.points, room); this.letting = group(world, this.hulks, body, clump, place, shape, seams, this.points, room); this.all = cells.map(n => Math.ceil((n + 1) / 4)) as Vec3;
   }
 
-  begin(part: number, steps: number): void { this.laid = false; this.bodies.begin(part, steps); }
-  enter(pass: GPUComputePassEncoder): void {
-    const { pipes } = this;
-    if (!this.laid) { this.laid = true; pass.setBindGroup(0, this.laying); pass.setPipeline(pipes.lay); pass.dispatchWorkgroups(1); this.act(pass); this.each(pass, pipes.sound); } else this.act(pass);
-    this.each(pass, pipes.enter);
+  /** Тела нового кадра. */
+  load({ many, hulks, spread, points }: Afloat): void {
+    const { queue } = this.gpu; this.many = many; this.spread = spread; this.told = false;
+    queue.writeBuffer(this.hulks, 0, hulks as Float32Array<ArrayBuffer>); queue.writeBuffer(this.points, 0, new Uint32Array([spread, many])); if (points) queue.writeBuffer(this.points, HEAD, points as Uint8Array<ArrayBuffer>);
   }
-  stamp(pass: GPUComputePassEncoder): void { const { pipes, all, packs } = this; this.act(pass); pass.setPipeline(pipes.wipe); pass.dispatchWorkgroups(...all); this.run(pass, pipes.row, packs); this.each(pass, pipes.stand); }
+  /** Кадр записан: сколько скорости вода дала телам. Ответ придёт, когда видеокарта его посчитает; вода стояла – null. Запись отправляют сразу после, в той же задаче браузера. */
+  async answer(encoder: GPUCommandEncoder): Promise<Float32Array | null> {
+    if (!this.told || !this.many) return null; const size = this.many * HULK; encoder.copyBufferToBuffer(this.hulks, 0, this.out, 0, size);
+    await Promise.resolve(); await this.out.mapAsync(GPUMapMode.READ, 0, size); if (this.gone) return null;
+    const heard = new Float32Array(this.out.getMappedRange(0, size).slice(0)); this.out.unmap(); return heard;
+  }
+
+  enter(pass: GPUComputePassEncoder): void { this.act(pass); this.each(pass, this.pipes.enter); }
+  stamp(pass: GPUComputePassEncoder): void { const { pipes, all } = this; this.act(pass); pass.setPipeline(pipes.wipe); pass.dispatchWorkgroups(...all); this.run(pass, pipes.row, this.many); this.each(pass, pipes.stand); }
   lean(pass: GPUComputePassEncoder): void { this.act(pass); this.each(pass, this.pipes.lean); }
-  move(pass: GPUComputePassEncoder, flows: boolean): void {
-    const { pipes, packs } = this;
-    if (flows) { this.act(pass); this.each(pass, pipes.rub); pass.setBindGroup(0, this.giving); this.run(pass, pipes.take, packs); }
-    this.bodies.step(pass); if (flows) { this.act(pass); this.run(pass, pipes.prop, packs); }
-  }
-  clear(pass: GPUComputePassEncoder): void { pass.setBindGroup(0, this.letting); this.run(pass, this.pipes.out, Math.ceil(this.crowd() / 64)); }
-  free(): void { this.points.destroy(); this.works.destroy(); }
+  move(pass: GPUComputePassEncoder, flows: boolean): void { if (!flows) return; this.told = true; this.act(pass); this.each(pass, this.pipes.rub); this.run(pass, this.pipes.take, this.many); }
+  clear(pass: GPUComputePassEncoder): void { pass.setBindGroup(0, this.letting); this.run(pass, this.pipes.out, this.crowd()); }
+  free(): void { this.gone = true; for (const b of [this.hulks, this.points, this.out]) b.destroy(); }
 
   private act(pass: GPUComputePassEncoder): void { pass.setBindGroup(0, this.acting); }
-  private run(pass: GPUComputePassEncoder, pipe: GPUComputePipeline, packs: number): void { pass.setPipeline(pipe); pass.dispatchWorkgroups(packs); }
-  /** По всем точкам: сколько их, знает видеокарта. */
-  private each(pass: GPUComputePassEncoder, pipe: GPUComputePipeline): void { pass.setPipeline(pipe); pass.dispatchWorkgroupsIndirect(this.works, 0); }
+  private run(pass: GPUComputePassEncoder, pipe: GPUComputePipeline, many: number): void { pass.setPipeline(pipe); pass.dispatchWorkgroups(Math.ceil(many / 64)); }
+  private each(pass: GPUComputePassEncoder, pipe: GPUComputePipeline): void { this.run(pass, pipe, this.spread); }
 }

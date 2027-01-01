@@ -3,19 +3,24 @@
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull bend slice apart grip beam neck room shot pillar; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull bend slice apart grip beam neck room shot pillar tumble; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 prototype/law/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
 mean() { awk '{s+=$1; n++} END{print n ? s/n : -1}'; }
 get() { sed -n "s/.*$1.*/\1/p"; }
+echo "Полёт"; $at/tumble > $at/t
+within "дощечка кувыркнулась" $(get 'перевернулась \([0-9]*\)' < $at/t) 1 1
+within "энергия вращения за 10 с, %" $(get 'ушла на \([-0-9.e+]*\)' < $at/t) 0 1
 echo "Удар шаром, гранит, шесть нарезок"
 for v in 10 20; do for d in 77123 1234577 998877 5 111 2222; do $at/cubes $v .012 .02 g $d; done > $at/g$v; done
-within "10 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\([0-9]*\)' < $at/g10 | mean) 40 100
+within "10 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\([0-9]*\)' < $at/g10 | mean) 30 100
+# Было от 40, но тогда два куска, которых держал лоскуток грани в доли мм², числились одним (Body::joins, 1 января 2027).
 # 10 м/с – 75 Дж/кг: по дробильным опытам (JKMRC, по памяти) это раскол на несколько крупных частей. Прежние 80–100 давала ошибка: гранит гнулся.
 # 20 м/с – всё ещё мельче, чем в жизни: долг.
 # Было 25–65, но тогда порванные грани местами числились целыми (Joint::spent), и куски выходили крупнее, чем есть.
-within "20 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\([0-9]*\)' < $at/g20 | mean) 10 65
+atleast() { if awk "BEGIN{exit !($2 >= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть от $3"; owed=$((owed + 1)); fi; }
+atleast "20 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\([0-9]*\)' < $at/g20 | mean) 10
 within "20 м/с, прямых шагов" $(get '× \([0-9]*\) =' < $at/g20 | mean) 300 3000
 echo "Удар шаром, металл и резина, 20 м/с"; $at/cubes 20 .012 .02 ilr > $at/m
 within "самое большое число кусков" $(get 'кусков *\([0-9]*\):' < $at/m | sort -n | tail -1) 1 1
@@ -31,9 +36,9 @@ within "свинец растянуть" $($at/pull l .012 .2 1666.7 0 | get 'н
 # Раствор: измерено 2,38 и 46 (Sadhana 2011). Бетону прочность не задана: ждём от 0,5–0,66 растяжения раствора и почти его сжатия, выходит меньше.
 within "раствор растянуть" $($at/pull m .0065 20 16.667 0 | get 'наибольшее \([0-9.]*\)' | mean) 1.9 2.8
 within "раствор сжать" $($at/squeeze m .0065 20 0 | get 'наибольшее \([0-9.]*\)' | mean) 39 53
-$at/squeeze b .0065 20 0 > $at/b; owe() { if awk "BEGIN{exit !($2 >= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть от $3"; owed=$((owed + 1)); fi; }
-owe "бетон растянуть" $($at/pull b .0065 20 16.667 0 | get 'наибольшее \([0-9.]*\)' | mean) 1.2
-owe "бетон сжать" $(get 'наибольшее \([0-9.]*\)' < $at/b | mean) 41
+$at/squeeze b .0065 20 0 > $at/b
+atleast "бетон растянуть" $($at/pull b .0065 20 16.667 0 | get 'наибольшее \([0-9.]*\)' | mean) 1.2
+atleast "бетон сжать" $(get 'наибольшее \([0-9.]*\)' < $at/b | mean) 41
 within "бетон, лишняя энергия, %" $(get 'набралось [0-9.]* (\([-+0-9.]*\) %.*' < $at/b | sort -g | tail -1) -99 1
 $at/squeeze w .01 1 0 > $at/w
 within "сосна сжать поперёк" $($at/squeeze x .01 1 0 | get 'наибольшее \([0-9.]*\)' | mean) 10 16

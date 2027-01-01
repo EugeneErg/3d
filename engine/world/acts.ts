@@ -2,7 +2,6 @@ import type { Vec3 } from "../math/vector";
 import type { Play, Tool } from "./scene";
 import { ball, tap } from "./shapes";
 import type { Drops, World } from "./world";
-import { ballOf } from "../body/solid";
 import type { Thing } from "./yard";
 
 /** Что действию нужно знать о сцене. */
@@ -31,7 +30,7 @@ export function thrown(tool: Throw, scene: Place, eye: Vec3, to: Vec3): Drops {
 }
 /** Он же телом. */
 export function tossed(tool: Throw, scene: Place, eye: Vec3, to: Vec3): Thing {
-  const { from, speed } = flight(tool, scene, eye, to); return { solid: ballOf(tool.radius), kind: scene.kinds.indexOf(tool.stuff), at: from, speed };
+  const { from, speed } = flight(tool, scene, eye, to); return { radius: tool.radius, kind: scene.kinds.indexOf(tool.stuff), at: from, speed };
 }
 
 /** Струя над точкой at; саму точку можно вести. */

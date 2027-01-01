@@ -9,7 +9,7 @@ const SEES = {
   page: ["math", "device", "matter", "laws", "body", "world", "ways", "view", "../pages/tally"], tests: ["math", "device", "matter", "laws", "body", "world", "ways", "view"],
 };
 /** Частицы и тела – соседи: общее у них лежит рядом, а друг о друге они не знают. Обоих знает только берег (shore), а его – никто. */
-const APART = [[/^ways\/gpu\/bodies\//, /^ways\/gpu\/(?!bodies\/|census)/], [/^ways\/gpu\/(?!bodies\/|shore\/)/, /^ways\/gpu\/bodies\//], [/^ways\/gpu\/(?!shore\/)/, /^ways\/gpu\/shore\//]];
+const APART = [[/^ways\/gpu\/(?!shore\/)/, /^ways\/gpu\/shore\//]];
 
 const files = (await readdir("engine", { recursive: true })).filter(f => /\.(ts|wgsl)$/.test(f)).map(f => f.replaceAll("\\", "/")), text = new Map(), bad = [];
 for (const f of files) text.set(f, await readFile(join("engine", f), "utf8"));

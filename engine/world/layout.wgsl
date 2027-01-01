@@ -1,5 +1,5 @@
 // Общий вид мира для всех шагов: размеры, вещества и что где лежит.
-const KINDS = 8u; const HEAT = 8u;
+const HEAT = 8u;
 // Паспорт вещества. Кривые, фазы и давление пара считаются из него.
 struct Kind {
   density: f32, molar: f32, melts: f32, boils: f32,

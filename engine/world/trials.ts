@@ -33,7 +33,7 @@ export function spread(stuffs: readonly Substance[], cell = 0.004): Recipe {
 
 /** Два бруска 24 × 8 × 8 см летят навстречу; across – второй стоит поперёк. Тяжесть выбирают в меню. */
 export const bars = (one: Substance, two: Substance, speed: number, across: boolean): Recipe => ({
-  name: "Два бруска", hint: "Столкнуть ещё раз – «Заново». Что, как быстро и при какой тяжести – в меню.", vessel: [0.96, 0.6, 0.72], cell: 0.03, around: 1, above: 0, top: "lid", pane: { thick: 0.01 }, shapes: { shards: 0, crumb: 0, law: { fine: 0.022, rough: 0.035, roof: true } },
+  name: "Два бруска", hint: "Столкнуть ещё раз – «Заново». Что, как быстро и при какой тяжести – в меню.", vessel: [0.96, 0.6, 0.72], cell: 0.03, around: 1, above: 0, top: "lid", pane: { thick: 0.01 }, shapes: { fine: 0.022, rough: 0.035, roof: true },
   bodies: [{ stuff: one, half: [0.12, 0.04, 0.04], at: [0.21, 0.31, 0.36], speed: [speed, 0, 0] }, { stuff: two, half: across ? [0.04, 0.04, 0.12] : [0.12, 0.04, 0.04], at: [0.75, 0.33, 0.36], speed: [-speed, 0, 0] }],
   view: { distance: 1.3, turn: 0.25, tilt: 0.22, look: [0.54, 0.28, 0.42] },
 });

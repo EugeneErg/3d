@@ -1,13 +1,11 @@
 import type { Vec3 } from "../math/vector";
-import { EDGE } from "../matter/looks";
 import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
 import type { Box, Scene, Tool, View } from "./scene";
 import { ball, block, brick, dice, nearest, tap } from "./shapes";
 import { airOf, EARTH, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
-import { ballOf, brickOf } from "../body/solid";
-import { fence, type Fineness, type Yard } from "./yard";
+import type { Fineness, Yard } from "./yard";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
 export type Top = "open" | "mesh" | "lid";
@@ -29,8 +27,8 @@ export interface Recipe {
   /** Перегородки поперёк сосуда: сколько метров от ближней стенки до каждой. Толщиной в клетку, из того же стекла. */
   fences?: number[];
   bodies?: Body[];
-  /** Тела хранятся формой, а не частицами: на сколько осколков завести место и мельче куба с какой стороной, м, их не отделять. Тепла такие сцены пока не знают. */
-  shapes?: { shards: number; crumb: number; law?: Fineness };
+  /** Тела хранятся формой, а не частицами: как подробно их дробить. Тепла такие сцены пока не знают. */
+  shapes?: Fineness;
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
   held?: { body: number; down: number };
   /** Что случится само: кусок упадёт на таком-то кадре; кран течёт всё время. */
@@ -43,8 +41,6 @@ export interface Recipe {
   view?: Partial<Omit<View, "boxes" | "floor">>;
 }
 
-/** Сколько тел можно добросить в сцену из форм. */
-const THROWN = 64;
 /** Что рецепт не сказал. */
 const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, pours: [], fences: [], bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
 type Whole = Recipe & Required<Pick<Recipe, keyof typeof plain>>;
@@ -64,7 +60,7 @@ export function cook(recipe: Recipe): Scene {
     ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },
     kinds, air: airOf(kinds), pours: kinds.map((_, k) => k ? 0 : 1), thick: kinds.map((_, k) => k === PANE ? pane.thick : k === BASE && base ? base.thick : 0), warmth: liquid.warmth, stove, outside, mesh: top === "mesh", gap: top === "lid" && outside > 0,
     cells, size, solid, made, heats, gravity: [0, -EARTH, 0], topSpeed: recipe.topSpeed ?? Math.sqrt(fast ** 2 + 2 * EARTH * high), sweeps: recipe.sweeps ?? 40,
-    ...grainsOf(all, frame), ...(recipe.shapes && { yard: yardOf(all, recipe.shapes, frame, boxes) }),
+    ...grainsOf(all, frame), ...(recipe.shapes && { yard: yardOf(all, recipe.shapes, frame) }),
     boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
   };
 }
@@ -92,10 +88,10 @@ function grainsOf({ cell: size, liquid, pours, bodies: all, shapes, held, later,
   };
 }
 
-/** Двор: стенки сосуда и тела, которые хранятся формой. */
-function yardOf({ bodies, tools }: Whole, { shards, crumb, law }: NonNullable<Recipe["shapes"]>, { spot, kinds }: Frame, boxes: Box[]): Yard {
+/** Двор: тела, которые хранятся формой. */
+function yardOf({ bodies, tools }: Whole, grain: Fineness, { spot, kinds }: Frame): Yard {
   const made = [...new Set([...bodies.map(b => b.stuff), ...tools.flatMap(t => t.kind === "throw" ? [t.stuff] : [])])].map(s => kinds.indexOf(s));
-  return { made, things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at), speed: b.speed }))], seats: THROWN + bodies.length + boxes.length, shards, crumb, ...(law ? { law } : {}) };
+  return { made, grain, things: bodies.map(({ stuff, half, radius, at, speed }) => ({ kind: kinds.indexOf(stuff), half, radius, at: spot(at), speed })) };
 }
 
 /** Внутри ли тела точка; at – от его середины. */

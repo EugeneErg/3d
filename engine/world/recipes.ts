@@ -9,29 +9,30 @@ const jet = (title: string, warmth: number, radius: number, speed: number): Tool
 const rain = jet("Лить воду 17°", 290, 0.012, 1.2), cold = jet("Лить воду 1°", 274, 0.02, 1.5), scald = jet("Кипяток 99°", 372, 0.012, 1.2), needle = jet("Тонкая струя 95°", 368, 0.007, 2.5);
 const iceBall = (radius: number, speed: number): Tool => ({ title: "Бросить лёд −20°", kind: "throw", stuff: WATER, radius, speed, warmth: 253 });
 const steelBall = (radius: number, speed: number): Tool => ({ title: "Бросить сталь", kind: "throw", stuff: STEEL, radius, speed, warmth: 293 });
+const fastSteel = (radius: number, speed: number): Tool => ({ ...steelBall(radius, speed), title: `Бросить сталь ${speed} м/с` });
 const hotBall = (radius: number, speed: number): Tool => ({ title: "Бросить раскалённую сталь 1100°", kind: "throw", stuff: STEEL, radius, speed, warmth: 1373 });
 const frost: Tool = { title: "Воздух −60°", kind: "air", warmth: 213 }, bitter: Tool = { title: "Воздух −150°", kind: "air", warmth: 123 }, thaw: Tool = { title: "Воздух 200°", kind: "air", warmth: 473 };
 
 export const RECIPES: Record<string, Recipe> = {
   pillars: {
-    name: "Шар и столбы", hint: "Коснитесь столба: полетит стальной шар, 33 кг. Палец поворачивает.", vessel: [2.376, 1.404, 1.008], cell: 0.036, around: 1, above: 0, pane: { thick: 0.02 }, shapes: { shards: 0, crumb: 0, law: { fine: 0.035, rough: 0.1 } },
+    name: "Шар и столбы", hint: "Коснитесь столба: полетит стальной шар, 33 кг. Палец поворачивает.", vessel: [2.376, 1.404, 1.008], cell: 0.036, around: 1, above: 0, pane: { thick: 0.02 }, shapes: { fine: 0.035, rough: 0.1 },
     view: { distance: 3.1, turn: 0.12, tilt: 0.3, look: [1.23, 0.45, 0.54] },
     bodies: [GRANITE, WATER, GLASS, STEEL, LEAD, RUBBER].map((stuff, k) => ({ stuff, half: [0.09, 0.32, 0.12] as Vec3, at: [0.24 + 0.38 * k, 0.32, 0.5] as Vec3, warmth: stuff === WATER ? 268 : 293 })),
     tools: [11, 7, 3, 16].map((speed): Tool => ({ title: `Шар ${speed} м/с`, kind: "throw", stuff: STEEL, radius: 0.1, speed, warmth: 293, straight: true })),
   },
   cubes: {
-    name: "Четыре куба", hint: "Коснитесь куба: сверху упадёт стальной шар, 4 кг. Палец поворачивает.", vessel: [0.6, 0.48, 0.6], cell: 0.03, around: 1, above: 0, pane: { thick: 0.008 }, shapes: { shards: 0, crumb: 0, law: { fine: 0.012, rough: 0.1 } },
+    name: "Четыре куба", hint: "Коснитесь куба: сверху упадёт стальной шар, 4 кг. Палец поворачивает.", vessel: [0.6, 0.48, 0.6], cell: 0.03, around: 1, above: 0, pane: { thick: 0.008 }, shapes: { fine: 0.012, rough: 0.1 },
     view: { distance: 1.2, turn: 0.5, tilt: 0.4, look: [0.36, 0.14, 0.36] },
     bodies: [GRANITE, STEEL, LEAD, RUBBER].map((stuff, k) => ({ stuff, half: [0.05, 0.05, 0.05] as Vec3, at: [0.3 + (k & 1 ? 0.13 : -0.13), 0.05, 0.3 + (k & 2 ? 0.13 : -0.13)] as Vec3 })),
     tools: [10, 6, 20, 40].map((speed): Tool => ({ title: `Шар ${speed} м/с`, kind: "throw", stuff: STEEL, radius: 0.05, speed, warmth: 293 })),
   },
   float: {
-    name: "Вода и тела", hint: "Сосна плавает, стекло и гранит тонут. Бросьте стальной шар или качните воду пальцем.", vessel: [1.008, 0.684, 0.612], cell: 0.036, liquid: { depth: 0.306, warmth: 293 }, spare: 20, shapes: { shards: 128, crumb: 0.04 },
+    name: "Вода и тела", hint: "Выберите шар и коснитесь гранита или доски: на 12 м/с они колются и под водой. Без шара палец качает воду.", vessel: [1.008, 0.684, 0.612], cell: 0.036, liquid: { depth: 0.306, warmth: 293 }, spare: 20, shapes: { fine: 0.02, rough: 0.06 },
     bodies: [
       { stuff: PINE, half: [0.14, 0.05, 0.08], at: [0.2, 0.42, 0.3] }, { stuff: PINE, half: [0.05, 0.05, 0.05], at: [0.24, 0.56, 0.33] },
       { stuff: GLASS, half: [0.07, 0.03, 0.07], at: [0.5, 0.45, 0.3] }, { stuff: GRANITE, half: [0.08, 0.08, 0.08], at: [0.82, 0.45, 0.3] },
     ],
-    tools: [steelBall(0.05, 4), { title: "Бросить сосновый шар", kind: "throw", stuff: PINE, radius: 0.07, speed: 3, warmth: 293 }],
+    tools: [fastSteel(0.05, 4), fastSteel(0.05, 12), { title: "Бросить сосновый шар", kind: "throw", stuff: PINE, radius: 0.07, speed: 3, warmth: 293 }],
   },
   water: {
     name: "Вода", hint: "Лёд, сосна и гранит падают в воду 20°.", vessel: [1.008, 0.684, 0.612], cell: 0.036, hurry: 60, liquid: { depth: 0.306, warmth: 293 }, spare: 60,

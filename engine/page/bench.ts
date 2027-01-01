@@ -3,7 +3,7 @@ import { GLYCERIN, HONEY, OIL, SUBSTANCES, WATER, type Substance } from "../matt
 import type { Vec3 } from "../math/vector";
 import type { Hand } from "../world/world";
 import { read } from "../device/read";
-import { RECORD } from "../ways/gpu/bodies/store";
+import { Law } from "../ways/cpu/law";
 import { Shore } from "../ways/gpu/shore/shore";
 import { Solver } from "../ways/gpu/solver";
 import { cook, type Top } from "../world/recipe";
@@ -18,7 +18,7 @@ import type { Trouble } from "./trouble";
 export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
   const { gpu, canvas, format, camera, painter } = stage;
   const flows = () => { const { flows } = stage.way; if (!flows) throw new Error("здесь ничего не течёт"); return flows; };
-  const run = async (n: number, part = 1): Promise<void> => { for (let i = 0; i < n; i++) { stage.pour(); const e = gpu.createCommandEncoder(); stage.way.frame(e, part); gpu.queue.submit([e.finish()]); stage.diary.time += part; if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } };
+  const run = async (n: number, part = 1): Promise<void> => { for (let i = 0; i < n; i++) { await stage.way.waits; stage.pour(); const e = gpu.createCommandEncoder(); stage.way.frame(e, part); gpu.queue.submit([e.finish()]); stage.diary.time += part; if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } };
   return {
     calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), spread: (s: Substance[], h?: number) => cook(spread(s, h)), STUFFS: { WATER, OIL, GLYCERIN, HONEY }, dam: (n: number, s?: Substance) => cook(dam(n, s)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
     pot: (s: Substance, outside: number, warmth: number, stove: number, top?: Top) => cook(pot(s, outside, warmth, stove, top)),
@@ -50,11 +50,10 @@ export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
       pen.putImageData(image, 0, 0); sheet.destroy(); out.destroy();
       return flat.toDataURL("image/png");
     },
-    /** Твёрдые тела: места, скорости, живо ли. Первыми идут стенки. Масса и до самой дальней точки – чтобы сверять осколки с целым. */
-    async things() {
-      const { sight } = stage.way; if (!sight.things) return []; const f = new Float32Array(await read(gpu, sight.things.body)), u = new Uint32Array(f.buffer);
-      return Array.from({ length: sight.things.slots }, (_, k) => k).filter(k => u[k * RECORD + 31]).map(k => { const o = k * RECORD; return { fixed: !f[o + 3], mass: f[o + 3] ? 1 / f[o + 3]! : 0, reach: f[o + 15], kind: f[o + 23], at: [...f.slice(o, o + 3)], speed: [...f.slice(o + 8, o + 11)], alive: true }; });
-    },
+    /** Твёрдые тела целиком: куски, обломки, шары, песчинки. */
+    async things() { const { way } = stage; await way.waits; const law = way instanceof Shore ? way.law : way instanceof Law ? way : null; return law?.roll() ?? []; },
+    /** Подписи у тел: цел, смят, на сколько кусков. */
+    notes: () => (stage.way.notes ?? []).map(n => `${n.title}: ${n.text}`),
     /** Память ядра как есть: проверкам нужно видеть то, чего страница не показывает. */
     async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" | "shape" = "place") {
       const water = stage.way instanceof Shore ? stage.way.solver : stage.way; if (!(water instanceof Solver)) throw new Error("здесь нет частиц, см. things"); const { memory, count } = water, raw = await read(gpu, memory[from], from === "place" ? count * 16 : undefined); return Array.from(from === "clump" ? new Int32Array(raw) : new Float32Array(raw));

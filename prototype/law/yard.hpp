@@ -12,8 +12,12 @@ namespace law {
 inline Vec3 narrow(V v) { return {v.x, v.y, v.z}; }
 inline M3 wide(const stiff::Mat3& r) { M3 m; for (int u = 0; u < 3; u++) for (int w = 0; w < 3; w++) m.a[u][w] = r(u, w); return m; }
 
+// То, во что погружён двор: вода или воздух. Перед каждым шагом мира говорит телам, как их толкает (push и twist).
+struct Medium { virtual void press(stiff::World& world, double dt) = 0; };
+
 class Yard {
  public:
+  Medium* medium = nullptr;
   static constexpr int most_ = 72, stones_ = 400, blocks = Small::blocks_most;  // тел закона; обломков в один блок; блоков в теле
   struct Motion { V velocity, spin; };             // целиком, в осях мира
   // Тело закона. from – от какого оно бруска: куски одного бросают вместе.
@@ -65,6 +69,21 @@ class Yard {
     const stiff::Body& b = world.body[t.id]; const M3 r = wide(b.q.matrix());
     return {r * t.place.turn, wide(b.x) + r * (t.place.at - t.start)};
   }
+  // Как едет тело целиком и где его середина, кто бы его сейчас ни вёл.
+  Motion moving(const Thing& t) const {
+    if (t.id >= 0) { const stiff::Body& b = world.body[t.id]; return {wide(b.v), wide(b.w)}; }
+    const Solid s = solid(t.body); return {t.place.turn * s.velocity, t.place.turn * s.spin};
+  }
+  Motion moving(const Shot& s) const { if (s.id >= 0) return {wide(world.body[s.id].v), wide(world.body[s.id].w)}; return {thing[pair[0]].place.turn * s.ball.v, s.spin}; }
+  // Прибавить движение телу и шару. В ударе их нет в мире: тогда оно достаётся блокам.
+  void urge(Thing& t, const Motion& m) {
+    if (t.id >= 0) { world.body[t.id].v += narrow(m.velocity); world.body[t.id].w += narrow(m.spin); return; }
+    const M3 home = flip(t.place.turn); law::strip(t.body, solid(t.body).middle, home * m.velocity * -1, home * m.spin * -1);
+  }
+  void urge(Shot& s, const Motion& m) {
+    if (s.id >= 0) { world.body[s.id].v += narrow(m.velocity); world.body[s.id].w += narrow(m.spin); return; }
+    s.ball.v += flip(thing[pair[0]].place.turn) * m.velocity; s.spin += m.spin;
+  }
   bool alone() const { return pair[1] < 0; }  // последний удар – о стену
   // Сколько от бруска осталось: тел закона и обломков.
   int parts(int from) const { int n = 0; for (int k = 0; k < things; k++) n += thing[k].alive && thing[k].from == from; for (int k = 0; k < stones; k++) n += stone[k].alive && stone[k].from == from; return n; }
@@ -76,14 +95,14 @@ class Yard {
       const double was = clock;
       bool over = false;
       while (!over && clock < until && steps > 0) { steps--; over = blow(); }
-      if (clock > was) world.step(float(clock - was));  // остальные жили столько же. Пока наших тел в мире нет: иначе он столкнул бы их ещё раз по-своему
+      if (clock > was) step(clock - was);  // остальные жили столько же. Пока наших тел в мире нет: иначе он столкнул бы их ещё раз по-своему
       if (over) release();
       return;  // кончился удар – мир жёстких тел начнёт со своего такта, а не поверх удара
     }
     D when = least(D(until - clock), tact()); const bool hit = foresee(when);
     // Мир столкнул бы тела сам, ещё не доведя: поэтому забираем их до шага, а до касания они долетают без него.
     if (hit) seize(when);
-    if (when > 0) { world.step(when); idle[0] = idle[1] = -1; clock += when; feel(); for (int k = 0; k < things; k++) if (Thing& t = thing[k]; t.alive && t.lively && t.id >= 0 && (t.owed += when) > least_) quiver(t); }
+    if (when > 0) { step(when); idle[0] = idle[1] = -1; clock += when; feel(); for (int k = 0; k < things; k++) if (Thing& t = thing[k]; t.alive && t.lively && t.id >= 0 && (t.owed += when) > least_) quiver(t); }
     else if (!hit) clock = until;
     met = busy ? clock : met;
   }
@@ -92,6 +111,7 @@ class Yard {
   static constexpr D reach_ = 2.2e-3f;  // м, на столько вперёд сталкивает мир жёстких тел, с запасом
 
  private:
+  void step(double dt) { if (medium) medium->press(world, dt); world.step(float(dt)); }
   // Самый длинный такт мира: за него самый быстрый кусок пролетает не больше leap. Иначе он «ударился» бы за такт о нескольких сразу, и дробление зависело бы от частоты кадров.
   static constexpr D leap = 0.04f;    // м, размер обломка. Точность
   D tact() const {
