@@ -33,11 +33,17 @@ await check("мелкая вода", async () => {
   say("слой 5 см: едет через 10, 20, 40, 60 с, мм/с", k.map(v => v.toFixed(0)).join(" "), k[3] < 40 && k[1] < k[0] && k[2] < k[1] && k[3] < k[2], "< 40 и только тише"); say("энергия после 20 с, мДж/кг", e.slice(1).map(v => ((v - e[1]) * 1e3).toFixed(1)).join(" "), e[3] <= e[1] + 1e-3, "не растёт"); say("частиц осталось", left, left === keep.length / 6, String(keep.length / 6));
 });
 await check("тонкий слой", async () => {
-  // Слой тоньше клетки: налили на сухое дно и ждём. Должен разойтись по всему дну и заснуть.
+  // Слой тоньше клетки: налили на сухое дно и ждём. Должен разойтись по всему дну и заснуть. Накрыта та клетка, где лежит хоть часть частицы: одна частица – это четыре соседние клетки.
   for (const [tool, frames, cover] of [[0, 12, .8], [0, 60, .99]]) {
-    b.open("fill"); b.stop(); const s = b.scene(), h = s.size, floor = .5 * .35 / h / h; b.use(tool, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(frames); b.drop(); await b.run(1800);
-    const p = await b.read(); await b.run(1); const q = await b.read(), wet = new Set(); let u = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) { u += [0, 1, 2].reduce((a, c) => a + (q[i + c] - p[i + c]) ** 2, 0) * 3600; wet.add(Math.floor(p[i] / h) + "," + Math.floor(p[i + 2] / h)); n++; }
+    b.open("fill"); b.stop(); const s = b.scene(), h = s.size, floor = .5 * .35 / h / h, side = [0, 2].map(c => (s.cells[c] - Math.round((c ? .35 : .5) / h)) / 2), inner = (x, z) => x >= side[0] && z >= side[1] && x < s.cells[0] - side[0] && z < s.cells[2] - side[1]; b.use(tool, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(frames); b.drop(); await b.run(1800);
+    const p = await b.read(); await b.run(1); const q = await b.read(), wet = new Set(); let u = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) { u += [0, 1, 2].reduce((a, c) => a + (q[i + c] - p[i + c]) ** 2, 0) * 3600; for (let k = 0; k < 4; k++) { const x = Math.floor(p[i] / h - .5) + (k & 1), z = Math.floor(p[i + 2] / h - .5) + (k >> 1); if (inner(x, z)) wet.add(x + "," + z); } n++; }
     const mm = n / 8 * h / floor * 1e3, v = Math.sqrt(u / n) * 1e3; say(`слой ${mm.toFixed(1)} мм через 30 с: едет, мм/с`, v.toFixed(1), v < 3, "< 3"); say("накрыто дна, доля", (wet.size / floor).toFixed(2), wet.size / floor > cover, `> ${cover}`); }
+});
+await check("горстка капель", async () => {
+  // Две сотни частиц на всё дно: каждая – лужица, которую держит край. Автор увидел, что они не засыпают.
+  b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(2); b.drop(); await b.run(1800);
+  const p = await b.read(); await b.run(60); const q = await b.read(), far = []; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) far.push(Math.hypot(q[i] - p[i], q[i + 2] - p[i + 2]) * 1e3); far.sort((x, y) => x - y);
+  say("через 30 с сдвиг за секунду, мм: обычный и у 95 %", `${far[far.length >> 1].toFixed(3)} и ${far[Math.floor(far.length * .95)].toFixed(2)}`, far[far.length >> 1] < .05 && far[Math.floor(far.length * .95)] < 1, "< 0,05 и < 1"); say("частиц", far.length, far.length > 150, "> 150");
 });
 await check("крышка", async () => {
   vessel("void", "Холодная крышка", 0, "Земля"); await b.run(300); const a = await look(); say("пустота, не испаряется, мм/с", a.rms.toFixed(2), a.rms < 0.5, "< 0,5");

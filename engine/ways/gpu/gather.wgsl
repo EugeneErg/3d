@@ -8,7 +8,7 @@ const THIRD = 1f / 3;
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
   var m = mixes[p]; if (m.apart > 0) { return; } dodges = true; // ту, что едет с телом, ведёт берег
-  let x = place[p].xyz; var v = vec3f(0); let deep = inside(x); let own = pull(x) * world.dt;
+  let x = place[p].xyz; var v = vec3f(0); let deep = under(x); let own = pull(x) * world.dt;
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);
     var now = 0f; var slope = vec3f(0);

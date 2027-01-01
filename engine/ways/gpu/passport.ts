@@ -7,6 +7,11 @@ export const PASSPORT_BYTES = 224 + 32 + 8 * 80 + 2 * 16;
 /** Что меняется от кадра к кадру: длина шага, сколько времени идёт обмен, сколько частиц и рука. */
 export interface Now { dt: number; lapse: number; time: number; count: number; warm: boolean; hand: Hand | null; homes: number; /** Бывают ли здесь тела. */ bodies: boolean }
 
+/** Край лужи на стенке, Н/м (Юнг; Furmidge, 1962). Натяжение тянет его внутрь на σ(1 − cos θ), а угол у стоящего края – любой от отступающего до наступающего: отсюда середина и запас в обе стороны. */
+function edgeOf({ tension, wets, leaves }: Substance): [number, number] {
+  const a = Math.cos(wets * Math.PI / 180), r = Math.cos(leaves * Math.PI / 180); return [tension * (1 - (a + r) / 2), tension * (r - a) / 2];
+}
+
 /** Мир одной записью – так его видит каждая программа. Порядок чисел – в world/layout.wgsl. */
 export function passport(world: World, units: Units, now: Now): ArrayBuffer {
   const raw = new ArrayBuffer(PASSPORT_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw), { hand } = now;
@@ -16,10 +21,10 @@ export function passport(world: World, units: Units, now: Now): ArrayBuffer {
   if (hand) { f.set(hand.at, 12); f.set(hand.speed, 16); f.set([...hand.way, hand.force / units.density], 52); }
   f.set([units.density, world.outside, units.whole], 20); u[23] = world.kinds.length;
   world.pulls.forEach((p, i) => f.set([...p.at, p.strength], 24 + i * 4));
-  f.set([of(m => m.tension), of(m => m.wets), now.time, now.warm ? 1 : 0], 40);
+  f.set([of(m => m.tension), 0, now.time, now.warm ? 1 : 0], 40);
   f.set([world.outsideWarmth, now.lapse, world.dust, world.gap ? 1 : 0], 44);
   f.set([units.joule, units.sumKg, units.sumJoule, now.lapse * world.hurry], 48);
-  world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs], 56 + i * 20));
+  world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs, ...edgeOf(k)], 56 + i * 20));
   f.set(world.air, 56 + 8 * 20);
   f.set(world.pulls.map(p => p.radius), 224); u.set([now.homes, now.bodies ? 1 : 0], 228);
   return raw;

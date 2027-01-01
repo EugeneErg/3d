@@ -6,11 +6,14 @@ fn sole(c: vec3u) -> vec3i {
   return to;
 }
 // Толщина слоя над стенкой e, клеток: сколько воды в клетке и над ней, в среднем с соседями вдоль стенки – в одной клетке слишком мало частиц.
+// За боковой стенкой – зеркало: тогда каждый столбик влияет на соседа ровно так, как сосед на него. Иначе действие не равно противодействию, и слой у стенки разгоняет сам себя.
+fn column(c: vec3i, e: vec3i) -> f32 { let up = c - e; var w = flow[node(vec3u(c))].w; if (all(up >= vec3i(0)) && all(up < vec3i(world.cells))) { let j = node(vec3u(up)); if (before[j].w != SOLID) { w += flow[j].w; } } return w; }
+fn open_(q: vec3i) -> bool { return all(q >= vec3i(0)) && all(q < vec3i(world.cells)) && before[node(vec3u(q))].w != SOLID; }
 fn layered(c: vec3u, e: vec3i) -> f32 {
-  var sum = 0f; var n = 0f; let a = select(select(2, 1, e.y != 0), 0, e.x != 0); let b = (a + 1) % 3; let d = (a + 2) % 3;
+  var sum = 0f; let a = select(select(2, 1, e.y != 0), 0, e.x != 0); let b = (a + 1) % 3; let d = (a + 2) % 3;
   for (var k = 0; k < 9; k++) {
-    var o = vec3i(0); o[b] = k % 3 - 1; o[d] = k / 3 - 1; let q = vec3i(c) + o; if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; } let i = node(vec3u(q)); if (before[i].w == SOLID) { continue; }
-    let w = f32((2 - abs(o[b])) * (2 - abs(o[d]))); let up = q - e; n += w; sum += w * flow[i].w; if (all(up >= vec3i(0)) && all(up < vec3i(world.cells))) { let j = node(vec3u(up)); if (before[j].w != SOLID) { sum += w * flow[j].w; } }
+    let o = vec2i(k % 3, k / 3) - 1; var q = vec3i(c); q[b] += o.x; if (!open_(q)) { q[b] = i32(c[b]); } let r = q[d]; q[d] += o.y; if (!open_(q)) { q[d] = r; } if (!open_(q)) { q = vec3i(c); }
+    sum += f32((2 - abs(o.x)) * (2 - abs(o.y))) * column(q, e);
   }
-  return sum / max(n, 1f);
+  return sum / 16;
 }

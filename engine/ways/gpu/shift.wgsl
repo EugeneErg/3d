@@ -12,7 +12,7 @@ const HOP = 0.25; // дальше этой доли клетки за шаг ч�
     let s = spot(x, c);
     for (var k = 0u; k < 8u; k++) { let o = corner(k); way[c] += share(o, s.part) * flow[node(s.base + o)][c]; }
   }
-  way *= world.dt * inside(x); way *= min(1f, HOP * world.size / max(length(way), 0.000001));
+  way *= world.dt * under(x); way *= min(1f, HOP * world.size / max(length(way), 0.000001));
   let to = settleAt(travel(x, way).at); place[p] = vec4f(to, place[p].w);
   if (left_(vec4f(to, 0))) { return; }
   // На новом месте вода течёт чуть иначе. Со старой скоростью сдвинутые частицы раскачивали бы волну (Lind и др., 2012).
