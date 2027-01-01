@@ -53,9 +53,9 @@ export function brick(min: Vec3, max: Vec3, size: number, speed: Vec3 = [0, 0, 0
   const drops = block(min, max, size, speed, inRows); return { drops, faces: sides(drops, min, max, size) };
 }
 
-/** Шар твёрдого: та же укладка, но только то, что внутри. Грань у верхнего слоя смотрит от середины. */
+/** Шар твёрдого: та же укладка от его середины во все стороны – иначе он тяжелее с одного бока, – но только то, что внутри. Грань у верхнего слоя смотрит от середины. */
 export function ball(at: Vec3, radius: number, size: number, speed: Vec3 = [0, 0, 0]): Solid {
-  const all = block(at.map(v => v - radius) as Vec3, at.map(v => v + radius) as Vec3, size, speed, inRows), drops: number[] = [], faces: number[] = [];
+  const half = Math.ceil(2 * radius / size) * size / 2, all = block(at.map(v => v - half) as Vec3, at.map(v => v + half) as Vec3, size, speed, inRows), drops: number[] = [], faces: number[] = [];
   for (let p = 0; p < all.length; p += 6) {
     const to = [0, 1, 2].map(a => all[p + a]! - at[a]!), far = Math.hypot(...to); if (far > radius) continue;
     drops.push(...all.subarray(p, p + 6)); faces.push(...(radius - far < size / 2 && far > 0 ? [...to.map(v => ROUND * v / far), radius - far] : [0, 0, 0, 0]));

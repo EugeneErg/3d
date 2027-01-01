@@ -47,6 +47,15 @@ fn wallNear(x: vec3f) -> vec4f {
   }
   return best;
 }
+// За стенку твёрдое не растёт: сколько до неё по направлению грани, м. Кончается там же, где travel останавливает тело, – на SKIN раньше. Иначе застывшая под телом капля каждый раз поднимала бы его, как домкрат.
+fn within_(x: vec3f, n: vec3f, far: f32) -> f32 {
+  let c = cellOf(x); var most = far;
+  for (var a = 0u; a < 3u; a++) {
+    if (abs(n[a]) < 0.001) { continue; } let up = n[a] > 0; if (!up && c[a] == 0u) { continue; } let i = node(c);
+    if (room[select(i - stride()[a], i + stride()[a], up)].x == 1) { most = min(most, max(abs(f32(c[a]) + f32(up) - x[a] / world.size) - SKIN, 0f) * world.size / abs(n[a])); }
+  }
+  return most;
+}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x; if (piece(p) <= 0) { if (p < world.count) { shape[p * FACET] = vec4f(0); shape[p * FACET + 1u] = vec4f(place[p].xyz, 0); shape[p * FACET + 2u] = vec4f(0, 0, 0, 1); } return; } // застынет – место в теле отсчитает отсюда
   whose = piece(p); mine = key(p); let x = place[p].xyz; var m = mixes[p]; let part = firm(&m, denseWarmth(&m)); let h = world.size; var f = shape[p * FACET]; let l = length(f.xyz);
@@ -55,17 +64,17 @@ fn wallNear(x: vec3f) -> vec4f {
   if (m.grown > 2) {
     // Только что застыла. Поверхность куска здесь та, какой была поверхность жидкости, или стенка, о которую она застыла.
     mixes[p].grown -= 3; let g = fall(x, false); let s = length(g); let far = (wet(x) - 0.5) / max(s, 0.001); let w = wallNear(x);
-    if (w.w < LAYER && w.w < far) { shape[p * FACET] = vec4f(w.xyz * (SHARP + part), w.w * h); } else if (s > 0.1 && far < 2 * LAYER) { shape[p * FACET] = vec4f(g / s * (SHARP + part), far * h); } else { shape[p * FACET] = vec4f(0); }
+    if (w.w < LAYER && w.w < far) { shape[p * FACET] = vec4f(w.xyz * (SHARP + part), within_(x, w.xyz, w.w * h)); } else if (s > 0.1 && far < 2 * LAYER) { shape[p * FACET] = vec4f(g / s * (SHARP + part), within_(x, g / s, far * h)); } else { shape[p * FACET] = vec4f(0); }
     return;
   }
   if (l == 0) {
     // Открылась: соседи растаяли или ещё не застыли.
     let g = fall(x, true); let s = length(g); if (stock(x) > 0.85 || s < 0.35 || overgrown(x, g / s)) { return; }
-    shape[p * FACET] = vec4f(g / s * (MELTED + part), (rest - 0.5) * LAYER * h); return;
+    shape[p * FACET] = vec4f(g / s * (MELTED + part), within_(x, g / s, (rest - 0.5) * LAYER * h)); return;
   }
   var n = f.xyz / l; if (overgrown(x, n)) { shape[p * FACET] = vec4f(0); return; } // заросла: за гранью тоже твёрдое
   // Вещество ушло или пришло – грань сдвинулась ровно на столько же и понемногу поворачивается туда, где твёрдого меньше: рёбра тают первыми.
   var kind = select(SHARP, MELTED, l > 0.5 * (1 + SHARP + MELTED)); let gone = (l - kind - part) / (1 - PACKED); if (part < 0.99) { kind = MELTED; }
   if (gone != 0) { let g = fall(x, true); let s = length(g); if (s > 0.1) { n = normalize(mix(n, g / s, min(abs(gone), 1f))); } }
-  shape[p * FACET] = vec4f(n * (kind + part), f.w - gone * LAYER * h);
+  let far = f.w - gone * LAYER * h; shape[p * FACET] = vec4f(n * (kind + part), select(far, max(within_(x, n, far), min(f.w, far)), gone < 0)); // приросло – не дальше стенки, но и не меньше, чем было
 }
