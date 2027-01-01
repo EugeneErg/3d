@@ -15,10 +15,10 @@ fn from_(c: vec3u, m: Mark) -> vec4f { let r = (vec3f(c) + 0.5) * field.size - m
 @compute @workgroup_size(64) fn mark(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x; if (p >= field.count || left_(place[p]) || mixes[p * MIX + JET] <= 0) { return; } let m = markOf(p); if (m.t.up < 0) { return; }
   // Частица отвечает за нить до следующей, а если та уже упала – до лужи. Ниже никого – это круглый конец.
-  let h = field.size; let end = select(m.t.down, m.t.wide + 1.5 * h, m.t.down == 0); let reach = m.t.wide * max(m.t.next, 1f) + 1.5 * h; let a = m.at - m.t.up * m.t.way; let b = m.at + end * m.t.way;
+  let h = field.size; let end = select(max(m.t.down, 0f), m.t.wide + 1.5 * h, m.t.down == 0); let reach = m.t.wide * max(m.t.next, 1f) + 1.5 * h; let a = m.at - (m.t.up + select(0f, 1.5 * h, m.t.up > 0)) * m.t.way; let b = m.at + end * m.t.way;
   let lo = vec3u(max((min(a, b) - reach) / h, vec3f(0))); let hi = vec3u(clamp((max(a, b) + reach) / h, vec3f(0), vec3f(field.cells) - 1));
   for (var z = lo.z; z <= hi.z; z++) { for (var y = lo.y; y <= hi.y; y++) { for (var x = lo.x; x <= hi.x; x++) {
-    let c = vec3u(x, y, z); let r = from_(c, m); let past = max(max(r.w - m.t.down, -m.t.up - r.w), 0f); if (length(r.xyz) > reach || r.w > end || past > 1.5 * h + m.t.wide || (m.t.up > 0 && r.w < -m.t.up)) { continue; }
+    let c = vec3u(x, y, z); let r = from_(c, m); let past = max(max(r.w - max(m.t.down, 0f), -m.t.up - r.w), 0f); if (length(r.xyz) > reach || r.w > end || past > 1.5 * h + m.t.wide) { continue; }
     atomicMin(&best[yardOf(c)], (u32(min(past / h * 128, 4095f)) << NAMES) | p);
   } } }
 }
@@ -27,6 +27,7 @@ fn from_(c: vec3u, m: Mark) -> vec4f { let r = (vec3f(c) + 0.5) * field.size - m
   let m = markOf(b & ((1u << NAMES) - 1u)); let r = from_(c, m); var wide = m.t.wide;
   // Между частицами скорость меняется ровно, а сечение – как единица на скорость. За концом – остаток полушара, срезанного на двух третях радиуса (strand).
   if (m.t.down > 0) { wide = m.t.wide / sqrt(mix(1f, 1 / (m.t.next * m.t.next), clamp(r.w / m.t.down, 0f, 1f))); }
-  else if (r.w > 0) { let whole = m.t.wide * 3 / sqrt(5f); let d = 2 * whole / 3 + r.w; wide = select(whole - d, sqrt(max(whole * whole - d * d, 0f)), d < whole); }
+  else if (r.w > 0 && m.t.down == 0) { let whole = m.t.wide * 3 / sqrt(5f); let d = 2 * whole / 3 + r.w; wide = select(whole - d, sqrt(max(whole * whole - d * d, 0f)), d < whole); }
+  if (m.t.up > 0 && r.w < -m.t.up) { wide = m.t.up + r.w; } // выше носика нити нет
   textureStore(twine, c, vec4f(-r.xyz, wide) / field.size);
 }

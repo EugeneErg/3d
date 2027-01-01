@@ -25,8 +25,8 @@ export interface Recipe {
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
   /** Что налито ещё: вещество и какое место оно занимает, от угла сосуда. */
   pours?: { stuff: Substance; low: Vec3; high: Vec3; warmth?: number }[];
-  /** Перегородки поперёк сосуда: сколько метров от ближней стенки до каждой. Толщиной в клетку, из того же стекла. */
-  fences?: number[];
+  /** Стеклянные бруски внутри: полки, перегородки, ступени. Углы – от угла сосуда; тоньше клетки не бывает. */
+  blocks?: { low: Vec3; high: Vec3 }[];
   bodies?: Body[];
   /** Как подробно дробить тела; не сказано – по размеру клетки. */
   shapes?: Fineness;
@@ -43,7 +43,7 @@ export interface Recipe {
 }
 
 /** Что рецепт не сказал. */
-const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, pours: [], fences: [], bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
+const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, pours: [], blocks: [], bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
 type Whole = Recipe & Required<Pick<Recipe, keyof typeof plain>>;
 /** Где в мире то, о чём рецепт говорит от угла сосуда: внутренность, м, отступ до неё и номер каждого вещества. */
 interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec3; kinds: Substance[] }
@@ -52,7 +52,7 @@ interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec
 export function cook(recipe: Recipe): Scene {
   const all: Whole = { ...plain, ...recipe }, { cell: size, around, above, top, pane, base, stove, outside, liquid, tools, hurry, view } = all;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3, high = (brim + above) * size;
-  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around, all.fences.map(z => Math.round(z / size)));
+  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around, all.blocks.map(({ low, high }) => { const from = low.map(v => Math.round(v / size)) as Vec3; return { low: from, high: high.map((v, a) => Math.max(from[a]! + 1, Math.round(v / size))) as Vec3 }; }));
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
   const kinds = kindsOf(all), frame: Frame = { wide, edge, high, kinds, spot: v => [v[0] + edge, v[1] + size, v[2] + edge] };
   // Быстрее всего здесь то, что бросили или пустили струёй с самого верха.

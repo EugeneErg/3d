@@ -23,10 +23,10 @@ export const dam = (particles: number, stuff?: Substance) => tank("Плотин�
 
 /** Столбик 4 × 6 см растекается по дну жёлоба. Желобов сколько веществ, вода первая. */
 export function spread(stuffs: readonly Substance[], cell = 0.004): Recipe {
-  const lane = Math.round(0.048 / cell) * cell, step = lane + cell, [first, ...rest] = stuffs, long = 0.24, column = 0.04, deep = 0.06;
+  const lane = Math.round(0.048 / cell) * cell, step = lane + cell, [first, ...rest] = stuffs, long = 0.24, tall = 0.068, column = 0.04, deep = 0.06;
   return {
-    name: "Растекание", hint: "Столбики 4 × 6 см: от дальней стенки к ближней – вода, масло, глицерин, мёд. Через полсекунды мёд должен пройти около 11 см: так растекается густое в опытах (Хапперт, 1982).", vessel: [long, 0.068, stuffs.length * step - cell], cell, around: 0, above: 0, pane: { thick: 0.002 }, liquid: { stuff: first!, warmth: ROOM, depth: 0 }, topSpeed: 1.1,
-    pours: stuffs.map((stuff, k) => ({ stuff, low: [0, 0, k * step] as Vec3, high: [column, deep, k * step + lane] as Vec3 })), fences: rest.map((_, k) => k * step + lane),
+    name: "Растекание", hint: "Столбики 4 × 6 см: от дальней стенки к ближней – вода, масло, глицерин, мёд. Через полсекунды мёд должен пройти около 11 см: так растекается густое в опытах (Хапперт, 1982).", vessel: [long, tall, stuffs.length * step - cell], cell, around: 0, above: 0, pane: { thick: 0.002 }, liquid: { stuff: first!, warmth: ROOM, depth: 0 }, topSpeed: 1.1,
+    pours: stuffs.map((stuff, k) => ({ stuff, low: [0, 0, k * step] as Vec3, high: [column, deep, k * step + lane] as Vec3 })), blocks: rest.map((_, k) => ({ low: [0, 0, k * step + lane] as Vec3, high: [long, tall, k * step + lane] as Vec3 })),
     view: { look: [long / 2 + cell, 0.02, stuffs.length * step / 2], distance: 0.52, turn: 0.5, tilt: 0.75 },
   };
 }

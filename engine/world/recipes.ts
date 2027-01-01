@@ -78,4 +78,8 @@ export const RECIPES: Record<string, Recipe> = {
     view: { distance: 0.95, turn: 0.5, tilt: 0.5, look: [0.28, 0.06, 0.2] },
     tools: [jug("Лить воду", 0.01, 0.073, DYED), jug("Лить глицерин", 0.01, 0.073, GLYCERIN), jug("Лить мёд", 0.01, 0.073, HONEY)],
   },
+  shelf: {
+    name: "Через край", hint: "Коснитесь полки и держите: нальётся и потечёт через край.", vessel: [0.4, 0.3, 0.25], cell: 0.0125, spare: 10, liquid: { stuff: DYED, warmth: 293 }, blocks: [{ low: [0, 0.175, 0], high: [0.2, 0.1875, 0.25] }],
+    view: { distance: 0.85, turn: 0.75, tilt: 0.25, look: [0.25, 0.13, 0.16] }, tools: [jug("Лить мёд", 0.01, 0.073, HONEY), jug("Лить воду", 0.01, 0.073, DYED), jug("Лить глицерин", 0.01, 0.073, GLYCERIN)],
+  },
 };

@@ -8,7 +8,7 @@ import { Strand } from "./strand";
 
 /** Счёт сверки: мест, кроме «снаружи», и чисел на место. */
 export const HOMES = 5, SLOTS = 9;
-type Task = "strand" | "space" | "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "spread" | "count" | "gas" | "slab" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
+type Task = "spill" | "strand" | "space" | "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "spread" | "count" | "gas" | "slab" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
 
 /** Память одной сцены на видеокарте: полки, чем они заполнены вначале и какой программе какие восемь нужны. О порядке счёта не знает. */
 export class Memory {
@@ -48,13 +48,13 @@ export class Memory {
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4);
     const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(24, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(TALLY_BYTES);
-    this.boards = [book, pile]; const strand = this.strand = new Strand(gpu, make);
+    this.boards = [book, pile]; const strand = this.strand = new Strand(gpu, make, capacity);
     const { places, body, feel } = filling(world);
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(store, 0, body); gpu.queue.writeBuffer(seen, 0, feel);
     // Кому какие восемь полок нужны. Порядок – номера привязок в программах.
     const task = (...b: GPUBuffer[]) => gpu.createBindGroup({ layout, entries: [this.world, ...b].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     this.tasks = {
-      strand: task(place, motion, strand.line, strand.rows, before, mixes, press, room),
+      spill: task(place, motion, strand.beads, flow, before, mixes, strand.list, room), strand: task(place, motion, strand.beads, strand.rows, before, mixes, strand.list, room),
       space: task(place, motion, make((nodes + capacity * 4) * 4), flow, before, mixes, sheet, room),
       speed: task(place, motion, clump, flow, before, ease, press, room), room: task(place, motion, clump, flow, before, ease, squeeze, room), need: task(place, motion, pile, flow, before, ease, squeeze, room),
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),

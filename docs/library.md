@@ -104,6 +104,12 @@
 - 🕓 [Измерение углов, протокол Aalto](https://users.aalto.fi/~rras/publications/111.pdf) (выдержка): как мерить наступающий и отступающий угол.
 - ✅ Самонагрев частиц на сетке; сохраняющая энергию схема (Lewis, 1970; Birdsall и Langdon) – по памяти. У нас в таком виде не помогла.
 
+## Через край
+- 🕓 [Kistler, Scriven, 1994](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/teapot-effect-sheetforming-flows-with-deflection-wetting-and-hysteresis/1BB5A356CBBEE1438DFD519075999EDE) (выдержка): плёнка падает с кромки завесой; чайниковый эффект – от течения, смачивания и гистерезиса. Понадобится, чтобы вода затекала под полку.
+- 🕓 [Water bells, часть 1](https://authors.library.caltech.edu/records/rjpc6-2sj62) (выдержка): вода, сходя с пластины, падает нитями или завесой. Понадобится для завесы.
+- ✅ Fermigier и др., 1992 (память): капли под потолком встают через 2π√(2σ/ρg). Взято в `drips`.
+- 🕓 [Codimensional surface tension, 2014](https://people.csail.mit.edu/boolzhu/papers/codimensional_surface_tension.pdf) (выдержка): плёнки, нити и капли одной сеткой из треугольников, отрезков и точек. Так делать завесу.
+
 ## Частицы, что слипаются
 - ✅ [Ando, Tsuruno, 2011](https://diglib.eg.org/items/59d88207-0d54-4eff-a7f8-728dc7b2f530) (выдержка): слабые пружины между близкими частицами держат их ровно. Взято в `space`, но только для тонкого слоя.
 - 🕓 [Power PIC, 2022](https://par.nsf.gov/servlets/purl/10358323) (выдержка): веса частиц подбираются так, чтобы каждая занимала ровно своё место; объём точен и слипания нет. Дорого; пригодится, если слипание всплывёт в глубине.

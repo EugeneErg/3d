@@ -63,6 +63,18 @@ await check("горка", async () => {
   for (let i = 0; i < p.length / 4; i++) { if (p[i * 4 + 1] < -9 || x[i * 12 + 9] > 0) continue; const r = Math.hypot(p[i * 4] - at[0], p[i * 4 + 2] - at[2]) / h; if (r < 5) ring[Math.floor(r)]++; const k = Math.floor(p[i * 4] / h) + "," + Math.floor(p[i * 4 + 2] / h); cols[k] = (cols[k] ?? 0) + 1; }
   const deep = ring.map((n, r) => n / 8 / (Math.PI * (2 * r + 1)) * h * 1e3), need = [11.9, 10.1, 9, 8, 7]; say("мёд: высота горки по кольцам, мм", deep.map(v => v.toFixed(1)).join(" "), deep.every((v, r) => Math.abs(v / need[r] - 1) < (r ? .25 : .5)), need.join(" ") + " ± 25 %, под нитью ± 50 %: там четыре столбика"); const most = Math.max(...Object.values(cols)) / 8; say("самый набитый столбик, клеток", most.toFixed(2), most < 2, "< 2: было 2,75");
 });
+await check("через край", async () => {
+  // С полки густое стекает нитями, и стоят они не чаще половины волны Рэлея и Тейлора: у глицерина 20 мм, у мёда 17,8 (λ = 2π√(2σ/ρg)). Ничего не пропадает, и на полке не копится.
+  for (const [tool, wave, time] of [[0, 17.8, 60], [2, 20, 10]]) {
+    b.open("shelf"); b.stop(); const s = b.scene(), h = s.size, e = s.reach.low, at = [e[0] + .14, h * 2, e[2] + .125], top = e[1] + .1875, name = s.tools[tool].title; b.use(tool, at); await b.run(time * 60); const on = []; const gaps = []; let both = 0;
+    for (let k = 0; k < 20; k++) {
+      await b.run(6); const p = await b.read(), x = await b.read("mixes"), m = await b.read("motion"), z = []; let n = 0; for (let i = 0; i < p.length / 4; i++) { if (p[i * 4] < e[0] + .19) { if (p[i * 4 + 1] > top - .001 && !(x[i * 12 + 9] > 0)) n++; continue; } if (x[i * 12 + 9] > 0) { const y = p[i * 4 + 1] - top, d = m[i * 12 + 5], up = m[i * 12 + 7]; if (y + up > -.05 && y - Math.max(d, 0) < -.05) z.push((p[i * 4 + 2] - m[i * 12 + 3 - 0]) * 1e3); } }
+      on.push(n); if (z.length) both++; z.sort((a, c) => a - c); if (z.length > 1) gaps.push((z[z.length - 1] - z[0]) / (z.length - 1));
+    }
+    say(`${name}: на пяти сантиметрах ниже полки нить есть, доля времени`, (both / 20).toFixed(2), both >= 18, "от 0,9: струя, а не крупинки"); const gap = gaps.reduce((a, g) => a + g, 0) / Math.max(gaps.length, 1); say(`${name}: между нитями в среднем, мм`, gaps.length ? gap.toFixed(0) : "одна нить", !gaps.length || gap > wave / 2, `от ${(wave / 2).toFixed(0)}: чаще половины волны капли не встают`);
+    const l = await b.health(); say(`${name}: пропало частиц`, l.gone + l.bad, l.gone + l.bad === 0, "0");
+  }
+});
 await check("слой не дрожит", async () => {
   // Нет лишней энергии – частица только доползает, а не топчется: путь за полсекунды равен сдвигу. С подкачкой путь был впятеро длиннее.
   b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(48); b.drop(); await b.run(2400);

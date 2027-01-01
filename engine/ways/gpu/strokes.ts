@@ -3,6 +3,7 @@ import { BODIES } from "../../world/records";
 import type { Firm } from "./firm";
 import type { Memory } from "./memory";
 import { PARTS, type Pipes } from "./pipes";
+import { BIDS, ROOM, ROUNDS } from "./strand";
 
 /** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
 const REPLY = 4;
@@ -68,7 +69,15 @@ export class Strokes {
 
   /** Частицы едут с сеткой. */
   move(crowd: number): void {
-    const { strand, tasks } = this.memory; if (strand.used) { this.use(tasks.strand); this.run(this.pipes.strand, 1); } this.use(this.memory.tasks.step); this.run(this.pipes.gather, crowd);
+    this.string(crowd); this.use(this.memory.tasks.step); this.run(this.pipes.gather, crowd);
+  }
+
+  /** Струи: кто вышел за край – цепляется к нити; потом уравнения всех нитей разом. */
+  private string(crowd: number): void {
+    const { pipes: { spill, strand: [clear, enlist, weigh, tighten, equate, even, odd, advance, tell, judge] }, memory: { tasks } } = this, all = Math.ceil((ROOM + 1) / 64);
+    this.use(tasks.spill); for (let k = 0; k < BIDS; k++) { this.run(spill[0]!, all); this.run(spill[1]!, crowd); this.run(spill[2]!, crowd); }
+    this.use(tasks.strand); this.run(clear!, 1); this.run(enlist!, crowd); for (const pipe of [weigh, tighten, equate]) this.run(pipe!, all);
+    for (let k = 0; k < ROUNDS; k++) this.run(k % 2 ? odd! : even!, all); for (const pipe of [advance, tell, judge]) this.run(pipe!, all);
   }
 
   /** Тела едут целиком, и частицы тепла с ними. */
