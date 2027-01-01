@@ -28,8 +28,8 @@ export class Surface {
     this.near = easel.gpu.createBuffer({ size: many(cells) * YARD * 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
     // Двойка – «было кадром раньше»: первый кадр очистит всё.
     const flags = new Int32Array(this.near.getMappedRange()); for (let i = 0; i < flags.length; i += YARD) flags[i] = 2; this.near.unmap();
-    const at = (...names: (keyof Grains["memory"])[]) => names.map(n => ({ buffer: memory[n] })), heap = { buffer: this.heap }, near = { buffer: this.near }, drops = at("place", "mixes", "seen");
-    this.shelves = [easel.over(note, heap, near, ...drops), easel.over(splat, heap, near, ...drops), easel.over(lift, heap, near, this.crust.createView()), easel.over(skin, ...at("seen", "room"), this.skin.createView(), ...at("clump"), near)];
+    const at = (...names: (keyof Grains["memory"])[]) => names.map(n => ({ buffer: memory[n] })), heap = { buffer: this.heap }, near = { buffer: this.near }, drops = at("place", "mixes", "seen", "sheet");
+    this.shelves = [easel.over(note, heap, near, ...drops), easel.over(splat, heap, near, ...drops), easel.over(lift, heap, near, this.crust.createView()), easel.over(skin, ...at("seen", "room"), this.skin.createView(), ...at("clump"), near, ...at("sheet"))];
   }
 
   /** По клеткам: наполненность и где стенка. */

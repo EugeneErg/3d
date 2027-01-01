@@ -7,7 +7,7 @@ import { PASSPORT_BYTES } from "./passport";
 
 /** Счёт сверки: мест, кроме «снаружи», и чисел на место. */
 export const HOMES = 5, SLOTS = 9;
-type Task = "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "spread" | "count" | "gas" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
+type Task = "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "spread" | "count" | "gas" | "lay" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
 
 /** Память одной сцены на видеокарте: полки, чем они заполнены вначале и какой программе какие восемь нужны. О порядке счёта не знает. */
 export class Memory {
@@ -15,7 +15,7 @@ export class Memory {
   /** Частицы: место, движение, смесь. */
   readonly place: GPUBuffer; readonly motion: GPUBuffer; readonly mixes: GPUBuffer;
   /** Клетки: стенка, количество газа, место под пузырями; скорость на гранях и наполненность; смеси – тело, плёнка, крупинки; температура. */
-  readonly room: GPUBuffer; readonly flow: GPUBuffer; readonly store: GPUBuffer; readonly seen: GPUBuffer;
+  readonly room: GPUBuffer; readonly flow: GPUBuffer; readonly store: GPUBuffer; readonly seen: GPUBuffer; /** Тонкий слой, см. lay. */ readonly sheet: GPUBuffer;
   /** Ветер на гранях; давление ветра, плотность, место и отток газа. */
   readonly wind: GPUBuffer; readonly lift: GPUBuffer;
   /** Какие тела стоят в клетке и на её гранях; за клетками – таблица тел, см. hull.wgsl. */
@@ -40,7 +40,7 @@ export class Memory {
     const make = (bytes: number, usage: number = storage) => { const b = gpu.createBuffer({ size: bytes, usage }); this.owned.push(b); return b; };
     this.world = make(PASSPORT_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
     const place = this.place = make(capacity * 16), motion = this.motion = make(capacity * ROWS * 4), mixes = this.mixes = make(capacity * MIX * 4);
-    const room = this.room = make(nodes * 16), flow = this.flow = make(nodes * 16), store = this.store = make(nodes * CELL * 4), seen = this.seen = make(nodes * 16);
+    const room = this.room = make(nodes * 16), flow = this.flow = make(nodes * 16), store = this.store = make(nodes * CELL * 4), seen = this.seen = make(nodes * 16), sheet = this.sheet = make(nodes * 8);
     const book = this.book = make(nodes * PAGE * this.homes * 4), pile = this.pile = make(nodes * PILE * 4), before = this.before = make(nodes * 16), ease = make(nodes * 16), press = this.press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4);
@@ -55,6 +55,7 @@ export class Memory {
       step: task(place, motion, seen, flow, before, mixes, press, room), nudge: task(place, motion, seen, flow, before, mixes, squeeze, room),
       sway: task(place, motion, clump, flow, before, press, seen, room), brace: task(place, motion, clump, flow, before, ease, seen, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
+      lay: task(sheet, seen, pile, flow, before, ease, press, room),
       gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, gale), layers: task(list, seen, clump, flow, before, ease, press, gale), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
       slide: task(place, motion, pile, wind, before, gale, press, room), convey: task(book, seen, gale, wind, before, store, lift, room),

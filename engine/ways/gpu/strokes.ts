@@ -35,7 +35,7 @@ export class Strokes {
   /** Перенос: частицы – на сетку, а за ними и тела. */
   spread(crowd: number, firm: Firm | null): void {
     const { pipes: p, memory: { tasks } } = this;
-    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level, p.film);
+    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level, p.film); this.use(tasks.lay); this.over(p.lay);
   }
 
   /** Книга: связные объёмы газа, счёт вещества, а если пора (trades) – обмен и превращение. windy – меняется ли газ. */
