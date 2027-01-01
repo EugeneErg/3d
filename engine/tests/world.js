@@ -32,6 +32,13 @@ await check("мелкая вода", async () => {
   for (const t of [10, 20, 40, 60]) { await b.run(t * 60 - at); at = t * 60; let all = 0, go = 0; for (let j = 0; j < 12; j++) { const p = await b.read(); await b.run(1); const q = await b.read(); await b.run(step - 1); at += step; let u = 0, y = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) { u += [0, 1, 2].reduce((a, c) => a + (q[i + c] - p[i + c]) ** 2, 0) * 1800; y += p[i + 1]; n++; } go += u / n / 12; all += (u + 9.81 * y) / n / 12; left = n; } e.push(all); k.push(Math.sqrt(2 * go) * 1e3); }
   say("слой 5 см: едет через 10, 20, 40, 60 с, мм/с", k.map(v => v.toFixed(0)).join(" "), k[3] < 40 && k[1] < k[0] && k[2] < k[1] && k[3] < k[2], "< 40 и только тише"); say("энергия после 20 с, мДж/кг", e.slice(1).map(v => ((v - e[1]) * 1e3).toFixed(1)).join(" "), e[3] <= e[1] + 1e-3, "не растёт"); say("частиц осталось", left, left === keep.length / 6, String(keep.length / 6));
 });
+await check("тонкий слой", async () => {
+  // Слой тоньше клетки: налили на сухое дно и ждём. Должен разойтись по всему дну и заснуть.
+  for (const [tool, frames, cover] of [[0, 12, .8], [0, 60, .99]]) {
+    b.open("fill"); b.stop(); const s = b.scene(), h = s.size, floor = .5 * .35 / h / h; b.use(tool, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(frames); b.drop(); await b.run(1800);
+    const p = await b.read(); await b.run(1); const q = await b.read(), wet = new Set(); let u = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) { u += [0, 1, 2].reduce((a, c) => a + (q[i + c] - p[i + c]) ** 2, 0) * 3600; wet.add(Math.floor(p[i] / h) + "," + Math.floor(p[i + 2] / h)); n++; }
+    const mm = n / 8 * h / floor * 1e3, v = Math.sqrt(u / n) * 1e3; say(`слой ${mm.toFixed(1)} мм через 30 с: едет, мм/с`, v.toFixed(1), v < 3, "< 3"); say("накрыто дна, доля", (wet.size / floor).toFixed(2), wet.size / floor > cover, `> ${cover}`); }
+});
 await check("крышка", async () => {
   vessel("void", "Холодная крышка", 0, "Земля"); await b.run(300); const a = await look(); say("пустота, не испаряется, мм/с", a.rms.toFixed(2), a.rms < 0.5, "< 0,5");
   const m = b.scene().cells.map(c => c * b.scene().size / 2); await swipe(t => [m[0] - .13 + t * .26, .1, m[2]], [1.2, 0, 0], .04); const still = []; for (const t of [40, 80, 120]) { await b.run(t * 60 - still.length * 2400 - (still.length ? 84 : 0)); let q = 0; for (let k = 0; k < 12; k++) { await b.run(7); q += (await look()).rms ** 2 / 12; } still.push(Math.sqrt(q)); } say("через 40, 80 и 120 с после пальца, мм/с", still.map(v => v.toFixed(0)).join(" "), still[1] < still[0] / 2 && still[2] < 5, "каждые 40 с вдвое тише, под конец < 5");

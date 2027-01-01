@@ -27,6 +27,12 @@ fn bend(q: vec3u) -> f32 {
   let inner = dot(g * g, two) + 2 * (g.x * g.y * xy + g.y * g.z * yz + g.z * g.x * zx);
   return clamp((inner / (l * l) - (two.x + two.y + two.z)) / l, -1f, 1f) / world.size;
 }
+// Сколько скорости даёт грани слой в клетке c, за гранью которого воздух в клетке o. Над слоем поверхность рядом, вбок – давление соседнего места дна.
+fn thin(c: vec3u, o: vec3u, e: ptr<function, vec3f>, a: u32) -> f32 {
+  let s = sole(c); let over = all(vec3i(o) == vec3i(c) - s); if (over) { (*e)[a] /= surface(0.5, 0f); }
+  let x = (vec3f(c) + 0.5) * world.size; let weight = (height(x - vec3f(s) * world.size) - height(x)) / world.size * world.dt; // столько прибавила бы целая клетка воды
+  var deep = 0f; if (over || any(sole(o) != vec3i(0))) { deep = layered(select(o, c, over), s); } return (*e)[a] * weight * min(deep - 0.5, 0f);
+}
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
   let i = node(c); let st = stride(); let me = before[i].w;
@@ -41,6 +47,8 @@ fn bend(q: vec3u) -> f32 {
     e[a] = 1 / between(seen[i].z, seen[j].z); var b = c; b[a] -= 1u;
     if ((me == LIQUID) == (other == LIQUID)) { continue; }
     let wet = me == LIQUID;
+    // Слой тоньше половины клетки: поверхность ниже точки давления. Там оно – вес слоя, со знаком минус, а у края, где воды уже нет, – как у слоя нулевой толщины.
+    let who = select(b, c, wet); let air = select(c, b, wet); if (seen[node(who)].w <= 0.5) { flow[i][a] += select(-1f, 1f, wet) * thin(who, air, &e, a); continue; }
     e[a] /= surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w);
     // Выпуклую поверхность натяжение сжимает: внутри давление выше. У твёрдого стягиваться нечему: форму оно держит само.
     if (atomicLoad(&clump[slot(select(j, i, wet), COUNT)]) > 0) { continue; }
