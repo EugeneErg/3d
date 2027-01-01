@@ -16,7 +16,8 @@ jobs:
         with: { name: engine, path: dist/engine.html }
   apple:
     needs: page
-    runs-on: macos-26-intel
+    runs-on: ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-26-intel] } }
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
