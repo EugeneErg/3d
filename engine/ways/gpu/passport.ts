@@ -19,7 +19,7 @@ export function passport(world: World, units: Units, now: Now): ArrayBuffer {
   f.set([of(m => m.tension), of(m => m.wets), now.time, now.warm ? 1 : 0], 40);
   f.set([world.outsideWarmth, now.lapse, world.dust, world.gap ? 1 : 0], 44);
   f.set([units.joule, units.sumKg, units.sumJoule, now.lapse * world.hurry], 48);
-  world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs, k.grips], 56 + i * 20));
+  world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs], 56 + i * 20));
   f.set(world.air, 56 + 8 * 20);
   f.set(world.pulls.map(p => p.radius), 224); u.set([now.homes, now.bodies ? 1 : 0], 228);
   return raw;

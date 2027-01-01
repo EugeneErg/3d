@@ -13,22 +13,10 @@
 
 namespace stiff {
 
-// Another way to break a body, tried beside the usual one (prototype/strike).
-class World;
-struct Load { Vec3 at, force; real stops = 0, approach = 0; };  // in the frame of the body; the push that has just stopped the approach, N s, and its speed, m/s
-struct Breaker {
-  virtual bool takes(int stuff) const = 0;
-  virtual bool breaks(World& world, int body, const Load* load, int loads, real time) = 0;  // a blow on a body that stays whole and how long it lasts; true if something has torn
- protected:
-  static void cut(World& world, int piece, const Vec3* seed, int seeds);
-  static void loosen(World& world, int bond);
-};
+struct Load { Vec3 at, force; };  // in the frame of the body
 
 class World {
-  friend struct Breaker;
-
  public:
-  Breaker* breaker = nullptr;
   static constexpr int floatCalm = 20;  // a floating body never falls asleep: water moves it
   static constexpr int maxBodies = 26000, maxPieces = 6000, maxBonds = 12000, maxSheets = 24, maxContacts = 120000, maxStuff = 16, maxRods = 24;
 
@@ -432,10 +420,7 @@ class World {
       if (!findBlow(dt)) break;
       recall();  // the body gives way instead of stopping the blow: replay the moment with the broken pieces
       body[target].blown = true;  // its pieces inherit this, so every body breaks at most once in a step and the loop ends
-      if (breaker && breaker->takes(body[target].stuff)) {
-        const int struck = target;
-        if (breaker->breaks(*this, struck, feel, felt, targetTime)) broken++, separate(struck); else body[struck].borne = contact[targetContact].total;
-      } else breakUp();
+      breakUp();
     }
     skips = 0;
     for (int i = 0; i < bodies; i++) body[i].flown = body[i].blown = false;
@@ -662,7 +647,7 @@ class World {
     c.onA = onB ? c.ra + apart : c.ra;
     c.onB = onB ? c.rb : c.rb - apart;
     c.gap = gap;
-    c.friction = sqrt(s.friction * t.friction);
+    c.friction = min(s.friction, t.friction);  // the softer of the two slips over itself: the same rule as in the law of solids (engine/solid/meet.hpp)
     real r = body[a].ball ? body[a].radius : real(0);
     if (b >= 0 && body[b].ball) r = r > 0 ? min(r, body[b].radius) : body[b].radius;
     // a splinter is counted as a ball, but it has corners and does not roll like one
@@ -1685,7 +1670,7 @@ const Vec3 u = a.v - b.v;
       const Contact& c = contact[i];
       if ((c.a != target && c.b != target) || c.total <= 0) continue;
       real sign = c.a == target ? real(1) : real(-1);
-      feel[felt++] = {back(r, c.a == target ? c.onA : c.onB), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime), c.total / (1 + c.bounce), max(c.approach, 0)};
+      feel[felt++] = {back(r, c.a == target ? c.onA : c.onB), back(r, c.normal * c.total + c.tangentPush) * (sign * real(1.57) / targetTime)};
     }
     const Contact& c = contact[targetContact];
     hit = back(r, c.a == target ? c.onA : c.onB);
@@ -2233,9 +2218,6 @@ const Vec3 u = a.v - b.v;
   bool strained[maxBonds];
   StressSolver<maxPieces, maxBonds> stress;
 };
-
-inline void Breaker::cut(World& world, int piece, const Vec3* seed, int seeds) { world.split(piece, seed, seeds, true); }
-inline void Breaker::loosen(World& world, int bond) { world.loosen(bond); }
 
 inline void World::separate(int i) {
   static int group[maxPieces], root[maxPieces], own[maxPieces];

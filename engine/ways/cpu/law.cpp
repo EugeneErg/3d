@@ -1,9 +1,9 @@
-// Твёрдое ядра: тела летают, сталкиваются, мнутся, колются и крошатся. Считает двор (prototype/law/yard.hpp), здесь – только вход и выход:
+// Твёрдое ядра: тела летают, сталкиваются, мнутся, колются и крошатся. Считает двор (engine/solid/yard.hpp), здесь – только вход и выход:
 // поставить, бросить, прожить и отдать тела картинке той же записью, какой их рисует ядро (body/body.wgsl).
-#include "../../../prototype/law/show/host.hpp"
+#include "host.hpp"
 #include "shelf.hpp"
 #include "soak.hpp"
-#include "../../../prototype/law/stuffs.hpp"
+#include "../../solid/stuffs.hpp"
 using namespace law;
 namespace {
 stiff::World world; Yard yard{world}; Soak soaked{yard};

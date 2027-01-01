@@ -1,6 +1,6 @@
 // Жители двора одним списком: бруски закона, обломки, брошенные шары, песчинки и тела из клеток – подтаявшие и намёрзшие. Кто их ведёт, мир или закон, здесь спрятано.
 #pragma once
-#include "../../../prototype/law/yard.hpp"
+#include "../../solid/yard.hpp"
 #include "shelf.hpp"
 namespace law {
 class Folk {

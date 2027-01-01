@@ -25,8 +25,8 @@ for (const dir of ["engine/device", "engine/ways", "engine/math", "engine/matter
     }
   });
 }
-// Закон твёрдого (prototype/law): тот же список, ключ «твёрдое/файл». Целые короче четырёх знаков – размеры и номера, если у них нет имени.
-const SOLID = "prototype/law", debts = [];
+// Закон твёрдого (engine/solid): тот же список, ключ «твёрдое/файл». Целые короче четырёх знаков – размеры и номера, если у них нет имени.
+const SOLID = "engine/solid", debts = [];
 for (const file of (await readdir(SOLID)).filter(f => f.endsWith(".hpp") && f !== "exact.hpp" && f !== "rigs.hpp" /* размеры машин – описание, как сцены */)) {
   const key = `твёрдое/${file}`, stuff = file === "stuffs.hpp";
   (await readFile(`${SOLID}/${file}`, "utf8")).split("\n").forEach((line, i) => {
@@ -45,6 +45,12 @@ for (const file of (await readdir(SOLID)).filter(f => f.endsWith(".hpp") && f !=
     }
   });
 }
+// Плотность знают двое: паспорт вещества (matter/substances) и закон твёрдого, чтобы его опыты шли без страницы. Разойтись им нельзя.
+{ const names = { granite: "Гранит", ice: "Вода", glass: "Стекло", iron: "Сталь", lead: "Свинец", rubber: "Резина", wood: "Сосна", mortar: "Раствор" }, passports = await readFile("engine/matter/substances.ts", "utf8"), strong = await readFile(`${SOLID}/stuffs.hpp`, "utf8");
+  for (const [own, name] of Object.entries(names)) {
+    const here = strong.match(new RegExp(`constexpr Matter ${own} = \\{[\\s\\S]*?\\.density = (\\d+)`))?.[1], there = passports.match(new RegExp(`name: "${name}"[^\\n]*? packs: (\\d+)`))?.[1];
+    if (!here || here !== there) bad.push(`плотность «${name}»: в stuffs.hpp ${here}, в substances.ts ${there}`);
+  } }
 for (const [file, notes] of Object.entries(list)) for (const n of Object.keys(notes)) if (!used.has(`${file} ${n}`)) bad.push(`${file} – числа ${n} в коде уже нет, уберите из списка`);
 if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
 if (process.argv.includes("--debts")) for (const kind of ["костыль", "на глаз"]) {

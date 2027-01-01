@@ -48,7 +48,7 @@ export class Law implements Way {
   /** Умеет ли закон мять и колоть это вещество. Остальные – одно целое: их форма сразу из клеток. */
   private known(kind: number): boolean { return KNOWN.includes(this.world.kinds[kind]!.name); }
   private stuff(kind: number): number {
-    let k = this.stuffs.get(kind); if (k !== undefined) return k; const m = this.world.kinds[kind]!; k = this.known(kind) ? this.core.stuff(KNOWN.indexOf(m.name), kind, m.packs, m.melts) : this.core.plain(kind, m.packs, m.grips, m.melts);
+    let k = this.stuffs.get(kind); if (k !== undefined) return k; const m = this.world.kinds[kind]!; if (!this.known(kind) && m.grips === undefined) throw new Error(`${m.name}: не сказано, как оно трётся`); k = this.known(kind) ? this.core.stuff(KNOWN.indexOf(m.name), kind, m.packs, m.melts) : this.core.plain(kind, m.packs, m.grips!, m.melts);
     if (k < 0) throw new Error("слишком много веществ в одной сцене"); this.stuffs.set(kind, k); return k;
   }
   /** Поставить или бросить тело. */

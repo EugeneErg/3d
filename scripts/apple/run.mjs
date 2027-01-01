@@ -4,5 +4,5 @@ createServer((_, r) => { r.setHeader("content-type", "text/html; charset=utf-8")
 const br = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--use-angle=metal"] }), p = await br.newPage({ viewport: { width: 390, height: 700 } });
 p.on("console", m => console.log("консоль:", m.text().slice(0, 300))); await p.goto("http://127.0.0.1:8123/"); for (let i = 0; i < 60 && !await p.evaluate(() => !!globalThis.bench); i++) await new Promise(r => setTimeout(r, 500));
 console.log("страница:", await p.evaluate(() => document.getElementById("say").textContent + " | " + document.getElementById("panel").textContent));
-try { console.log("ИТОГ", JSON.stringify(await p.evaluate(`(async () => { const b = globalThis.bench; ${task} })()`), null, 1)); } catch (e) { console.log("сбой:", e.message); }
-console.log("ОШИБКИ\n" + await p.evaluate(() => (globalThis.TROUBLE || []).slice(0, 60).join("\n"))); process.exit(0);
+let broke = false; try { console.log("ИТОГ", JSON.stringify(await p.evaluate(`(async () => { const b = globalThis.bench; ${task} })()`), null, 1)); } catch (e) { console.log("сбой:", e.message); broke = true; }
+const trouble = await p.evaluate(() => (globalThis.TROUBLE || []).slice(0, 60)); console.log("ОШИБКИ\n" + trouble.join("\n")); process.exit(broke || trouble.length ? 1 : 0);

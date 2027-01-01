@@ -1,6 +1,6 @@
-// Испытания ядра: до семи образцов рядом, каждый в своей машине (prototype/law/rigs.hpp). Здесь – вход и выход: поставить, нажать, прочитать датчик и отдать тела картинке.
-#include "../../../prototype/law/show/host.hpp"
-#include "../../../prototype/law/rigs.hpp"
+// Испытания ядра: до семи образцов рядом, каждый в своей машине (engine/solid/rigs.hpp). Здесь – вход и выход: поставить, нажать, прочитать датчик и отдать тела картинке.
+#include "host.hpp"
+#include "../../solid/rigs.hpp"
 #include "shelf.hpp"
 using namespace law;
 namespace {

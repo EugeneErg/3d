@@ -1,7 +1,20 @@
 name: check
 on: [push, pull_request]
 jobs:
-  check:
+  # Нынешнее ядро: типы, сторожа, сборка и опыты твёрдого. Вода проверяется на видеокарте (apple и компьютер автора).
+  engine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - run: npm ci
+      - run: npm run pages && npm run check
+      - run: bash engine/solid/tests/all.sh
+  # Прежняя страница: живёт, пока с неё не всё перенесено.
+  before:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -9,7 +22,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: sudo apt-get update && sudo apt-get install -y clang lld cmake ninja-build
       - run: npm ci
-      - run: npm test
-      - run: npm run build
+      - run: npm run test:core
+      - run: npm run core && npm run test:web && npm run build
       - uses: actions/upload-artifact@v4
         with: { name: page, path: dist/index.html }

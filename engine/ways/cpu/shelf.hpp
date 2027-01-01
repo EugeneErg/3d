@@ -1,9 +1,9 @@
 // Полки картинки: тела той же записью, какой их рисует ядро (body/body.wgsl), их грани и швы. Что за тела и кто их ведёт, полка не знает.
 #pragma once
-#include "../../../prototype/law/place.hpp"
+#include "../../solid/place.hpp"
 #include "../../../core/include/stiff/body.hpp"
-#include "../../../prototype/law/pose.hpp"
-#include "../../../prototype/law/solid.hpp"
+#include "../../solid/pose.hpp"
+#include "../../solid/solid.hpp"
 namespace law {
 inline float* put(float* to, V v) { to[0] = v.x; to[1] = v.y; to[2] = v.z; return to; }
 inline float* put(float* to, const stiff::Quat& q) { to[0] = q.x; to[1] = q.y; to[2] = q.z; to[3] = q.w; return to; }

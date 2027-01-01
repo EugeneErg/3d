@@ -1,7 +1,8 @@
 // Частицы тепла, которые тело возит с собой. Ими вода чувствует тело, ими же оно греется, тает и растёт: сколько их осталось, столько и тела.
 // Тепло считает видеокарта, здесь – чьи они, где стоят и какую форму дают телу, которое подтаяло или наросло (docs/core-one-core.md).
 #pragma once
-#include "folk.hpp"
+#include "nearby.hpp"
+#include "seeds.hpp"
 namespace law {
 class Riders {
  public:
@@ -13,16 +14,16 @@ class Riders {
   D warmth(int k) const { return kin[k].warmth; }
 
   explicit Riders(Folk& f) : folk(f), world(f.world) {}
-  void open(D step_) { step = step_; riders = spread = births = 0; moved = true; held = nobody; for (Kin& q : kin) q = Kin{}; }
+  void open(D step_) { step = seeds.step = step_; riders = spread = births = 0; moved = true; held = nobody; for (Kin& q : kin) q = Kin{}; }
 
   // Новое тело: расставить по нему частицы с температурой warm.
   void enroll(int k, D warm) {
-    if (step <= 0) return; const Folk::Weight w = folk.weight(k); owner = k; heat = warm; middle = w.middle; Kin& q = kin[k]; q = Kin{}; q.warmth = warm; q.form = form(k); q.has = true; q.was = folk.axes(k);
-    sample(k, w.bulk); tally();
+    if (step <= 0) return; const Folk::Weight w = folk.weight(k); latest = k; Kin& q = kin[k]; q = Kin{}; q.warmth = warm; q.form = form(k); q.has = true; q.was = folk.axes(k);
+    sow(k, warm, w); tally();
   }
   // То же брусок, который сразу сложен из клеток: закон этого вещества ещё не знает.
   void enroll(int k, D warm, Vec3 half) {
-    if (step <= 0) return; owner = k; heat = warm; middle = {}; Kin& q = kin[k]; q = Kin{}; q.warmth = warm; q.has = true; q.was = folk.axes(k); part = 0; block(Polyhedron::box(half), one(), {}); spread_(8 * D(half.x) * half.y * half.z); tally(); fill(k);
+    if (step <= 0) return; latest = k; Kin& q = kin[k]; q = Kin{}; q.warmth = warm; q.has = true; q.was = folk.axes(k); seeds.clear(); seeds.block(Polyhedron::box(half), one(), {}); seeds.fill(8 * D(half.x) * half.y * half.z, {}, [&](V at, D bulk) { add(k, warm, at, bulk); }); tally(); fill(k);
   }
   // Частицы заведены подряд, начиная с номера first; места хватило на many.
   void mated(int first, int many) { for (int i = 0; i < births; i++) rider[newborn[i]].mate = i < many ? first + i : nobody; births = 0; moved = true; }
@@ -40,10 +41,10 @@ class Riders {
   // Два куска одного вещества коснулись, и на одном из них ещё есть расплав, – он застывает между ними, и они срастаются (у льда это заметил Фарадей, 1850).
   void fuse() {
     bool wet = false; auto melts = [&](const Rider& q) { return q.owner >= 0 && !q.mute && q.mate >= 0 && q.warm > world.stuff[folk.stuff(q.owner)].melting - D(.05); };
-    for (int r = 0; r < riders && !wet; r++) wet = melts(rider[r]); if (!wet) return; hash(); const D reach = reach_ * step; bool any = false;
+    for (int r = 0; r < riders && !wet; r++) wet = melts(rider[r]); if (!wet) return; locate(); const D reach = reach_ * step; bool any = false;
     for (int r = 0; r < riders; r++) if (melts(rider[r]) && folk.body(rider[r].owner) >= 0) {
       int other = nobody; const int k = rider[r].owner, stuff = folk.stuff(k);
-      around(place[r], [&](int o) { const Rider& q = rider[o]; if (q.owner < 0 || q.owner == k || q.mute || folk.body(q.owner) < 0 || folk.stuff(q.owner) != stuff) return; const V d = place[o] - place[r]; if (dot(d, d) < reach * reach) other = q.owner; });
+      nearby.each(place[r], [&](int o) { const Rider& q = rider[o]; if (q.owner < 0 || q.owner == k || q.mute || folk.body(q.owner) < 0 || folk.stuff(q.owner) != stuff) return; const V d = place[o] - place[r]; if (dot(d, d) < reach * reach) other = q.owner; });
       if (other >= 0) merge(k, other), any = true;
     }
     if (any) tally(), regrow();
@@ -51,15 +52,15 @@ class Riders {
   // Застыла вода: где, какого вещества, как ехала, какая это частица, сколько её, м³, и какая, К; у стенки ли. Цепляется к соседу из того же вещества; соседей двое – они срослись; никого – новое тело.
   struct alignas(16) Stray { float at[3]; int stuff; float speed[3]; int mate; float bulk, warm; int wall, spare; };
   void join(const Stray* stray, int many) {
-    if (!many) return; hash(); const D reach = reach_ * step;
+    if (!many) return; locate(); const D reach = reach_ * step;
     for (int i = 0; i < many; i++) {
       const Stray& s = stray[i]; const V at = seen(s.at); int one_ = nobody, two = nobody, alien = nobody; const D cling = cling_ * step; D near_ = cling * cling;
-      around(at, [&](int r) { const Rider& q = rider[r]; if (q.owner < 0 || q.mute || folk.body(q.owner) < 0) return; const V d = place[r] - at; const D l = dot(d, d); if (folk.stuff(q.owner) != s.stuff) { if (l < near_) near_ = l, alien = r; return; } if (l > reach * reach) return; if (one_ < 0) one_ = q.owner; else if (q.owner != one_) two = q.owner; });
+      nearby.each(at, [&](int r) { const Rider& q = rider[r]; if (q.owner < 0 || q.mute || folk.body(q.owner) < 0) return; const V d = place[r] - at; const D l = dot(d, d); if (folk.stuff(q.owner) != s.stuff) { if (l < near_) near_ = l, alien = r; return; } if (l > reach * reach) return; if (one_ < 0) one_ = q.owner; else if (q.owner != one_) two = q.owner; });
       const bool fresh = one_ < 0; if (fresh) one_ = found(at, s.stuff, s.bulk, seen(s.speed)); const int r = one_ < 0 ? nobody : room(); if (r < 0) continue;
       if (two >= 0) one_ = merge(one_, two);
       if (!fresh) { const Folk::Weight w = folk.weight(one_); const Yard::Motion m = folk.moving(one_); const V far = at - folk.axes(one_).out(w.middle); folk.urge(one_, {(seen(s.speed) - m.velocity - cross(m.spin, far)) * (s.bulk / (w.bulk + s.bulk)), {}}); }
       rider[r] = {one_, folk.axes(one_).in(at), s.mate, s.bulk, s.warm, bool(s.wall), false, folk.from(one_), {}}; give(r, one_);
-      if (alien >= 0) { const Rider& o = rider[alien]; const Place p = folk.axes(o.owner); rider[r].glue = alien; rider[r].whose = o.mate; rider[r].off = p.in(at) - o.at; } Kin& q = kin[one_]; q.now += s.bulk; q.grew = true; place[r] = at; link(r);
+      if (alien >= 0) { const Rider& o = rider[alien]; const Place p = folk.axes(o.owner); rider[r].glue = alien; rider[r].whose = o.mate; rider[r].off = p.in(at) - o.at; } Kin& q = kin[one_]; q.now += s.bulk; q.grew = true; place[r] = at; nearby.add(r, at);
     }
     tally(); regrow();
   }
@@ -78,7 +79,7 @@ class Riders {
   }
   // Тело, которое держат: стоит, где скажут.
   void hold(int k) { held = k; if (folk.body(k) >= 0) anchor(k); }
-  int last() const { return owner; }  // кому последнему расставляли частицы
+  int last() const { return latest; }  // кому последнему расставляли частицы
   int holding() const { return held; }
 
   // Двор пожил: кто раскололся, чьи теперь частицы. seat[k] – под каким номером тело k знает видеокарта, where(k, x) – где в его записи точка x его осей.
@@ -118,8 +119,8 @@ class Riders {
   static constexpr int few = 8;         // из скольких частиц складывается форма; меньше – капля. Точность
   static constexpr int few_ = 10;       // точек опоры у чешуйки, как в world.step. Точность
   static constexpr int often = 4;       // раз во сколько кадров смотрим, кто с кем сросся. Точность
-  static constexpr int tries = 4;     // проб вдоль стороны доли. Точность
-  Folk& folk; stiff::World& world; D step = 0; int riders = 0, beat = 0, newborn[most_], held = nobody; bool counted[Folk::all]; V place[most_];
+  Folk& folk; stiff::World& world; D step = 0; int riders = 0, beat = 0, newborn[most_], held = nobody, latest = 0; bool counted[Folk::all]; V place[most_];
+  Seeds seeds; Nearby<most_> nearby;
 
   int form(int k) const { return k < Folk::stones ? folk.yard.thing[k].id < 0 ? kin[k].form : folk.yard.thing[k].id : 0; }  // пока тело ведёт закон, оно меняется на доли миллиметра: новую форму увидим, когда мир получит его обратно
   void note(int i, const Point& p) { const float* a = point[i].at; if (a[0] != p.at[0] || a[1] != p.at[1] || a[2] != p.at[2] || point[i].bulk != p.bulk || point[i].who != p.who || point[i].mate != p.mate) point[i] = p, moved = true; }
@@ -177,14 +178,14 @@ class Riders {
   // Тело переходит от плоскостей к клеткам. Возвращает его новое место в списке.
   int lump(int k) {
     const Place p = folk.axes(k); const Yard::Motion m = folk.moving(k); const V at = p.out(folk.weight(k).middle); const int id = folk.body(k), stuff = folk.stuff(k); if (id < 0) return k;
-    V low, high; if (!around_(k, low, high)) return k;
+    V low, high; if (!box(k, low, high)) return k;
     const int b = make(stuff, p, low, high); if (b < 0) return k; stiff::Body& o = world.body[b]; const Place now = {p.turn, wide(o.x)};
     const int to = Folk::grains + b; hand(k, [&](Rider& r, int) { r.at = now.in(p.out(r.at)); r.from = -1; return to; });
     const Kin was = kin[k]; leave(k); kin[to] = was; kin[to].form = kin[to].from = -1; if (held == k) held = to;
     o.w = narrow(m.spin); o.v = narrow(m.velocity + cross(m.spin, now.at - at)); o.temperature = float(was.warmth); return to;
   }
   // Ящик вокруг частиц тела, в его осях.
-  bool around_(int k, V& low, V& high) { bool any = false; own(k, [&](Rider& r, int) { low = any ? least_(low, r.at) : r.at; high = any ? most__(high, r.at) : r.at; any = true; }); return any; }
+  bool box(int k, V& low, V& high) { bool any = false; own(k, [&](Rider& r, int) { low = any ? lowest(low, r.at) : r.at; high = any ? highest(high, r.at) : r.at; any = true; }); return any; }
   // Пустое тело из клеток, в котором поместится всё от low до high в осях p.
   int make(int stuff, const Place& p, V low, V high) {
     const V half = (high - low) * D(.5) + V{step, step, step}, c = (low + high) * D(.5); const int b = world.addIce(stuff, narrow(p.out(c)), narrow(half), float(step), 0, false); if (b < 0) return b;
@@ -199,7 +200,7 @@ class Riders {
   }
   // Клетки наполняются частицами тела. Распалось – каждая часть отдельно.
   void fill(int k) {
-    const int id = folk.body(k), start = world.bodies; stiff::Body& b = world.body[id]; const Place p = folk.axes(k); V low, high; if (!around_(k, low, high)) return; own(k, [&](Rider& r, int i) { place[i] = p.out(r.at); });
+    const int id = folk.body(k), start = world.bodies; stiff::Body& b = world.body[id]; const Place p = folk.axes(k); V low, high; if (!box(k, low, high)) return; own(k, [&](Rider& r, int i) { place[i] = p.out(r.at); });
     { const stiff::Lump& l = world.frozen.lump[b.lump]; const V edge = wide(l.corner), far = edge + V{D(l.n[0]), D(l.n[1]), D(l.n[2])} * step; const D rim = 2 * step;
       if (l.h != float(step) || low.x < edge.x + rim || low.y < edge.y + rim || low.z < edge.z + rim || high.x > far.x - rim || high.y > far.y - rim || high.z > far.z - rim) {
         int n[3]; const V wide_ = high - low; const D w[3] = {wide_.x, wide_.y, wide_.z}; for (int a = 0; a < 3; a++) n[a] = int(w[a] / step) + 9;
@@ -233,56 +234,18 @@ class Riders {
     const int to = Folk::grains + b; hand(k, [&](Rider&, int) { return to; }); kin[to] = kin[k]; if (held == k) held = to; leave(k); anchor(to);
   }
 
-  // --- расстановка ---
-  // Тело разложено на выпуклые части, каждая – грани и ящик вокруг неё.
-  struct Convex { V low, high; int first, sides; }; Convex convex[Yard::blocks]; int part = 0; V face[Yard::blocks * 24]; D far[Yard::blocks * 24];
-  static constexpr int cells = 32768; V sum[cells]; int in[cells]; int n[3]; V low_, edge, middle; int owner = 0; D heat = 0;
-  static V least_(V a, V b) { return {least(a.x, b.x), least(a.y, b.y), least(a.z, b.z)}; }
-  static V most__(V a, V b) { return {most(a.x, b.x), most(a.y, b.y), most(a.z, b.z)}; }
-  void sample(int k, D bulk) {
-    if (k >= Folk::shots) { D r = power(bulk / D(4.18879), D(1) / 3); if (2 * r < step) { add({}, bulk); return; } split({-r, -r, -r}, {r, r, r}); probe({-r, -r, -r}, {r, r, r}, [r](V x) { return dot(x, x) < r * r; }); share_(bulk); return; }
-    part = 0; if (k < Folk::stones) { const Body& b = folk.yard.thing[k].body; for (int i = 0; i < b.blocks; i++) block(b.shape[i], b.block[i].f(), b.block[i].x()); } else { const Yard::Stone& s = folk.yard.stone[k - Folk::stones]; block(s.shape, one(), s.middle); }
-    spread_(bulk);
+  // --- новые частицы ---
+  // Расставить по телу k частицы с температурой warm.
+  void sow(int k, D warm, const Folk::Weight& w) {
+    auto one_ = [&](V at, D bulk) { add(k, warm, at, bulk); }; if (k >= Folk::shots) { seeds.ball(w.bulk, one_); return; } seeds.clear();
+    if (k < Folk::stones) { const Body& b = folk.yard.thing[k].body; for (int i = 0; i < b.blocks; i++) seeds.block(b.shape[i], b.block[i].f(), b.block[i].x()); } else { const Yard::Stone& s = folk.yard.stone[k - Folk::stones]; seeds.block(s.shape, one(), s.middle); }
+    seeds.fill(w.bulk, w.middle, one_);
   }
-  void spread_(D bulk) {
-    V from = convex[0].low, to = convex[0].high; for (int i = 1; i < part; i++) from = least_(from, convex[i].low), to = most__(to, convex[i].high);
-    split(from, to);
-    for (int i = 0; i < part; i++) { const Convex& c = convex[i]; probe(c.low, c.high, [&](V x) { for (int f = c.first; f < c.first + c.sides; f++) if (dot(face[f], x) > far[f]) return false; return true; }); }
-    share_(bulk);
-  }
-  void block(const Polyhedron& s, const M3& f, V at) {
-    Convex& c = convex[part]; c.first = part ? convex[part - 1].first + convex[part - 1].sides : 0; c.sides = 0; c.low = {9, 9, 9}; c.high = {-9, -9, -9};
-    for (int v = 0; v < s.vertices; v++) { const V x = at + f * wide(s.vertex[v]); c.low = least_(c.low, x); c.high = most__(c.high, x); }
-    const M3 up = upturned(f); for (int e = 0; e < s.faces && c.first + c.sides < Yard::blocks * 24; e++) { const V u = up * wide(s.face[e].normal); const D l = 1 / len(u); face[c.first + c.sides] = u * l; far[c.first + c.sides++] = s.face[e].distance * l + dot(u, at) * l; }
-    part++;
-  }
-  // Ящик вокруг тела разделён поровну, не крупнее шага частиц. Точка отвечает за ту часть своей доли, что внутри тела, и стоит в её середине. Доли приведены к точному объёму.
-  static D pick(V v, int a) { return a == 0 ? v.x : a == 1 ? v.y : v.z; }
-  static void set(V& v, int a, D x) { v = {a == 0 ? x : v.x, a == 1 ? x : v.y, a == 2 ? x : v.z}; }
-  void split(V from, V to) { low_ = from; for (int a = 0, left = cells; a < 3; a++) { const D w = pick(to, a) - pick(from, a); n[a] = int(w / step + D(.999)); n[a] = n[a] < 1 ? 1 : n[a] > left ? left : n[a]; left /= n[a]; set(edge, a, w / n[a]); } for (int i = 0; i < n[0] * n[1] * n[2]; i++) sum[i] = {}, in[i] = 0; }
-  template <class Inside> void probe(V from, V to, Inside&& inside) {
-    int a_[3], b_[3]; for (int a = 0; a < 3; a++) { const D e = pick(edge, a) / tries, lo = (pick(from, a) - pick(low_, a)) / e, hi = (pick(to, a) - pick(low_, a)) / e; a_[a] = int(most(0, lo - D(.5))); b_[a] = int(hi) + 1; if (b_[a] > n[a] * tries) b_[a] = n[a] * tries; }
-    for (int z = a_[2]; z < b_[2]; z++) for (int y = a_[1]; y < b_[1]; y++) for (int x = a_[0]; x < b_[0]; x++) {
-      const V at = low_ + V{(x + D(.5)) * edge.x / tries, (y + D(.5)) * edge.y / tries, (z + D(.5)) * edge.z / tries}; if (!inside(at)) continue;
-      const int i = x / tries + n[0] * (y / tries + n[1] * (z / tries)); sum[i] += at; in[i]++;
-    }
-  }
-  void share_(D bulk) {
-    int got = 0; const int all_ = n[0] * n[1] * n[2]; for (int i = 0; i < all_; i++) got += in[i];
-    if (!got) { add(middle, bulk); return; }
-    for (int i = 0; i < all_; i++) if (in[i]) add(sum[i] * (D(1) / in[i]), bulk * in[i] / got);
-  }
-  void add(V at, D bulk) {
+  void add(int owner, D heat, V at, D bulk) {
     const int r = room(); if (r < 0) return; rider[r] = {owner, at, nobody, bulk, heat, false, false, folk.from(owner), {}}; kin[owner].from = folk.from(owner); kin[owner].shown += bulk; newborn[births] = r;
     float* b = born[births++]; put(b, folk.axes(owner).out(at)); b[3] = bulk; b[4] = float(folk.stuff(owner)); b[5] = heat; moved = true;
   }
-
-  // --- кто рядом ---
-  static constexpr int heads = 65536; int head[heads], next[most_];
-  static unsigned key(int x, int y, int z) { return (unsigned(x) * 73856093u ^ unsigned(y) * 19349663u ^ unsigned(z) * 83492791u) % heads; }
-  int cell(D x) const { return int(x / (2 * step) + 1000); }
-  void link(int r) { int& h = head[key(cell(place[r].x), cell(place[r].y), cell(place[r].z))]; next[r] = h; h = r; }
-  void hash() { for (int& h : head) h = nobody; static Place p[Folk::all]; folk.each([&](int k) { p[k] = folk.axes(k); }); for (int r = 0; r < riders; r++) if (rider[r].owner >= 0) place[r] = p[rider[r].owner].out(rider[r].at), link(r); }
-  template <class Do> void around(V at, Do&& act) const { const int x = cell(at.x), y = cell(at.y), z = cell(at.z); for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) for (int k = -1; k < 2; k++) for (int r = head[key(x + i, y + j, z + k)]; r >= 0; r = next[r]) act(r); }
+  // Где сейчас все частицы и кто с кем рядом.
+  void locate() { nearby.clear(step); static Place p[Folk::all]; folk.each([&](int k) { p[k] = folk.axes(k); }); for (int r = 0; r < riders; r++) if (rider[r].owner >= 0) place[r] = p[rider[r].owner].out(rider[r].at), nearby.add(r, place[r]); }
 };
 }

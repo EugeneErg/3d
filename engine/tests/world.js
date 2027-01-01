@@ -99,8 +99,8 @@ const pace = q => Math.max(...q.map(o => Math.hypot(...o.speed))) * 1e3;
 await check("кусок", async () => {
   const { h, c, low } = place([{ at: [14, 12, 14] }], 9.81); await b.run(5); let [q] = await b.things(); say("падает, м/с через 5 кадров", q.speed[1].toFixed(3), Math.abs(q.speed[1] + 9.81 * 5 / 60) < .01, "-0,818 ± 0,01");
   await b.run(115); [q] = await b.things(); say("лежит: скорость, мм/с, и высота середины, мм", `${pace([q]).toFixed(2)} ${((q.at[1] - low * h) * 1e3).toFixed(1)}`, pace([q]) < 1 && Math.abs(q.at[1] - low * h - H[1]) < .0005, "< 1 и 15,0 ± 0,5");
-  // Скользит по алюминию: трение √(0,05 · 1), путь v²/(2µg).
-  const mu = Math.sqrt(.05); place([{ at: [c, low + 3.02, c], speed: [.3, 0, 0] }], 9.81); await b.run(60); [q] = await b.things(); const way = .3 ** 2 / (2 * mu * 9.81), gone = q.at[0] - c * h;
+  // Лёд скользит по стеклянному дну: из двух трений работает меньшее, льда, 0,1; путь v²/(2µg).
+  const mu = .1; place([{ at: [c, low + 3.02, c], speed: [.2, 0, 0] }], 9.81); await b.run(60); [q] = await b.things(); const way = .2 ** 2 / (2 * mu * 9.81), gone = q.at[0] - c * h;
   say("проскользил до остановки, мм", (gone * 1e3).toFixed(1), Math.abs(gone - way) < .004 && pace([q]) < 3, `${(way * 1e3).toFixed(1)} ± 4`); await b.run(600); const [k] = await b.things(), off = Math.hypot(k.at[0] - q.at[0], k.at[2] - q.at[2]) * 1e3; say("стоит: уполз за 10 с, мм", off.toFixed(2), off < 1, "< 1");
 });
 await check("шар на полу", async () => {
