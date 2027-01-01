@@ -45,6 +45,13 @@ await check("горстка капель", async () => {
   const p = await b.read(); await b.run(60); const q = await b.read(), far = []; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) far.push(Math.hypot(q[i] - p[i], q[i + 2] - p[i + 2]) * 1e3); far.sort((x, y) => x - y);
   say("через 30 с сдвиг за секунду, мм: обычный и у 95 %", `${far[far.length >> 1].toFixed(3)} и ${far[Math.floor(far.length * .95)].toFixed(2)}`, far[far.length >> 1] < .05 && far[Math.floor(far.length * .95)] < 1, "< 0,05 и < 1"); say("частиц", far.length, far.length > 150, "> 150");
 });
+await check("слой не дрожит", async () => {
+  // Нет лишней энергии – частица только доползает, а не топчется: путь за полсекунды равен сдвигу. С подкачкой путь был впятеро длиннее.
+  b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(12); b.drop(); await b.run(2400);
+  const P = [await b.read()]; for (let k = 0; k < 30; k++) { await b.run(1); P.push(await b.read()); } const net = [], path = []; let all = [0, 0];
+  for (let i = 0; i < P[0].length; i += 4) { if (P[0][i + 1] < -9 || P[30][i + 1] < -9) continue; const d = (a, c) => Math.hypot(...[0, 1, 2].map(k => a[i + k] - c[i + k])) * 2e3, n = d(P[30], P[0]); let w = 0; for (let k = 0; k < 30; k++) w += d(P[k + 1], P[k]); net.push(n); path.push(w); all[0] += n; all[1] += w; }
+  const mid = v => v.sort((x, y) => x - y)[v.length >> 1]; say("путь к сдвигу", (all[1] / all[0]).toFixed(2), all[1] / all[0] < 1.3, "1: не топчется"); say("обычная скорость через 40 с, мм/с", mid(path).toFixed(3), mid(path) < .03, "< 0,03 и убывает до нуля");
+});
 await check("крышка", async () => {
   vessel("void", "Холодная крышка", 0, "Земля"); await b.run(300); const a = await look(); say("пустота, не испаряется, мм/с", a.rms.toFixed(2), a.rms < 0.5, "< 0,5");
   const m = b.scene().cells.map(c => c * b.scene().size / 2); await swipe(t => [m[0] - .13 + t * .26, .1, m[2]], [1.2, 0, 0], .04); const still = []; for (const t of [40, 80, 120]) { await b.run(t * 60 - still.length * 2400 - (still.length ? 84 : 0)); let q = 0; for (let k = 0; k < 12; k++) { await b.run(7); q += (await look()).rms ** 2 / 12; } still.push(Math.sqrt(q)); } say("через 40, 80 и 120 с после пальца, мм/с", still.map(v => v.toFixed(0)).join(" "), still[1] < still[0] / 2 && still[2] < 5, "каждые 40 с вдвое тише, под конец < 5");
@@ -199,8 +206,8 @@ for (const kind of ["Вода", "Свинец"]) await check(`застывани
       }
       if (c === "freeze") { const cold = s.melts > 390 ? 293.15 : 100, area = (20 * scene.size) ** 2, need = layer(s, cold, scene.warmth, 12 * scene.size, 15) * area, got = f.homes[0][8] - a.homes[0][8]; say(`${name}: отдано плите за 15 с, кДж`, `${(got / 1e3).toFixed(1)} из ${(need / 1e3).toFixed(1)}`, Math.abs(got / need - 1) < .15, "± 15 %"); }
       if (c === "drop" && s.packs < s.density) {
-        const p = await b.read(), k = await b.read("mixes"), h = scene.size; let y = 0, n = 0;
-        for (let i = 0; i < p.length / 4; i++) if (k[i * 12 + 10] > 0) { y += p[i * 4 + 1]; n++; }
+        // Льдинка качается на ±0,2 клетки: один миг попадал куда угодно. Берём среднее за 6 секунд.
+        const h = scene.size; let y = 0, n = 0, p; for (let j = 0; j < 12; j++) { await b.run(30); p = await b.read(); const k = await b.read("mixes"); let o = 0, c_ = 0; for (let i = 0; i < p.length / 4; i++) if (k[i * 12 + 10] > 0) { o += p[i * 4 + 1]; c_++; } y += o / c_ / 12; n += c_ / 12; } y *= n;
         const level = h * (1 + (p.length / 4) / scene.rest / 400 - (1 - s.packs / s.density) * n / scene.rest / 400), out = y / n + 3 * h - level; say(`${name}: торчит из воды, доля`, (out / (6 * h)).toFixed(3), Math.abs(out / (6 * h) - (1 - s.packs / s.density)) < .05, (1 - s.packs / s.density).toFixed(3) + " ± 0,05");
       }
     }

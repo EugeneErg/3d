@@ -56,7 +56,7 @@
 | Сцены старых страниц на новом ядре | `docs/core-scenes.md` |
 | Договор ядра, план | `docs/core-contract.md`, `docs/core-plan.md` |
 | **Жидкость: вязкость, сверка с опытом** | `docs/core-liquid.md` |
-| Малая модель тонкого слоя на процессоре | `docs/models/sheet.py` |
+| Малая модель тонкого слоя: работа по кругу, счёт энергии | `docs/models/slab.py` |
 | Тепло и кипение | `docs/core-heat.md` |
 
 **`npm run pages` – общая страница со всеми сценами, `dist/pages/`; показываем только её.** `npm run engine` – сторож чисел и сборка в `dist/engine.html`. `npx tsc -p engine` – типы. Проверки физики – `engine/tests/world.js`, им нужна видеокарта.

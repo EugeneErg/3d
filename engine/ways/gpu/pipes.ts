@@ -43,6 +43,11 @@ import dry from "./dry.wgsl";
 import take from "./take.wgsl";
 import film from "./film.wgsl";
 import lay from "./lay.wgsl";
+import slab from "./slab.wgsl";
+import heap from "./heap.wgsl";
+import rise from "./rise.wgsl";
+import slope from "./slope.wgsl";
+import urge from "./urge.wgsl";
 import level from "./level.wgsl";
 import sole from "./sole.wgsl";
 import whose from "./whose.wgsl";
@@ -92,7 +97,7 @@ export const PARTS = 4;
 /** Готовые программы видеокарты. Собираются один раз на все сцены. */
 export class Pipes {
   readonly layout: GPUBindGroupLayout;
-  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly film; readonly lay; readonly swirl; readonly drag; readonly shear: GPUComputePipeline[]; readonly drawn; readonly edges; readonly inflow; readonly push; readonly extend: GPUComputePipeline[]; readonly slide; readonly gather; readonly crowd; readonly shift;
+  readonly scatter; readonly settle; readonly level: GPUComputePipeline[]; readonly film; readonly lay; readonly heap; readonly rise: GPUComputePipeline[]; readonly slope; readonly urge; readonly swirl; readonly drag; readonly shear: GPUComputePipeline[]; readonly drawn; readonly edges; readonly inflow; readonly push; readonly extend: GPUComputePipeline[]; readonly slide; readonly gather; readonly crowd; readonly shift;
   /** Разметка объёмов газа и делёж газа внутри них. */
   readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly grown; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
@@ -123,8 +128,8 @@ export class Pipes {
     const board = pockets + line(1), cell = board + cells, grain = line(3);
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
-    this.level = [0, 1].map(twice => make("level", level, { twice })); this.film = make("film", sole + film); this.lay = make("lay", sole + lay); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + layers + sole + whose + edging + drag); this.drawn = make("drawn", hull + layers + drawn);
-    this.shear = [0, 1, 2].flatMap(axis => [0, 1].map(colour => make("shear", tiles + hull + layers + shear, { axis, colour }))); this.edges = make("edges", line(1) + hull + sole + whose + edging + edges); this.inflow = make("inflow", inflow);
+    this.level = [0, 1].map(twice => make("level", level, { twice })); this.film = make("film", sole + film); const thin = slab + sole; this.lay = make("lay", thin + lay); this.heap = make("heap", thin + heap); this.rise = [0, 1].map(last => make("rise", thin + rise, { last })); this.slope = make("slope", thin + slope); this.urge = make("urge", thin + urge); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + layers + sole + whose + edging + drag); this.drawn = make("drawn", hull + layers + drawn);
+    this.shear = [0, 1, 2].flatMap(axis => [0, 1].map(colour => make("shear", tiles + hull + layers + shear, { axis, colour }))); this.edges = make("edges", hull + sole + edges); this.inflow = make("inflow", inflow);
     this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + under + stream + gather);
     this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway); this.part = make("part", hull + rim + part);
     this.crowd = make("crowd", hull + crowd); this.shift = make("shift", travel + inside + under + shift);
