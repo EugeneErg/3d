@@ -16,8 +16,7 @@ jobs:
         with: { name: engine, path: dist/engine.html }
   apple:
     needs: page
-    runs-on: ${{ matrix.os }}
-    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-26-intel] } }
+    runs-on: macos-26 # с процессором Apple: на машинах с Intel видеокарты нет, и Chrome молча считает программно
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
