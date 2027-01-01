@@ -1,5 +1,5 @@
-import { MOLAR_GAS } from "../../laws/nature";
 import { gasHeat } from "../../matter/heat";
+import { viscosityOf } from "../../laws/flow";
 import type { Substance } from "../../matter/substances";
 import { densityOf, type World } from "../../world/world";
 
@@ -20,8 +20,6 @@ export function stepsOf(world: World): number {
   return Math.ceil(Math.max(world.topSpeed / 60 / (2.5 * size), 1 / 60 / (0.5 * ripple)));
 }
 
-/** Вязкость при температуре t, Па·с. То же, что viscosityAt в laws/change.wgsl. */
-const viscosityOf = (m: Substance, t: number) => m.viscosity * Math.exp(Math.min(m.loosens / MOLAR_GAS * (1 / t - 1 / m.boils), 20));
 /** Вихри мельче клетки – тоже вязкость, 0,17² клетки на сдвиг (stir), а за шаг скорость проходит не больше двух с половиной клеток, см. stepsOf. */
 const SWIRLS = 0.17 ** 2 * 2.5;
 /** До какой доли от начальной доводим ошибку трения. */

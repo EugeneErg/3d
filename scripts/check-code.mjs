@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 
 /** Слои ядра снизу вверх: каждый видит только то, что перечислено. Физика (ways) не знает о картинке, картинка читает физику через ways/sight. */
 const SEES = {
-  math: [], device: [], matter: ["math"], laws: ["math", "matter"], body: ["math"], world: ["math", "matter", "body"],
+  math: [], device: [], matter: ["math"], laws: ["math", "matter"], body: ["math"], world: ["math", "matter", "laws", "body"],
   ways: ["math", "device", "matter", "laws", "body", "world", "../build/core.wasm", "../build/lab.wasm"], view: ["math", "device", "matter", "laws", "body", "world", "ways/sight"],
   page: ["math", "device", "matter", "laws", "body", "world", "ways", "view", "../pages/tally"], tests: ["math", "device", "matter", "laws", "body", "world", "ways", "view"],
 };

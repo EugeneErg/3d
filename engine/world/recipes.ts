@@ -1,11 +1,15 @@
 import { DYED, GLASS, GLYCERIN, GRANITE, HONEY, LEAD, PINE, RUBBER, STEEL, WATER } from "../matter/substances";
+import { spoutOf } from "../laws/flow";
 import type { Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import type { Recipe } from "./recipe";
 import type { Tool } from "./scene";
+import { EARTH } from "./usual";
 
 // Сцены старой страницы «Вещество»: те же размеры, температуры и вопросы.
 const jet = (title: string, warmth: number, radius: number, speed: number, stuff = WATER): Tool => ({ title, kind: "pour", stuff, warmth, radius, speed });
+/** Кувшин: скорость струи не назначена, она следует из вязкости. head – высота жидкости над носиком, м. */
+const jug = (title: string, radius: number, head: number, stuff: Substance, warmth = 293): Tool => jet(title, warmth, radius, spoutOf(stuff, warmth, radius, head, EARTH), stuff);
 const rain = jet("Лить воду 17°", 290, 0.012, 1.2), cold = jet("Лить воду 1°", 274, 0.02, 1.5), scald = jet("Кипяток 99°", 372, 0.012, 1.2), needle = jet("Тонкая струя 95°", 368, 0.007, 2.5);
 const iceBall = (radius: number, speed: number): Tool => ({ title: "Бросить лёд −20°", kind: "throw", stuff: WATER, radius, speed, warmth: 253 });
 const steelBall = (radius: number, speed: number): Tool => ({ title: "Бросить сталь", kind: "throw", stuff: STEEL, radius, speed, warmth: 293 });
@@ -72,6 +76,6 @@ export const RECIPES: Record<string, Recipe> = {
   fill: {
     name: "Налить в пустой бак", hint: "Коснитесь дна и держите: польётся. Отпустите – вода должна разойтись ровно и успокоиться.", vessel: [0.5, 0.3, 0.35], cell: 0.0125, spare: 20, liquid: { stuff: DYED, warmth: 293 },
     view: { distance: 0.95, turn: 0.5, tilt: 0.5, look: [0.28, 0.06, 0.2] },
-    tools: [jet("Лить воду", 293, 0.02, 1.2, DYED), jet("Лить глицерин", 293, 0.02, 0.8, GLYCERIN), jet("Лить мёд", 293, 0.02, 0.6, HONEY)],
+    tools: [jug("Лить воду", 0.02, 0.073, DYED), jug("Лить глицерин", 0.02, 0.073, GLYCERIN), jug("Лить мёд", 0.02, 0.073, HONEY)],
   },
 };
