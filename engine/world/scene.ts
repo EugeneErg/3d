@@ -3,7 +3,7 @@ import type { Substance } from "../matter/substances";
 import type { Look } from "../matter/looks";
 import type { Drops, World } from "./world";
 import type { Lab } from "./lab";
-import type { Yard } from "./yard";
+import type { Thing, Yard } from "./yard";
 
 /** Картинка: бруски, из которых нарисованы стенки, высота пола комнаты и откуда смотреть. */
 export interface Box { min: Vec3; max: Vec3; look: Look }
@@ -16,7 +16,9 @@ export interface Play {
   name: string; hint: string; tools: Tool[]; reach: { low: Vec3; high: Vec3 };
   /** Что доливается в этом кадре само. Струя выходит под той тяжестью, какая сейчас, м/с². */
   pour(frame: number, gravity: Vec3): Drops | null;
+  /** Что само падает в этом кадре. */
+  falls?(frame: number): Thing | null;
 }
 
 /** Сцена целиком. Каждый берёт из неё только своё: ядро – мир, художник – картинку, страница – остальное. */
-export type Scene = World & View & Play & { /** Есть – твёрдое здесь хранится формой. Если к тому же есть место для частиц, тела стоят в воде. */ yard?: Yard; /** Есть – здесь испытывают образцы в машинах. */ lab?: Lab };
+export type Scene = World & View & Play & { /** Есть – здесь бывают твёрдые тела. Если к тому же есть место для частиц, они стоят в воде и греются. */ yard?: Yard; /** Есть – здесь испытывают образцы в машинах. */ lab?: Lab };

@@ -10,7 +10,7 @@ struct Kinds { each: array<vec4f, 8>, usual: vec4f } // по номеру вещ
 const ROW_ = 5u; const FINELY = 256f; const MOST = 4000f;
 fn at(c: vec3u) -> u32 { return (c.x + field.cells.x * (c.y + field.cells.y * c.z)) * ROW_; }
 @compute @workgroup_size(64) fn pour(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; if (p >= field.count || left_(place[p]) || mixes[p * MIX + FORM] > 0) { return; }
+  let p = id.x; if (p >= field.count || left_(place[p]) || mixes[p * MIX + RIDES] > 0) { return; }
   var all = 0f; var v = vec4f(0); for (var k = 0u; k < 8u; k++) { let kg = max(mixes[p * MIX + k], 0f); all += kg; v += kg * kinds.each[k]; }
   if (all <= 0) { return; } let i = at(min(vec3u(place[p].xyz / field.size), field.cells - 1u)); v = min(v / all, vec4f(MOST));
   atomicAdd(&sums[i], 1); for (var a = 0u; a < 4u; a++) { atomicAdd(&sums[i + 1u + a], i32(v[a] * FINELY)); }

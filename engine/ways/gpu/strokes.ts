@@ -1,11 +1,13 @@
 import type { World } from "../../world/world";
-import { Clumps } from "./clumps";
+import { BODIES } from "../../world/records";
 import type { Firm } from "./firm";
 import type { Memory } from "./memory";
 import { PARTS, type Pipes } from "./pipes";
 
 /** Раз во сколько проходов давления объёмы газа отвечают на напор жидкости. */
 const REPLY = 4;
+/** Сколько пачек нужно, чтобы обойти таблицу тел. */
+const TABLE = Math.ceil(BODIES / 64);
 
 /** Дела одного шага, каждое целиком: какие программы и в каком порядке. Когда какое дело нужно, решает solver. */
 export class Strokes {
@@ -30,10 +32,10 @@ export class Strokes {
   }
   end(): void { this.pass.end(); }
 
-  /** Перенос: частицы – на сетку, а за ними и тот, кто держит форму, если он не из частиц. */
+  /** Перенос: частицы – на сетку, а за ними и тела. */
   spread(crowd: number, firm: Firm | null): void {
     const { pipes: p, memory: { tasks } } = this;
-    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter?.(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level);
+    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level);
   }
 
   /** Книга: связные объёмы газа, счёт вещества, а если пора (trades) – обмен и превращение. windy – меняется ли газ. */
@@ -49,24 +51,24 @@ export class Strokes {
     if (trades) { this.use(tasks.count); this.run(p.take, crowd); }
   }
 
-  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – кто здесь держит форму, rubs – сколько раз обойти грани, чтобы трение слоёв сошлось. */
+  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – тела, rubs – сколько раз обойти грани, чтобы трение слоёв сошлось. */
   press(firm: Firm | null, rubs: number): void {
     const { pipes: p, memory: { tasks }, world } = this;
-    if (firm) { firm.stamp(this.pass); this.use(tasks.brace); this.over(p.clumps.mould); }
+    if (firm) { firm.stamp(this.pass); this.use(tasks.brace); this.over(p.mould); }
     this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.edges);
-    if (firm) { this.use(tasks.brace); this.over(p.clumps.brace); }
+    if (firm) { this.use(tasks.brace); this.over(p.brace); }
     this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);
     this.use(tasks.rub); this.over(p.drag); this.use(tasks.layers); for (let k = 0; k < rubs; k++) for (const pipe of p.shear) this.listed(pipe, 0); this.over(p.drawn);
     this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
     this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, firm);
-    this.use(tasks.speed); this.over(p.push); if (firm?.apart) { this.use(tasks.sway); this.over(p.clumps.part); this.use(tasks.speed); }
+    this.use(tasks.speed); this.over(p.push); if (firm) { this.use(tasks.sway); this.over(p.part); this.use(tasks.speed); }
     this.over(p.extend[firm ? 0 : 1]!, p.slide);
   }
 
-  /** Частицы едут: жидкие – с сеткой, твёрдые узнают свой вес и, если что-то течёт (flows), трение о жидкость. */
-  move(crowd: number, flows: boolean): void { this.use(this.memory.tasks.step); this.run(this.pipes.gather[flows ? 1 : 0]!, crowd); }
+  /** Частицы едут с сеткой. */
+  move(crowd: number): void { this.use(this.memory.tasks.step); this.run(this.pipes.gather, crowd); }
 
-  /** Тот, кто держит форму, едет целиком и касается соседей. */
+  /** Тела едут целиком, и частицы тепла с ними. */
   carry(firm: Firm, flows: boolean): void { firm.move(this.pass, flows); }
 
   /** Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной. */
@@ -83,7 +85,7 @@ export class Strokes {
     const { pipes: p, memory: { tasks }, world } = this;
     this.use(tasks.room); this.over(p.crowd); this.use(tasks.need); this.over(p.ready[1]!);
     this.use(tasks.roomTiles); this.solve(Math.ceil(world.sweeps / 2), p.answer[1]!, null);
-    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd); firm?.clear?.(this.pass);
+    this.use(tasks.room); this.over(p.push, p.extend[1]!, p.slide); this.use(tasks.nudge); this.run(p.shift, crowd); firm?.clear(this.pass);
   }
 
   /** pushed – кого давление толкает: он отвечает внутри решения, как и запертый газ, и для жидкости он твёрдый сразу, а не после. */
@@ -95,8 +97,8 @@ export class Strokes {
       if (k % REPLY !== REPLY - 1) continue;
       reply();
       if (pushed && k + REPLY < sweeps) {
-        pushed.lean(this.pass); this.use(tasks.brace); this.run(p.clumps.heed, Clumps.table);
-        this.use(tasks.sway); this.over(p.clumps.sway); this.use(tasks.brace); this.over(p.inflow); this.use(tasks.speedTiles);
+        pushed.lean(this.pass); this.use(tasks.brace); this.run(p.heed, TABLE);
+        this.use(tasks.sway); this.over(p.sway); this.use(tasks.brace); this.over(p.inflow); this.use(tasks.speedTiles);
       }
     }
     reply();

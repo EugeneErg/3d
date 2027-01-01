@@ -44,7 +44,7 @@ export class Lab implements Way {
     if (running) { const ms = performance.now() - from; this.worst = Math.max(this.worst, ms); this.usual = this.usual * 0.95 + ms * 0.05; }
     this.shelf.show(core, this.world.reach.low);
   }
-  toss(): void { /* в машину ничего не бросают */ }
+  put(): void { /* в машину ничего не бросают */ }
   async crowd(): Promise<Crowd> { return { objects: this.core?.objects() ?? 0, particles: this.core?.particles() ?? 0 }; }
   async health(): Promise<Health> { return { ...this.shelf.health(), gone: 0, lost: 0 }; }
   async save(): Promise<null> { return null; }

@@ -1,11 +1,11 @@
 import type { Vec3 } from "../math/vector";
 import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
 import type { Box, Scene, Tool, View } from "./scene";
-import { ball, block, brick, dice, nearest, tap } from "./shapes";
+import { block, dice, tap } from "./shapes";
 import { airOf, EARTH, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
-import type { Fineness, Yard } from "./yard";
+import type { Fineness, Thing } from "./yard";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
 export type Top = "open" | "mesh" | "lid";
@@ -27,7 +27,7 @@ export interface Recipe {
   /** Перегородки поперёк сосуда: сколько метров от ближней стенки до каждой. Толщиной в клетку, из того же стекла. */
   fences?: number[];
   bodies?: Body[];
-  /** Тела хранятся формой, а не частицами: как подробно их дробить. Тепла такие сцены пока не знают. */
+  /** Как подробно дробить тела; не сказано – по размеру клетки. */
   shapes?: Fineness;
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
   held?: { body: number; down: number };
@@ -60,7 +60,7 @@ export function cook(recipe: Recipe): Scene {
     ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },
     kinds, air: airOf(kinds), pours: kinds.map((_, k) => k ? 0 : 1), thick: kinds.map((_, k) => k === PANE ? pane.thick : k === BASE && base ? base.thick : 0), warmth: liquid.warmth, stove, outside, mesh: top === "mesh", gap: top === "lid" && outside > 0,
     cells, size, solid, made, heats, gravity: [0, -EARTH, 0], topSpeed: recipe.topSpeed ?? Math.sqrt(fast ** 2 + 2 * EARTH * high), sweeps: recipe.sweeps ?? 40,
-    ...grainsOf(all, frame), ...(recipe.shapes && { yard: yardOf(all, recipe.shapes, frame) }),
+    ...grainsOf(all, frame), ...yardOf(all, frame),
     boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
   };
 }
@@ -70,45 +70,44 @@ function kindsOf({ liquid, pours, base, bodies, later, tools }: Whole): Substanc
   return [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...pours.map(p => p.stuff), ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
 }
 
-/** Всё, что в сцене из частиц: налитое, куски, что упадёт и потечёт само и на сколько частиц завести место. Тела-формы сюда не входят. */
-function grainsOf({ cell: size, liquid, pours, bodies: all, shapes, held, later, jet, tools, spare }: Whole, { wide, edge, high, spot, kinds }: Frame): Pick<Scene, "lumps" | "capacity" | "start" | "puts" | "grip" | "pour"> {
-  const bodies = shapes ? [] : all, grid = (v: number) => Math.round(v * 2 / size) * size / 2; // края куска – на полуклетках: столько занимает частица
-  const lay = ({ stuff, half, radius, at, warmth = ROOM }: Body): Drops => ({
-    warmth, made: kinds.indexOf(stuff),
-    ...(half ? brick(spot(at).map((v, a) => grid(v - half[a]!)) as Vec3, spot(at).map((v, a) => grid(v + half[a]!)) as Vec3, size) : ball(spot(at), radius!, size)),
-  });
-  const more = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
-  const puts = bodies.map(lay), falls = later && lay(later.body), start = poured(liquid, wide, edge, size, puts, at => shapes !== undefined && all.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
-  const count = (d: Drops) => d.drops.length / 6, sum = (list: Drops[]) => list.reduce((n, d) => n + count(d), 0), before = start.length / 6;
-  return {
-    lumps: shapes ? [] : [...new Set([...puts, ...(falls ? [falls] : [])].map(d => d.made!).concat(tools.flatMap(t => t.kind === "throw" ? [kinds.indexOf(t.stuff)] : [])))],
-    capacity: before + sum(puts) + sum(more) + (falls ? count(falls) : 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6),
-    start: () => start, puts: [...puts, ...more], grip: held ? grip(held, bodies[held.body]!, puts[held.body]!, before + sum(puts.slice(0, held.body)), spot, wide, high, size) : null,
-    pour: (f, g) => falls && f === later!.frame ? falls : run ? { drops: run(f, g), warmth: liquid.warmth } : null,
-  };
+/** Тело на своём месте в мире. */
+const stand = ({ stuff, half, radius, at, speed, warmth = ROOM }: Body, { spot, kinds }: Frame): Thing => ({ kind: kinds.indexOf(stuff), half, radius, at: spot(at), speed, warmth });
+/** Сколько частиц тепла поместится в теле: не больше, чем долей шириной в частицу в ящике вокруг него. */
+const warms = ({ half, radius }: Body, size: number) => (half ?? [radius!, radius!, radius!]).reduce((n, h) => n * Math.ceil(4 * h / size - 1e-6), 1);
+
+/** Всё, что в сцене из частиц: налитое, что потечёт само и на сколько частиц завести место. У тел они тоже есть – частицы тепла. */
+function grainsOf({ cell: size, liquid, pours, bodies, later, shapes, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
+  const puts = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
+  const start = poured(liquid, wide, edge, size, at => bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
+  const poured_ = start.length / 6 + puts.reduce((n, d) => n + d.drops.length / 6, 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6);
+  // Ничего не налито, а тела велено дробить – это удар в пустой комнате: греться там не от чего.
+  return { capacity: shapes && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { drops: run(f, g), warmth: liquid.warmth } : null };
 }
 
-/** Двор: тела, которые хранятся формой. */
-function yardOf({ bodies, tools }: Whole, grain: Fineness, { spot, kinds }: Frame): Yard {
-  const made = [...new Set([...bodies.map(b => b.stuff), ...tools.flatMap(t => t.kind === "throw" ? [t.stuff] : [])])].map(s => kinds.indexOf(s));
-  return { made, grain, things: bodies.map(({ stuff, half, radius, at, speed }) => ({ kind: kinds.indexOf(stuff), half, radius, at: spot(at), speed })) };
+/** Тела: какие стоят с начала, какое упадёт само, какое держат. Нет ни их, ни того, чем их бросить, – нет и двора. */
+function yardOf({ cell, bodies, later, held, tools, shapes }: Whole, frame: Frame): Pick<Scene, "yard" | "grip" | "falls"> {
+  const thrown = tools.flatMap(t => t.kind === "throw" ? [t.stuff] : []), all = [...bodies, ...(later ? [later.body] : [])].map(b => b.stuff); if (!all.length && !thrown.length) return { grip: null };
+  return {
+    yard: { made: [...new Set([...all, ...thrown])].map(s => frame.kinds.indexOf(s)), grain: shapes ?? { fine: FINE * cell, rough: ROUGH * cell }, things: bodies.map(b => stand(b, frame)) },
+    grip: held ? grip(held, bodies[held.body]!, frame, cell) : null, falls: f => later && f === later.frame ? stand(later.body, frame) : null,
+  };
 }
+/** До какого размера дробить тело у места удара и вдали от него, в клетках: мельче полуклетки вода осколка не почувствует, крупнее полутора – не увидит трещины. */
+const FINE = 0.6, ROUGH = 1.6;
 
 /** Внутри ли тела точка; at – от его середины. */
 const within = ({ half, radius }: Body, at: Vec3) => half ? at.every((v, a) => Math.abs(v) < half[a]!) : Math.hypot(...at) < radius!;
 
-/** Налитое. Там, где уже стоит кусок или тело (dry), его нет. */
-function poured({ depth, wide: column }: NonNullable<Recipe["liquid"]>, wide: Vec3, edge: number, size: number, puts: Drops[], dry: (at: Vec3) => boolean): Float32Array {
+/** Налитое. Там, где уже стоит тело (dry), его нет. */
+function poured({ depth, wide: column }: NonNullable<Recipe["liquid"]>, wide: Vec3, edge: number, size: number, dry: (at: Vec3) => boolean): Float32Array {
   if (!depth) return new Float32Array(0);
-  const all = block([edge, size, edge], [edge + Math.min(wide[0], (column ?? wide[0]) + size / 2), size + depth, edge + wide[2]], size, [0, 0, 0], dice(5));
-  const taken = new Set<number>(), key = (d: Float32Array, p: number) => [0, 1, 2].reduce((n, a) => n * 4096 + Math.floor(d[p + a]! * 2 / size), 0), fill: number[] = [];
-  for (const { drops } of puts) for (let p = 0; p < drops.length; p += 6) taken.add(key(drops, p));
-  for (let p = 0; p < all.length; p += 6) if (!taken.has(key(all, p)) && !dry([all[p]!, all[p + 1]!, all[p + 2]!])) for (let k = 0; k < 6; k++) fill.push(all[p + k]!);
+  const all = block([edge, size, edge], [edge + Math.min(wide[0], (column ?? wide[0]) + size / 2), size + depth, edge + wide[2]], size, [0, 0, 0], dice(5)), fill: number[] = [];
+  for (let p = 0; p < all.length; p += 6) if (!dry([all[p]!, all[p + 1]!, all[p + 2]!])) for (let k = 0; k < 6; k++) fill.push(all[p + k]!);
   return new Float32Array(fill);
 }
 
-/** За что держат кусок: за частицу в его середине. Водить можно так, чтобы он не задел сосуд. */
-function grip({ down }: NonNullable<Recipe["held"]>, { half, at: middle }: Body, { drops }: Drops, before: number, spot: (v: Vec3) => Vec3, wide: Vec3, high: number, size: number): Grip {
-  const h = half!, who = nearest(drops, spot(middle)), at = [...drops.subarray(who * 6, who * 6 + 3)] as Vec3, gap = 0.1 * size, low = spot([h[0] + gap, h[1] + gap, h[2] + gap]), top = spot([wide[0] - h[0] - gap, high - size - h[1] - gap, wide[2] - h[2] - gap]);
-  return { who: before + who, at, to: [at[0], at[1] - down, at[2]], half: h, low, high: top };
+/** Держат за середину. Водить можно так, чтобы тело не задело сосуд. */
+function grip({ body, down }: NonNullable<Recipe["held"]>, { half, at: middle }: Body, { spot, wide, high }: Frame, size: number): Grip {
+  const h = half!, at = spot(middle), gap = 0.1 * size, low = spot([h[0] + gap, h[1] + gap, h[2] + gap]), top = spot([wide[0] - h[0] - gap, high - size - h[1] - gap, wide[2] - h[2] - gap]);
+  return { who: body, at, to: [at[0], at[1] - down, at[2]], half: h, low, high: top };
 }

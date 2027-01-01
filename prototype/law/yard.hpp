@@ -17,7 +17,7 @@ struct Medium { virtual void press(stiff::World& world, double dt) = 0; };
 
 class Yard {
  public:
-  Medium* medium = nullptr;
+  Medium* medium = nullptr; D smallest = 0;  // м, самое мелкое тело, которое здесь лежит на своих углах; ноль – мельче обломка таких нет
   static constexpr int most_ = 72, stones_ = 400, blocks = Small::blocks_most;  // тел закона; обломков в один блок; блоков в теле
   struct Motion { V velocity, spin; };             // целиком, в осях мира
   // Тело закона. from – от какого оно бруска: куски одного бросают вместе.
@@ -39,7 +39,7 @@ class Yard {
   bool busy = false; double met = 0, told = 0, extra = 0, taken = 0;  // идёт ли удар; когда начался; сколько он длился, с; какая доля энергии лишняя после последнего и сколько её было, Дж
   explicit Yard(stiff::World& w) : world(w) {}
 
-  void clear() { for (Thing& t : thing) t.alive = false; for (Stone& s : stone) s.alive = false; for (Shot& s : shot) s.alive = false; things = stones = shots = walls = blows = crumbled = 0; clock = 0; busy = false; idle[0] = idle[1] = -1; }
+  void clear() { for (Thing& t : thing) t.alive = false; for (Stone& s : stone) s.alive = false; for (Shot& s : shot) s.alive = false; things = stones = shots = walls = blows = crumbled = 0; clock = 0; smallest = 0; busy = false; idle[0] = idle[1] = -1; }
   // Новый брусок. Номера веществ мира: само вещество – stuff, его песок – dust.
   int add(const Matter& m, int stuff, int dust, Vec3 half, const Grain& grain, unsigned dice, int from) {
     const int k = room();
@@ -48,13 +48,13 @@ class Yard {
     matter[stuff] = m; dust_[stuff] = dust; blocks_[from] = t.body.blocks;
     return k;
   }
-  // Бросить шар из вещества мира stuff. fine – до какого размера мельчить у места удара тело, которого ещё не били. false – места нет.
-  bool fling(int stuff, V at, D radius, V velocity, stiff::real fine) {
-    if (shots == shots_) return false;
+  // Бросить шар из вещества мира stuff. fine – до какого размера мельчить у места удара тело, которого ещё не били. –1 – места нет. Возвращает его номер.
+  int fling(int stuff, V at, D radius, V velocity, stiff::real fine) {
+    int k = 0; while (k < shots && shot[k].alive) k++; if (k == shots_) return -1;  // место растаявшего достаётся новому
     const int id = world.addBall(stuff, narrow(at), radius, narrow(velocity));
-    if (id < 0) return false;
-    Shot& s = shot[shots++]; s.ball = Ball{}; s.ball.radius = radius; s.ball.mass = 1 / world.body[id].inverseMass; s.stuff = stuff; s.id = id; s.alive = true; fine_ = fine;
-    return true;
+    if (id < 0) return -1;
+    if (k == shots) shots++; Shot& s = shot[k]; s.ball = Ball{}; s.ball.radius = radius; s.ball.mass = 1 / world.body[id].inverseMass; s.stuff = stuff; s.id = id; s.alive = true; fine_ = fine;
+    return k;
   }
   // Где шар, которого сейчас ведёт закон: в мире его в это время нет. Нет такого – false.
   bool flying(V& at, D& radius, int& stuff) const { if (!busy || hitter < 0) return false; const Shot& s = shot[hitter]; at = thing[pair[0]].place.out(s.ball.x()); radius = s.ball.radius; stuff = s.stuff; return true; }
@@ -118,7 +118,9 @@ class Yard {
     D fast = leap;
     for (int k = 0; k < things; k++) if (thing[k].alive && thing[k].id >= 0) fast = most(fast, len(wide(world.body[thing[k].id].v)));
     for (int k = 0; k < stones; k++) if (stone[k].alive) fast = most(fast, len(wide(world.body[stone[k].id].v)));
-    return leap / fast;
+    // Тело размером L переваливается с угла на угол за √(L/g). Такт длиннее четверти этого не успевает за ним, и лежащая льдинка дребезжит.
+    const D g = len(wide(world.gravity.at(world.size * .5f)));
+    return least(leap / fast, smallest * g > 0 ? root(smallest / g) / 4 : 1);
   }
   static constexpr D least_ = 1e-5f;  // с; короче числа обычной точности не различают
   Matter matter[stiff::World::maxStuff]; int dust_[stiff::World::maxStuff], blocks_[most_];  // вещество и его песок; сколько блоков было в бруске

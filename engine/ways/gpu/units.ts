@@ -10,7 +10,7 @@ const poured = (world: World) => world.kinds.filter((_, k) => world.pours[k]! > 
 
 export function unitsOf(world: World): Units {
   const density = densityOf(world), whole = density * world.size ** 3, full = Math.max(...poured(world).map(m => gasHeat(m, m.boils))) + 2e5, all = whole / world.rest * world.capacity;
-  return { density, whole, joule: whole * full / 2 ** 27, sumKg: all / 2 ** 30, sumJoule: all * full / 2 ** 30 };
+  return { density, whole, joule: whole * full / 2 ** 27, sumKg: all * Math.max(...world.kinds.map(m => m.packs)) / density / 2 ** 30, sumJoule: all * full / 2 ** 30 };
 }
 
 /** На сколько шагов делить кадр. Частица не должна проскакивать больше двух с половиной клеток за шаг, а сам шаг –

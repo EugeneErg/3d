@@ -23,7 +23,7 @@ const nth = (all: Grain[], g?: Grain) => g ? all.indexOf(g) + 1 : 0;
 /** Они же числами для eye.wgsl. */
 export const grainRows = (all: Grain[]): number[] => Array.from({ length: 8 }, (_, k) => { const g = all[k]; return [...(g ? [...g.size, g.varies] : [1, 1, 1, 0]), ...Array.from({ length: 4 }, (_, n) => { const p = g?.parts[n]; return p ? [...p.tint, p.share] : [0, 0, 0, 0]; }).flat()]; }).flat();
 
-export function tonesOf({ kinds, pours, lumps, yard }: Sight, grains: Grain[]): Tones {
+export function tonesOf({ kinds, pours, yard }: Sight, grains: Grain[]): Tones {
   const of = (f: (m: Substance) => number) => kinds.reduce((s, m, k) => s + pours[k]! * f(m), 0), rgb = (f: (m: Substance) => readonly number[]) => [0, 1, 2].map(c => of(m => f(m)[c]!));
   const metal = kinds.some((m, k) => pours[k]! > 0 && metallic(m)), each = (none: number[], f: (m: Substance) => number[]) => Array.from({ length: 8 }, (_, k) => kinds[k] ? f(kinds[k]!) : none).flat();
   return {
@@ -31,7 +31,7 @@ export function tonesOf({ kinds, pours, lumps, yard }: Sight, grains: Grain[]): 
     // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
     clears: each([0, 0, 0, 1], m => [...m.absorbs, 1 + (m.bends - 1) * m.packs / m.density]), hazes: each([0], m => [m.hazes]), drawn: each([0], m => [nth(grains, m.grain)]),
     kinds: each([0, 0, 0, 0], m => [...m.tint, metallic(m) ? 2 + roughOf(m) : opaque(m) ? 1 : 0]),
-    dark: metal || [...lumps, ...yard?.made ?? []].some(k => opaque(kinds[k]!)),
+    dark: metal || kinds.some((m, k) => (pours[k]! > 0 || yard?.made.includes(k)) && opaque(m)),
   };
 }
 

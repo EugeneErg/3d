@@ -6,7 +6,11 @@ import { Pipes } from "./gpu/pipes";
 import { ShorePipes } from "./gpu/shore/pipes";
 import { Shore } from "./gpu/shore/shore";
 import { Solver } from "./gpu/solver";
+import { setsAlone } from "./gpu/units";
 import type { Way } from "./way";
+
+/** Двор, в котором пока никого. */
+const BARE = { things: [], made: [], grain: { fine: 1, rough: 1 } };
 
 /** Выбирает, кто поведёт сцену. Программы собирает один раз, когда они впервые понадобились. */
 export class Ways {
@@ -19,9 +23,9 @@ export class Ways {
   begin(scene: Scene): Way {
     const { gpu } = this, { yard } = scene, grains = () => this.grains ??= new Pipes(gpu);
     if (scene.lab) return new Lab(gpu, scene.lab, scene);
-    if (!yard) return new Solver(gpu, grains(), scene);
-    // Есть куда налить – тела стоят в воде.
-    if (scene.capacity) return new Shore(gpu, { grains: grains(), shore: this.shore ??= new ShorePipes(gpu, atOnce(gpu)) }, scene, yard);
-    return new Law(gpu, yard, scene);
+    if (!scene.capacity) return new Law(gpu, yard ?? BARE, scene);
+    // Текучее, которое может застыть, станет телом, даже если сначала тел не было.
+    if (yard || setsAlone(scene)) return new Shore(gpu, { grains: grains(), shore: this.shore ??= new ShorePipes(gpu, atOnce(gpu)) }, scene, yard ?? BARE);
+    return new Solver(gpu, grains(), scene);
   }
 }

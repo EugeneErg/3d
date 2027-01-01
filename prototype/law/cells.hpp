@@ -13,7 +13,7 @@ struct Grain {
 };
 class Cells {
  public:
-  static constexpr int most = 420, rounds = 3;  // rounds – сколько раз подвинуть зерно в середину своего блока (Lloyd): ровные блоки дрожат медленнее
+  static constexpr int most = 420, rounds = 3; static constexpr stiff::real coarser = 1.1f;  // rounds – сколько раз подвинуть зерно в середину своего блока (Lloyd): ровные блоки дрожат медленнее
   int count = 0; Vec3 seed[most];
   // Вдоль волокон блок длиннее. В веществе, которое по одной оси жёстче в k раз, напряжение устроено как в обычном, если сжать эту ось в k^¼ раз (Suo, 1990, по памяти): в том пространстве блоки и круглые.
   Vec3 along[families]; stiff::real squeezed[families] = {};  // куда и какую долю квадрата длины убрать: 1 – k^–½
@@ -43,19 +43,24 @@ class Cells {
     }
     fixed = count;
   }
-  void scatter(Vec3 half, const Grain& grain, unsigned dice, const Cage& cage) {
-    count = 0; for (int& p : post) p = 0;
-    plant(half, cage);
+  // fits – столько блоков помещается в теле.
+  void scatter(Vec3 half, const Grain& grain, unsigned dice, const Cage& cage, int fits) {
     auto chance = [&] { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return stiff::real(dice & 0xffffff) / 16777216; };
-    for (int missed = 0; missed < 20000 && count < most;) {
-      Vec3 s;
-      for (int a = 0; a < 3; a++) s[a] = (chance() * 2 - 1) * half[a];
-      const stiff::real h = grain.at(s);
-      bool good = true;
-      for (int a = 0; a < 3 && good; a++) good = stiff::abs(s[a]) < half[a] - h * 0.3f;
-      for (int n = 0; n < cage.rods && good; n++) good = aside(s, cage.rod[n]) > near_ * cage.rod[n].radius;  // ближе – срезало бы прут
-      for (int o = 0; o < count && good; o++) { const Vec3 d = seed[o] - s; const stiff::real apart = (h + grain.at(seed[o])) / 2; good = dot(d, seen(d)) > apart * apart; }
-      if (good) seed[count++] = s, missed = 0; else missed++;
+    // Зёрен больше, чем помещается, – берём всё тело крупнее: иначе засеялся бы только край, а остальное досталось бы одному блоку.
+    for (stiff::real scale = 1;; scale *= coarser) {
+      count = 0; for (int& p : post) p = 0;
+      plant(half, cage);
+      for (int missed = 0; missed < 20000 && count < fits;) {
+        Vec3 s;
+        for (int a = 0; a < 3; a++) s[a] = (chance() * 2 - 1) * half[a];
+        const stiff::real h = grain.at(s) * scale;
+        bool good = true;
+        for (int a = 0; a < 3 && good; a++) good = stiff::abs(s[a]) < half[a] - h * 0.3f;
+        for (int n = 0; n < cage.rods && good; n++) good = aside(s, cage.rod[n]) > near_ * cage.rod[n].radius;  // ближе – срезало бы прут
+        for (int o = 0; o < count && good; o++) { const Vec3 d = seed[o] - s; const stiff::real apart = (h + grain.at(seed[o]) * scale) / 2; good = dot(d, seen(d)) > apart * apart; }
+        if (good) seed[count++] = s, missed = 0; else missed++;
+      }
+      if (count < fits) break;
     }
     static Vec3 middle[most];
     for (int r = 0; r < rounds; r++) {

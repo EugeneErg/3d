@@ -2,9 +2,8 @@
 // Энергия у каждого вещества считается от одного нуля – твёрдое при температуре плавления. Поэтому лёд, вода и пар
 // отличаются только числом джоулей, и превращение само по себе тепла не создаёт.
 // part – какую долю целой частицы она занимает по объёму: считает take, когда состав или тепло меняются.
-// apart – частица куска, который движется сам, а не вместе с жидкостью.
-// grown – только у частицы: 0 – течёт, 1 – твёрдая сама по себе, 2 – застыла, касаясь стенки, и приросла к ней.
-struct Mix { kg: array<f32, 8>, heat: f32, grown: f32, apart: f32, part: f32 }
+// apart – частица едет с телом, а не с жидкостью: сама она здесь только греется, тает и весит.
+struct Mix { kg: array<f32, 8>, heat: f32, spare: f32, apart: f32, part: f32 }
 const MOLAR_GAS = 8.314;
 fn gasHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils); }
 fn denseHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return select(m.fusion + m.heatLiquid * (t - m.melts), m.heatSolid * (t - m.melts), t < m.melts); }

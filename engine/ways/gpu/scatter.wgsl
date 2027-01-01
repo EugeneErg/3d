@@ -10,12 +10,11 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
-  var m = mixes[p]; if (massOf(&m) <= 0) { return; }
+  var m = mixes[p]; if (massOf(&m) <= 0 || m.apart > 0) { return; } // место тела на сетке отмечает берег
   let x = place[p].xyz; let one = world.whole / world.rest;
   // Движение взвешиваем массой, наполненность – объёмом: у смеси они не пропорциональны.
-  let mass = massOf(&m) / one; let bulk = m.part; let flows = m.apart <= 0;
-  // Кусок свою скорость сетке не отдаёт: иначе он тащил бы за собой слой жидкости толщиной в клетку.
-  for (var c = 0u; c < 3u && flows; c++) {
+  let mass = massOf(&m) / one; let bulk = m.part;
+  for (var c = 0u; c < 3u; c++) {
     let row = motion[p * 3u + c];
     let s = spot(x, c);
     for (var k = 0u; k < 8u; k++) {
@@ -29,7 +28,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
   for (var k = 0u; k < 8u; k++) {
     let o = corner(k); let i = node(s.base + o);
     let j = select(i, own, room[i].x != 0) * PILE; let w = share(o, s.part);
-    if (flows) { put(j + LIQUIDS, mass * w); put(j + ROOMS, bulk * w); } else { put(j + FIRMS, bulk * w); }
+    put(j + LIQUIDS, mass * w); put(j + ROOMS, bulk * w);
   }
   if (bulk > 0.1) { atomicAdd(&pile[own * PILE + MARKS], 1); }
 }

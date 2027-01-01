@@ -36,6 +36,15 @@ class Shelf {
   Record record[slots]; float plane[faces][4], rest[slots][4]; unsigned seam[faces]; int filled = 0, sides = 0;
   void clear() { filled = sides = 0; }
 
+  // Сколько градусов у того, что положат следующим, К.
+  float warmth = 0;
+  // Тело из клеток: cell(i) – сколько в клетке твёрдого, n – сколько их по осям, corner – угол в осях тела, h – сторона. Клетки лежат там же, где грани, по четыре.
+  template <class Cell> void cells(V at, const stiff::Quat& q, float reach, int kind, const int* n, V corner, float h, Cell&& cell) {
+    const int all = n[0] * n[1] * n[2], rows = (all + 3) / 4; if (sides + rows > faces) return;
+    Record* r = next(at, q, reach, kind, {}); if (!r) return; put(r->speed, corner); r->spin[0] = h; r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]); r->rings = unsigned(n[2]);
+    float* to = plane[sides]; for (int i = 0; i < all; i++) to[i] = cell(i); for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
+  }
+
   void ball(V at, const stiff::Quat& q, float radius, int kind) { if (Record* r = next(at, q, radius, kind, {})) r->round = radius; }
   // Выпуклое вокруг at; own – где его середина в целом бруске: от неё идёт рисунок вещества.
   void convex(const stiff::Polyhedron& p, V at, const stiff::Quat& q, int kind, V own) {
@@ -59,7 +68,7 @@ class Shelf {
  private:
   Record* next(V at, const stiff::Quat& q, float reach, int kind, V own) {
     if (filled == slots) return nullptr;
-    put(rest[filled], own); Record& r = record[filled++]; r = Record{}; put(r.at, at); r.light = 1; put(r.turn, q); r.reach = reach; r.kind = float(kind); r.planes[0] = unsigned(sides); r.alive = 1; return &r;
+    put(rest[filled], own); Record& r = record[filled++]; r = Record{}; put(r.at, at); r.light = 1; put(r.turn, q); r.reach = reach; r.grips = warmth; r.kind = float(kind); r.planes[0] = unsigned(sides); r.alive = 1; return &r;
   }
   void side(V n, D far, unsigned beyond, Record& r) { if (sides == faces) return; put(plane[sides], n)[3] = far; seam[sides++] = beyond; r.planes[1]++; }
 };

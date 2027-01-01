@@ -11,8 +11,7 @@ fn tell(i: u32, stands_: bool) -> f32 {
   if (me == SOLID && room[i].x == 1) { var w = cells[i].body; seen[i].x = denseWarmth(&w); return; }
   if (me == SOLID || me == OUTSIDE) { return; }
   var stiff = 0f; if (world.homes.x > 1u) { stiff = tell(i, true); }
-  if (me != LIQUID) { if (stiff > 0) { seen[i].x = stiff; } return; } // брызги жидкости так пока не греются
-  let t = tell(i, false);
+  let t = tell(i, false); if (me != LIQUID) { return; } // здесь капли и тонкий слой, а seen помнит, какой вокруг них газ
   // Частиц в клетке может и не оказаться: тогда она помнит прежнюю температуру.
   // Видно твёрдое: по этой температуре оно светится. Законам нужна своя для каждого, она в книге.
   if (stiff > 0) { seen[i].x = stiff; } else if (t > 0) { seen[i].x = t; }

@@ -34,7 +34,7 @@ class Body {
     m = mix.base; inlay = mix.inlay; glue = mix.glue(); steel = cage.rods ? cage.steel : m; sleeve = cage.rods ? welded(m, cage.bond) : m; blocks = seams = joints = skins = patches = obstacles = bonds = opened = 0; eased = false; time = 0; calm = 0; book = {};
     static Cells cells; cells.waist = waist;
     for (int k = 0; k < families; k++) cells.along[k] = {along[k].x, along[k].y, along[k].z}, cells.squeezed[k] = m.strands[k].stiff > 0 ? 1 - 1 / root(1 + m.strands[k].stiff / young(m)) : 0;
-    cells.scatter(half, grain, dice, cage);
+    cells.scatter(half, grain, dice, cage, room.blocks);
     static int stone[Cells::most]; cells.strew(mix.share, mix.size, half, dice, stone);
     for (int k = 0; k < cells.count; k++) add(cells.cell(k, half), half.y, stone[k]);
     for (int k = 0; k < blocks; k++) for (int q = 0; q < shape[k].faces; q++) if (shape[k].face[q].neighbour < 0) bare(k, shape[k].face[q]);
@@ -221,7 +221,7 @@ class Body {
 
  protected:
   static D len_(const M3& f) { return root(dot(f, f)); }  // во сколько раз самое большее вытянут блок
-  struct Capacity { int seams, joints, skins, patches, touches; } room;
+  struct Capacity { int blocks, seams, joints, skins, patches, touches; } room;
   Body() = default;
 
  private:
@@ -459,7 +459,7 @@ class Body {
 template <int blocks_, int seams_, int joints_, int skins_, int patches_, int touches_> class Room : public Body {
  public:
   static constexpr int blocks_most = blocks_;
-  Room() { block = b; shape = p; seam = s; joint = j; skin = k; patch = q; touch = t; room = {seams_, joints_, skins_, patches_, touches_}; }
+  Room() { block = b; shape = p; seam = s; joint = j; skin = k; patch = q; touch = t; room = {blocks_, seams_, joints_, skins_, patches_, touches_}; }
 
  private:
   Block b[blocks_]; Polyhedron p[blocks_]; Seam s[seams_]; Joint j[joints_]; Skin k[skins_]; Patch q[patches_]; Touch t[touches_];

@@ -35,7 +35,7 @@ const TIGHT = 0.01; // места воде почти не осталось: э�
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
   let i = node(c); var l = 0f;
-  if (world.homes.y == BODILY) { let r = aside(c); if (twice == 0) { ease[i].z = r.space; ease[i].w = r.water; return; } l = select(1f, r.water / max(r.space, TIGHT), r.space > TIGHT); }
+  if (world.homes.y != 0) { let r = aside(c); if (twice == 0) { ease[i].z = r.space; ease[i].w = r.water; return; } l = select(1f, r.water / max(r.space, TIGHT), r.space > TIGHT); }
   else { l = level(c); if (twice == 0) { ease[i].w = l; return; } }
   seen[i].w = l;
   // Где вода, а где газ, решает та же наполненность, по которой мерится поверхность. Если спрашивать двумя способами,

@@ -9,6 +9,7 @@ struct Way { in_: f32, out: f32, enters: vec3f, leaves: vec3f, gate: u32 } // ga
 // Где прямая входит в тело и где выходит, и какими гранями; in_ > out – мимо.
 fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
   var w = Way(-1e9, 1e9, vec3f(0), vec3f(0), 0u); let o = p - b.at; let t = -dot(o, d); let far = dot(o, o) - t * t; if (far > b.reach * b.reach) { w.in_ = 2e9; return w; }
+  if (b.rings > 0) { return grown(b, p, d); }
   if (b.planes.y == 0) { let h = sqrt(b.round * b.round - far); w.in_ = t - h; w.out = t + h; w.enters = (o + d * w.in_) / b.round; w.leaves = (o + d * w.out) / b.round; return w; }
   let q = back(b.turn, o); let e = back(b.turn, d);
   for (var k = 0u; k < b.planes.y; k++) {
@@ -16,6 +17,28 @@ fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
     let x = -deep / slope; if (slope < 0) { if (x > w.in_) { w.in_ = x; w.enters = s.xyz; } } else if (x < w.out) { w.out = x; w.leaves = s.xyz; w.gate = b.planes.x + k; }
   }
   w.enters = turned(b.turn, w.enters); w.leaves = turned(b.turn, w.leaves); return w;
+}
+// --- тело из клеток: подтаяло или намёрзло ---
+// Клеток b.edges.x × b.edges.y × b.rings, стороной b.spin.x, угол – b.speed, в осях тела. В каждой – сколько в ней твёрдого; по четыре в строке shape. Поверхность там, где половина.
+fn cellIn(b: Body, c: vec3i) -> f32 { let n = vec3i(vec2i(b.edges), i32(b.rings)); if (any(c < vec3i(0)) || any(c >= n)) { return 0f; } let i = u32(c.x + n.x * (c.y + n.y * c.z)); return shape[b.planes.x + i / 4u][i % 4u]; }
+fn filled(b: Body, q: vec3f) -> f32 {
+  let g = (q - b.speed) / b.spin.x - 0.5; let c = vec3i(floor(g)); let f = g - vec3f(c); var v: array<f32, 4>;
+  for (var k = 0; k < 4; k++) { let o = c + vec3i(0, k & 1, k >> 1); v[k] = mix(cellIn(b, o), cellIn(b, o + vec3i(1, 0, 0)), f.x); } return mix(mix(v[0], v[1], f.y), mix(v[2], v[3], f.y), f.z) - 0.5;
+}
+fn risen(b: Body, q: vec3f) -> vec3f { var g = vec3f(0); for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = 0.5 * b.spin.x; g[a] = filled(b, q - e) - filled(b, q + e); } return turned(b.turn, normalize(g + vec3f(0, 1e-9, 0))); }
+const STRIDE = 0.7; // шаг вдоль луча, клеток: мельче самой тонкой корки, какую клетки держат
+// Первый отрезок пути внутри тела, что кончается впереди.
+fn grown(b: Body, p: vec3f, d: vec3f) -> Way {
+  var w = Way(2e9, 1e9, vec3f(0), vec3f(0), 0u); let q = back(b.turn, p - b.at); let e = back(b.turn, d); let h = b.spin.x; let turn = 1 / select(e, vec3f(1e-9), abs(e) < vec3f(1e-9));
+  let one = (b.speed - q) * turn; let two = (b.speed + vec3f(vec2f(b.edges), f32(b.rings)) * h - q) * turn; let low = min(one, two); let high = max(one, two); var t = max(max(low.x, max(low.y, low.z)), 0f); let last = min(high.x, min(high.y, high.z)); if (t >= last) { return w; }
+  var was = filled(b, q + e * t); var in_ = was > 0; if (in_) { w.in_ = t; w.enters = risen(b, q + e * t); } let step = STRIDE * h;
+  for (var k = 0; k < 400 && t < last; k++) {
+    let next = min(t + step, last); let now = select(filled(b, q + e * next), -0.5, next == last); if ((now > 0) == in_) { t = next; was = now; continue; }
+    var lo = t; var hi = next; var a = was; var c = now; for (var s = 0; s < 4; s++) { let mid = mix(lo, hi, clamp(a / (a - c), 0.05, 0.95)); let v = filled(b, q + e * mid); if ((v > 0) == in_) { lo = mid; a = v; } else { hi = mid; c = v; } }
+    if (!in_) { w.in_ = hi; w.enters = risen(b, q + e * hi); in_ = true; } else { if (hi > SLIT * 2) { w.out = hi; w.leaves = risen(b, q + e * hi); return w; } w.in_ = 2e9; in_ = false; }
+    t = next; was = now;
+  }
+  if (in_) { w.out = last; w.leaves = d; } return w;
 }
 // Ближайшее тело из списка. Точка бывает уже внутри соседнего осколка: они касаются, а луч отступил от грани – тогда входим сразу.
 fn listed(head: u32, p: vec3f, d: vec3f, was: Hit) -> Hit {
@@ -51,8 +74,8 @@ fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
 const SLIT = 1e-5; // м: тело, из которого луч только что вышел, второй раз не встречаем
 const THROUGH = 48; // блоков на пути луча в одном теле не больше
 const PARTS = 4; // на столько отрезков делим путь в мутном: свет вдоль него разный
-// Каким глаз видит непрозрачное в точке x. Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
+// Каким глаз видит непрозрачное в точке x. Температура у тела одна, средняя: её процессор кладёт на место трения (grips). Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
 fn faceOfBody(x: vec3f, n: vec3f) -> Face {
   let b = body[inside_]; let kind = u32(b.kind); let plain = eye.kinds[kind]; let which = u32(eye.drawn[kind / 4u][kind % 4u]);
-  return Face(vec4f(grainOf(which, plain.rgb, rests[inside_].xyz + back(b.turn, x - b.at), footOf(length(x - eye.at))), plain.w), 0f);
+  return Face(vec4f(grainOf(which, plain.rgb, rests[inside_].xyz + back(b.turn, x - b.at), footOf(length(x - eye.at))), plain.w), b.grips);
 }

@@ -2,6 +2,7 @@
 #pragma once
 #include "gravity.hpp"
 #include "contacts.hpp"
+#include "tie.hpp"
 #include "frozen.hpp"
 #include "dune.hpp"
 #include "meet.hpp"
@@ -55,6 +56,8 @@ class World {
   int loose = -1, looked = 0;
   Frozen frozen;
   Inner inner;
+  static constexpr int maxTies = 4000;
+  Ties<maxTies, maxBodies> ties;  // who is frozen to whom: whoever leads the world tells it before every step
   Contact contact[maxContacts];
   int contacts = 0;
   int substeps = 12;
@@ -71,7 +74,7 @@ class World {
     crumbled = 0;
     wind.on = stream.on = false;
     frozen.clear();
-    walls = true; pane = -1;
+    walls = true; pane = -1; ties.clear();
     gravity.clear();
     random = 77123;
   }
@@ -553,10 +556,9 @@ class World {
   void resize(int i, real radius) {  // of a ball that thaws
     Body& b = body[i];
     b.radius = radius;
-    b.inverseMass = 1 / (stuff[b.stuff].density * volumeOf(i));
+    b.inverseMass = b.fixed ? 0 : 1 / (stuff[b.stuff].density * volumeOf(i));
     const real spin = b.inverseMass / (real(0.4) * radius * radius);
-    b.localInverse = {spin, spin, spin, 0, 0, 0};
-    turnInertia(b);
+    b.localInverse = b.inverseInertia = {spin, spin, spin, 0, 0, 0};
   }
   real volumeOf(int i) const {
     const Body& b = body[i];
@@ -647,7 +649,7 @@ class World {
   }
   void touch(int a, int b, int feature, Vec3 at, Vec3 normal, real gap, bool onB = false) {
     for (int i = 0; i < skips; i++) if ((a == skip[i][0] && b == skip[i][1]) || (a == skip[i][1] && b == skip[i][0])) return;
-    if (contacts >= maxContacts || body[a].flown || (b >= 0 && body[b].flown)) return;
+    if (contacts >= maxContacts || body[a].flown || (b >= 0 && body[b].flown) || ties.hold(a, b)) return;
     const Stuff &s = stuff[body[a].stuff], &t = b >= 0 ? stuff[body[b].stuff] : pane >= 0 ? stuff[pane] : s;
     Contact& c = contact[contacts];
     c = Contact{};
@@ -1302,6 +1304,7 @@ const Vec3 u = a.v - b.v;
       if (a.asleep() && !b.asleep() && !b.fixed && length(b.v) + length(b.w) * b.radius > stir) a.calm = 0;
       if (b.asleep() && !a.asleep() && !a.fixed && length(a.v) + length(a.w) * a.radius > stir) b.calm = 0;
     }
+    ties.rouse(body);
     for (int i = 0; i < bodies; i++) {
       Body& b = body[i];
       held[i] = b.inverseMass;
@@ -1327,6 +1330,7 @@ const Vec3 u = a.v - b.v;
     real h = dt / real(substeps);
     ContactSolver solver(body, contact, contacts, h);
     solver.prepare();
+    ties.aim(body);
     for (int i = 0; i < bodies; i++) body[i].support = body[i].v * -1;
     for (int s = 0; s < substeps; s++) {
       for (int i = 0; i < bodies; i++) if (body[i].alive && body[i].inverseMass > 0) {
@@ -1354,6 +1358,7 @@ const Vec3 u = a.v - b.v;
       }
       solver.warmStart();
       solver.solve(false);
+      ties.solve(body, h, false);
       bound();
       for (int i = 0; i < bodies; i++) {
         Body& b = body[i];
@@ -1370,7 +1375,9 @@ const Vec3 u = a.v - b.v;
         b.w = spin(b.q);
       }
       solver.advanceGaps();
+      ties.aim(body);
       solver.solve(true);
+      ties.solve(body, h, true);
       solver.count_();
       bound();
     }

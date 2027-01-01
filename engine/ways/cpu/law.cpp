@@ -21,32 +21,40 @@ EXPORT void begin(float x, float y, float z) {
 }
 // Стенка: точка на ней и куда она смотрит. Пружинит, но не ломается.
 EXPORT void fence(float x, float y, float z, float nx, float ny, float nz) { if (yard.walls < 8) yard.wall[yard.walls++] = {{x, y, z}, {nx, ny, nz}, D(pane::young / (1 - pane::poisson * pane::poisson)), glass.rubs}; }
-// Вещество номер what; kind – под каким номером его знает картинка. Следом заводится его песок. Возвращает номер для put и hurl.
-EXPORT int stuff(int what, int kind, float density) {
+// Вещество номер what; kind – под каким номером его знает картинка; melts – когда плавится, К. Следом заводится его песок. Возвращает номер для put и hurl.
+EXPORT int stuff(int what, int kind, float density, float melts) {
   if (made + 2 > stiff::World::maxStuff) return -1; const int k = made; Matter& m = matter[k] = matterOf(what); m.density = density;
-  for (int sand = 0; sand < 2; sand++) { stiff::Stuff s; s.density = m.density; s.friction = m.rubs; s.bounce = sand ? 0.1f : 0.3f; s.rolling = sand ? 0.3f : 0; look[made++] = kind; world.addStuff(s); }
+  for (int sand = 0; sand < 2; sand++) { stiff::Stuff s; s.density = m.density; s.melting = melts; s.friction = m.rubs; s.bounce = sand ? 0.1f : 0.3f; s.rolling = sand ? 0.3f : 0; look[made++] = kind; world.addStuff(s); }
   return k;
 }
+// Вещество, которого закон ещё не знает: тела из него бывают, но не мнутся и не колются.
+EXPORT int plain(int kind, float density, float rubs, float melts) { if (made == stiff::World::maxStuff) return -1; stiff::Stuff s; s.density = density; s.melting = melts; s.friction = rubs; s.bounce = 0.3f; look[made] = kind; world.addStuff(s); return made++; }
 EXPORT void calm() { world.gravity.clear(); }
 EXPORT int pull(float x, float y, float z, float strength) { return world.gravity.add({x, y, z}, strength); }
 // Крышка: толстая, чтобы быстрый осколок не проскочил за шаг.
 EXPORT void roof(float x, float y, float z) { world.addBox(world.pane, {x / 2, y + 1, z / 2}, {x, 1, z}, {}, true); fence(x / 2, y, z / 2, 0, -1, 0); }
 // Брусок: вещество, половины сторон, середина, скорость; fine и rough – до какого размера дробить у того края, которым он летит вперёд, и вдали от него, м.
-EXPORT int put(int stuff, float hx, float hy, float hz, float x, float y, float z, float vx, float vy, float vz, float fine, float rough, int dice) {
+EXPORT int put(int stuff, float hx, float hy, float hz, float x, float y, float z, float vx, float vy, float vz, float fine, float rough, int dice, float warm) {
   const int from = from_++; auto face = [](float v, float h) { return v > 0 ? h : v < 0 ? -h : 0; };
-  if (yard.add(matter[stuff], stuff, stuff + 1, {hx, hy, hz}, {{face(vx, hx), hy + face(vy, hy), face(vz, hz)}, fine, rough}, unsigned(dice), from) < 0) return -1;
-  yard.put(from, {one(), {x, y - hy, z}}, {vx, vy, vz}); return from;
+  const int k = yard.add(matter[stuff], stuff, stuff + 1, {hx, hy, hz}, {{face(vx, hx), hy + face(vy, hy), face(vz, hz)}, fine, rough}, unsigned(dice), from); if (k < 0) return -1;
+  yard.put(from, {one(), {x, y - hy, z}}, {vx, vy, vz}); soaked.riders.enroll(k, warm); return from;
 }
-EXPORT int hurl(int stuff, float x, float y, float z, float radius, float vx, float vy, float vz, float fine) { return yard.fling(stuff, {x, y, z}, radius, {vx, vy, vz}, fine); }
+// Брусок из вещества, которого закон не знает: сразу из клеток.
+EXPORT int pack(int stuff, float hx, float hy, float hz, float x, float y, float z, float step, float warm) { const int b = world.addIce(stuff, {x, y, z}, {hx, hy, hz}, step, 0, false); if (b < 0) return -1; soaked.riders.enroll(Folk::grains + b, warm, {hx, hy, hz}); return b; }
+EXPORT int hurl(int stuff, float x, float y, float z, float radius, float vx, float vy, float vz, float fine, float warm) { const int k = yard.fling(stuff, {x, y, z}, radius, {vx, vy, vz}, fine); if (k >= 0) soaked.riders.enroll(Folk::shots + k, warm); return k >= 0; }
 EXPORT double live(double seconds, int steps) { const double was = yard.clock; yard.go(was + seconds, steps); return yard.clock - was; }
 EXPORT int busy() { return yard.busy; }
 // Разложить тела для картинки. Возвращает, сколько их.
 EXPORT int lay() {
   shelf.clear();
-  for (int k = 0; k < yard.things; k++) if (yard.thing[k].alive) show(yard.thing[k]);
-  for (int k = 0; k < yard.stones; k++) if (const Yard::Stone& s = yard.stone[k]; s.alive) { const stiff::Body& b = world.body[s.id]; shelf.convex(world.piece[b.piece].shape, wide(b.x), b.q, look[s.stuff], s.middle); }
-  for (int i = 0; i < world.bodies; i++) if (const stiff::Body& b = world.body[i]; b.alive && b.ball) shelf.ball(wide(b.x), b.q, b.radius, look[b.stuff]);
-  V at; D radius; int stuff; if (yard.flying(at, radius, stuff)) shelf.ball(at, {}, radius, look[stuff]);
+  soaked.folk.each([&](int k) {
+    const int kind = look[soaked.folk.stuff(k)], id = soaked.folk.body(k); shelf.warmth = soaked.riders.warmth(k);
+    if (k < Folk::stones) { show(yard.thing[k]); return; }
+    if (k < Folk::shots) { const stiff::Body& b = world.body[id]; shelf.convex(world.piece[b.piece].shape, wide(b.x), b.q, kind, yard.stone[k - Folk::stones].middle); return; }
+    if (soaked.folk.lumpy(k)) { const stiff::Body& b = world.body[id]; const stiff::Lump& l = world.frozen.lump[b.lump]; shelf.cells(wide(b.x), b.q, b.radius + 2 * l.h, kind, l.n, wide(l.corner), l.h, [&](int i) { return world.frozen.soft[l.first + i]; }); return; }
+    if (id >= 0) { const stiff::Body& b = world.body[id]; shelf.ball(wide(b.x), b.q, b.radius, kind); return; }
+    V at; D radius; int stuff; if (yard.flying(at, radius, stuff)) shelf.ball(at, {}, radius, kind);
+  });
   return shelf.filled;
 }
 EXPORT int laid() { return shelf.sides; }
@@ -74,6 +82,18 @@ float rolls[Soak::hulks][8];
 EXPORT int roll() { int n = 0; soaked.roll([&](V at, D mass, V v, int stuff) { if (n == Soak::hulks) return; float* r = rolls[n++]; r[0] = at.x; r[1] = at.y; r[2] = at.z; r[3] = mass; r[4] = v.x; r[5] = v.y; r[6] = v.z; r[7] = float(look[stuff]); }); return n; }
 EXPORT const void* rolled() { return rolls; }
 EXPORT void* hulks() { return soaked.hulk; }
-EXPORT const void* points() { return soaked.spread(); }
-EXPORT int spread() { return soaked.laid; }
-EXPORT int moved() { return soaked.moved; }
+EXPORT const void* points() { return soaked.riders.point; }
+EXPORT int spread() { return soaked.riders.spread; }
+EXPORT int moved() { const bool m = soaked.riders.moved; soaked.riders.moved = false; return m; }
+// Частицы тепла. births – скольких завести, born – где и каких, mated – с какого номера завели; states – что стало с каждой точкой, warmed – прочесть; strays – застывшие сами, joined – прицепить столько.
+Riders::Stray stray[4096]; float state[Riders::most_][2];
+EXPORT int births() { return soaked.riders.births; }
+EXPORT const void* born() { for (int i = 0; i < soaked.riders.births; i++) soaked.riders.born[i][4] = float(look[int(soaked.riders.born[i][4])]); return soaked.riders.born; }
+EXPORT void mated(int first, int many) { soaked.riders.mated(first, many); }
+EXPORT void* states() { return state; }
+EXPORT void warmed() { soaked.riders.hear(state); }
+EXPORT void* strays() { return stray; }
+EXPORT void joined(int many) { soaked.riders.join(stray, many); }
+// Взять тело, которое поставили последним, и вести его с такой скоростью.
+EXPORT void hold() { soaked.riders.hold(soaked.riders.last()); }
+EXPORT void lead(float x, float y, float z) { soaked.lead({x, y, z}); }

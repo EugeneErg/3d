@@ -1,42 +1,13 @@
 // Сетка возвращает движение частицам, и они едут. Стенки не пускают. Частица над поверхностью – брызга: летит сама.
 @group(0) @binding(2) var<storage, read_write> motion: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> seen: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 const THIRD = 1f / 3;
-// Скорость сетки в точке.
-fn stream(x: vec3f) -> vec3f {
-  var v = vec3f(0);
-  for (var c = 0u; c < 3u; c++) {
-    let s = spot(x, c);
-    for (var k = 0u; k < 8u; k++) { let o = corner(k); v[c] += share(o, s.part) * flow[node(s.base + o)][c]; }
-  }
-  return v;
-}
-@group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-// Есть ли на этой грани жидкость: только там сетка что-то знает.
-fn known(i: u32, j: u32) -> bool { return seen[i].z + seen[j].z > 0 && (before[i].w == LIQUID || before[j].w == LIQUID) && before[i].w != SOLID && before[j].w != SOLID; }
-// Крупинка мельче клетки едет с жидкостью, а в пустоте продолжает своё движение.
-fn swept(p: u32, x: vec3f, c: u32, own: f32) -> f32 {
-  let s = spot(x, c); let row = motion[p * 3u + c]; var v = 0f;
-  for (var k = 0u; k < 8u; k++) {
-    let o = corner(k); let i = node(s.base + o); let j = i - min(stride()[c], i);
-    v += share(o, s.part) * select(row.x + world.size * dot(row.yzw, vec3f(o) - s.part) + own, flow[i][c], known(i, j));
-  }
-  return v;
-}
-// Где ничего не течёт, edges не считали и в before лежит другое: трения там нет. Давление кусок получит отдельно и целиком (shove).
-override wet = 1;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
-  // Твёрдое едет целым куском: его повезёт carry. Здесь оно только узнало, как его толкнули.
-  var m = mixes[p];
-  if (world.warm > 0 && stands(&m)) {
-    let x = place[p].xyz; let g = pull(x) * world.dt; let density = massOf(&m) / (bulkOf(&m, denseWarmth(&m)) * world.density);
-    for (var c = 0u; c < 3u; c++) { let v = motion[p * 3u + c].x; motion[p * 3u + c].x = select(swept(p, x, c, g[c]), v + g[c] + handed(x, v, c, density) + select(0f, rubbed(x, c), wet == 1), m.apart > 0); }
-    return;
-  }
-  mixes[p].apart = 0; dodges = true;
+  var m = mixes[p]; if (m.apart > 0) { return; } dodges = true; // ту, что едет с телом, ведёт берег
   let x = place[p].xyz; var v = vec3f(0); let deep = inside(x); let own = pull(x) * world.dt;
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);

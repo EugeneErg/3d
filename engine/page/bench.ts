@@ -27,7 +27,7 @@ export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
     use: (n: number, at: Vec3) => { const t = stage.scene.tools[n]!; if (t.kind === "air") stage.air(t.warmth); else { stage.tool = t; stage.use(at); } }, drop: () => stage.lead(null), kin: () => stage.way.count,
     stop: () => { stage.busy = true; }, open: menu.open.bind(menu), 
     build: (scene: Scene, keepLook = false) => stage.build(scene, menu.light, keepLook), light: (n: number) => { menu.light = LIGHTS[n]!; },
-    audit: () => flows().audit(), scene: () => stage.scene,
+    audit: () => flows().audit(), health: () => stage.way.health(), way: () => stage.way, scene: () => stage.scene,
     pull: (g: Vec3, pulls: Scene["pulls"] = []) => { const { scene } = stage; scene.gravity = g; scene.pulls = pulls; scene.mesh = !g[1]; },
     run,
     /** Сцена текстом, как у кнопки «Копия», и обратно. */
@@ -55,7 +55,7 @@ export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
     /** Подписи у тел: цел, смят, на сколько кусков. */
     notes: () => (stage.way.notes ?? []).map(n => `${n.title}: ${n.text}`),
     /** Память ядра как есть: проверкам нужно видеть то, чего страница не показывает. */
-    async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" | "shape" = "place") {
+    async read(from: "place" | "room" | "flow" | "motion" | "mixes" | "store" | "seen" | "wind" | "lift" | "clump" = "place") {
       const water = stage.way instanceof Shore ? stage.way.solver : stage.way; if (!(water instanceof Solver)) throw new Error("здесь нет частиц, см. things"); const { memory, count } = water, raw = await read(gpu, memory[from], from === "place" ? count * 16 : undefined); return Array.from(from === "clump" ? new Int32Array(raw) : new Float32Array(raw));
     },
   };

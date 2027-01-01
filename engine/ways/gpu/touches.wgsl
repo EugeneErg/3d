@@ -35,7 +35,7 @@ fn touches(c: vec3u, i: u32) {
     if (solid(j)) {
       for (var n = 0u; n < 2u; n++) {
         if (select(soft, hard, n == 0u)) {
-          var l = b; if (n == 0u) { l = a; } let part = select(1 - mine, mine, l.stands); let p = absolute(press[i]); var x = brew(l);
+          var l = b; if (n == 0u) { l = a; } let part = select((1 - mine) * covers(i), mine, l.stands); let p = absolute(press[i]); var x = brew(l);
           let q = fair(min(through(contact(seen[j].x, l.t, p, g, l.has, simmer(&x, p), emitsAt(j)), conductsOf(j), room[j].w) * part * s * s, l.heat / (8 * world.warming)) * (seen[j].x - l.t) * world.warming / world.joule, l.at + j);
           post(j, BODY, HEAT, -q); enters(l.at, k, catches(&l, seen[j].x), q);
         }
@@ -46,8 +46,8 @@ fn touches(c: vec3u, i: u32) {
     let his = stiffness(j); let area = s * s;
     if (hard && his > 0) { var o = lump(j, true); passes(&a, &o, 2 * a.has.conducts * o.has.conducts / (a.has.conducts + o.has.conducts) / s, min(mine, his) * area, k, i + j); }
     let runs = there(j, false);
-    if (soft && runs) { var o = lump(j, false); passes(&b, &o, 2 * b.has.conducts * o.has.conducts / (b.has.conducts + o.has.conducts) / s, (1 - max(mine, his)) * area, k, i + j); }
-    if (hard && runs && mine > his) { var o = lump(j, false); passes(&a, &o, wets(&a, &o, absolute(press[j]), g), (mine - his + bare(c, i, k - 3u)) * tilt * area, k, i + j * 3u); }
-    if (soft && his > mine) { var o = lump(j, true); var d = c; d[k - 3u] += 1u; passes(&b, &o, wets(&o, &b, absolute(press[i]), g), (his - mine + bare(d, j, k)) * tilt * area, k, i + j * 3u); }
+    if (soft && runs) { var o = lump(j, false); passes(&b, &o, 2 * b.has.conducts * o.has.conducts / (b.has.conducts + o.has.conducts) / s, (1 - max(mine, his)) * min(covers(i), covers(j)) * area, k, i + j); }
+    if (hard && runs && mine > his) { var o = lump(j, false); passes(&a, &o, wets(&a, &o, absolute(press[j]), g), (mine - his + bare(c, i, k - 3u)) * tilt * covers(j) * area, k, i + j * 3u); }
+    if (soft && his > mine) { var o = lump(j, true); var d = c; d[k - 3u] += 1u; passes(&b, &o, wets(&o, &b, absolute(press[i]), g), (his - mine + bare(d, j, k)) * tilt * covers(i) * area, k, i + j * 3u); }
   }
 }
