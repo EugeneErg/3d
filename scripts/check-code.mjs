@@ -5,7 +5,7 @@ import { dirname, join, relative } from "node:path";
 /** Слои ядра снизу вверх: каждый видит только то, что перечислено. Физика (ways) не знает о картинке, картинка читает физику через ways/sight. */
 const SEES = {
   math: [], device: [], matter: ["math"], laws: ["math", "matter"], body: ["math"], world: ["math", "matter", "body"],
-  ways: ["math", "device", "matter", "laws", "body", "world"], view: ["math", "device", "matter", "laws", "body", "world", "ways/sight"],
+  ways: ["math", "device", "matter", "laws", "body", "world", "../build/core.wasm"], view: ["math", "device", "matter", "laws", "body", "world", "ways/sight"],
   page: ["math", "device", "matter", "laws", "body", "world", "ways", "view", "../pages/tally"], tests: ["math", "device", "matter", "laws", "body", "world", "ways", "view"],
 };
 /** Частицы и тела – соседи: общее у них лежит рядом, а друг о друге они не знают. Обоих знает только берег (shore), а его – никто. */

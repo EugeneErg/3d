@@ -7,12 +7,12 @@ import { airOf, EARTH, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
 import { ballOf, brickOf } from "../body/solid";
-import { fence, type Yard } from "./yard";
+import { fence, type Fineness, type Yard } from "./yard";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
 export type Top = "open" | "mesh" | "lid";
 /** Кусок: из чего, какой формы, где середина (от угла сосуда) и какой он температуры, К. */
-export interface Body { stuff: Substance; half?: Vec3; radius?: number; at: Vec3; warmth?: number }
+export interface Body { stuff: Substance; half?: Vec3; radius?: number; at: Vec3; warmth?: number; /** С какой скоростью уже летит, м/с. */ speed?: Vec3 }
 /** Сцена словами: сосуд, что в нём и чем можно вмешаться. Размеры в метрах, от угла сосуда. Физики здесь нет. */
 export interface Recipe {
   name: string; hint?: string; vessel: Vec3; cell: number;
@@ -30,7 +30,7 @@ export interface Recipe {
   fences?: number[];
   bodies?: Body[];
   /** Тела хранятся формой, а не частицами: на сколько осколков завести место и мельче куба с какой стороной, м, их не отделять. Тепла такие сцены пока не знают. */
-  shapes?: { shards: number; crumb: number };
+  shapes?: { shards: number; crumb: number; law?: Fineness };
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
   held?: { body: number; down: number };
   /** Что случится само: кусок упадёт на таком-то кадре; кран течёт всё время. */
@@ -93,9 +93,9 @@ function grainsOf({ cell: size, liquid, pours, bodies: all, shapes, held, later,
 }
 
 /** Двор: стенки сосуда и тела, которые хранятся формой. */
-function yardOf({ bodies, tools }: Whole, { shards, crumb }: NonNullable<Recipe["shapes"]>, { spot, kinds }: Frame, boxes: Box[]): Yard {
+function yardOf({ bodies, tools }: Whole, { shards, crumb, law }: NonNullable<Recipe["shapes"]>, { spot, kinds }: Frame, boxes: Box[]): Yard {
   const made = [...new Set([...bodies.map(b => b.stuff), ...tools.flatMap(t => t.kind === "throw" ? [t.stuff] : [])])].map(s => kinds.indexOf(s));
-  return { made, things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at) }))], seats: THROWN + bodies.length + boxes.length, shards, crumb };
+  return { made, things: [...fence(boxes.filter(b => b.look !== EDGE), PANE), ...bodies.map(b => ({ solid: b.half ? brickOf(b.half) : ballOf(b.radius!), kind: kinds.indexOf(b.stuff), at: spot(b.at), speed: b.speed }))], seats: THROWN + bodies.length + boxes.length, shards, crumb, ...(law ? { law } : {}) };
 }
 
 /** Внутри ли тела точка; at – от его середины. */

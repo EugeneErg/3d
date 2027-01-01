@@ -61,7 +61,7 @@ export const SUBSTANCES: Substance[] = [
   { name: "Свинец", density: 10660, packs: 11005, molar: 0.2072, grips: 0.9, melts: 600.6, boils: 2022, fusion: 23e3, vaporization: 866e3, heatSolid: 138, heatLiquid: 147, heatGas: 100, conductsSolid: 31, conducts: 16, conductsGas: 0.02, swells: 1.2e-4, tension: 0.45, wets: 130, viscosity: 7.8e-4, loosens: 8600, bends: 2, absorbs: [1e7, 1e7, 1e7], hazes: 0, tint: [0.62, 0.64, 0.69] },
   { name: "Выдуманное", density: 2500, packs: 2300, molar: 0.09, grips: 0.3, melts: 310, boils: 420, fusion: 60e3, vaporization: 400e3, heatSolid: 900, heatLiquid: 1500, heatGas: 800, conductsSolid: 3, conducts: 2, conductsGas: 0.02, swells: 8e-4, tension: 0.04, wets: 40, viscosity: 1e-3, loosens: 12000, bends: 1.4, absorbs: [0.8, 5, 1.8], hazes: 20, tint: [0.85, 0.55, 0.75] },
 ];
-export const WATER = SUBSTANCES[0]!;
+export const WATER = SUBSTANCES[0]!, LEAD = SUBSTANCES[3]!;
 /** Вода с каплей синего красителя, как в опытах со стеклом: иначе в заполненном ходе её не видно. От воды отличается только тем, сколько гасит света. */
 export const DYED: Substance = { ...WATER, absorbs: [7, 1.6, 0.6] };
 /** Густые. Вязкость при 20 °C: масло 0,065, глицерин 1,41 Па·с, энергия запуска – по двум точкам, 20 и 60 °C, по памяти. Мёд измерен: 7,43 Па·с и 68,7 кДж/моль (docs/library.md); от сорта и влаги он бывает от 2 до 100. Остальное – по памяти.
@@ -81,6 +81,8 @@ export const STEEL: Substance = { name: "Сталь", density: 7000, packs: 7800
 /** Полевой шпат, кварц и слюда. */
 const MINERALS: Grain = { size: [0.006, 0.006, 0.006], varies: 0.2, parts: [{ share: 0.62, tint: [0.62, 0.47, 0.40] }, { share: 0.29, tint: [0.52, 0.51, 0.50] }, { share: 0.09, tint: [0.06, 0.06, 0.07] }] };
 export const GRANITE: Substance = { name: "Гранит", density: 2450, packs: 2650, molar: 0.065, grips: 0.7, firm: STONY, melts: 1500, boils: 3500, fusion: 3e5, vaporization: 1e7, heatSolid: 790, heatLiquid: 1400, heatGas: 800, conductsSolid: 2.8, conducts: 1.5, conductsGas: 0.02, swells: 6e-5, tension: 0.3, wets: 0, viscosity: 1, loosens: 2e5, bends: 1.54, absorbs: [1e5, 1e5, 1e5], hazes: 0, tint: blend(MINERALS), grain: MINERALS };
+/** Сшитая резина с сажей. Не плавится, а разлагается: 500 К – предел, дальше это уже другое вещество. По памяти. */
+export const RUBBER: Substance = { name: "Резина", density: 970, packs: 970, molar: 0.068, grips: 0.8, melts: 500, boils: 900, fusion: 1e5, vaporization: 1e6, heatSolid: 1900, heatLiquid: 2000, heatGas: 1500, conductsSolid: 0.16, conducts: 0.16, conductsGas: 0.02, swells: 6.6e-4, tension: 0.03, wets: 90, viscosity: 1e3, loosens: 50000, bends: 1.52, absorbs: [1e5, 1e5, 1e5], hazes: 0, tint: [0.42, 0.05, 0.05] };
 /** Светлая весенняя древесина и тёмная летняя, волокна вдоль доски. */
 const FIBRES: Grain = { size: [0.25, 0.007, 0.007], varies: 0.15, parts: [{ share: 0.7, tint: [0.68, 0.49, 0.29] }, { share: 0.3, tint: [0.46, 0.29, 0.14] }] };
 /** Сосна не плавится: в жизни она раньше обуглится. Пока горения нет, точка плавления стоит заведомо выше всего, что здесь бывает. */

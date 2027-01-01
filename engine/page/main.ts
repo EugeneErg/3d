@@ -10,6 +10,8 @@ import { Stage } from "./stage";
 import { checkup } from "./checkup";
 import { Trouble } from "./trouble";
 import { tools } from "./tools";
+import { Ways } from "../ways/ways";
+import { notes } from "./notes";
 import { touch } from "./touch";
 import { $, panel, say } from "./ui";
 
@@ -18,14 +20,14 @@ async function start(): Promise<void> {
   if (!navigator.gpu) throw new Error("Браузер не даёт странице видеокарту (WebGPU). На iPhone нужна iOS 26 или новее.");
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) throw new Error("WebGPU есть, но видеокарта не нашлась.");
-  const gpu = await adapter.requestDevice();
+  const gpu = await adapter.requestDevice(); await Ways.ready();
   const trouble = new Trouble(gpu);
 
   const canvas = $<HTMLCanvasElement>("view"), context = canvas.getContext("webgpu")!;
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device: gpu, format, alphaMode: "opaque" });
 
-  const stage = new Stage(gpu, canvas, context, format), detail = new Detail(stage), menu = new Menu(stage), ledger = new Ledger(stage), idle = touch(stage);
+  const stage = new Stage(gpu, canvas, context, format), detail = new Detail(stage), menu = new Menu(stage), ledger = new Ledger(stage), idle = touch(stage), write = notes(stage);
   $("book").onclick = () => { menu.show(false); ledger.toggle(); };
   /** Пока идёт замер или проверка, остальные кнопки не работают. */
   const alone = (work: () => Promise<void>) => async () => {
@@ -47,7 +49,7 @@ async function start(): Promise<void> {
     requestAnimationFrame(loop);
     if (flying > 1 || stage.busy || document.hidden) return;
     const t = performance.now(), e = gpu.createCommandEncoder();
-    stage.advance(); stage.draw(e); idle(t);
+    stage.advance(); stage.draw(e); idle(t); write();
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);

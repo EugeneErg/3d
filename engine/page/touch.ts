@@ -2,11 +2,15 @@ import { along, dot, sub } from "../math/camera";
 import type { Vec3 } from "../math/vector";
 import type { Stage } from "./stage";
 
+/** Насколько палец может дрогнуть, точек экрана, чтобы касание осталось касанием. */
+const SLACK = 8;
 /** Один палец толкает жидкость, ведёт брусок или фонарь; два поворачивают и приближают. Возвращает, что делать каждый кадр. */
 export function touch(stage: Stage): (now: number) => void {
   const { canvas, camera, painter } = stage;
   const fingers = new Map<number, { x: number; y: number }>();
   let last: { at: Vec3; t: number } | null = null;
+  /** Где палец лёг и ещё не сдвинулся: тогда это касание, а не поворот. Там, где толкать нечего, один палец поворачивает, а касание бросает. */
+  let tap: { x: number; y: number } | null = null; const dry = () => !stage.way.flows;
   const toward = (e: PointerEvent): Vec3 => { const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), l = Math.hypot(...d); return d.map(q => q / l) as Vec3; };
   const deep = (e: PointerEvent): Vec3 => {
     const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
@@ -30,12 +34,13 @@ export function touch(stage: Stage): (now: number) => void {
   };
   let carried: Vec3 | null = null;
   const release = () => { stage.lead(null); last = null; stage.push(null); grabbed = null; carried = null; };
-  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); if (fingers.size !== 1 || e.button !== 0) return; if (stage.tool) stage.use(deep(e)); else if (lights(e)) carried = sub(painter.lamp!.at!, beside(e, painter.lamp!.at!)); else if (hits(e)) grabbed = sub(stage.way.flows!.hold!.at, beside(e, stage.way.flows!.hold!.at)); };
-  canvas.onpointerup = canvas.onpointercancel = e => { fingers.delete(e.pointerId); release(); };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); release(); tap = fingers.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY } : null; if (!tap || dry()) return; if (stage.tool) stage.use(deep(e)); else if (lights(e)) carried = sub(painter.lamp!.at!, beside(e, painter.lamp!.at!)); else if (hits(e)) grabbed = sub(stage.way.flows!.hold!.at, beside(e, stage.way.flows!.hold!.at)); };
+  canvas.onpointerup = e => { if (tap && dry() && stage.tool) stage.use(deep(e)); tap = null; fingers.delete(e.pointerId); release(); };
+  canvas.onpointercancel = e => { tap = null; fingers.delete(e.pointerId); release(); };
   canvas.onpointermove = e => {
     const f = fingers.get(e.pointerId);
     if (!f) return;
-    const dx = e.clientX - f.x, dy = e.clientY - f.y, turning = fingers.size > 1 || e.buttons === 2 || e.shiftKey;
+    const dx = e.clientX - f.x, dy = e.clientY - f.y, turning = fingers.size > 1 || e.buttons === 2 || e.shiftKey || dry(); if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > SLACK) tap = null; if (tap && dry()) return;
     if (turning) {
       const other = [...fingers.entries()].find(([id]) => id !== e.pointerId)?.[1];
       if (other) {

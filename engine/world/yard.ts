@@ -6,8 +6,10 @@ import { GROUND, PLATFORM } from "./vessel";
 
 /** Твёрдое тело в мире: форма, номер вещества, где стоит и как движется. fixed – стоит намертво. */
 export interface Thing { solid: Solid; kind: number; at: Vec3; turn?: [number, number, number, number]; speed?: Vec3; spin?: Vec3; fixed?: boolean }
+/** До какого размера дробить тело у места удара и вдали от него, м; закрыт ли верх комнаты. */
+export interface Fineness { fine: number; rough: number; roof?: boolean }
 /** Твёрдые тела сцены: что стоит с начала, из чего они бывают (номера веществ), сколько всего можно поставить и на сколько осколков завести место. Тепла они пока не знают (docs/core-ice.md, шаг 2). */
-export interface Yard { things: Thing[]; made: number[]; seats: number; shards: number; /** Мельче куба с такой стороной, м, осколков не отделяем: насколько подробно крошим. */ crumb: number }
+export interface Yard { things: Thing[]; made: number[]; seats: number; shards: number; /** Мельче куба с такой стороной, м, осколков не отделяем: насколько подробно крошим. */ crumb: number; /** Есть – тела мнутся и колются по закону твёрдого (ways/cpu). */ law?: Fineness }
 
 /** Стенки и пол – те же тела, только неподвижные. */
 export function fence(boxes: Box[], kind: number): Thing[] {

@@ -11,7 +11,8 @@ export function tools(stage: Stage): void {
     row.replaceChildren(); row.hidden = !list.length; stage.tool = null;
     $("hint").textContent = [hint, hurry > 1 ? `Тепло идёт в ${hurry} раз быстрее, чем в жизни, остальное – как в жизни.` : ""].filter(Boolean).join(" ");
     if (!list.length) return;
-    hands.push(make("Рука", b => { stage.tool = null; only(hands, b); }));
+    // Рука нужна жидкости. Где течь нечему, сразу в руке первый инструмент.
+    if (stage.way.flows) hands.push(make("Рука", b => { stage.tool = null; only(hands, b); })); else stage.tool = list.find(t => t.kind !== "air") ?? null;
     for (const t of list) {
       if (t.kind !== "air") hands.push(make(t.title, b => { stage.tool = t; only(hands, b); }));
       else airs.push(make(t.title, b => { const on = b.getAttribute("aria-pressed") !== "true"; stage.air(on ? t.warmth : ROOM); only(airs, on ? b : undefined); }));

@@ -12,7 +12,7 @@ const YARD_BYTES = 80, WORKS_BYTES = 80;
 /** Память мира тел на видеокарте: полки, чем они заполнены вначале и какой программе какие нужны. О порядке счёта не знает. */
 export class Shelves {
   /** Тела, их формы и обходы граней. */
-  readonly body: GPUBuffer; readonly shape: GPUBuffer; readonly links: GPUBuffer;
+  readonly body: GPUBuffer; readonly shape: GPUBuffer; readonly links: GPUBuffer; /** Каждое тело здесь само по себе: продолжений у граней нет, рисунок – от своей середины. */ readonly seams: GPUBuffer; readonly rests: GPUBuffer;
   /** Сколько кого в мире и толчки каждому телу, см. crowd.wgsl; паспорт двора; сколько пачек запускать; перепись. */
   readonly crowd: GPUBuffer; readonly yard: GPUBuffer; readonly works: GPUBuffer; readonly counted: GPUBuffer;
   /** Полки двух последних поисков касаний: новый начинает с того, что нашёл прошлый. */
@@ -25,6 +25,7 @@ export class Shelves {
     const { STORAGE, UNIFORM, INDIRECT, COPY_DST, COPY_SRC } = GPUBufferUsage, slots = this.slots = seats + shards, many = this.pairs = slots * NEAR;
     const make = (size: number, usage: number = STORAGE) => { const b = gpu.createBuffer({ size, usage: usage | COPY_DST | COPY_SRC }); this.owned.push(b); return b; }, two = (size: number) => [make(size), make(size)] as const;
     this.body = make(slots * RECORD * 4); this.shape = make(slots * SHAPE * 16); this.links = make(slots * LINKS * 4);
+    this.seams = make(slots * SHAPE * 4); this.rests = make(slots * 16);
     this.crowd = make((HEAD + slots * JOLT) * 4); this.yard = make(YARD_BYTES, UNIFORM); this.works = make(WORKS_BYTES, STORAGE | INDIRECT); this.counted = make(TALLY_BYTES);
     const pairs = two(16 + many * PAIR * 4), touch = two(many * EACH * TOUCH * 4), stuff = make(KINDS * 32, UNIFORM), fate = make(slots * FATE * 4), suspect = make(slots * 4);
     gpu.queue.writeBuffer(this.crowd, 8, new Uint32Array([0, seats, slots]));

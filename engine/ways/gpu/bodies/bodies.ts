@@ -44,6 +44,8 @@ export class Bodies implements Way {
   readonly sight = { things: this };
   get body(): GPUBuffer { return this.shelves.body; }
   get shape(): GPUBuffer { return this.shelves.shape; }
+  get seams(): GPUBuffer { return this.shelves.seams; }
+  get rests(): GPUBuffer { return this.shelves.rests; }
   /** Счета мира тел: сюда вода пишет, чем их ускоряет. */
   get crowded(): GPUBuffer { return this.shelves.crowd; }
   /** Сколько мест на полках тел: свои и для осколков. Пустые места помечены alive = 0. */

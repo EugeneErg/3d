@@ -9,6 +9,9 @@ export interface Health { firm: number; gone: number; bad: number; /** Скол�
 
 export interface Crowd { objects: number; particles: number }
 
+/** Подпись у тела: над какой точкой, кто это и что с ним. */
+export interface Note { at: Vec3; title: string; text: string }
+
 /** Способ вести мир. Кто пользуется, не знает, частицы внутри или тела. */
 export interface Way {
   readonly count: number;
@@ -22,6 +25,8 @@ export interface Way {
   readonly sight: { grains?: Grains; things?: Things };
   /** Что умеет только мир, где есть чему течь. */
   readonly flows?: Flows;
+  /** Что подписать у тел; нет – нечего. */
+  readonly notes?: Note[];
   /** Бросить кусок от глаза eye к точке to. */
   toss(tool: Throw, eye: Vec3, to: Vec3): void;
   health(): Promise<Health>;

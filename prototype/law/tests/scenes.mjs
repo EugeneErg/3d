@@ -1,19 +1,17 @@
-// Видно ли что-нибудь после удара: считаем «Четыре куба» так, как их считает страница, и смотрим на то, что она рисует.
-// 31 декабря после удара исчезало всё: сцена не сбросила память о том, кто уже уехал в мир, а проверки закона страниц не видят.
-// Запуск после сборки (npm run pages): node prototype/law/tests/scenes.mjs
+// Видно ли что-нибудь после удара: ведём «Шар и столбы» той же программой, что ядро, и смотрим на тела, которые оно рисует.
+// 31 декабря после удара исчезало всё: сцена не сбросила память о прошлой, а проверки закона сцен не видят.
+// Запуск после сборки (npm run engine): node prototype/law/tests/scenes.mjs
 import { readFileSync } from "node:fs";
-const { instance: { exports: core } } = await WebAssembly.instantiate(readFileSync("build/law.wasm"), {}); core.__wasm_call_ctors();
-let bad = 0;
-for (const dice of [77123, 85042]) {  // второй раз – на той же памяти, как у кнопки «Удар»
-  core.open(10, 0.012, 0.02, dice);
-  for (let k = 0; k < 4; k++) while (!core.think(k, 8));
-  for (let t = 0; t < 0.3;) t = core.foresee();
-  core.show(0.28);
-  // Потолка нет: резину и крошку подбрасывает.
-  const seen = [0, 0, 0, 0], n = core.drawCorners(-1, 0), a = new Float32Array(core.memory.buffer, core.corners(), n * 11);
-  for (let i = 0; i < n; i++) if ([0, 1, 2].every((q) => a[i * 11 + q] > -0.02 && a[i * 11 + q] < (q === 1 ? 6 : 0.62))) seen[Math.floor(a[i * 11 + 9])]++;
-  const balls = core.drawBalls(-1), lost = n - seen.reduce((x, y) => x + y), fine = seen.every((c) => c > 100) && balls === 4 && lost === 0;
-  if (!fine) bad = 1;
-  console.log(`  ${fine ? "верно " : "НЕТ   "} четыре куба через 0,28 с, нарезка ${dice}: углов над полом комнаты ${seen.join(", ")}, вне её ${lost}, шаров ${balls}`);
+const { instance: { exports: core } } = await WebAssembly.instantiate(readFileSync("build/core.wasm"), {}); core.__wasm_call_ctors();
+const wide = [2.376, 1.404, 1.008]; let bad = 0;
+for (const hit of [0, 1, 0]) {  // последний раз – на памяти прежних сцен, как у кнопки «Заново»
+  core.begin(...wide); core.fence(0, 0, 0, 0, 1, 0); for (const a of [0, 2]) for (const far of [0, 1]) { const at = [0, 0, 0], out = [0, 0, 0]; at[a] = far * wide[a]; out[a] = 1 - 2 * far; core.fence(...at, ...out); }
+  core.pull(1.2, -6.371e6, 0.5, 9.81 * 6.371e6 ** 2); const kinds = [0, 1, 2, 3, 4, 5].map((k) => core.stuff(k, k));
+  kinds.forEach((s, k) => core.put(s, k, 0.09, 0.32, 0.12, 0.24 + 0.38 * k, 0.32, 0.5, 0, 0, 0, 0.035, 0.1, 77123 + 911 * k));
+  core.hurl(kinds[3], 0.24 + 0.38 * hit, 0.35, 0.85, 0.1, 0, 0, -11, 0.035); for (let t = 0, n = 0; t < 1.5 && n < 1e5; n++) t += core.live(1 / 60, 1);
+  const n = core.lay(), f = new Float32Array(core.memory.buffer, core.records(), n * 32), u = new Uint32Array(f.buffer, f.byteOffset, n * 32), seams = new Uint32Array(core.memory.buffer, core.seams(), core.laid()); let lost = 0, seen = new Set(), odd = 0;
+  for (let k = 0; k < n; k++) { const o = k * 32, at = [f[o], f[o + 1], f[o + 2]]; if (!at.every((v, a) => v > -0.03 && v < (a === 1 ? 6 : wide[a] + 0.03))) lost++; seen.add(f[o + 23]); for (let s = 0; s < u[o + 27]; s++) { const to = seams[u[o + 26] + s]; if (to) { const p = (to - 1) * 32; let back = false; for (let q = 0; q < u[p + 27]; q++) back ||= seams[u[p + 26] + q] === k + 1; if (!back) odd++; } } }
+  const fine = n > 6 && lost === 0 && seen.size === 6 && odd === 0 && core.parts(hit) > 1; if (!fine) bad = 1;
+  console.log(`  ${fine ? "верно " : "НЕТ   "} шар в столб ${hit}: тел для картинки ${n}, вне комнаты ${lost}, веществ ${seen.size} из 6, столб теперь из ${core.parts(hit)} кусков, разорванных продолжений ${odd}`);
 }
 process.exit(bad);

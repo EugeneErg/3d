@@ -20,6 +20,6 @@ export class Both implements Matter<Mixed> {
   show(scene: Sight, { grains, things }: Mixed): void { this.grid.show(scene, grains); this.solids.show(scene, things); }
   ready(): void { this.grid.ready(); this.solids.ready(); }
   shelf(): Shelf { return { ...this.grid.shelf(), ...this.solids.shelf() }; }
-  own(): Shelf { return {}; }
+  own(): Shelf { return this.solids.own(); }
   update(work: GPUComputePassEncoder): void { this.grid.update(work); this.solids.update(work); }
 }

@@ -1,10 +1,13 @@
 // Собирает новое ядро в одну страницу: dist/engine.html
 import { build } from "esbuild";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
+// Твёрдое считает процессор: его программа на C++ едет внутри страницы.
+await mkdir("build", { recursive: true });
+execFileSync(process.env.CLANG ?? "clang++", ["--target=wasm32", "-std=c++20", "-O3", "-ffast-math", "-fno-finite-math-only", "-msimd128", "-mbulk-memory", "-nostdlib", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-fvisibility=hidden", "-Wl,--no-entry", "-Wl,--export=__wasm_call_ctors", "-Wl,--strip-all", "-Wl,--export-dynamic", "-Wl,-z,stack-size=1048576", "engine/ways/cpu/law.cpp", "-o", "build/core.wasm"], { stdio: "inherit" });
 const result = await build({
-  entryPoints: ["engine/page/main.ts"], bundle: true, write: false, format: "iife", target: "es2022", loader: { ".wgsl": "text" },
+  entryPoints: ["engine/page/main.ts"], bundle: true, write: false, format: "iife", target: "es2022", loader: { ".wgsl": "text", ".wasm": "binary" },
 });
 const page = await readFile("engine/page/index.html", "utf8");
 await mkdir("dist", { recursive: true });

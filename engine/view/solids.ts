@@ -21,9 +21,10 @@ export class Solids implements Matter<Things> {
   show(_: Sight, model: Things): void { this.model = model; this.shelves = []; }
   ready(): void {
     const { easel } = this; if (!this.pipes) { const module = easel.sighted(record + nest + nesting); this.pipes = [0, 1].map(task => easel.count("клетки для луча", module, { task })); }
-    if (!this.shelves.length) this.shelves = [easel.bind(this.pipes[0]!, { 0: { buffer: easel.eye }, ...this.shelf() }), easel.before(this.pipes[1]!, this.shelf())];
+    if (!this.shelves.length) this.shelves = [easel.bind(this.pipes[0]!, { 0: { buffer: easel.eye }, ...this.list() }), easel.before(this.pipes[1]!, this.list())];
   }
-  shelf(): Shelf { return { 15: { buffer: this.model.body }, 16: { buffer: this.model.shape }, 17: { buffer: this.nest } }; }
-  own(): Shelf { return {}; }
+  private list(): Shelf { return { 15: { buffer: this.model.body }, 16: { buffer: this.model.shape }, 17: { buffer: this.nest } }; }
+  shelf(): Shelf { return { 15: { buffer: this.model.body }, 16: { buffer: this.model.shape }, 17: { buffer: this.nest }, 19: { buffer: this.model.seams } }; }
+  own(): Shelf { return { 20: { buffer: this.model.rests } }; }
   update(work: GPUComputePassEncoder): void { run(work, this.pipes![0]!, this.shelves[0]!, Math.ceil(LISTS / 64)); run(work, this.pipes![1]!, this.shelves[1]!, Math.ceil(this.model.slots / 64)); }
 }

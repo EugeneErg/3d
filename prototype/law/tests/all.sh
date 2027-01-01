@@ -83,5 +83,5 @@ within "лёд, ударов не больше" $(grep лёд $at/c | get "уд�
 within "сталь, частей не больше" $(whole сталь tail) 1 1
 within "сбоев счёта" $(grep -c nan $at/c) 0 0
 echo "Страницы: видно ли что-нибудь после удара"
-npm run -s pages > /dev/null && node prototype/law/tests/scenes.mjs || bad=1
+npm run -s engine > /dev/null && node prototype/law/tests/scenes.mjs || bad=1
 rm -rf $at; [ $bad = 0 ] && { [ $owed = 0 ] && echo "Всё сошлось." || echo "Сошлось всё, кроме известных долгов: $owed."; } || { echo "Есть расхождения: страницы не обновлять."; exit 1; }
