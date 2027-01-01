@@ -25,7 +25,7 @@ export type Answers = { [K in AskName]: (typeof ASKS)[K]["answers"][string] };
 export interface Entry { title: string; asks?: AskName[]; usual?: Partial<Record<AskName, string>>; /** Тёмная комната с фонарём: на белом небе пара не видно. */ dark?: boolean; make(a: Answers): Scene }
 export const CATALOG: Record<string, Entry> = {
   wave: { title: "Волна", asks: ["many"], make: a => cook(wave(a.many)) },
-  spread: { title: "Вода, масло, глицерин, мёд", make: () => cook(spread([DYED, OIL, GLYCERIN, HONEY])) },
+  spread: { title: "Вода, масло, глицерин, мёд", make: () => cook(spread([DYED, OIL, GLYCERIN, HONEY], 0.005)) },
   calm: { title: "Покой", asks: ["many"], make: a => cook(calm(a.many)) },
   // В кастрюле крышка собирала бы пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
   pot: { title: "Кипение", asks: ["what", "fire", "top"], usual: { top: "Верх открыт" }, dark: true, make: a => cook(pot(a.what, 1, a.what.boils - 1.5, a.fire, a.top)) },
