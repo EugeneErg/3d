@@ -19,13 +19,13 @@ export class Brew {
     this.wipe = make("wipe"); this.pour = make("pour"); this.settle = make("settle"); this.kinds = easel.gpu.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
-  show({ cells, kinds, pours, puts, tools }: Sight, { memory }: Grains): void {
+  show({ cells, kinds, pours, puts, tools }: Sight, { memory }: Grains, nearest: GPUBuffer): void {
     const { easel } = this; this.many = new Set([...pours.flatMap((part, k) => part > 0 ? [k] : []), ...puts.filter(d => d.made !== undefined && d.warmth >= kinds[d.made]!.melts).map(d => d.made!), ...tools.flatMap(t => t.kind === "pour" ? [kinds.indexOf(t.stuff)] : [])]).size > 1;
     this.grid?.destroy(); this.sums?.destroy(); const size = this.many ? cells : [1, 1, 1]; this.grid = easel.grid(size); this.sums = easel.store(size[0]! * size[1]! * size[2]! * ROW * 4);
     const rows = Array.from({ length: 8 }, (_, k) => kinds[k] ? [...kinds[k]!.absorbs, kinds[k]!.bends] : [0, 0, 0, 1]), usual = [0, 1, 2, 3].map(c => pours.reduce((s, part, k) => s + part * rows[k]![c]!, 0));
     easel.gpu.queue.writeBuffer(this.kinds, 0, new Float32Array([...rows.flat(), ...usual]));
     const field = { buffer: easel.field }, table = { buffer: this.kinds }, sums = { buffer: this.sums };
-    this.shelves = [easel.bind(this.wipe, { 0: field, 2: sums }), easel.bind(this.pour, { 0: field, 1: table, 2: sums, 3: { buffer: memory.place }, 4: { buffer: memory.mixes } }), easel.bind(this.settle, { 0: field, 1: table, 2: sums, 5: this.grid.createView() })];
+    this.shelves = [easel.bind(this.wipe, { 0: field, 2: sums }), easel.bind(this.pour, { 0: field, 1: table, 2: sums, 3: { buffer: memory.place }, 4: { buffer: memory.mixes } }), easel.bind(this.settle, { 0: field, 1: table, 2: sums, 4: { buffer: memory.mixes }, 5: this.grid.createView(), 6: { buffer: nearest } })];
   }
 
   view(): GPUTextureView { return this.grid!.createView(); }

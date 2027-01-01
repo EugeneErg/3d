@@ -3,7 +3,7 @@
 @group(0) @binding(2) var haze: texture_3d<f32>;
 @group(0) @binding(3) var hollow: texture_storage_3d<rgba16float, write>; // 1 – во всём блоке пусто, 2 – во всём жидкость и ни одной стенки, 0 – по-разному
 // Стенка для пустого луча не преграда, её рисуют листом стекла, а вода у неё кончается.
-fn kind(c: vec3i) -> f32 { let s = textureLoad(skin, c, 0); return select(s.w, 0f, s.w == 2 && s.y > 0.5); }
+fn kind(c: vec3i) -> f32 { let s = textureLoad(skin, c, 0); return select(s.w, 0f, s.z > 0 || (s.w == 2 && s.y > 0.5)); }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (any(id >= textureDimensions(hollow))) { return; } let n = vec3i(textureDimensions(skin)); let from_ = vec3i(id) * 4; let same = kind(from_); var one = same == 1 || same == 2;
   // Туман между клетками сглажен, поэтому смотрим его на клетку дальше края.

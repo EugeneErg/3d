@@ -65,6 +65,6 @@ fn thread(x: vec3f) {
   } } }
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; if (p >= field.count || left_(place[p]) || mixes[p * MIX + RIDES] > 0) { return; } let x = place[p].xyz; if (drop(x) <= 0) { return; }
+  let p = id.x; if (p >= field.count || left_(place[p]) || mixes[p * MIX + RIDES] > 0 || mixes[p * MIX + JET] > 0) { return; } let x = place[p].xyz; if (drop(x) <= 0) { return; }
   if (task == 0) { note(x); } else { thread(x); }
 }

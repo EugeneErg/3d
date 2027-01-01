@@ -48,7 +48,7 @@ export function maze(seed: number): Scene {
     for (let k = 0; k < tall; k++) done[y + k]!.fill(1, x, x + wide);
     boxes.push({ look: PAINT, min: [x * size, y * size, near], max: [(x + wide) * size, (y + tall) * size, deep] });
   }
-  const capacity = 15000, jet = tap([2.5 * size, (N * P - 0.05) * size, (near + deep) / 2], { radius: 0.065, speed: 2.1, thick: spreadsOf(DYED, ROOM) }, size);
+  const capacity = 15000, jet = tap([2.5 * size, (N * P - 0.05) * size, (near + deep) / 2], { radius: 0.065, speed: 2.1 }, size);
   const kinds = [DYED, AIR, GLASS];
   return {
     ...usual(), name: "Лабиринт", kinds, air: airOf(kinds), pours: [1, 0, 0], warmth: ROOM, cells, size, solid, made, heats, thick: [0, 0, size], gravity: [0, -EARTH, 0], rest: PER_CELL, topSpeed: 5, sweeps: 46, capacity, boxes, floor: GROUND,

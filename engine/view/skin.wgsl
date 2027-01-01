@@ -4,8 +4,9 @@ struct Field { cells: vec3u, size: f32 }
 @group(0) @binding(1) var<storage, read> seen: array<vec4f>; // w – наполненность
 @group(0) @binding(2) var<storage, read> room: array<vec4f>;
 @group(0) @binding(4) var<storage, read> clump: array<i32>; // первое число – сколько в клетке точек тел (hull)
-@group(0) @binding(3) var skin: texture_storage_3d<rgba16float, write>; // наполненность, стенка ли, –, что точно во всей клетке: 1 – пусто, 2 – жидкость, 4 – край большой воды, а брызг и тел рядом нет, 0 – смотреть подробно
+@group(0) @binding(3) var skin: texture_storage_3d<rgba16float, write>; // наполненность, стенка ли, проходит ли струя, что точно во всей клетке: 1 – пусто, 2 – жидкость, 4 – край большой воды, а брызг и тел рядом нет, 0 – смотреть подробно
 @group(0) @binding(5) var<storage, read_write> near: array<i32>; // см. fine: одиннадцать на клетку
+@group(0) @binding(7) var twine: texture_3d<f32>; // сплошные струи, см. twine
 @group(0) @binding(6) var<storage, read> sheet: array<vec2f>; // тонкий слой (ways/gpu/lay): к какой стенке лежит и высота поверхности над ней, клеток
 // Слой рисуем как большую воду: клетка и стенка под ним получают такие числа, чтобы между их серединами половина пришлась ровно на поверхность слоя.
 fn thin(c: vec3u, wall: bool) -> f32 {
@@ -36,7 +37,8 @@ fn at(l: vec3i) -> i32 { return l.x + 1 + RIM * (l.y + 1 + RIM * (l.z + 1)); }
     if (wall) { let far = abs(o.x) + abs(o.y) + abs(o.z); if (far <= near_) { full = select(max(full, f), f, far < near_); near_ = far; } }
   }
   let low_ = thin(c, wall); if (low_ >= 0) { full = low_; } if (laid) { low = 0; high = 1; }
+  let t = textureLoad(twine, c, 0); let threads = !wall && t.w != 0; // и там, где её середина уже за концом нити: поверхность проходит между клетками
   var sure = 0f; if (busy == 0 && firm == 0) { sure = 4; if (high < 0.5) { sure = 1; } else if (low > 0.501) { sure = 2; } }
-  textureStore(skin, c, vec4f(min(full, 1f), f32(wall), 0, sure));
+  textureStore(skin, c, vec4f(min(full, 1f), f32(wall), f32(threads), sure));
   if (near[own] != 0) { near[own] = busy * 2; for (var k = 1u; k < YARD; k++) { near[own + k] = 0; } }
 }

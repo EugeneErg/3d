@@ -2,7 +2,7 @@
 // Энергия у каждого вещества считается от одного нуля – твёрдое при температуре плавления. Поэтому лёд, вода и пар
 // отличаются только числом джоулей, и превращение само по себе тепла не создаёт.
 // part – какую долю целой частицы она занимает по объёму: считает take, когда состав или тепло меняются.
-// jet – частица ещё в сплошной струе (stretched); apart – частица едет с телом, а не с жидкостью: сама она здесь только греется, тает и весит.
+// jet – частица ещё в сплошной струе (strand): через сколько секунд за ней вышла следующая, ноль – не в струе; apart – частица едет с телом, а не с жидкостью: сама она здесь только греется, тает и весит.
 struct Mix { kg: array<f32, 8>, heat: f32, jet: f32, apart: f32, part: f32 }
 const MOLAR_GAS = 8.314;
 fn gasHeat(k: u32, t: f32) -> f32 { let m = world.kind[k]; return m.fusion + m.heatLiquid * (m.boils - m.melts) + m.vaporization + m.heatGas * (t - m.boils); }
@@ -78,6 +78,8 @@ fn blend(m: ptr<function, Mix>, t: f32) -> Blend {
   }
   b.density = 1 / max(bulk, 1e-30); b.viscosity = exp(b.viscosity) * pow(max(1 - b.firm / PACKED, 0.001), -1.5); return b;
 }
+// Натяжение смеси, Н/м: доли складываются.
+fn tensionOf(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += max((*m).kg[k], 0f) * world.kind[k].tension; } return s / max(massOf(m), 1e-30); }
 // Проводимость смеси при её температуре.
 fn conductsAt(m: ptr<function, Mix>, t: f32) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { let w = world.kind[k]; s += (*m).kg[k] * mix(w.conducts, w.conductsSolid, settled(m, k, t)); } return max(s / max(massOf(m), 1e-30), 0.0001); }
 // Какую часть целой частицы это занимает по объёму. Сразу с дробностью книги: тогда доли частиц клетки складываются ровно в целое и тепло при дележе не теряется.

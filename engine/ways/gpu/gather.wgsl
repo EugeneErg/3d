@@ -4,21 +4,18 @@
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 const THIRD = 1f / 3;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-// Сплошная струя: её частицу ведёт не сетка – нить бывает тоньше клетки, – а закон струи (stretched). Поперёк струя стягивается как 1/√v: сколько прошло сверху, столько и снизу.
-// Коснулась воды, стенки или тела – дальше она обычная вода.
 @group(0) @binding(5) var<storage, read_write> before: array<vec4f>;
-fn pour_(p: u32, m: ptr<function, Mix>) {
-  let x = place[p].xyz; let g = pull(x); let most = max(length(g), 1e-6); let down = g / most; let v = vec3f(motion[p * 3u].x, motion[p * 3u + 1u].x, motion[p * 3u + 2u].x); let all = blend(m, denseWarmth(m)); let own = all.viscosity / all.density;
-  let was = max(dot(v, down), 0.001); let across = v - dot(v, down) * down; let a = stretched(was, own, most); let now = was + a * world.dt; let narrow = sqrt(was / now);
-  dodges = true; let t = travel(x, down * 0.5 * (was + now) * world.dt + across * 2 * was / a * (1 - narrow)); let u = down * now + across * stretched(now, own, most) / a * narrow * narrow * narrow;
-  for (var c = 0u; c < 3u; c++) { motion[p * 3u + c] = vec4f(u[c], 0, 0, 0); } place[p] = vec4f(settleAt(t.at), length(t.at - x) / world.dt);
-  let i = node(cellOf(t.at)); if (any(t.hit != vec3u(0)) || before[i].w == LIQUID || flow[i].w > max(room[i].w, 0f)) { mixes[p].jet = 0; }
+// Сплошная струя: её частицу ведёт не сетка – нить бывает тоньше клетки, – а закон струи (strand). Здесь она только едет. Коснулась воды, стенки или тела – дальше она обычная вода.
+fn pour_(p: u32) {
+  let i = p * 3u; if (motion[i + 1u].w < 0) { return; } let x = place[p].xyz; let t = travel(x, vec3f(motion[i].x, motion[i + 1u].x, motion[i + 2u].x) * world.dt); // меньше нуля – ещё в кране
+  let n = node(cellOf(t.at)); if (any(t.hit != vec3u(0)) || before[n].w == LIQUID || flow[n].w > max(room[n].w, 0f)) { mixes[p].jet = 0; for (var c = 0u; c < 3u; c++) { motion[i + c] = vec4f(motion[i + c].x, 0, 0, 0); } }
+  place[p] = vec4f(settleAt(t.at), length(t.at - x) / world.dt);
 }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
   var m = mixes[p]; if (m.apart > 0) { return; } dodges = true; // ту, что едет с телом, ведёт берег
-  if (m.jet > 0) { pour_(p, &m); return; }
+  if (m.jet > 0) { pour_(p); return; }
   let x = place[p].xyz; var v = vec3f(0); let deep = under(x); let own = pull(x) * world.dt;
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);

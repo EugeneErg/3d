@@ -67,7 +67,9 @@ export class Strokes {
   }
 
   /** Частицы едут с сеткой. */
-  move(crowd: number): void { this.use(this.memory.tasks.step); this.run(this.pipes.gather, crowd); }
+  move(crowd: number): void {
+    const { strand, tasks } = this.memory; if (strand.used) { this.use(tasks.strand); this.run(this.pipes.strand, 1); } this.use(this.memory.tasks.step); this.run(this.pipes.gather, crowd);
+  }
 
   /** Тела едут целиком, и частицы тепла с ними. */
   carry(firm: Firm, flows: boolean): void { firm.move(this.pass, flows); }

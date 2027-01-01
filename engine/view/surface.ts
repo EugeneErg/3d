@@ -22,14 +22,14 @@ export class Surface {
     this.pipes = [make("note", splat, { task: 0 }), make("splat", splat, { task: 1 }), make("crust", crust), easel.count("skin", easel.plain(records + skin))];
   }
 
-  show({ cells }: Sight, { memory }: Grains): void {
+  show({ cells }: Sight, { memory }: Grains, twine: GPUTextureView): void {
     const { easel, pipes: [note, splat, lift, skin] } = this, size = cells.map(c => c * FINE), many = (n: readonly number[]) => n.reduce((a, b) => a * b); this.cells = cells;
     for (const old of [this.skin, this.crust, this.near, this.heap]) old?.destroy(); this.skin = easel.grid(cells); this.crust = easel.grid(size); this.heap = easel.store(many(size) * 4);
     this.near = easel.gpu.createBuffer({ size: many(cells) * YARD * 4, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
     // Двойка – «было кадром раньше»: первый кадр очистит всё.
     const flags = new Int32Array(this.near.getMappedRange()); for (let i = 0; i < flags.length; i += YARD) flags[i] = 2; this.near.unmap();
     const at = (...names: (keyof Grains["memory"])[]) => names.map(n => ({ buffer: memory[n] })), heap = { buffer: this.heap }, near = { buffer: this.near }, drops = at("place", "mixes", "seen", "sheet");
-    this.shelves = [easel.over(note, heap, near, ...drops), easel.over(splat, heap, near, ...drops), easel.over(lift, heap, near, this.crust.createView()), easel.over(skin, ...at("seen", "room"), this.skin.createView(), ...at("clump"), near, ...at("sheet"))];
+    this.shelves = [easel.over(note, heap, near, ...drops), easel.over(splat, heap, near, ...drops), easel.over(lift, heap, near, this.crust.createView()), easel.over(skin, ...at("seen", "room"), this.skin.createView(), ...at("clump"), near, ...at("sheet"), twine)];
   }
 
   /** По клеткам: наполненность и где стенка. */

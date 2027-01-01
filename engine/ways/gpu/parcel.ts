@@ -20,7 +20,9 @@ export function parcel({ drops, warmth, made, bulks, jet }: Drops, n: number, wo
   for (let p = 0; p < n; p++) {
     const bulk = bulks ? bulks[p]! : whole, kg = bulk * heavy; all += kg;
     for (let c = 0; c < 3; c++) { place[p * 4 + c] = drops[p * 6 + c]!; motion[p * ROWS + c * 4] = drops[p * 6 + 3 + c]!; }
-    pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat * kg; mixes[p * MIX + PART] = bulk / whole; if (bulks) mixes[p * MIX + RIDES] = 1; if (jet) mixes[p * MIX + JET] = 1;
+    pours.forEach((part, k) => { mixes[p * MIX + k] = kg * part; }); mixes[p * MIX + HEAT] = heat * kg; mixes[p * MIX + PART] = bulk / whole; if (bulks) mixes[p * MIX + RIDES] = 1; if (!jet) continue;
+    // В струе на месте наклонов: насколько частица в стороне от оси и какого радиуса струя; −1 – она ещё в кране (strand).
+    mixes[p * MIX + JET] = jet.every; for (let c = 0; c < 3; c++) motion[p * ROWS + 1 + c] = drops[p * 6 + c]! - jet.at[c]!; motion[p * ROWS + 6] = jet.radius; motion[p * ROWS + 7] = -1;
   }
   const holds = new Array<number>(9).fill(0); pours.forEach((part, k) => { holds[k] = all * part; }); holds[HEAT] = heat * all;
   return { place, motion, mixes, holds };

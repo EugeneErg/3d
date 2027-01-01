@@ -74,6 +74,7 @@ export class Solver implements Way, Flows {
     const p = parcel(more, n, world);
     if (differs(world, more.warmth)) this.windy = true; if (more.bulks && Math.abs(more.warmth - world.warmth) > 1) this.turns = true;
     gpu.queue.writeBuffer(memory.place, this.count * 16, p.place); gpu.queue.writeBuffer(memory.motion, this.count * ROWS * 4, p.motion); gpu.queue.writeBuffer(memory.mixes, this.count * MIX * 4, p.mixes);
+    if (more.jet) memory.strand.add(this.count, n, more.jet);
     let fast = 0; for (let q = 0; q < n; q++) fast = Math.max(fast, Math.hypot(more.drops[q * 6 + 3]!, more.drops[q * 6 + 4]!, more.drops[q * 6 + 5]!));
     this.rhythm.wake(); this.census.joined(more.bulks ? 0 : n, fast, more.bulks ? 0 : thickOf(world, more.made, more.warmth)); this.count += n; this.edition++; this.layout++; p.holds.forEach((v, k) => { this.given[k]! += v; });
   }

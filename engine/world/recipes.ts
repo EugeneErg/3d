@@ -76,6 +76,6 @@ export const RECIPES: Record<string, Recipe> = {
   fill: {
     name: "Налить в пустой бак", hint: "Коснитесь дна и держите: польётся. Отпустите – вода должна разойтись ровно и успокоиться.", vessel: [0.5, 0.3, 0.35], cell: 0.0125, spare: 20, liquid: { stuff: DYED, warmth: 293 },
     view: { distance: 0.95, turn: 0.5, tilt: 0.5, look: [0.28, 0.06, 0.2] },
-    tools: [jug("Лить воду", 0.02, 0.073, DYED), jug("Лить глицерин", 0.02, 0.073, GLYCERIN), jug("Лить мёд", 0.02, 0.073, HONEY)],
+    tools: [jug("Лить воду", 0.01, 0.073, DYED), jug("Лить глицерин", 0.01, 0.073, GLYCERIN), jug("Лить мёд", 0.01, 0.073, HONEY)],
   },
 };

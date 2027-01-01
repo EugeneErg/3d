@@ -34,28 +34,32 @@ await check("мелкая вода", async () => {
 });
 await check("тонкий слой", async () => {
   // Слой тоньше клетки: налили на сухое дно и ждём. Должен разойтись по всему дну и заснуть. Накрыта та клетка, где лежит хоть часть частицы: одна частица – это четыре соседние клетки.
-  for (const [tool, frames, cover] of [[0, 12, .8], [0, 60, .99]]) {
+  for (const [tool, frames, cover] of [[0, 48, .8], [0, 240, .99]]) {
     b.open("fill"); b.stop(); const s = b.scene(), h = s.size, floor = .5 * .35 / h / h, side = [0, 2].map(c => (s.cells[c] - Math.round((c ? .35 : .5) / h)) / 2), inner = (x, z) => x >= side[0] && z >= side[1] && x < s.cells[0] - side[0] && z < s.cells[2] - side[1]; b.use(tool, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(frames); b.drop(); await b.run(1800);
     const p = await b.read(); await b.run(1); const q = await b.read(), wet = new Set(); let u = 0, n = 0; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) { u += [0, 1, 2].reduce((a, c) => a + (q[i + c] - p[i + c]) ** 2, 0) * 3600; for (let k = 0; k < 4; k++) { const x = Math.floor(p[i] / h - .5) + (k & 1), z = Math.floor(p[i + 2] / h - .5) + (k >> 1); if (inner(x, z)) wet.add(x + "," + z); } n++; }
     const mm = n / 8 * h / floor * 1e3, v = Math.sqrt(u / n) * 1e3; say(`слой ${mm.toFixed(1)} мм через 30 с: едет, мм/с`, v.toFixed(1), v < 3, "< 3"); say("накрыто дна, доля", (wet.size / floor).toFixed(2), wet.size / floor > cover, `> ${cover}`); }
 });
 await check("горстка капель", async () => {
   // Две сотни частиц на всё дно: каждая – лужица, которую держит край. Автор увидел, что они не засыпают.
-  b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(2); b.drop(); await b.run(1800);
+  b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(8); b.drop(); await b.run(1800);
   const p = await b.read(); await b.run(60); const q = await b.read(), far = []; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) far.push(Math.hypot(q[i] - p[i], q[i + 2] - p[i + 2]) * 1e3); far.sort((x, y) => x - y);
   say("через 30 с сдвиг за секунду, мм: обычный и у 95 %", `${far[far.length >> 1].toFixed(3)} и ${far[Math.floor(far.length * .95)].toFixed(2)}`, far[far.length >> 1] < .05 && far[Math.floor(far.length * .95)] < 1, "< 0,05 и < 1"); say("частиц", far.length, far.length > 150, "> 150");
 });
 await check("струя", async () => {
-  // Радиус струи на разной высоте против точного решения уравнения Эггерса и Дюпона (docs/models/strand.py), носик 20 мм.
-  for (const [tool, need] of [[0, [[.08, 16.6], [.15, 15.1]]], [1, [[.03, 13.9], [.08, 11.1], [.15, 9.5]]], [2, [[.03, 9.4], [.08, 6.4], [.15, 5.1]]]]) {
-    b.open("fill"); b.stop(); const s = b.scene(), h = s.size, at = [s.cells[0] * h * .5, h * 2, s.cells[2] * h * .5], top = s.reach.high[1] - h; b.use(tool, at); await b.run(40); const q = await b.read(), got = [];
-    for (const [z] of need) { let n = 0, r = 0; for (let i = 0; i < q.length; i += 4) { const far = Math.hypot(q[i] - at[0], q[i + 2] - at[2]); if (q[i + 1] > -9 && Math.abs(top - q[i + 1] - z) < .012 && far < .05) { n++; r += far * far; } } got.push(Math.sqrt(2 * r / n) * 1e3); }
-    say(`${s.tools[tool].title}: радиус, мм, на ${need.map(([z]) => z * 100).join(", ")} см`, got.map(r => r.toFixed(1)).join(" "), got.every((r, k) => Math.abs(r / need[k][1] - 1) < .12), need.map(([, r]) => r).join(" ") + " ± 12 %"); b.drop();
+  // Носик радиусом 10 мм. Сначала – когда первая капля долетает до дна: цепочка в docs/models/drip.py, шаг в четверть нашего. Потом радиус на разной высоте, в среднем за секунду: точное решение уравнения Эггерса и Дюпона (docs/models/strand.py, rad).
+  for (const [tool, lands, need] of [[0, .174, [[.08, 8.3], [.15, 7.55]]], [1, .354, [[.03, 4.19], [.08, 3.07], [.15, 2.56]]], [2, 1.23, [[.03, 2.5], [.08, 1.38], [.15, 1.02]]]]) {
+    b.open("fill"); b.stop(); const s = b.scene(), h = s.size, top = s.reach.high[1] - h, name = s.tools[tool].title; b.use(tool, [s.cells[0] * h * .5, h * 2, s.cells[2] * h * .5]);
+    const flies = async () => { const q = await b.read(), m = await b.read("motion"), x = await b.read("mixes"), all = []; for (let i = 0; i < q.length / 4; i++) if (x[i * 12 + 9] > 0 && m[i * 12 + 7] >= 0) all.push([top - q[i * 4 + 1], m[i * 12 + 6] * 1e3]); return all.sort((a, c) => a[0] - c[0]); };
+    let t = Math.floor(lands * 60 * .8); await b.run(t); for (; t < 120; t++) { await b.run(1); const x = await b.read("mixes"); let down = false; for (let i = 9; i < b.kin() * 12; i += 12) down ||= x[i] === 0; if (down) break; } const deep = top - s.reach.low[1];
+    say(`${name}: капля долетела, с`, (t / 60).toFixed(2), Math.abs(t / 60 / lands / Math.sqrt(deep / .35) - 1) < .12, `${(lands * Math.sqrt(deep / .35)).toFixed(2)} ± 12 %`);
+    await b.run(120); const got = need.map(() => 0); for (let k = 0; k < 20; k++) { await b.run(3); const all = await flies(); need.forEach(([z], n) => { const k = Math.max(1, all.findIndex(a => a[0] >= z)), [a, c] = [all[k - 1], all[k]]; got[n] += (a[1] + (c[1] - a[1]) * (z - a[0]) / (c[0] - a[0])) / 20; }); }
+    say(`${name}: радиус, мм, на ${need.map(([z]) => z * 100).join(", ")} см`, got.map(r => r.toFixed(2)).join(" "), got.every((r, k) => Math.abs(r / need[k][1] - 1) < .05), need.map(([, r]) => r).join(" ") + " ± 5 %");
+    b.drop(); await b.run(300); say(`${name}: кран закрыт пять секунд, в воздухе частиц`, (await flies()).length, (await flies()).length <= 1, "нить оборвалась: 0 или одна капля на носике");
   }
 });
 await check("слой не дрожит", async () => {
   // Нет лишней энергии – частица только доползает, а не топчется: путь за полсекунды равен сдвигу. С подкачкой путь был впятеро длиннее.
-  b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(12); b.drop(); await b.run(2400);
+  b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(48); b.drop(); await b.run(2400);
   const P = [await b.read()]; for (let k = 0; k < 30; k++) { await b.run(1); P.push(await b.read()); } const net = [], path = []; let all = [0, 0];
   for (let i = 0; i < P[0].length; i += 4) { if (P[0][i + 1] < -9 || P[30][i + 1] < -9) continue; const d = (a, c) => Math.hypot(...[0, 1, 2].map(k => a[i + k] - c[i + k])) * 2e3, n = d(P[30], P[0]); let w = 0; for (let k = 0; k < 30; k++) w += d(P[k + 1], P[k]); net.push(n); path.push(w); all[0] += n; all[1] += w; }
   const mid = v => v.sort((x, y) => x - y)[v.length >> 1]; say("путь к сдвигу", (all[1] / all[0]).toFixed(2), all[1] / all[0] < 1.3, "1: не топчется"); say("обычная скорость через 40 с, мм/с", mid(path).toFixed(3), mid(path) < .03, "< 0,03 и убывает до нуля");
@@ -110,8 +114,8 @@ await check("растекание", async () => {
   // Столб воды рушится. Скорость края в шести опытах – от 1,14 до 1,74 √(gH) (arXiv 1308.0115, таблица 1).
   const s = b.dam(60000), H = .8, c = Math.sqrt(9.81 * H); b.build(s); await b.run(17); const x = await edge(s.size); await b.run(8); const v = (await edge(s.size) - x) / (8 / 60) / c;
   say("столб воды: скорость края, √(gH)", v.toFixed(2), v > 1.14 && v < 1.74, "1,14–1,74");
-  // Густое: край идёт как 1,411 (g A³ t / 3ν)^⅕ (Хапперт, 1982). Столбик помнит себя первую половину секунды, поэтому сверяем в конце первой.
-  for (const [n, nu] of [["HONEY", 7.43 / 1420], ["GLYCERIN", 1.41 / 1261]]) { const s = b.spread([b.STUFFS[n]]); b.build(s); await b.run(60); const x = await edge(s.size) / (1.411 * (9.81 * .0024 ** 3 / (3 * nu)) ** .2); say(`${b.STUFFS[n].name}: край через секунду, доля от формулы`, x.toFixed(2), Math.abs(x - 1) < .15, "1 ± 0,15"); }
+  // Густое: край идёт как 1,411 (g A³ t / 3ν)^⅕ (Хапперт, 1982). Столбик помнит себя тем дольше, чем он гуще: мёд сверяем через две секунды, глицерин через одну.
+  for (const [n, nu, t] of [["HONEY", 14.3 / 1420, 2], ["GLYCERIN", 1.41 / 1261, 1]]) { const s = b.spread([b.STUFFS[n]]); b.build(s); await b.run(60 * t); const x = await edge(s.size) / (1.411 * (9.81 * .0024 ** 3 * t / (3 * nu)) ** .2); say(`${b.STUFFS[n].name}: край через ${t} с, доля от формулы`, x.toFixed(2), Math.abs(x - 1) < .15, "1 ± 0,15"); }
 });
 // Точный ответ для плиты и слоя над ней: то же уравнение тепла, но в одной черте и в сорок раз мельче.
 const layer = (s, cold, warm, deep, time) => {

@@ -32,3 +32,14 @@ def app(k): C=(1.5+6*(k[0]*U)**k[1])/(1+(k[0]*U)**k[1]); q=C/U**3; return 2/(1+n
 r=minimize(lambda k: np.max(abs(app(k)/P-1)),[.5,1.5],method='Nelder-Mead'); print("подгонка k,n",r.x,"наибольшая ошибка",r.fun)
 for n in (1,1.5,2):
     q=minimize(lambda k: np.max(abs(app([k[0],n])/P-1)),[.5],method='Nelder-Mead'); print(n,q.x,q.fun)
+# Эталон для проверки «струя» в engine/tests/world.js: радиус, мм, на разной глубине под носиком радиусом 10 мм – по точной кривой, без подгонки.
+def rad(nu,v0,r0,zs):
+    k=(nu*g)**(1/3); u0=v0/k
+    if u0<8:
+        s=solve_ivp(F,(12.,u0),[1-6/12.**3],rtol=1e-10,atol=1e-12,dense_output=True,method='LSODA'); acc=lambda v: g*(s.sol(min(v/k,12.))[0] if v/k<12 else 1-6/(v/k)**3)
+    else: acc=lambda v: g*(1-6/(v/k)**3)
+    q=solve_ivp(lambda z,v:[acc(v[0])/v[0]],(0,max(zs)),[v0],t_eval=zs,rtol=1e-8)
+    return [round(r0*(v0/v)**.5,2) for v in q.y[0]]
+def nu(vis,L,b,rho,T=293): return vis*np.exp(L/8.314*(1/T-1/b))/rho
+print('glyc nu',nu(1.59e-5,58000,563,1261),'honey',nu(2.12e-4,89600,420,1420), nu(2.12e-4,89600,420,1420)*1420)
+print('water',rad(1e-6,1.1902,10,[.08,.15]));print('glyc',rad(nu(1.59e-5,58000,563,1261),.1061,10,[.03,.08,.15]));print('honey',rad(nu(2.12e-4,89600,420,1420),.0121,10,[.03,.08,.15]))
