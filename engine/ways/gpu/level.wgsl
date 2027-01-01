@@ -6,7 +6,7 @@
 override twice = 0;
 // Наполненность вокруг клетки. По одной клетке мерить нельзя: в ней восемь случайных частиц. Сглаживаем дважды:
 // неровность мельче четырёх клеток – не рельеф, а разброс частиц, и давление не должно на неё отвечать.
-// Но набитое сильнее разброса – уже сжатая вода: считаем всю, иначе тонкая струя, упав, осталась бы комком.
+// Воду считаем всю, и ту, что сжата: она весит, и поверхность над ней выше. Не считали бы – правка объёма поднимала бы её даром, и тонкий слой разгонялся бы вечно.
 fn level(c: vec3u) -> f32 {
   var sum = 0f; var n = 0f;
   for (var k = 0; k < 27; k++) {
@@ -15,14 +15,14 @@ fn level(c: vec3u) -> f32 {
     let j = node(vec3u(q));
     if (before[j].w == SOLID) { continue; }
     let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
-    sum += w * select(min(flow[j].w, 1f) + max(flow[j].w - 1 - SCATTER, 0f), ease[j].w, twice == 1); n += w;
+    sum += w * select(flow[j].w, ease[j].w, twice == 1); n += w;
   }
   return sum / max(n, 1f);
 }
 // То же рядом с телами: сколько воды в том месте, которое тело ей оставило. Поверхность тогда идёт сквозь тело на уровне воды, будто его нет, а не обтекает его сухой верх:
 // иначе вода у двух боков доски стояла бы для сетки на разной высоте, и доска сама съезжала бы с места на место.
 struct Rest { water: f32, space: f32 }
-fn restOf(j: u32) -> Rest { if (twice == 1) { return Rest(ease[j].w, ease[j].z); } let all = flow[j].w; let firm = all - max(room[j].w, 0f); return Rest(max(min(all, 1f) + max(all - 1 - SCATTER, 0f) - firm, 0f), max(1 - firm, 0f)); }
+fn restOf(j: u32) -> Rest { if (twice == 1) { return Rest(ease[j].w, ease[j].z); } let all = flow[j].w; let firm = all - max(room[j].w, 0f); return Rest(all - firm, max(1 - firm, 0f)); }
 fn aside(c: vec3u) -> Rest {
   var r = Rest(0, 0); var n = 0f;
   for (var k = 0; k < 27; k++) {

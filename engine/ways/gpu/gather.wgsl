@@ -27,5 +27,5 @@ const THIRD = 1f / 3;
   // Капля, что лежит на стенке отдельно от большой воды, – плёнка толщиной в частицу: летит сама, но стенка её держит.
   var hold = 0f; if (deep < 1 && any(t.hit == vec3u(1u))) { let all = blend(&m, denseWarmth(&m)); hold = (1 - deep) * filmed(all.viscosity / all.density, world.size * pow(world.rest, -THIRD)) * world.dt; }
   for (var c = 0u; c < 3u; c++) { if (t.hit[c] == 1u) { motion[p * 3u + c].x = 0; } else { motion[p * 3u + c].x /= 1 + hold; } }
-  place[p] = vec4f(settleAt(t.at), length(v));
+  place[p] = vec4f(settleAt(t.at), length(t.at - x) / world.dt); // сколько проехала на деле: лежащую на дне тяжесть лишь прижимает
 }

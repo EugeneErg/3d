@@ -7,22 +7,23 @@
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>; // z – место под пузырями, w – сколько текучего
 // Теснота вокруг клетки, а не в ней одной: в одной восемь случайных частиц, и этот разброс не выровнять никогда.
 // Раньше его пытались выровнять каждый шаг, и спокойная вода от этого шевелилась.
-fn around(c: vec3u) -> f32 {
-  var sum = 0f; var n = 0f;
+// y – точность: в каждую клетку частицы попадают случайно, и среднее по N частицам дрожит на 1/√N.
+fn around(c: vec3u) -> vec2f {
+  var sum = 0f; var n = 0f; var n2 = 0f;
   for (var k = 0; k < 27; k++) {
     let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o;
     if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
     let j = node(vec3u(q));
     if (before[j].w != LIQUID) { continue; }
     let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z)));
-    sum += w * (flow[j].w + room[j].z); n += w;
+    sum += w * (flow[j].w + room[j].z); n += w; n2 += w * w;
   }
-  return sum / max(n, 1f);
+  return vec2f(sum, sqrt(n2 / world.rest)) / max(n, 1f);
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
-  let i = node(c); let full = flow[i].w;
-  flow[i] = vec4f(0, 0, 0, full);
+  let i = node(c);
+  flow[i] = vec4f(0, 0, 0, flow[i].w);
   // Раздвигаются частицы, а твёрдое стоит: его часть грани не поддаётся. Поддавалась бы – решатель толкал бы в него воду, а оно оставалось бы на месте.
   if (owner_(i) != 0) { let weight = weightOf(owner_(i)); for (var a = 0u; a < 3u; a++) { let w = min(taken(i, a), 1f); if (weight > 0 && weight != HEAVY && ease[i][a] > 0) { ease[i][a] = max(ease[i][a] - w / weight, 0f); } } }
   // Начинаем с прошлого ответа, как и с давлением: с нуля решатель за отведённые проходы не доходит,
@@ -37,5 +38,5 @@ fn around(c: vec3u) -> f32 {
     if (abs(o.x) + abs(o.y) + abs(o.z) > 3 || any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
     let j = node(vec3u(q)); if (gassy(before[j].w) && flow[j].w - max(room[j].w, 0f) < 0.5) { inner = false; } // сухой верх плавающего тела – не воздух
   }
-  ease[i].w = -crowding(max(around(c), full + room[i].z - SCATTER), inner) * world.size / world.dt;
+  let a = around(c); ease[i].w = -crowding(a.x, inner, a.y) * world.size / world.dt;
 }

@@ -11,7 +11,7 @@ const ROW = 5;
 export class Brew {
   private readonly wipe: GPUComputePipeline; private readonly pour: GPUComputePipeline; private readonly settle: GPUComputePipeline;
   private grid: GPUTexture | null = null; private sums: GPUBuffer | null = null; private shelves: GPUBindGroup[] = []; private readonly kinds: GPUBuffer;
-  /** Больше ли в сцене одной жидкости. */
+  /** Больше ли в сцене одной жидкости, считая те, что в ней только нальют. */
   many = false;
 
   constructor(private readonly easel: Easel) {
@@ -19,8 +19,8 @@ export class Brew {
     this.wipe = make("wipe"); this.pour = make("pour"); this.settle = make("settle"); this.kinds = easel.gpu.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
-  show({ cells, kinds, pours, puts }: Sight, { memory }: Grains): void {
-    const { easel } = this; this.many = new Set([...pours.flatMap((part, k) => part > 0 ? [k] : []), ...puts.filter(d => d.made !== undefined && d.warmth >= kinds[d.made]!.melts).map(d => d.made!)]).size > 1;
+  show({ cells, kinds, pours, puts, tools }: Sight, { memory }: Grains): void {
+    const { easel } = this; this.many = new Set([...pours.flatMap((part, k) => part > 0 ? [k] : []), ...puts.filter(d => d.made !== undefined && d.warmth >= kinds[d.made]!.melts).map(d => d.made!), ...tools.flatMap(t => t.kind === "pour" ? [kinds.indexOf(t.stuff)] : [])]).size > 1;
     this.grid?.destroy(); this.sums?.destroy(); const size = this.many ? cells : [1, 1, 1]; this.grid = easel.grid(size); this.sums = easel.store(size[0]! * size[1]! * size[2]! * ROW * 4);
     const rows = Array.from({ length: 8 }, (_, k) => kinds[k] ? [...kinds[k]!.absorbs, kinds[k]!.bends] : [0, 0, 0, 1]), usual = [0, 1, 2, 3].map(c => pours.reduce((s, part, k) => s + part * rows[k]![c]!, 0));
     easel.gpu.queue.writeBuffer(this.kinds, 0, new Float32Array([...rows.flat(), ...usual]));
