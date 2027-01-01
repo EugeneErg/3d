@@ -10,10 +10,11 @@ header{flex:none;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;pad
 select{flex:1 1 200px;min-width:0;max-width:340px;min-height:44px;padding:0 10px;font:inherit;font-size:16px;font-weight:600;color:inherit;background:#eef4f8;border:1px solid #10222e33;border-radius:10px}
 select:focus-visible{outline:3px solid #f08a3c;outline-offset:2px}
 p{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+#version{font-size:12px;opacity:.75}
 iframe{flex:1;min-height:0;width:100%;border:0;display:block}
 </style></head><body>
 <header><select id="scene" aria-label="Сцена"></select>
-<p>предметов <b id="objects">…</b> · частиц <b id="particles">…</b> · кадров/с <b id="beat">…</b></p></header>
+<p>предметов <b id="objects">…</b> · частиц <b id="particles">…</b> · кадров/с <b id="beat">…</b></p><p id="version"><!--version--></p></header>
 <iframe id="stage" title="Сцена"></iframe>
 <!--app-->
 </body></html>

@@ -5,6 +5,9 @@ import { build } from "esbuild";
 execFileSync(process.execPath, ["scripts/build-engine.mjs"], { stdio: "inherit" });
 const to = "dist/pages/";
 await rm(to, { recursive: true, force: true }); await mkdir(to, { recursive: true });
-await copyFile("dist/engine.html", `${to}water.html`);
-const made = await build({ entryPoints: ["pages/shell.ts"], bundle: true, minify: true, write: false, format: "iife", target: "es2022", loader: { ".wgsl": "text" } });
-await writeFile(`${to}index.html`, (await readFile("pages/index.html", "utf8")).replace("<!--app-->", () => `<script>${made.outputFiles[0].text}</script>`));
+const core = await readFile("dist/engine.html", "utf8"), version = core.match(/Версия [^<]+/)[0], name = `core-${version.match(/\d+/)[0]}-${version.match(/(\d+):(\d+)/).slice(1).join("")}.html`;
+await copyFile("dist/engine.html", to + name);
+// Прежнее имя ещё может быть в памяти телефона или в закладке: оттуда – сюда.
+await writeFile(`${to}water.html`, `<!DOCTYPE html><meta charset="utf-8"><title>Физика вещества</title><script>location.replace("${name}" + location.hash)</script>`);
+const made = await build({ entryPoints: ["pages/shell.ts"], bundle: true, minify: true, write: false, format: "iife", target: "es2022", loader: { ".wgsl": "text" }, define: { CORE: JSON.stringify(name) } });
+await writeFile(`${to}index.html`, (await readFile("pages/index.html", "utf8")).replace("<!--version-->", version).replace("<!--app-->", () => `<script>${made.outputFiles[0].text}</script>`));
