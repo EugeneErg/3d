@@ -18,12 +18,15 @@ export class Calm {
 }
 const DOZE = 10;
 
+/** Сколько байт в ответе: три числа, см. census.wgsl. Память под него заводят хозяева переписи, и размер у всех один. */
+export const TALLY_BYTES = 12;
+
 /** Перепись населения мира. Видеокарта считает, ответ приходит через кадр-другой: ждать его нельзя, поэтому помним, насколько он старый. */
 export class Census {
   private last: Pick<Tally, "flowing" | "fastest" | "thickest"> = { flowing: 0, fastest: 0, thickest: 0 }; private taken = 0; private frame = 0; private busy = false; private gone = false;
   private readonly out: GPUBuffer;
 
-  constructor(gpu: GPUDevice, private readonly memory: { counted: GPUBuffer }) { this.out = gpu.createBuffer({ size: 12, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
+  constructor(gpu: GPUDevice, private readonly memory: { counted: GPUBuffer }) { this.out = gpu.createBuffer({ size: TALLY_BYTES, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); }
 
   get tally(): Tally { return { ...this.last, asked: this.taken, age: this.frame - this.taken }; }
   /** В мир добавили вещество: сколько из него текучих частиц как быстро оно влетело и как густо. Ответы, спрошенные раньше, уже не годятся. */
@@ -33,7 +36,7 @@ export class Census {
   take(encoder: GPUCommandEncoder, count: (pass: GPUComputePassEncoder) => void, then?: () => void): void {
     this.frame++; if (this.busy || this.gone) return;
     const { counted } = this.memory, asked = this.frame; this.busy = true; encoder.clearBuffer(counted);
-    const pass = encoder.beginComputePass(); count(pass); pass.end(); then?.(); encoder.copyBufferToBuffer(counted, 0, this.out, 0, 12);
+    const pass = encoder.beginComputePass(); count(pass); pass.end(); then?.(); encoder.copyBufferToBuffer(counted, 0, this.out, 0, TALLY_BYTES);
     void Promise.resolve().then(async () => {
       await this.out.mapAsync(GPUMapMode.READ); const [flowing, fastest, thickest] = new Uint32Array(this.out.getMappedRange()) as unknown as [number, number, number]; this.out.unmap();
       if (asked > this.taken) { this.last = { flowing, fastest: fastest / 1000, thickest: thickest * 1e-9 }; this.taken = asked; }

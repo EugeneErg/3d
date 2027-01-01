@@ -18,11 +18,11 @@ const limit = setTimeout(() => { console.log("TIMEOUT"); stop(2); }, 240_000);
 try {
   const root = await new Promise((ok, no) => { let s = ""; chrome.stderr.on("data", d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); chrome.on("exit", () => no(new Error("chrome exited: " + s.slice(-400)))); });
   const ws = new WebSocket(root); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-  let id = 0; const wait = new Map(); let session;
+  let id = 0; const wait = new Map(); let session, grumbles = 0;
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); }
-    else if (m.method === "Runtime.consoleAPICalled" || m.method === "Runtime.exceptionThrown") console.log("LOG", JSON.stringify(m.params.exceptionDetails?.exception?.description ?? m.params.args?.map(a => a.value)).slice(0, 500));
+    else if (m.method === "Runtime.consoleAPICalled" || m.method === "Runtime.exceptionThrown") (grumbles++, console.log("LOG", JSON.stringify(m.params.exceptionDetails?.exception?.description ?? m.params.args?.map(a => a.value)).slice(0, 500)));
   };
   const send = (method, params = {}) => new Promise(ok => { const n = ++id; wait.set(n, ok); ws.send(JSON.stringify({ id: n, method, params, sessionId: session })); });
   const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
@@ -38,5 +38,6 @@ try {
   (value?.shots ?? []).forEach((s, i) => writeFileSync(`${name}_${i}.png`, Buffer.from(s.split(",")[1], "base64")));
   if (value) delete value.shots;
   console.log(JSON.stringify(value)); console.log(`seconds ${((performance.now() - t) / 1000).toFixed(1)}`);
-  clearTimeout(limit); stop(0);
+  if (grumbles) console.log(`BAD  видеокарта или страница пожаловались, раз: ${grumbles}`);
+  clearTimeout(limit); stop(grumbles ? 3 : 0);
 } catch (e) { console.log("ERR", e.message); stop(1); }

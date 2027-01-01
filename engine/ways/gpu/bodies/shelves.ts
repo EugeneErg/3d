@@ -1,3 +1,4 @@
+import { TALLY_BYTES } from "../census";
 import type { Substance } from "../../../matter/substances";
 import type { Yard } from "../../../world/yard";
 import type { BodyPipes } from "./pipes";
@@ -24,7 +25,7 @@ export class Shelves {
     const { STORAGE, UNIFORM, INDIRECT, COPY_DST, COPY_SRC } = GPUBufferUsage, slots = this.slots = seats + shards, many = this.pairs = slots * NEAR;
     const make = (size: number, usage: number = STORAGE) => { const b = gpu.createBuffer({ size, usage: usage | COPY_DST | COPY_SRC }); this.owned.push(b); return b; }, two = (size: number) => [make(size), make(size)] as const;
     this.body = make(slots * RECORD * 4); this.shape = make(slots * SHAPE * 16); this.links = make(slots * LINKS * 4);
-    this.crowd = make((HEAD + slots * JOLT) * 4); this.yard = make(YARD_BYTES, UNIFORM); this.works = make(WORKS_BYTES, STORAGE | INDIRECT); this.counted = make(8);
+    this.crowd = make((HEAD + slots * JOLT) * 4); this.yard = make(YARD_BYTES, UNIFORM); this.works = make(WORKS_BYTES, STORAGE | INDIRECT); this.counted = make(TALLY_BYTES);
     const pairs = two(16 + many * PAIR * 4), touch = two(many * EACH * TOUCH * 4), stuff = make(KINDS * 32, UNIFORM), fate = make(slots * FATE * 4), suspect = make(slots * 4);
     gpu.queue.writeBuffer(this.crowd, 8, new Uint32Array([0, seats, slots]));
     gpu.queue.writeBuffer(stuff, 0, new Float32Array(kinds.slice(0, KINDS).flatMap(({ firm, packs }) => firm ? [firm.stiff / (1 - firm.thins ** 2), firm.tears, firm.dents, firm.cracks, firm.stiff, packs, firm.tires, 0] : new Array<number>(8).fill(0))));

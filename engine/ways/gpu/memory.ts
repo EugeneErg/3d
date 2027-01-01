@@ -1,5 +1,6 @@
 import { BODIES, CELL, FACET, MIX, PAGE, PILE, ROW, WIDTH } from "../../world/records";
 import type { World } from "../../world/world";
+import { TALLY_BYTES } from "./census";
 import { touches } from "./clumps";
 import { filling } from "./filling";
 import { ROWS } from "./parcel";
@@ -44,7 +45,7 @@ export class Memory {
     const book = make(nodes * PAGE * this.homes * 4), pile = this.pile = make(nodes * PILE * 4), before = this.before = make(nodes * 16), ease = make(nodes * 16), press = this.press = make(nodes * 4), squeeze = make(nodes * 4);
     const wind = this.wind = make(nodes * 16), gale = make(nodes * 16), lift = this.lift = make(nodes * 16);
     const clump = this.clump = make((nodes * WIDTH + (BODIES + 1) * ROW) * 4), touch = make(stiff ? touches(nodes, capacity) * 4 : 4);
-    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(12);
+    const list = make(Math.ceil(cells[0] / 8) * Math.ceil(cells[1] / 4) * Math.ceil(cells[2] / 4) * 8), work = this.work = make(36, storage | GPUBufferUsage.INDIRECT), sums = this.sums = make(HOMES * SLOTS * 4), counted = this.counted = make(TALLY_BYTES);
     this.boards = [book, pile];
     const { places, body, feel } = filling(world);
     gpu.queue.writeBuffer(room, 0, places); gpu.queue.writeBuffer(store, 0, body); gpu.queue.writeBuffer(seen, 0, feel);
