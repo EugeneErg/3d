@@ -1,14 +1,22 @@
 // Испытательные машины: что держит образец, что едет, что меряют. Закон о них не знает, страница видит только Rig.
 #pragma once
-#include "../after.hpp"
-#include "../measure.hpp"
-#include "../snap.hpp"
-#include "../stuffs.hpp"
+#include "after.hpp"
+#include "measure.hpp"
+#include "snap.hpp"
+#include "stuffs.hpp"
 namespace law {
 constexpr D slides = 0.2f;  // трение гладкой стальной плиты, по памяти
 struct Slab { V low, high; };
 constexpr int slabs_ = 6;  // частей у машины, самое большее
 struct Barrel { V at; D radius, half; bool upright = false; };  // валик вдоль z или стоймя: середина, радиус, половина длины
+
+// Валик вдоль z: двадцать четыре грани, для мира и для рисунка один и тот же.
+inline stiff::Polyhedron barrel(float radius, float half, bool upright = false) {
+  stiff::Polyhedron p = upright ? stiff::Polyhedron::box({radius, half, radius}) : stiff::Polyhedron::box({radius, radius, half});
+  stiff::Vec3 n{1, 0, 0};
+  for (int k = 0; k < 24; k++) { if (k % 6) p.cut(upright ? stiff::Vec3{n.x, 0, n.y} : n, radius, -1, false); n = {n.x * 0.9659258f - n.y * 0.2588190f, n.x * 0.2588190f + n.y * 0.9659258f, 0}; }  // каждый раз на 15°
+  return p;
+}
 
 // Общее: образец, часы, конец опыта и осколки. Высоты – от низа образца; лежит он на base над полом.
 class Rig {

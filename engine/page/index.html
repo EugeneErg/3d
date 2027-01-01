@@ -24,10 +24,15 @@ button[aria-pressed=true]{background:#0b5f8a;border-color:#0b5f8a;color:#fff}but
 #panel table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#panel td,#panel th{text-align:right;padding:6px 4px;border-top:1px solid #0002}#panel :is(td,th):first-child{text-align:left}#panel table{font-size:12px}#panel :is(td,th){padding:6px 2px}
 #panel textarea{display:block;width:100%;margin:10px 0;font:12px/1.3 ui-monospace,monospace}#panel button{margin-right:8px}
 #panel p{margin:10px 0}h1{font-size:20px;margin:0 0 8px}
+#lab{position:fixed;inset:44dvh 0 calc(60px + env(safe-area-inset-bottom)) 0;display:flex;flex-direction:column;overflow:auto;padding:6px 12px;background:#f3f6f7;--ours:#0a5f98;--real:#9a4a08}.lab canvas#view{height:44dvh}
+#chart{flex:1 0 110px;min-height:0;width:100%;position:static;inset:auto;height:auto}#lab table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}#lab :is(th,td){padding:2px 6px;text-align:right;font-weight:400;white-space:nowrap}#lab :is(th,td):first-child{text-align:left;padding-left:0;width:99%;white-space:normal}#lab :is(th,td):nth-child(2){color:var(--real)}#lab :is(th,td):nth-child(3){color:var(--ours);font-weight:650}
+#picks{display:flex;gap:8px;flex:none}#picks select{flex:1;min-width:0;font-size:14px;min-height:40px}#note,#state{margin:4px 0;font-size:13px}
+@media (min-aspect-ratio:1/1){#lab{inset:0 0 calc(60px + env(safe-area-inset-bottom)) 58vw;padding-top:14px}.lab canvas#view{width:58vw;height:100%}}
 </style></head><body>
 <canvas id="view" aria-label="Жидкость в баке"></canvas>
 <div id="notes"></div>
 <div id="head"><div id="say" role="status">Запускаю видеокарту…</div><div id="version"><!--version--></div><div id="hint"></div></div>
+<section id="lab" hidden><div id="picks"></div><canvas id="chart" aria-label="График: ход машины и сила"></canvas><table><thead><tr><th></th><th id="real">в жизни</th><th>у нас</th></tr></thead><tbody id="rows"></tbody></table><p id="state"></p><p id="note"></p></section>
 <div id="tools" role="group" aria-label="Что делает палец" hidden></div>
 <div id="bar">
 <button id="more" aria-expanded="false" aria-controls="menu">Меню</button>

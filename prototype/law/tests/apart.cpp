@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
-#include "../show/rigs.hpp"
+#include "../rigs.hpp"
 namespace law { D power(D x, D y) { return std::pow(x, y); } }
 using namespace law;
 struct Bench { Large body; Steady run; Cutter cutter; Puller puller; Rig* rig; };

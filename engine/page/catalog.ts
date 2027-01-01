@@ -1,5 +1,7 @@
 import { DYED, GLYCERIN, GRANITE, HONEY, LEAD, OIL, RUBBER, STEEL, SUBSTANCES, type Substance } from "../matter/substances";
+import { bench } from "../world/bench";
 import { maze } from "../world/maze";
+import { names, tests } from "../world/lab";
 import { cook, type Top } from "../world/recipe";
 import { RECIPES } from "../world/recipes";
 import type { Scene } from "../world/scene";
@@ -21,6 +23,7 @@ export const ASKS = {
   dry: ask("Испарение", { "Испаряется": 1, "Без испарения": 0 }),
   one: ask<Substance>("Первый", HARD, "Свинец"), two: ask<Substance>("Второй", HARD, "Свинец"),
   rush: ask("Скорость каждого", { "3 м/с": 3, "6 м/с": 6, "10 м/с": 10, "15 м/с": 15 }, "10 м/с"), how: ask("Как", { "Торцами": false, "Второй поперёк": true }),
+  trial: ask("Испытание", Object.fromEntries(tests.map((t, k) => [t.title, k]))), sample: ask<number | null>("Образец", { ...Object.fromEntries(names.map((n, k) => [n, k])), "Все сразу": null }),
 } satisfies Record<string, Ask>;
 export type AskName = keyof typeof ASKS;
 export type Answers = { [K in AskName]: (typeof ASKS)[K]["answers"][string] };
@@ -36,6 +39,7 @@ export const CATALOG: Record<string, Entry> = {
   void: { title: "Вакуум", asks: ["what", "top", "dry"], usual: { top: "Сетка сверху" }, dark: true, make: a => cook(pot({ ...a.what, volatile: a.dry }, 0, 293, 0, a.top)) },
   forge: { title: "Застывание", asks: ["what", "case"], make: a => cook(forge(a.what, a.case)) },
   bars: { title: "Два бруска", asks: ["one", "two", "rush", "how"], make: a => cook(bars(a.one, a.two, a.rush, a.how)) },
+  lab: { title: "Испытания: у нас и в жизни", asks: ["trial", "sample"], make: a => bench(a.trial, a.sample) },
   maze: { title: "Лабиринт", make: () => maze(7) },
   ...Object.fromEntries(Object.entries(RECIPES).map(([id, r]): [string, Entry] => [id, { title: r.name, make: () => cook(r) }])),
 };

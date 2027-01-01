@@ -2,6 +2,7 @@ import type { Vec3 } from "../math/vector";
 import type { Substance } from "../matter/substances";
 import type { Look } from "../matter/looks";
 import type { Drops, World } from "./world";
+import type { Lab } from "./lab";
 import type { Yard } from "./yard";
 
 /** Картинка: бруски, из которых нарисованы стенки, высота пола комнаты и откуда смотреть. */
@@ -18,4 +19,4 @@ export interface Play {
 }
 
 /** Сцена целиком. Каждый берёт из неё только своё: ядро – мир, художник – картинку, страница – остальное. */
-export type Scene = World & View & Play & { /** Есть – твёрдое здесь хранится формой. Если к тому же есть место для частиц, тела стоят в воде. */ yard?: Yard };
+export type Scene = World & View & Play & { /** Есть – твёрдое здесь хранится формой. Если к тому же есть место для частиц, тела стоят в воде. */ yard?: Yard; /** Есть – здесь испытывают образцы в машинах. */ lab?: Lab };

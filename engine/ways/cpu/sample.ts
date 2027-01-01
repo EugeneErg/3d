@@ -1,6 +1,5 @@
 /** Один образец на испытании: кривая, числа для таблицы и правила, когда опыт кончен. */
-import type { Point } from "./chart.ts";
-import type { Test, Trial } from "./trials.ts";
+import type { Point, Test, Trial } from "../../world/lab";
 
 /** Что образец спрашивает у ядра; k – его номер там. */
 export interface Machine { press(k: number, dt: number, limit: number): number; parted(k: number): number; torn(k: number): number; split(k: number): number; travels(k: number): number; shows(k: number): number; extra(k: number): number }

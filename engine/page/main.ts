@@ -11,6 +11,7 @@ import { checkup } from "./checkup";
 import { Trouble } from "./trouble";
 import { tools } from "./tools";
 import { Ways } from "../ways/ways";
+import { lab } from "./lab/panel";
 import { notes } from "./notes";
 import { touch } from "./touch";
 import { $, panel, say } from "./ui";
@@ -27,7 +28,7 @@ async function start(): Promise<void> {
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device: gpu, format, alphaMode: "opaque" });
 
-  const stage = new Stage(gpu, canvas, context, format), detail = new Detail(stage), menu = new Menu(stage), ledger = new Ledger(stage), idle = touch(stage), write = notes(stage);
+  const stage = new Stage(gpu, canvas, context, format), detail = new Detail(stage), menu = new Menu(stage), ledger = new Ledger(stage), idle = touch(stage), write = notes(stage), sheet = lab(stage);
   $("book").onclick = () => { menu.show(false); ledger.toggle(); };
   /** Пока идёт замер или проверка, остальные кнопки не работают. */
   const alone = (work: () => Promise<void>) => async () => {
@@ -49,7 +50,7 @@ async function start(): Promise<void> {
     requestAnimationFrame(loop);
     if (flying > 1 || stage.busy || document.hidden) return;
     const t = performance.now(), e = gpu.createCommandEncoder();
-    stage.advance(); stage.draw(e); idle(t); write();
+    stage.advance(); stage.draw(e); idle(t); write(); sheet();
     gpu.queue.submit([e.finish()]); flying++;
     gpu.queue.onSubmittedWorkDone().then(() => { flying--; });
     detail.tick(t);

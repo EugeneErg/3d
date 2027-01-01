@@ -6,18 +6,18 @@ import type { World } from "../../world/world";
 import type { Thing, Yard } from "../../world/yard";
 import type { Afloat } from "../gpu/shore/coast";
 import type { Crowd, Health, Note, Way } from "../way";
+import { type Laid, Shelf, wake } from "./shelf";
 
 /** Что умеет программа твёрдого, см. law.cpp. */
-interface Core {
-  memory: WebAssembly.Memory; __wasm_call_ctors(): void;
+interface Core extends Laid {
   begin(x: number, y: number, z: number): void; fence(x: number, y: number, z: number, nx: number, ny: number, nz: number): void; stuff(what: number, kind: number, density: number): number; calm(): void; pull(x: number, y: number, z: number, strength: number): number;
   put(stuff: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, fine: number, rough: number, dice: number): number; roof(x: number, y: number, z: number): void; hurl(stuff: number, x: number, y: number, z: number, radius: number, vx: number, vy: number, vz: number, fine: number): number;
-  live(seconds: number, steps: number): number; busy(): number; lay(): number; laid(): number; records(): number; planes(): number; rests(): number; seams(): number;
+  live(seconds: number, steps: number): number; busy(): number;
   bathe(step: number): void; heard(): void; eve(): void; told(lived: number): number; hulks(): number; points(): number; spread(): number; moved(): number;
   roll(): number; rolled(): number; objects(): number; parts(from: number): number; whole(from: number): number; crushed(from: number): number;
 }
-/** Байт в записи тела и точки для воды (soak.hpp), чисел в записи тела для картинки и мест на полках (law.cpp). */
-const HULK = 192, POINT = 32, ROW = 32, SLOTS = 6144, FACES = SLOTS * 14, ALIVE = 31;
+/** Байт в записи тела и точки для воды, как в soak.hpp. */
+const HULK = 192, POINT = 32;
 /** Номера веществ, которые эта программа знает: порядок – matterOf в law.cpp. Вода здесь твёрдая, лёд. */
 const KNOWN = ["Гранит", "Вода", "Стекло", "Сталь", "Свинец", "Резина", "Сосна"];
 /** Сколько миллисекунд кадра можно отдать удару: остальное – рисунку. Не успели – замедлится время, а не картинка. */
@@ -27,19 +27,17 @@ const DEEP = 6.371e6;
 
 let core: Core | null = null;
 /** Собирает программу. Браузер собирает большую только не сразу, поэтому до первой сцены её надо дождаться. */
-export async function ready(): Promise<void> { if (core) return; const made = (await WebAssembly.instantiate(binary as unknown as BufferSource, {})).instance.exports as unknown as Core; made.__wasm_call_ctors(); core = made; }
+export async function ready(): Promise<void> { core ??= await wake<Core>(binary); }
 
 /** Мир твёрдых тел, которые мнутся, колются и крошатся. Тел десятки, а трещины идут по одной, поэтому считает процессор; рисует видеокарта. */
 export class Law implements Way {
-  count = 0; edition = 0; layout = 0; readonly full = false; readonly slots = SLOTS; readonly sight = { things: this };
-  readonly body: GPUBuffer; readonly shape: GPUBuffer; readonly seams: GPUBuffer; readonly rests: GPUBuffer;
+  count = 0; readonly full = false; readonly sight = { things: this }; private readonly shelf: Shelf;
   private readonly core: Core; private readonly stuffs = new Map<number, number>(); private readonly named: { from: number; kind: number; at: Vec3 }[] = [];
-  private filled = 0; private was = new Float32Array(0); private tug = ""; private wet = false;
+  private tug = ""; private wet = false;
 
-  constructor(private readonly gpu: GPUDevice, private readonly yard: Yard, private readonly world: Pick<World, "gravity" | "pulls" | "kinds" | "size"> & Pick<Play, "reach">) {
+  constructor(gpu: GPUDevice, private readonly yard: Yard, private readonly world: Pick<World, "gravity" | "pulls" | "kinds" | "size"> & Pick<Play, "reach">) {
     if (!core) throw new Error("программа твёрдого ещё не собрана"); const law = this.core = core, { low, high } = world.reach, wide = high.map((v, a) => v - low[a]!) as Vec3;
-    const store = (size: number) => gpu.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
-    this.body = store(SLOTS * ROW * 4); this.shape = store(FACES * 16); this.seams = store(FACES * 4); this.rests = store(SLOTS * 16);
+    this.shelf = new Shelf(gpu);
     law.begin(...wide); for (let a = 0; a < 3; a++) for (const far of a === 1 ? [0] : [0, 1]) { const at = [0, 0, 0], out = [0, 0, 0]; at[a] = far ? wide[a]! : 0; out[a] = far ? -1 : 1; law.fence(at[0]!, at[1]!, at[2]!, out[0]!, out[1]!, out[2]!); }
     if (yard.grain.roof) law.roof(...wide);
     yard.things.forEach((t, k) => this.put(t, k)); this.show();
@@ -82,14 +80,9 @@ export class Law implements Way {
   }
   /** Сколько скорости вода дала телам за тот кадр: те же записи, что вернула видеокарта. */
   hear(hulks: Float32Array): void { const { core } = this; new Float32Array(core.memory.buffer, core.hulks(), hulks.length).set(hulks); core.heard(); }
-  /** Кладёт тела на полки для картинки. Ничего не сдвинулось – картинка об этом и не узнает. */
-  private show(): void {
-    const { core, gpu: { queue } } = this, n = core.lay(), many = Math.max(n, this.filled), now = new Float32Array(core.memory.buffer, core.records(), n * ROW).slice();
-    if (n === this.filled && now.every((v, i) => v === this.was[i] || Number.isNaN(v))) return;
-    const { low } = this.world.reach, out = new Float32Array(many * ROW), sides = core.laid(); out.set(now); for (let k = 0; k < n; k++) for (let a = 0; a < 3; a++) out[k * ROW + a]! += low[a]!;
-    queue.writeBuffer(this.body, 0, out); queue.writeBuffer(this.shape, 0, new Float32Array(core.memory.buffer, core.planes(), sides * 4)); queue.writeBuffer(this.seams, 0, new Uint32Array(core.memory.buffer, core.seams(), sides)); queue.writeBuffer(this.rests, 0, new Float32Array(core.memory.buffer, core.rests(), n * 4));
-    this.filled = n; this.was = now; this.edition++; this.layout++;
-  }
+  private show(): void { this.shelf.show(this.core, this.world.reach.low); }
+  get edition(): number { return this.shelf.edition; } get layout(): number { return this.shelf.edition; } get slots(): number { return this.shelf.slots; }
+  get body(): GPUBuffer { return this.shelf.body; } get shape(): GPUBuffer { return this.shelf.shape; } get seams(): GPUBuffer { return this.shelf.seams; } get rests(): GPUBuffer { return this.shelf.rests; }
 
   /** Всё, что едет целиком: куски, обломки, шары, песчинки. */
   roll(): { kind: number; mass: number; at: Vec3; speed: Vec3 }[] {
@@ -101,10 +94,10 @@ export class Law implements Way {
     const { core } = this;
     return this.named.map(({ from, kind, at }) => { const parts = core.parts(from), dent = core.crushed(from) * 1000; return { at, title: this.world.kinds[kind]!.name === "Вода" ? "Лёд" : this.world.kinds[kind]!.name, text: !parts ? "песок" : !core.whole(from) ? parts === 1 ? "отколот край" : `${parts} ${count(parts)}` : dent < 0.1 ? "цел" : `смят на ${dent.toFixed(1).replace(".", ",")} мм` }; });
   }
-  async crowd(): Promise<Crowd> { return { objects: this.core.objects(), particles: this.filled }; }
-  async health(): Promise<Health> { const u = new Uint32Array(this.was.buffer), h = { firm: 0, gone: 0, bad: 0, lost: 0 }; for (let k = 0; k < this.filled; k++) { if (Number.isNaN(this.was[k * ROW + 1]!)) h.bad++; else if (u[k * ROW + ALIVE]) h.firm++; } return h; }
+  async crowd(): Promise<Crowd> { return { objects: this.core.objects(), particles: this.shelf.filled }; }
+  async health(): Promise<Health> { return { ...this.shelf.health(), gone: 0, lost: 0 }; }
   async save(): Promise<null> { return null; }
   load(): never { throw new Error("Этот мир повторяют по записи действий"); }
-  free(): void { for (const b of [this.body, this.shape, this.seams, this.rests]) b.destroy(); }
+  free(): void { this.shelf.free(); }
 }
 const count = (n: number) => n % 10 === 1 && n % 100 !== 11 ? "кусок" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "куска" : "кусков";

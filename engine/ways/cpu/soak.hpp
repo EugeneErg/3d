@@ -3,6 +3,7 @@
 // Почему так, а не силой с опозданием: docs/core-one-core.md.
 #pragma once
 #include "../../../prototype/law/yard.hpp"
+#include "shelf.hpp"
 namespace law {
 class Soak : public Medium {
  public:
@@ -25,11 +26,11 @@ class Soak : public Medium {
   void hear() {
     if (span <= 0) return;
     for (int i = 0; i < many; i++) {
-      Holder& h = holder[who[i]]; const Hulk& q = hulk[i]; const V water{q.water[0], q.water[1], q.water[2]}, swirl{q.swirl[0], q.swirl[1], q.swirl[2]};
+      Holder& h = holder[who[i]]; const Hulk& q = hulk[i]; const V water = seen(q.water), swirl = seen(q.swirl);
       const Yard::Motion off{water - h.along * span, swirl - h.about * span};
       correct(who[i], off);
       // На следующий кадр ждём той же силы, но не больше, чем нужно, чтобы держать вес: плеск и толчок от удара не повторяются. Ошибёмся – поправит следующий ответ.
-      const D most_g = len(wide(world.gravity.at({q.goal[0], q.goal[1], q.goal[2]})));
+      const D most_g = len(wide(world.gravity.at(narrow(seen(q.goal)))));
       h.along = held(water * (1 / span), most_g); h.about = held(swirl * (1 / span), most_g / power(h.bulk, D(1) / 3));
     }
     span = 0;
@@ -73,14 +74,6 @@ class Soak : public Medium {
       V at; D r; int stuff; if (k < stones_) { const Yard::Thing& t = yard.thing[k]; const Solid s = solid(t.body); say(t.place.out(s.middle), s.mass, moving(k).velocity, t.stuff); } else if (yard.flying(at, r, stuff)) say(at, yard.shot[k - shots_].ball.mass, moving(k).velocity, stuff);
     });
   }
-  // Ближайший поворот к матрице.
-  static stiff::Quat quatOf(const M3& m) {
-    const D t = m.a[0][0] + m.a[1][1] + m.a[2][2]; stiff::Quat q; int i = 0; for (int k = 1; k < 3; k++) if (m.a[k][k] > m.a[i][i]) i = k;
-    float v[4];
-    if (t > m.a[i][i]) { v[3] = 1 + t; v[0] = m.a[2][1] - m.a[1][2]; v[1] = m.a[0][2] - m.a[2][0]; v[2] = m.a[1][0] - m.a[0][1]; }
-    else { const int j = (i + 1) % 3, k = (i + 2) % 3; v[i] = 1 + m.a[i][i] - m.a[j][j] - m.a[k][k]; v[j] = m.a[i][j] + m.a[j][i]; v[k] = m.a[i][k] + m.a[k][i]; v[3] = m.a[k][j] - m.a[j][k]; }
-    const float l = 1 / stiff::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]); q.x = v[0] * l; q.y = v[1] * l; q.z = v[2] * l; q.w = v[3] * l; return q;
-  }
 
  private:
   // Кто бы ни ехал – брусок, обломок, брошенный шар, песчинка, – у него одно место в этом списке, пока он жив.
@@ -95,8 +88,6 @@ class Soak : public Medium {
   Yard& yard; stiff::World& world; D step = 0, span = 0; int frame = 0, who[hulks], now = 0; Point list[2][points];
 
   static V held(V a, D most_) { const D l = len(a); return l > most_ ? a * (most_ / l) : a; }
-  static void put(float* to, V v) { to[0] = v.x; to[1] = v.y; to[2] = v.z; }
-  static void put(float* to, const stiff::Quat& q) { to[0] = q.x; to[1] = q.y; to[2] = q.z; to[3] = q.w; }
   // Порядок тот же, в каком тела раскладывает картинке lay (law.cpp): по нему видеокарта находит блоки тела.
   template <class Do> void each(Do&& act) {
     static bool thrown[stiff::World::maxBodies]; static int shot[stiff::World::maxBodies]; for (int i = 0; i < world.bodies; i++) thrown[i] = false;

@@ -21,7 +21,7 @@ export class Detail {
     this.resize(); return this.stage.canvas.width * this.stage.canvas.height;
   }
   private resize(): void {
-    const { canvas, camera } = this.stage, w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS[this.level]! / (w * h)));
+    const { canvas, camera } = this.stage, w = canvas.clientWidth, h = canvas.clientHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(PIXELS[this.level]! / (w * h)));
     canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
     camera.aspect = w / h;
   }

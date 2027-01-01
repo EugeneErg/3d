@@ -11,9 +11,9 @@ export function touch(stage: Stage): (now: number) => void {
   let last: { at: Vec3; t: number } | null = null;
   /** Где палец лёг и ещё не сдвинулся: тогда это касание, а не поворот. Там, где толкать нечего, один палец поворачивает, а касание бросает. */
   let tap: { x: number; y: number } | null = null; const dry = () => !stage.way.flows;
-  const toward = (e: PointerEvent): Vec3 => { const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), l = Math.hypot(...d); return d.map(q => q / l) as Vec3; };
+  const toward = (e: PointerEvent): Vec3 => { const d = camera.ray(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2), l = Math.hypot(...d); return d.map(q => q / l) as Vec3; };
   const deep = (e: PointerEvent): Vec3 => {
-    const d = camera.ray(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+    const d = camera.ray(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2);
     return along(camera.eye, d, dot(sub(camera.look, camera.eye), camera.forward) / dot(d, camera.forward));
   };
   /** Что держит палец: насколько он промахнулся мимо середины бруска. */
@@ -30,7 +30,7 @@ export function touch(stage: Stage): (now: number) => void {
   const lights = (e: PointerEvent): boolean => {
     const at = painter.lamp?.at; if (!at) return false;
     const to = sub(at, camera.eye), d = toward(e), t = dot(to, d);
-    return t > 0 && Math.hypot(...sub(to, along([0, 0, 0], d, t))) < Math.max(painter.lamp!.light.radius * 1.3, t * camera.lens * 50 / innerHeight);
+    return t > 0 && Math.hypot(...sub(to, along([0, 0, 0], d, t))) < Math.max(painter.lamp!.light.radius * 1.3, t * camera.lens * 50 / canvas.clientHeight);
   };
   let carried: Vec3 | null = null;
   const release = () => { stage.lead(null); last = null; stage.push(null); grabbed = null; carried = null; };

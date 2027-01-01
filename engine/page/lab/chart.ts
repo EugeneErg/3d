@@ -1,12 +1,8 @@
-/** График опыта: ход машины и то, что меряют. */
-export type Point = readonly [number, number];
-export type Range = readonly [number, number];
-export interface Known { peak?: Range; until?: Range; curve?: readonly Point[] }  // измеренное: наибольшее напряжение, МПа; где разрушается, %; кривая
-export const number = (x: number, digits: number): string => x.toFixed(digits).replace(".", ",");
-const step = (span: number): number => { const p = 10 ** Math.floor(Math.log10(span / 4)); return [1, 2, 5, 10].map((k) => k * p).find((s) => span / s <= 5)!; };
+import type { Axes, Known, Point } from "../../world/lab";
+import { number } from "../ui";
 
-/** Подписи осей: что по горизонтали и что по вертикали. */
-export interface Axes { across: string; up: string }
+/** График опыта: ход машины и то, что меряют. */
+const step = (span: number): number => { const p = 10 ** Math.floor(Math.log10(span / 4)); return [1, 2, 5, 10].map((k) => k * p).find((s) => span / s <= 5)!; };
 
 export function plot(canvas: HTMLCanvasElement, known: Known, axes: Axes, line: readonly Point[]): void {
   const ratio = devicePixelRatio, w = canvas.clientWidth, h = canvas.clientHeight, g = canvas.getContext("2d")!;

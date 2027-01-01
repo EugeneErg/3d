@@ -1,9 +1,13 @@
 // Рецепты опытов: вещество, скорость, размер блока и числа из справочников. Физики здесь нет.
-import type { Stuff } from "../../../web/src/domain/stiff.ts";
-import { granite, iron, lead, mortar, rubber, wood } from "../../../web/src/domain/stiff.ts";
-import type { Axes, Known, Point, Range } from "./chart.ts";
+import { GRANITE, LEAD, MORTAR, PINE, RUBBER, STEEL, type Substance } from "../matter/substances";
 
-export const names = ["Сталь", "Свинец", "Резина", "Гранит", "Дерево вдоль волокон", "Дерево поперёк", "Бетон", "Бетон с прутом"], stuffs: readonly Stuff[] = [iron, lead, rubber, granite, wood, wood, mortar, mortar];
+export type Point = readonly [number, number]; export type Range = readonly [number, number];
+/** Измеренное: наибольшее напряжение, МПа; где разрушается, %; кривая. */
+export interface Known { peak?: Range; until?: Range; curve?: readonly Point[] }
+/** Подписи осей: что по горизонтали и что по вертикали. */
+export interface Axes { across: string; up: string }
+
+export const names = ["Сталь", "Свинец", "Резина", "Гранит", "Дерево вдоль волокон", "Дерево поперёк", "Бетон", "Бетон с прутом"], stuffs: readonly Substance[] = [STEEL, LEAD, RUBBER, GRANITE, PINE, PINE, MORTAR, MORTAR];
 /** pace – м/с, как в лаборатории; fast – во сколько раз показ быстрее (меньше единицы – медленнее); digits – знаков у чисел по горизонтали; end – на каком ходе кончить; first – кончить на первом надрыве: дальше счёт ещё не держит; real – чем названа рыжая колонка, если это не измерение. */
 export interface Trial { pace: number; fast?: number; grain: number; digits: number; known: Known; extra?: Range; at?: number; end?: number; first?: boolean; real?: string; note: string }
 /** across, up – во сколько раз умножить метры и паскали ядра, чтобы вышли единицы графика; spared – упала сила ниже этой доли наибольшей, значит разрушился; loads – нагружают до разрушения, как в лаборатории, а не бьют; first – наибольшее ищем только до первого надрыва; until и extra – строки таблицы, extra – с множителем; apart – м между образцами, когда показаны все; lies – образец лежит вдоль x, и ряд идёт поперёк; wide – м в ширину, если он длиннее, чем высок; together – открывать сразу все рядом; real, note – подписи, когда показаны все; null вместо рецепта – этого опыта для вещества нет. */
@@ -69,3 +73,10 @@ export const tests: readonly Test[] = [
     { pace: 5e-5, fast: 2, grain: 0.018, digits: 2, known: { peak: [9, 9] }, real: "по расчёту", end: 2, note: "Та же балка, внизу стальной прут 8 мм. Низ трескается, но прут держит, пока не потечёт. Рыжее – расчёт инженера: сила текучей стали на её плечо. У нас больше: сталь сразу упрочняется, и бетон между трещинами ещё немного помогает. Сдвиги на картинке увеличены в 10 раз." },
   ] },
 ];
+
+/** Что поставить: какой опыт, какие вещества рядом (номера в stuffs) и какая нарезка. */
+export interface Lab { way: number; kinds: number[]; dice: number }
+/** Какие вещества этот опыт умеет; выбрано то, чего он не умеет, – первое из тех, что умеет. null – все сразу. */
+export function asked(way: number, kind: number | null): number[] { const { trials, together } = tests[way]!, all = names.map((_, k) => k).filter(k => trials[k]); return kind === null || together ? all : [all.includes(kind) ? kind : all[0]!]; }
+/** Середина ряда образцов от угла комнаты, м. */
+export const MIDDLE = 0.5;

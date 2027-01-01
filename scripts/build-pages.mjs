@@ -2,9 +2,9 @@
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
-for (const part of ["prototype/law/show/build.mjs", "scripts/build-engine.mjs"]) execFileSync(process.execPath, [part], { stdio: "inherit" });
+execFileSync(process.execPath, ["scripts/build-engine.mjs"], { stdio: "inherit" });
 const to = "dist/pages/";
 await rm(to, { recursive: true, force: true }); await mkdir(to, { recursive: true });
-for (const [from, name] of [["trial", "trial"], ["engine", "water"]]) await copyFile(`dist/${from}.html`, `${to}${name}.html`);
+await copyFile("dist/engine.html", `${to}water.html`);
 const made = await build({ entryPoints: ["pages/shell.ts"], bundle: true, minify: true, write: false, format: "iife", target: "es2022", loader: { ".wgsl": "text" } });
 await writeFile(`${to}index.html`, (await readFile("pages/index.html", "utf8")).replace("<!--app-->", () => `<script>${made.outputFiles[0].text}</script>`));

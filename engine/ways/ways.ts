@@ -1,5 +1,6 @@
 import { ahead, atOnce } from "../device/build";
 import type { Scene } from "../world/scene";
+import { Lab } from "./cpu/lab";
 import { Law, ready } from "./cpu/law";
 import { Pipes } from "./gpu/pipes";
 import { ShorePipes } from "./gpu/shore/pipes";
@@ -17,6 +18,7 @@ export class Ways {
   static ready = ready;
   begin(scene: Scene): Way {
     const { gpu } = this, { yard } = scene, grains = () => this.grains ??= new Pipes(gpu);
+    if (scene.lab) return new Lab(gpu, scene.lab, scene);
     if (!yard) return new Solver(gpu, grains(), scene);
     // Есть куда налить – тела стоят в воде.
     if (scene.capacity) return new Shore(gpu, { grains: grains(), shore: this.shore ??= new ShorePipes(gpu, atOnce(gpu)) }, scene, yard);
