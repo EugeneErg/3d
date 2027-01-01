@@ -1,17 +1,28 @@
 # Прогоняет страницу на видеокарте Apple: на телефоне автора она же, и ошибается она не там, где Nvidia.
 name: apple
-on: { push: { branches: [main], paths: ["engine/**", "scripts/apple/{run.mjs,watch.js,task.js}"] } }
+on: { push: { branches: [main], paths: ["engine/**", "scripts/apple/{run.mjs,watch.js,task.js}", ".github/workflows/apple.yml"] } }
 jobs:
-  apple:
-    runs-on: macos-26-intel
-    timeout-minutes: 25
+  # Собираем на Linux: компилятор из Xcode не умеет WebAssembly, а другой на Mac ставится дольше самой проверки.
+  page:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - run: npm ci && node scripts/build-engine.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: engine, path: dist/engine.html }
+  apple:
+    needs: page
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci && npm i --no-save playwright-core
-      # Компилятор из Xcode не умеет WebAssembly, а твёрдое считает программа на C++.
-      - run: brew install llvm lld && echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
-      - run: CLANG="$(brew --prefix llvm)/bin/clang++" node scripts/build-engine.mjs
+      - uses: actions/download-artifact@v4
+        with: { name: engine, path: dist }
+      - run: npm i --no-save playwright-core
       - run: node scripts/apple/run.mjs scripts/apple/task.js
