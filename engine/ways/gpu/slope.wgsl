@@ -1,6 +1,6 @@
 // Слой, четвёртое: уклон энергии толкает частицу, а она отдаёт толчок сетке в том же шаге, до трения и до того, как сдвинется. Опоздай он на шаг – слой раскачивался бы, как качели не в такт.
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let p = id.x; if (p >= world.count || left_(place[p])) { return; } var m = mixes[p]; if (massOf(&m) <= 0 || m.apart > 0) { return; }
+  let p = id.x; if (p >= world.count || left_(place[p])) { return; } var m = mixes[p]; if (massOf(&m) <= 0 || m.apart > 0 || m.jet > 0) { return; }
   let x = place[p].xyz; let f = footing(x); if (all(f.s == vec3i(0))) { return; } var push = vec3f(0);
   if (!bodily(node(f.at))) {
     let u = from_(x, f); let b = spreadOf(u.x); let d = spreadOf(u.y); let bb = leanOf(u.x); let dd = leanOf(u.y); let r = axesOf(f.s); var g = vec2f(0);

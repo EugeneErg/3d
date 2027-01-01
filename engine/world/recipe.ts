@@ -1,3 +1,4 @@
+import { spreadsOf } from "../laws/flow";
 import type { Vec3 } from "../math/vector";
 import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
 import type { Box, Scene, Tool, View } from "./scene";
@@ -78,10 +79,10 @@ const warms = ({ half, radius }: Body, size: number) => (half ?? [radius!, radiu
 /** Всё, что в сцене из частиц: налитое, что потечёт само и на сколько частиц завести место. У тел они тоже есть – частицы тепла. */
 function grainsOf({ cell: size, liquid, pours, bodies, later, shapes, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
   const puts = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
-  const start = poured(liquid, wide, edge, size, at => bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet.radius, jet.speed, size);
+  const start = poured(liquid, wide, edge, size, at => bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), { ...jet, thick: spreadsOf(liquid.stuff ?? WATER, liquid.warmth) }, size);
   const poured_ = start.length / 6 + puts.reduce((n, d) => n + d.drops.length / 6, 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6);
   // Ничего не налито, а тела велено дробить – это удар в пустой комнате: греться там не от чего.
-  return { capacity: shapes && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { drops: run(f, g), warmth: liquid.warmth } : null };
+  return { capacity: shapes && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { ...run(f, g), warmth: liquid.warmth } : null };
 }
 
 /** Тела: какие стоят с начала, какое упадёт само, какое держат. Нет ни их, ни того, чем их бросить, – нет и двора. */

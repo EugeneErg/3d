@@ -10,7 +10,7 @@ fn put(i: u32, v: f32) { atomicAdd(&pile[i], i32(round(v * ONE))); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
-  var m = mixes[p]; if (massOf(&m) <= 0 || m.apart > 0) { return; } // место тела на сетке отмечает берег
+  var m = mixes[p]; if (massOf(&m) <= 0 || m.apart > 0 || m.jet > 0) { return; } // место тела на сетке отмечает берег
   let x = place[p].xyz; let one = world.whole / world.rest;
   // Движение взвешиваем массой, наполненность – объёмом: у смеси они не пропорциональны.
   let mass = massOf(&m) / one; let bulk = m.part;

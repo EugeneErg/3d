@@ -102,3 +102,15 @@
 - ✅ [Капля на стыке, arXiv 1707.06061](https://arxiv.org/abs/1707.06061) (выдержка): закон Furmidge, mg·sin α = (k/2)·w·γ(cos θотст − cos θнаст). Множитель k у разных авторов разный; у нас при сложении двух краёв выходит k = 2.
 - 🕓 [Измерение углов, протокол Aalto](https://users.aalto.fi/~rras/publications/111.pdf) (выдержка): как мерить наступающий и отступающий угол.
 - ✅ Самонагрев частиц на сетке; сохраняющая энергию схема (Lewis, 1970; Birdsall и Langdon) – по памяти. У нас в таком виде не помогла.
+
+## Падающие струи и нити
+- ✅ [Eggers, Dupont, 1994](https://people.maths.bris.ac.uk/~majge/ED94.pdf) (начало): струя одним измерением, скорость и радиус вдоль оси. Уравнение нашей струи.
+- ✅ [Frequency selection in a stretched jet, arXiv 1908.03767](https://arxiv.org/abs/1908.03767) (выдержка): то же уравнение для струи из носика под своим весом.
+- ✅ [One-dimensional reduction of viscous jets, arXiv 1511.02331](https://arxiv.org/abs/1511.02331) (выдержка): откуда тройка Трутона.
+- ✅ [Senchenko, Bohr, 2005](https://backend.orbit.dtu.dk/ws/files/4763577/Sergey.pdf) (выдержка): форма и устойчивость вязкой нити; нити сиропа видели длиной около 10 м. Поэтому мёд у нас не рвётся.
+- 🕓 [Javadi и др., 2013](https://people.maths.bris.ac.uk/~majge/PhysRevLett.110.144501.pdf) (выдержка): на какой длине рвётся вязкая струя, измерения. Понадобится, когда струи начнут рваться сами.
+- 🕓 [What determines the breakup length of a jet, arXiv 2412.15974](https://arxiv.org/abs/2412.15974) (выдержка): 158 измерений длины до разрыва, вязкость 1–15 мПа·с.
+- 🕓 [Ribe, Habibi, Bonn, 2012, обзор](https://research.wur.nl/en/publications/liquid-rope-coiling/) (выдержка) и [полная карта режимов](https://www.cambridge.org/core/product/EEF09CCDB69A5811E7ADB15D62B1FD43): мёд сворачивается кольцами; четыре режима; длина (ν²/g)^⅓. Колец у нас нет: они мельче клетки.
+- 🕓 [Discrete Viscous Threads, 2010](https://www.cs.columbia.edu/cg/threads), [подробно, arXiv 1202.4971](https://arxiv.org/abs/1202.4971) (выдержка): нить ломаной линией с растяжением, изгибом и кручением; кольца, складки, разрыв. Так делать кольца.
+- 🕓 [Codimensional MLS, 2018](https://cs.dartmouth.edu/~bozhu/papers/codimensional_mls_particle.pdf) (выдержка): у частицы номер – объём, плёнка, нить или капля. Общий способ для всего тоньше клетки.
+- 🕓 [Weta, капли, 2019](https://www.wetafx.co.nz/assets/Uploads/PDFs/siggraph2019_drips.pdf) (выдержка): как обычный FLIP/APIC научить каплям и плёнкам: натяжение, вязкость, угол края.

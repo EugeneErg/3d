@@ -1,3 +1,4 @@
+import { spreadsOf } from "../laws/flow";
 import type { Vec3 } from "../math/vector";
 import type { Play, Tool } from "./scene";
 import { tap } from "./shapes";
@@ -31,10 +32,10 @@ export function tossed(tool: Throw, scene: Place, eye: Vec3, to: Vec3): Thing {
 
 /** Струя над точкой at; саму точку можно вести. */
 export function stream(tool: Pour, scene: Place): (frame: number, at: Vec3) => Drops {
-  const jet = tap([0, 0, 0], tool.radius, tool.speed, scene.size), off = tool.radius + scene.size;
+  const jet = tap([0, 0, 0], { radius: tool.radius, speed: tool.speed, thick: spreadsOf(tool.stuff, tool.warmth) }, scene.size), off = tool.radius + scene.size;
   return (frame, at) => {
-    const drops = jet(frame, scene.gravity), [x, , z] = clamp(at, scene, off), y = scene.reach.high[1] - scene.size;
+    const { drops, jet: whole } = jet(frame, scene.gravity), [x, , z] = clamp(at, scene, off), y = scene.reach.high[1] - scene.size;
     for (let p = 0; p < drops.length; p += 6) { drops[p]! += x; drops[p + 1]! += y; drops[p + 2]! += z; }
-    return { drops, warmth: tool.warmth, made: scene.kinds.indexOf(tool.stuff) };
+    return { drops, jet: whole, warmth: tool.warmth, made: scene.kinds.indexOf(tool.stuff) };
   };
 }

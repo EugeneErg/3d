@@ -1,5 +1,5 @@
 import { gasHeat } from "../../matter/heat";
-import { viscosityOf } from "../../laws/flow";
+import { spreadsOf } from "../../laws/flow";
 import type { Substance } from "../../matter/substances";
 import { densityOf, type World } from "../../world/world";
 
@@ -31,7 +31,7 @@ export function rubsOf(world: World, thick: number, dt: number): number {
   return Math.min(world.sweeps, Math.ceil(Math.log(MISS) / Math.log(haste - 1)));
 }
 /** Вязкость на плотность у того, что наливают: made – какое вещество, не сказано – налитое. */
-export const thickOf = (world: World, made: number | undefined, warmth: number) => Math.max(...(made === undefined ? poured(world) : [world.kinds[made]!]).map(m => viscosityOf(m, Math.max(warmth, m.melts)) / m.density));
+export const thickOf = (world: World, made: number | undefined, warmth: number) => Math.max(...(made === undefined ? poured(world) : [world.kinds[made]!]).map(m => spreadsOf(m, Math.max(warmth, m.melts))));
 
 /** Может ли налитое само застыть: есть ли здесь что-нибудь холоднее его точки плавления. */
 export function setsAlone(world: World): boolean {

@@ -6,7 +6,7 @@ const HOP = 0.25; // дальше этой доли клетки за шаг ч�
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
-  if (mixes[p].apart > 0) { return; }
+  if (mixes[p].apart > 0 || mixes[p].jet > 0) { return; }
   dodges = true; let x = place[p].xyz; var way = vec3f(0);
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);

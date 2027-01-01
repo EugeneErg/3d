@@ -45,6 +45,14 @@ await check("горстка капель", async () => {
   const p = await b.read(); await b.run(60); const q = await b.read(), far = []; for (let i = 0; i < p.length; i += 4) if (p[i + 1] > -9 && q[i + 1] > -9) far.push(Math.hypot(q[i] - p[i], q[i + 2] - p[i + 2]) * 1e3); far.sort((x, y) => x - y);
   say("через 30 с сдвиг за секунду, мм: обычный и у 95 %", `${far[far.length >> 1].toFixed(3)} и ${far[Math.floor(far.length * .95)].toFixed(2)}`, far[far.length >> 1] < .05 && far[Math.floor(far.length * .95)] < 1, "< 0,05 и < 1"); say("частиц", far.length, far.length > 150, "> 150");
 });
+await check("струя", async () => {
+  // Радиус струи на разной высоте против точного решения уравнения Эггерса и Дюпона (docs/models/strand.py), носик 20 мм.
+  for (const [tool, need] of [[0, [[.08, 16.6], [.15, 15.1]]], [1, [[.03, 13.9], [.08, 11.1], [.15, 9.5]]], [2, [[.03, 9.4], [.08, 6.4], [.15, 5.1]]]]) {
+    b.open("fill"); b.stop(); const s = b.scene(), h = s.size, at = [s.cells[0] * h * .5, h * 2, s.cells[2] * h * .5], top = s.reach.high[1] - h; b.use(tool, at); await b.run(40); const q = await b.read(), got = [];
+    for (const [z] of need) { let n = 0, r = 0; for (let i = 0; i < q.length; i += 4) { const far = Math.hypot(q[i] - at[0], q[i + 2] - at[2]); if (q[i + 1] > -9 && Math.abs(top - q[i + 1] - z) < .012 && far < .05) { n++; r += far * far; } } got.push(Math.sqrt(2 * r / n) * 1e3); }
+    say(`${s.tools[tool].title}: радиус, мм, на ${need.map(([z]) => z * 100).join(", ")} см`, got.map(r => r.toFixed(1)).join(" "), got.every((r, k) => Math.abs(r / need[k][1] - 1) < .12), need.map(([, r]) => r).join(" ") + " ± 12 %"); b.drop();
+  }
+});
 await check("слой не дрожит", async () => {
   // Нет лишней энергии – частица только доползает, а не топчется: путь за полсекунды равен сдвигу. С подкачкой путь был впятеро длиннее.
   b.open("fill"); b.stop(); const s = b.scene(), h = s.size; b.use(0, [s.cells[0] * h * .35, h * 2, s.cells[2] * h * .5]); await b.run(12); b.drop(); await b.run(2400);
