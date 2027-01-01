@@ -21,6 +21,8 @@ export class Solver implements Way, Flows {
   windy: boolean;
   /** Есть ли здесь такое тёплое и холодное, от которого само вещество меняется: что-то может застыть или растаять. */
   private turns: boolean;
+  /** Есть ли здесь и масляное, и водное: им расходиться. */
+  private readonly parts: boolean;
   count = 0;
   /** Которое по счёту состояние мира. Не сменилось – перерисовывать нечего. */
   edition = 0;
@@ -43,6 +45,7 @@ export class Solver implements Way, Flows {
     this.units = unitsOf(world); this.rhythm = new Rhythm(world);
     this.windy = world.outside > 0 && world.stove > 0 || differs(world, world.warmth); this.turns = setsAlone(world);
     this.memory = new Memory(gpu, pipes.layout, world, bodies !== undefined); this.census = new Census(gpu, this.memory); this.strokes = new Strokes(pipes, this.memory, world); this.firm = bodies?.(this.memory) ?? null;
+    this.parts = world.kinds.some(m => m.oily);
     this.add({ drops: world.start(), warmth: world.warmth }); for (const d of world.puts) this.add(d); this.given.fill(0);
     this.tell(1 / 60 / this.rhythm.full);
   }
@@ -103,7 +106,7 @@ export class Solver implements Way, Flows {
       // Книга нужна и трению жидкости; где ничего не течёт – только обмену.
       if (flows || trades) strokes.exchange(crowd, trades, windy);
       if (flows) strokes.press(firm, rubs);
-      if (!asleep) { strokes.move(crowd); if (firm) strokes.carry(firm, flows); }
+      if (!asleep) { if (flows && this.parts) strokes.part(crowd); strokes.move(crowd); if (firm) strokes.carry(firm, flows); }
       if (windy && trades) strokes.blow();
       if (flows) strokes.loosen(crowd, firm);
       strokes.end();

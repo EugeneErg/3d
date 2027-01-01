@@ -30,7 +30,7 @@ export class Grid implements Matter<Grains> {
     this.twine.show(scene, model); this.surface.show(scene, model, this.twine.view()); this.fog.show(scene, model); this.hollow.show(scene, this.surface.coarse(), this.fog.view()); this.brew.show(scene, model, this.twine.nearest());
   }
   ready(): void { /* всё готово с show */ }
-  shelf(): Shelf { const { surface, fog, hollow, brew, twine } = this; return { 2: surface.coarse(), 3: surface.exact(), 4: fog.view(), 5: this.soft, 14: hollow.view(), 18: brew.view(), 21: twine.view() }; }
+  shelf(): Shelf { const { surface, fog, hollow, brew, twine } = this; return { 2: surface.coarse(), 3: surface.exact(), 4: fog.view(), 5: this.soft, 14: hollow.view(), 18: brew.view(), 22: brew.murk(), 21: twine.view() }; }
   own(): Shelf { return {}; }
   update(work: GPUComputePassEncoder): void {
     this.easel.gpu.queue.writeBuffer(this.easel.field, 24, new Uint32Array([this.model.count]));

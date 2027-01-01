@@ -1,3 +1,4 @@
+const HOP = 0.25; // когда частицу двигают сверх течения, за шаг – не дальше этой доли клетки
 // Частица едет и упирается в стенки. Одно место на всех, кто её двигает.
 @group(0) @binding(1) var<storage, read_write> place: array<vec4f>;
 @group(0) @binding(8) var<storage, read_write> room: array<vec4f>;

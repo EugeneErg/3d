@@ -5,7 +5,7 @@ const VOID = 0u; const FLOWS = 1u; const HARD = 2u; const DARK = 3u; // твёр
 // Прозрачное твёрдое, в котором сейчас луч: лёд и стекло гасят и гнут свет каждый по-своему.
 var<private> core: u32;
 // Жидкость, которой луч идёт: сколько света в ней уже погасло, доля в степени e, и как она преломляет. Если жидкостей в сцене несколько, узнаём по дороге.
-var<private> drunk: vec3f; var<private> stream: f32;
+var<private> drunk: vec3f; var<private> clouded: vec3f; var<private> stream: f32;
 fn bending(m: u32) -> f32 { return select(select(1f, select(eye.tint.w, stream, eye.brews > 0), m == FLOWS), eye.clears[core].w, m == HARD); }
 // Где луч входит в брусок и где выходит; y < x – мимо. turn – единица на направление: делим один раз на луч, а не на каждый брусок.
 fn span(low: vec3f, high: vec3f, p: vec3f, turn: vec3f) -> vec2f { let a = (low - p) * turn; let b = (high - p) * turn; let l = min(a, b); let h = max(a, b); return vec2f(max(l.x, max(l.y, l.z)), min(h.x, min(h.y, h.z))); }
@@ -50,8 +50,10 @@ struct End { x: vec3f, d: vec3f, n: vec3f, which: i32, first: f32 } // which: -3
 fn travel(from_: vec3f, dir: vec3f, bent: bool, turns: i32) -> End {
   var p = from_; var d = dir; var m = VOID; var first = 0f; var gone = 0f;
   for (var k = 0; k < turns; k++) {
-    drunk = vec3f(0); let wall = stops(p, d); let h = through(p, d, m, wall.t); let end = min(h.t, wall.t);
-    if (m != VOID) { left *= exp(-select(select(eye.eats * end, drunk, eye.brews > 0), eye.clears[core].rgb * end, m == HARD)); } else { panes(p, d, end); }
+    drunk = vec3f(0); clouded = vec3f(0); let wall = stops(p, d); let h = through(p, d, m, wall.t); let end = min(h.t, wall.t);
+    // Свет источника в мутном: часть прошла прямо, часть просочилась.
+    if (any(clouded > vec3f(0))) { left *= exp(-drunk - clouded) + (1 - exp(-clouded)) * seeps(drunk, clouded); }
+    else if (m != VOID) { left *= exp(-select(select(eye.eats * end, drunk, eye.brews > 0), eye.clears[core].rgb * end, m == HARD)); } else { panes(p, d, end); }
     gone += end;
     // Вещество лежит прямо на дне: воздуха между ними нет.
     if (h.into == 9u || wall.t - h.t < 0.001) { if (first == 0) { first = gone; } return End(select(p + d * wall.t, p, wall.which == -2), d, wall.n, wall.which, first); }

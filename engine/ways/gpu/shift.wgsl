@@ -2,7 +2,6 @@
 @group(0) @binding(3) var<storage, read_write> seen: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> flow: array<vec4f>;
 @group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;
-const HOP = 0.25; // дальше этой доли клетки за шаг частицу не сдвигаем
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }

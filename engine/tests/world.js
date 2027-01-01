@@ -244,6 +244,20 @@ for (const kind of ["Вода", "Свинец"]) await check(`застывани
   }
 });
 // Редкие взрывы видны только в долгом прогоне: пузырёк, который «остыл» до сжижения воздуха, ждёт своего часа минуту.
+// Две жидкости. Масло под водой всплывает до конца; молоко рядом с водой растекается понизу со скоростью из опыта с перегородкой; равные не движутся.
+await check("две жидкости", async () => {
+  const { DYED, OIL, WATER, MILK, INK } = b.STUFFS;
+  const look = async () => { const s = b.scene(), p = await b.read(), x = await b.read("mixes"), low = s.reach.low, n = s.kinds.length, two = s.kinds.findIndex(k => k.name.endsWith("вторая")), cells = new Map(); let E = 0, front = 0, sums = [0, 0];
+    for (let i = 0; i < p.length / 4; i++) { const v = [0, 0]; for (let k = 0; k < n; k++) v[k === two ? 1 : 0] += x[i * 12 + k] / s.kinds[k].density; const all = v[0] + v[1]; if (all <= 0) continue; const y = p[i * 4 + 1] - low[1]; for (let k = 0; k < n; k++) E += x[i * 12 + k] * 9.81 * y; sums[0] += v[0]; sums[1] += v[1];
+      const c = [0, 1, 2].map(a => Math.floor(p[i * 4 + a] / s.size)).join(), o = cells.get(c) ?? [0, 0]; o[0] += v[0]; o[1] += v[1]; cells.set(c, o); if (v[1] > v[0] && y < .02) front = Math.max(front, .15 - (p[i * 4] - low[0])); }
+    const far = [...cells.values()].filter(o => o[1] > .1 * (o[0] + o[1]) && o[0] > .1 * (o[0] + o[1])).length / cells.size; return { E, front, far, sums }; };
+  const put = s => { b.build(s); b.stop(); };
+  put(b.duo(DYED, OIL, null, "under")); let was = await look(); const start = was; let rises = 0; for (let k = 0; k < 10; k++) { await b.run(60); const now = await look(); rises = Math.max(rises, now.E - was.E); was = now; }
+  say("масло под водой, 10 с: смешанных клеток, %", (was.far * 100).toFixed(1), was.far < .02, "меньше 2"); say("масло под водой: энергия положения прибывала, мДж", (rises * 1e3).toFixed(0), rises < .01, "меньше 10"); say("масло под водой: пропало, мл", ((start.sums[1] - was.sums[1]) * 1e6).toFixed(1), Math.abs(start.sums[1] - was.sums[1]) < 2e-6, 0);
+  put(b.duo(WATER, MILK, null, "beside")); await b.run(30); const one = await look(); await b.run(40); const two = await look(), speed = (two.front - one.front) / (40 / 60), waves = Math.sqrt(9.81 * (1030 - 998) / 1014 * .15);
+  say("молоко понизу: скорость языка в долях √(g'H)", (speed / waves).toFixed(2), speed / waves > .42 && speed / waves < .52, "0,5 без нескольких % (Shin и др., 2004)");
+  put(b.duo(WATER, INK, 1, "beside")); const calm0 = await look(); await b.run(600); const calm = await look(); say("краска той же плотности, 10 с: смешанных клеток, %", (calm.far * 100).toFixed(1), calm.far < calm0.far + .02, "как вначале");
+});
 for (const [c, frames] of [["dip", 2700], ["melt", 5400]]) await check(`долго, ${c}`, async () => {
   { b.build(b.forge(b.SUBSTANCES[0], c)); let top = 0; for (let f = 0; f < frames; f += 300) { await b.run(300); top = Math.max(top, (await look()).max); } const v = await look(); say(`Вода, ${c}, ${frames / 60} с: ушло частиц и самая быстрая, м/с`, `${v.all - v.n} ${top.toFixed(1)}`, v.all - v.n < .002 * v.all && top < 3, "< 0,2 % и < 3"); }
 });

@@ -5,6 +5,7 @@
 @group(0) @binding(5) var soft: sampler;
 @group(0) @binding(14) var hollow: texture_3d<f32>; // однородные блоки, см. hollow
 @group(0) @binding(18) var brew: texture_3d<f32>; // что гасит жидкость и как гнёт, см. brew
+@group(0) @binding(22) var murk: texture_3d<f32>; // и сколько рассеивает
 @group(0) @binding(21) var twine: texture_3d<f32>; // сплошные струи: до оси и радиус, клеток, см. twine
 const BLOCK = 4;
 var<private> threads: bool; // проходит ли здесь струя
@@ -40,7 +41,36 @@ fn within(x: vec3f) -> f32 {
 fn spun(x: vec3f) -> bool { if (!threads) { return false; } let s = axisFrom(x); threads = false; let rest = within(x); threads = true; return s.w > 0 && s.w - length(s.xyz) >= rest; }
 fn what(x: vec3f) -> u32 { return select(VOID, FLOWS, within(x) > 0); }
 fn brewAt(x: vec3f) -> vec4f { return textureLoad(brew, clamp(vec3i(x / eye.size), vec3i(0), vec3i(eye.cells) - 1), 0); }
-fn sip(m: u32, x: vec3f, long: f32) { if (m == FLOWS && eye.brews > 0) { drunk += brewAt(x).rgb * max(long, 0f); } }
+// Сколько гасит и сколько рассеивает метр: между клетками ровно, иначе граница двух жидкостей видна кубиками.
+fn clearAt(x: vec3f) -> vec3f { return textureSampleLevel(brew, soft, x / (eye.cells * eye.size), 0).rgb; }
+fn murkAt(x: vec3f) -> vec3f { return textureSampleLevel(murk, soft, x / (eye.cells * eye.size), 0).rgb; }
+// Сколько света источника дошло до точки в мутной жидкости. Шаг вдвое длиннее прежнего: у самой точки мутность важнее, чем вдали.
+fn wetAt(q: vec3f) -> bool { let c = vec3i(floor(q / eye.size)); return !gone(c) && textureLoad(skin, c, 0).y <= 0.5 && within(q) > 0; }
+const STEPS = 9; const BITS = 4;
+fn litIn(x: vec3f, near: f32) -> vec3f {
+  let way = toward(x).xyz; let was = vec2<bool>(plain, threads); plain = false; threads = false; var a = vec3f(0); var s = vec3f(0); var far = 0f; var h = near;
+  for (var k = 0; k < STEPS; k++) {
+    // Шаг, который вышел наружу, обрезаем ровно у поверхности.
+    let over = !wetAt(x + way * (far + h)); if (over) { var in_ = 0f; var out = h; for (var n = 0; n < 6; n++) { let mid = 0.5 * (in_ + out); if (wetAt(x + way * (far + mid))) { in_ = mid; } else { out = mid; } } h = in_; }
+    let q = x + way * (far + 0.5 * h); a += clearAt(q) * h; s += murkAt(q) * h; if (over) { break; } far += h; h *= 2;
+  }
+  plain = was.x; threads = was.y; return seeps(a, s);
+}
+// Луч прошёл long вокруг точки x. Глаз набирает то, что мутное бросило к нему, свету источника считаем только потери.
+fn sip(m: u32, x: vec3f, long: f32, d: vec3f) {
+  if (m != FLOWS || eye.brews == 0 || long <= 0) { return; } let some = murkAt(x) + murkAt(x - 0.5 * long * d) + murkAt(x + 0.5 * long * d);
+  if (max(some.x, max(some.y, some.z)) < 0.01) { drunk += clearAt(x) * long; return; }
+  // В мутном на клетку нужно несколько шагов: его край тоньше.
+  let bit = long / f32(BITS); for (var k = 0; k < BITS; k++) { murky(x + d * bit * (f32(k) + 0.5 - 0.5 * f32(BITS)), bit, d); }
+}
+fn murky(x: vec3f, long: f32, d: vec3f) {
+  let a = clearAt(x); let s = murkAt(x); let most = max(s.x, max(s.y, s.z));
+  if (most > 0.01) { if (gathers) { if (max(left.x, max(left.y, left.z)) < 0.01) { return; }
+    let deep = select(1 / most - long / (exp(min(most * long, 40f)) - 1), 0.5 * long, most * long < 0.01); let y = x + d * (deep - 0.5 * long); let lamp = toward(y); let stop = 1 - exp(-s * long);
+    got += left * exp(-drunk) * stop * bleached(a, s) * (shone(eye.glow, eye.half / lamp.w, 1f) * litIn(y, 0.5 / most) * bare(y) + about(y, 0)) / PI; left *= 1 - stop;
+  } else { clouded += s * long; } }
+  drunk += a * long;
+}
 fn gone(c: vec3i) -> bool { return any(c < vec3i(0)) || any(c >= vec3i(eye.cells)); }
 // Идёт в воздухе или в воде (m) до границы между ними или до end. Клетка за клеткой: в стенке вещества нет, и граница с ней точная.
 fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
@@ -50,9 +80,10 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var axis = select(select(2u, 1u, lo.y > lo.z), 0u, lo.x > max(lo.y, lo.z)); var fresh = t == 0; var hit = 1e9; var flat = false; var into = m;
   for (var k = 0; k < 256 && t < last; k++) {
     // Блок весь пуст или весь из воды, в которой луч и идёт, – сразу на его дальнюю грань.
-    if (textureLoad(hollow, c / BLOCK, 0).x == f32(m + 1u)) {
+    // Если жидкостей несколько, блок из воды не однороден.
+    if (textureLoad(hollow, c / BLOCK, 0).x == f32(m + 1u) && (m == VOID || eye.brews == 0)) {
       let low = c / BLOCK * BLOCK; let gate = (vec3f(low) + ahead * f32(BLOCK)) * eye.size; let far = (gate - p) / d; axis = select(select(2u, 1u, far.y < far.z), 0u, far.x < min(far.y, far.z));
-      let gate_ = max(far[axis], t); sip(m, p + d * 0.5 * (t + gate_), min(gate_, last) - t); t = gate_; c = clamp(vec3i(floor((p + d * t) / eye.size)), low, low + BLOCK - 1); c[axis] = select(low[axis] - 1, low[axis] + BLOCK, go[axis] > 0); fresh = true;
+      let gate_ = max(far[axis], t); t = gate_; c = clamp(vec3i(floor((p + d * t) / eye.size)), low, low + BLOCK - 1); c[axis] = select(low[axis] - 1, low[axis] + BLOCK, go[axis] > 0); fresh = true;
       if (gone(c)) { if (m != VOID && t < end - 1e-4) { hit = t; flat = true; into = VOID; } break; } continue;
     }
     let gate = ((vec3f(c) + ahead) * eye.size - p) / d; let next = select(select(2u, 1u, gate.y < gate.z), 0u, gate.x < min(gate.y, gate.z)); let leave = clamp(gate[next], t, last);
@@ -73,7 +104,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     }
     if (spot >= 0 && hit > 1e8) { hit = spot; into = FLOWS; }
     let long = min(hit, leave) - t; let x = p + d * (t + 0.5 * long);
-    sip(m, x, long);
+    sip(m, x, long, d);
     if (m == VOID && eye.foggy > 0) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, vec3f(1), g.y, false); } }
     if (hit < 1e8) { break; }
     if (here.y > 0.5) { fresh = false; }

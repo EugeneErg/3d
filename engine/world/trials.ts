@@ -1,7 +1,9 @@
+import { spoutOf } from "../laws/flow";
 import { ALUMINIUM, type Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import type { Body, Recipe, Top } from "./recipe";
-import { PER_CELL, ROOM } from "./usual";
+import type { Tool } from "./scene";
+import { EARTH, PER_CELL, ROOM } from "./usual";
 
 // Опыты с выбором: рецепт зависит от вещества, огня или числа частиц. Вещество здесь не называют: все температуры – от его паспорта.
 
@@ -66,4 +68,19 @@ export function forge(stuff: Substance, what: Case): Recipe {
     // Холодный брусок висит над жидкостью; его держат и ведут.
     case "dip": return { ...usual, ...walls(warm, warm, thin), above: 14, liquid: { ...full, warmth: warm }, bodies: [lump(box(3, 6.5), 20.5, cold, ALUMINIUM)], held: { body: 0, down: 9 * cell }, view: { ...usual.view, look: [0.075, 0.06, 0.075], distance: 0.33 } };
   }
+}
+
+/** Как две жидкости стоят вначале: вторая снизу, сверху или рядом с первой. */
+export type Stand = "under" | "over" | "beside";
+/** Две жидкости в баке 30 × 24 × 12 см. lighter – во сколько раз вторая плотнее первой; null – как в жизни. */
+export function duo(one: Substance, two: Substance, ratio: number | null, stand: Stand): Recipe {
+  const box: Vec3 = [0.3, 0.24, 0.12], deep = 0.15, half = deep / 2, other: Substance = { ...two, name: `${two.name}, вторая`, ...(ratio === null ? {} : { density: one.density * ratio, packs: two.packs * one.density * ratio / two.density }) };
+  const all: [Vec3, Vec3] = stand === "beside" ? [[0, 0, 0], [box[0] / 2, deep, box[2]]] : stand === "under" ? [[0, half, 0], [box[0], deep, box[2]]] : [[0, 0, 0], [box[0], half, box[2]]];
+  const rest: [Vec3, Vec3] = stand === "beside" ? [[box[0] / 2, 0, 0], [box[0], deep, box[2]]] : stand === "under" ? [[0, 0, 0], [box[0], half, box[2]]] : [[0, half, 0], [box[0], deep, box[2]]];
+  const pour = (title: string, stuff: Substance): Tool => ({ title, kind: "pour", stuff, radius: 0.01, speed: spoutOf(stuff, ROOM, 0.01, 0.073, EARTH), warmth: ROOM });
+  return {
+    name: "Две жидкости", hint: "Водите пальцем: перемешается. Масло с водой потом разойдутся, молоко и краска – нет.", vessel: box, cell: 0.0075, above: 10, liquid: { stuff: one, warmth: ROOM, depth: 0 }, spare: 2.5,
+    pours: [{ stuff: one, low: all[0], high: all[1] }, { stuff: other, low: rest[0], high: rest[1] }], topSpeed: 2.5, tools: [pour("Лить первую", one), pour("Лить вторую", other)],
+    view: { look: [0.19, 0.1, 0.1], distance: 0.62, turn: 2.7, tilt: 0.16 },
+  };
 }

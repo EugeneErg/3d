@@ -13,10 +13,16 @@ fn arrived(p: vec3f) -> vec3f {
   }
   return c;
 }
+// Не заслонено ли от источника непрозрачным: какая доля света дошла бы, будь всё остальное прозрачным.
+fn bare(p: vec3f) -> f32 {
+  let m = mark(p); if (any(abs(m.uv - 0.5) > vec2f(0.46))) { return 1f; } let g = m.uv * eye.rays - 0.5; let b = floor(g); let f = g - b; var c = 0f;
+  for (var k = 0; k < 4; k++) { let o = vec2f(f32(k & 1), f32(k >> 1)); let w = mix(1 - f, f, o); c += w.x * w.y * select(1f, 0f, m.deep > textureLoad(lit, vec2i(b + o), 0, 0).w + 4 * eye.wide / eye.rays + 0.001); } return c;
+}
+// Свет со всех сторон: небо сверху и отсвет освещённого пола снизу. up – куда смотрит площадка: 1 – вверх, 0 – вбок.
+fn about(p: vec3f, up: f32) -> vec3f { let s = toward(p); return mix(eye.floor * (shone(eye.glow, eye.half / s.w, s.y) + eye.dome), eye.dome, 0.5 + 0.5 * up); }
 // Освещённость площадки: источник, небо сверху, отсвет пола снизу.
 fn light(p: vec3f, n: vec3f) -> vec3f {
-  let s = toward(p); let straight = shone(eye.glow, eye.half / s.w, dot(n, s.xyz)); let around = 0.5 * n.y;
-  return straight * arrived(p + n * 4 * eye.wide / eye.rays) + eye.dome * (0.5 + around) + eye.floor * (shone(eye.glow, eye.half / s.w, s.y) + eye.dome) * (0.5 - around);
+  let s = toward(p); return shone(eye.glow, eye.half / s.w, dot(n, s.xyz)) * arrived(p + n * 4 * eye.wide / eye.rays) + about(p, n.y);
 }
 fn ground(p: vec3f, d: vec3f) -> vec3f {
   // Линии плитки там, где точка экрана шире линии, сливаются в ровный цвет.

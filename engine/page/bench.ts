@@ -1,5 +1,5 @@
 import { LIGHTS } from "../matter/lights";
-import { GLYCERIN, HONEY, OIL, SUBSTANCES, WATER, type Substance } from "../matter/substances";
+import { DYED, GLYCERIN, HONEY, INK, MILK, OIL, SUBSTANCES, WATER, type Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import type { Hand } from "../world/world";
 import { read } from "../device/read";
@@ -8,7 +8,7 @@ import { Shore } from "../ways/gpu/shore/shore";
 import { Solver } from "../ways/gpu/solver";
 import { cook, type Top } from "../world/recipe";
 import type { Scene } from "../world/scene";
-import { calm, dam, forge, pot, spread, wave, type Case } from "../world/trials";
+import { calm, dam, duo, forge, pot, spread, wave, type Case, type Stand } from "../world/trials";
 import type { Menu } from "./menu";
 import type { Stage } from "./stage";
 import { copyOf, paste } from "./copy";
@@ -20,7 +20,7 @@ export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
   const flows = () => { const { flows } = stage.way; if (!flows) throw new Error("здесь ничего не течёт"); return flows; };
   const run = async (n: number, part = 1): Promise<void> => { for (let i = 0; i < n; i++) { await stage.way.waits; stage.pour(); const e = gpu.createCommandEncoder(); stage.way.frame(e, part); gpu.queue.submit([e.finish()]); stage.diary.time += part; if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } };
   return {
-    calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), spread: (s: Substance[], h?: number) => cook(spread(s, h)), STUFFS: { WATER, OIL, GLYCERIN, HONEY }, dam: (n: number, s?: Substance) => cook(dam(n, s)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
+    calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), spread: (s: Substance[], h?: number) => cook(spread(s, h)), duo: (a: Substance, b: Substance, r: number | null, h: Stand) => cook(duo(a, b, r, h)), STUFFS: { WATER, DYED, OIL, GLYCERIN, HONEY, MILK, INK }, dam: (n: number, s?: Substance) => cook(dam(n, s)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
     pot: (s: Substance, outside: number, warmth: number, stove: number, top?: Top) => cook(pot(s, outside, warmth, stove, top)),
     hand: (h: Hand | null) => { stage.push(h); }, lead: (to: Vec3) => { stage.guide(to); },
     /** Инструмент сцены по номеру: коснуться точки, вести, убрать; воздух – сразу. */

@@ -23,3 +23,9 @@ fn dome(sent: vec3f, around: vec3f, thick: vec3f, up: f32, high: f32, turn: f32,
 }
 // Капля тумана шлёт свет больше вперёд (Хеньи и Гринстейн, 1941).
 fn forward(turn: f32, g: f32) -> f32 { let q = 1 + g * g - 2 * g * turn; return (1 - g * g) / (4 * PI * q * sqrt(q)); }
+
+// Мутный слой: гасит (a) и рассеивает (s), оба – на всю толщу слоя. Кубелка и Мунк, 1931; из рассеяния в одну сторону уходит 3/4, а гашение рассеянного вдвое больше прямого (Ишимару, 1978; по памяти).
+// Сколько рассеянного света пройдёт насквозь.
+fn seeps(a: vec3f, s: vec3f) -> vec3f { let back = max(0.75 * s, vec3f(1e-3)); let k = 1 + 2 * a / back; let b = sqrt(k * k - 1); let q = min(b * back, vec3f(40)); return select(1 / (1 + back), b / (k * sinh(q) + b * cosh(q)), q > vec3f(1e-3)); }
+// Какого цвета толща без дна.
+fn bleached(a: vec3f, s: vec3f) -> vec3f { let k = 2 * a / max(0.75 * s, vec3f(1e-6)); return 1 + k - sqrt(k * k + 2 * k); }

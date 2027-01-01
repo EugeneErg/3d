@@ -80,6 +80,9 @@ export class Strokes {
     for (let k = 0; k < ROUNDS; k++) this.run(k % 2 ? odd! : even!, all); for (const pipe of [advance, tell, judge]) this.run(pipe!, all);
   }
 
+  /** Масло всплывает сквозь воду: книга ещё помнит, сколько чего в клетке. */
+  part(crowd: number): void { this.use(this.memory.tasks.count); this.run(this.pipes.sift, crowd); }
+
   /** Тела едут целиком, и частицы тепла с ними. */
   carry(firm: Firm, flows: boolean): void { firm.move(this.pass, flows); }
 

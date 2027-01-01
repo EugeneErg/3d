@@ -85,6 +85,7 @@ import hull from "./hull.wgsl";
 import crowd from "./crowd.wgsl";
 import shift from "./shift.wgsl";
 import space from "./space.wgsl";
+import sift from "./sift.wgsl";
 import audit from "./audit.wgsl";
 import census from "./census.wgsl";
 import { build } from "../../device/build";
@@ -110,7 +111,7 @@ export class Pipes {
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
   readonly weigh; readonly spread; readonly reset; readonly chart;
   /** Обмен пишет в книгу, книга применяет к клеткам (enter) и частицам (take). */
-  readonly count; readonly derive; readonly trade; readonly enter; readonly take;
+  readonly count; readonly derive; readonly trade; readonly enter; readonly take; /** Несмешивающиеся жидкости расходятся. */ readonly sift;
   readonly audit: GPUComputePipeline[]; readonly census; /** Струи: кто цепляется к нити у кромки; как едут. */ readonly spill: GPUComputePipeline[]; readonly strand: GPUComputePipeline[]; /** Частицы расходятся, если лежат теснее своего размера. */ readonly space: GPUComputePipeline[];
   /** Вода встречает тела. До трения и давления: где стоит тело, сетка движется с ним (mould) и поддаётся по его плотности (brace). Внутри решения: тело отвечает на толчок целиком (heed), его грани сдвигаются (sway). После: вода и тело снова врозь (part). */
   readonly mould; readonly brace; readonly heed; readonly sway; readonly part;
@@ -148,7 +149,7 @@ export class Pipes {
     this.pool = make("pool", cell + pool); this.still = make("still", cell + still);
     this.convey = make("convey", line(1) + cells + convey, { parts: PARTS }); this.cloud = make("cloud", cell + cloud);
     this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + air + dew + wall + touches + airs + boil + dry + trade);
-    this.count = make("count", grain + shelf + count); this.take = make("take", grain + shelf + take);
+    this.count = make("count", grain + shelf + count); this.take = make("take", grain + shelf + take); this.sift = make("sift", grain + travel + `@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n${sift}`);
     this.audit = [0, 1].map(who => make("audit", cells + audit, { who }));
     this.census = make("census", census);
     const both = (n: string, text: string) => [0, 1].map(task => make(n, pockets + text, { task }));

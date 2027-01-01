@@ -17,6 +17,10 @@ export interface Substance {
   viscosity: number; loosens: number;
   /** Преломление жидкого и сколько красного, зелёного и синего гасит метр, 1/м. У металла – миллионы: свет не проходит. */
   bends: number; absorbs: [number, number, number];
+  /** Сколько света рассеивает метр жидкого во все стороны поровну, по цветам, 1/м. Не задано – прозрачная. */
+  scatters?: [number, number, number];
+  /** Растворяется в масле, а не в воде. Разные друг в друге не растворяются: расходятся. */
+  oily?: boolean;
   /** Мутность твёрдого: какую часть света рассеивает метр, 1/м. От пузырьков 1,5 · доля / радиус (docs/core-crack.md); пойдёт от скорости замерзания, когда воздух войдёт в книгу. */
   hazes: number;
   /** Цвет: какую долю красного, зелёного и синего отражает сама поверхность (у металла) или мутная толща. */
@@ -48,9 +52,13 @@ export const WATER = SUBSTANCES[0]!, LEAD = SUBSTANCES[3]!;
 export const DYED: Substance = { ...WATER, absorbs: [7, 1.6, 0.6] };
 /** Густые. Вязкость при 20 °C: масло 0,065, глицерин 1,41 Па·с, энергия запуска – по двум точкам, 20 и 60 °C, по памяти. Мёд измерен: 14,1 Па·с при 20 °C и 1,35 при 40 (docs/library.md); от сорта и влаги он бывает от 2 до 270. Остальное – по памяти.
  * Закон вязкости от тепла верен между комнатой и 60 °C; у точки кипения это число для счёта, а не измеренное. Мёд не кипит, а разлагается: кипящая в нём вода пока не отдельно, поэтому он не испаряется совсем. */
-export const OIL: Substance = { name: "Масло", density: 935, packs: 960, molar: 0.88, grips: 0.1, melts: 256, boils: 620, fusion: 150e3, vaporization: 200e3, heatSolid: 1800, heatLiquid: 1970, heatGas: 2000, conductsSolid: 0.2, conducts: 0.17, conductsGas: 0.02, swells: 7.2e-4, tension: 0.033, wets: 20, leaves: 7, viscosity: 1.4e-4, loosens: 28500, bends: 1.474, absorbs: [1.5, 4, 60], hazes: 300, tint: [0.95, 0.9, 0.6], volatile: 0 };
+export const OIL: Substance = { name: "Масло", oily: true, density: 935, packs: 960, molar: 0.88, grips: 0.1, melts: 256, boils: 620, fusion: 150e3, vaporization: 200e3, heatSolid: 1800, heatLiquid: 1970, heatGas: 2000, conductsSolid: 0.2, conducts: 0.17, conductsGas: 0.02, swells: 7.2e-4, tension: 0.033, wets: 20, leaves: 7, viscosity: 1.4e-4, loosens: 28500, bends: 1.474, absorbs: [1.5, 4, 60], hazes: 300, tint: [0.95, 0.9, 0.6], volatile: 0 };
 export const GLYCERIN: Substance = { name: "Глицерин", density: 1261, packs: 1300, molar: 0.0921, grips: 0.1, melts: 291, boils: 563, fusion: 199e3, vaporization: 970e3, heatSolid: 1500, heatLiquid: 2430, heatGas: 1700, conductsSolid: 0.3, conducts: 0.285, conductsGas: 0.02, swells: 5e-4, tension: 0.063, wets: 20, leaves: 7, viscosity: 1.59e-5, loosens: 58000, bends: 1.473, absorbs: [0.6, 0.3, 0.3], hazes: 300, tint: [0.95, 0.95, 0.95] };
 export const HONEY: Substance = { name: "Мёд", density: 1420, packs: 1450, molar: 0.18, grips: 0.1, melts: 230, boils: 420, fusion: 100e3, vaporization: 1000e3, heatSolid: 1500, heatLiquid: 2300, heatGas: 1700, conductsSolid: 0.4, conducts: 0.35, conductsGas: 0.02, swells: 4e-4, tension: 0.055, wets: 30, leaves: 10, viscosity: 2.12e-4, loosens: 89600, bends: 1.49, absorbs: [2.5, 16, 110], hazes: 300, tint: [0.95, 0.7, 0.3], volatile: 0 };
+/** Молоко: вода с каплями жира и белка. Рассеяние и поглощение цельного – Jensen и др., 2001, по памяти; у двухпроцентного около 1100 1/м в красном (arXiv 2102.12907). Вязкость 2 мПа·с и плотность – по памяти. */
+export const MILK: Substance = { ...WATER, name: "Молоко", density: 1030, viscosity: 5.6e-4, scatters: [2550, 3210, 3770], absorbs: [1.1, 2.4, 14] };
+/** Вода с одним процентом красного красителя для силикона: рассеяние и поглощение самого красителя – Papas и др., 2013. Плотность воды. */
+export const INK: Substance = { ...WATER, name: "Краска", scatters: [1700, 0.1, 20], absorbs: [100, 11000, 5000] };
 // Из чего сосуды. Тот же паспорт: стенка отличается от воды только числами. У стекла нет точки плавления, 1000 К – размягчение.
 export const GLASS: Substance = { name: "Стекло", density: 2500, packs: 2500, molar: 0.0601, melts: 1000, boils: 2500, fusion: 1e5, vaporization: 1e7, heatSolid: 840, heatLiquid: 1300, heatGas: 800, conductsSolid: 1, conducts: 1, conductsGas: 0.02, swells: 2.7e-5, tension: 0.3, wets: 0, leaves: 0, viscosity: 1, loosens: 3e5, bends: 1.52, absorbs: [1.7, 0.45, 0.9], hazes: 0, tint: [0.9, 0.95, 0.93] };
 // Воздух – сухая смесь азота и кислорода как одно вещество. Когда дойдём до горения, разделится на два.

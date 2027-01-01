@@ -130,3 +130,11 @@
 - 🕓 [Discrete Viscous Threads, 2010](https://www.cs.columbia.edu/cg/threads), [подробно, arXiv 1202.4971](https://arxiv.org/abs/1202.4971) (выдержка): нить ломаной линией с растяжением, изгибом и кручением; кольца, складки, разрыв. Так делать кольца.
 - 🕓 [Codimensional MLS, 2018](https://cs.dartmouth.edu/~bozhu/papers/codimensional_mls_particle.pdf) (выдержка): у частицы номер – объём, плёнка, нить или капля. Общий способ для всего тоньше клетки.
 - 🕓 [Weta, капли, 2019](https://www.wetafx.co.nz/assets/Uploads/PDFs/siggraph2019_drips.pdf) (выдержка): как обычный FLIP/APIC научить каплям и плёнкам: натяжение, вязкость, угол края.
+
+## Две жидкости и мутность (2 января 2027)
+- ✅ [Ren и др., 2014, Multiple-Fluid SPH с моделью смеси](https://gamma.cs.unc.edu/SPH_MULTI_FLUIDS) (выдержка): у каждой жидкости свой ход относительно общего – от веса, давления и диффузии. Так устроен `sift`, взяли только вес.
+- 🕓 [Yang и др., 2015, Навье – Стокс – Кан – Хиллиард](https://eprints.bournemouth.ac.uk/22771/1/SIGA2015.pdf) (выдержка): смешение из энергии. Понадобится для частичной растворимости.
+- ✅ [Shin, Dalziel, Linden, 2004](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/gravity-currents-produced-by-lock-exchange/3B431E47B2F0508F7798BE183D3AABD0) (выдержка) и [Jones и др., 2015](https://data.coaps.fsu.edu/pub/eric/papers_html/Jones_et_al_15.pdf) (выдержка): тяжёлая жидкость под лёгкой бежит со скоростью √(g'H)/2, опыт на несколько процентов меньше. Наша сверка.
+- ✅ Молоко: приведённое рассеяние 7,5 1/см у обезжиренного и 11 у двухпроцентного ([arXiv 2102.12907](https://arxiv.org/abs/2102.12907), 800 нм, выдержка); от 5 до 60 у молока и йогурта ([CNR](https://www.imm.cnr.it/node/38511), выдержка). По цветам – Jensen и др., 2001, по памяти: надо сверить.
+- ✅ [Papas и др., 2013, приложение](https://cs.dartmouth.edu/~wjarosz/publications/papas13fabricating-supplemental.pdf) (выдержка): рассеяние и поглощение красителей для силикона. Наша «Краска» – один процент красного.
+- ✅ Кубелка и Мунк, 1931; Шиллер и Науманн, 1935; Антонов, 1907 (натяжение между жидкостями – разность) – по памяти.
