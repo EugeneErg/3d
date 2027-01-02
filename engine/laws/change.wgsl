@@ -17,14 +17,16 @@ fn boiling(k: u32, p: f32) -> f32 {
 // Теплоотдача между поверхностью и спокойным газом, Вт/(м²·К): тёплый сам поднимается вдоль неё (McAdams, 1954).
 // Слой у поверхности тоньше клетки. Вязкость газа берём из теплопроводности: число Прандтля у газов около 0,71.
 fn rubs(surface: f32, t: f32, density: f32, cp: f32, conducts: f32, g: f32) -> f32 {
-  let k = conducts * pow(0.5 * (surface + t) / 300, 0.82); let a = k / max(density * cp, 0.01);
+  let k = warms(conducts, 0.5 * (surface + t)); let a = k / max(density * cp, 0.01);
   let ra = g * abs(surface - t) / (0.5 * (surface + t) * 0.71 * a * a);
   return max(2 * k / world.size, 0.15 * k * pow(ra, 0.33333));
 }
+// Проводимость газа при температуре t, если при 300 К она conducts.
+fn warms(conducts: f32, t: f32) -> f32 { return conducts * pow(t / 300, 0.82); }
 // Вязкость газа, Па·с, через его проводимость: то же число Прандтля.
 fn thins(m: ptr<function, Mix>, t: f32) -> f32 {
   var c = 0f; var k = 0f; for (var n = 0u; n < world.kinds; n++) { let q = max((*m).kg[n], 0f); c += q * world.kind[n].heatGas; k += q * world.kind[n].conductsGas; }
-  return 0.71 * k * pow(t / 300, 0.82) / max(c, 1e-30);
+  return 0.71 * warms(k, t) / max(c, 1e-30);
 }
 // Сколько вещества уходит с поверхности, кг/(м²·с). Минус – пар оседает.
 // p – давление газа у поверхности, own – доля в нём своего пара, part – доля вещества в самой жидкости (закон Рауля).

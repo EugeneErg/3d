@@ -30,7 +30,7 @@ fn within(stops: f32) -> f32 { return select(1 - 0.5 * stops, (1 - exp(-stops)) 
   if (own.stops > 0) { for (var k = 1; k < 24; k++) { let q = vec3f(c) + 0.5 + d * f32(k) * 1.5; if (any(q < vec3f(0)) || any(q >= vec3f(field.cells))) { break; } way += murk(vec3u(q), false).lost; } }
   // Всё, кроме первого, умножено на то, сколько клетка гасит: глаз берёт среднее между клетками, и пустая клетка или стенка своего света и цвета в него не вносит.
   textureStore(haze, c, vec4f(own.stops, own.stops * exp(-1.5 * field.size * way) * within(field.size * own.lost), own.ahead, own.lost)); textureStore(smog, c, vec4f(own.glints, 0));
-  // Слой закрывает стенку, когда крупинки легли рядом: сечение каждой – половина того, что она гасит на лету.
-  let i = nodeOf(c); var shut = 0f; var tint = vec3f(0); for (var k = 0u; k < 8u; k++) { let s = 0.5 * max(cells[i].film.kg[k], 0f) / (field.size * field.size) * floats[k].stops; shut += s; tint += s * floats[k].tint.rgb; }
+  // Слой гасит столько же, сколько те же крупинки на лету, кроме света, посланного вперёд: он прошёл насквозь.
+  let i = nodeOf(c); var shut = 0f; var tint = vec3f(0); for (var k = 0u; k < 8u; k++) { let f = floats[k]; let s = max(cells[i].film.kg[k], 0f) / (field.size * field.size) * f.stops * (1 - f.glints.g * f.ahead); shut += s; tint += s * floats[k].tint.rgb; }
   textureStore(rug, c, vec4f(tint / max(shut, 1e-9), 1 - exp(-shut)));
 }

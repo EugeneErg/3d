@@ -16,3 +16,5 @@ export const lookOf = (m: Substance): Look => opaque(m) ? { tint: m.tint, rough:
 
 /** Крашеная стенка лабиринта и торец стекла: они тоньше клетки, физике не видны и веществом не заданы. */
 export const PAINT: Look = { tint: [0.80, 0.42, 0.20], rough: 0 }, EDGE: Look = { tint: [0.24, 0.44, 0.40], rough: 0 };
+/** Белый кафель: отражает восемь десятых. */
+export const TILE: Look = { tint: [0.82, 0.82, 0.8], rough: 0 };

@@ -4,7 +4,7 @@ export interface Grain { size: [number, number, number]; varies: number; parts: 
 const blend = (g: Grain) => [0, 1, 2].map(c => g.parts.reduce((s, p) => s + p.share * p.tint[c]!, 0)) as [number, number, number];
 
 /** Крупинки в воздухе: поперечник, м; плотность самой крупинки, кг/м³; какую долю погашенного света они рассеивают, а не съедают, по цветам; насколько шлют его вперёд (0 – во все стороны, 1 – прямо). stops – сколько гасит килограмм, м²: измеренное, для тех, что мельче волны света; у крупных это следует из размера. */
-export interface Floats { speck: number; grit: number; glints: [number, number, number]; ahead: number; stops?: number }
+export interface Floats { speck: number; grit: number; glints: [number, number, number]; ahead: number; stops?: number; /** Из каких шариков сложена крупинка, м; не сказано – она сама и есть шарик. */ bead?: number }
 
 /** Паспорт вещества: только числа. Кривые, фазы и давление пара из них считаются. Температуры в кельвинах, остальное в СИ. */
 export interface Substance {
@@ -103,7 +103,7 @@ export const PINE: Substance = { name: "Сосна", density: 570, packs: 570, m
 /** Белый дым: тлеет дерево, бумага, благовония. */
 export const SMOKE: Substance = { ...LOOSE, name: "Дым", density: 1100, packs: 1100, absorbs: [1e4, 1e4, 1e4], tint: [0.75, 0.7, 0.6], floats: { speck: 3e-7, grit: 1100, glints: [0.93, 0.94, 0.96], ahead: 0.6, stops: 5000 } };
 /** Чёрный дым: сажа коптящего пламени. */
-export const SOOT: Substance = { ...LOOSE, name: "Копоть", density: 1800, packs: 1800, absorbs: [1e5, 1e5, 1e5], tint: [0.04, 0.04, 0.04], floats: { speck: 1e-6, grit: 1800, glints: [0.2, 0.2, 0.2], ahead: 0.6, stops: 8700 } };
+export const SOOT: Substance = { ...LOOSE, name: "Копоть", density: 1800, packs: 1800, absorbs: [1e5, 1e5, 1e5], tint: [0.04, 0.04, 0.04], floats: { speck: 1e-6, grit: 1800, glints: [0.2, 0.2, 0.2], ahead: 0.6, stops: 8700, bead: 3e-8 } };
 export const FLOUR: Substance = { ...LOOSE, name: "Мука", density: 600, packs: 600, absorbs: [1e4, 1e4, 1e4], tint: [0.9, 0.87, 0.8], floats: { speck: 4e-5, grit: 1450, glints: [0.98, 0.96, 0.91], ahead: 0.7 } };
 /** Мелкий песок, две десятых миллиметра. */
 export const SILT: Substance = { ...SAND, name: "Мелкий песок", absorbs: [1e4, 1e4, 1e4], floats: { speck: 2e-4, grit: 2650, glints: [0.9, 0.8, 0.64], ahead: 0.6 } };

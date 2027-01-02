@@ -3,7 +3,9 @@ import type { Substance } from "../../matter/substances";
 import { PUFFS, type Hand, type Puff, type World } from "../../world/world";
 import type { Units } from "./units";
 
-export const PASSPORT_BYTES = 224 + 32 + 8 * 96 + 3 * 16 + 4 * 48;
+/** Чисел в паспорте одного вещества и где кончаются все восемь. */
+const KIND = 28, AFTER = 56 + 8 * KIND;
+export const PASSPORT_BYTES = 4 * (AFTER + 8 + 12 + 4 * 12);
 /** Что меняется от кадра к кадру: длина шага, сколько времени идёт обмен, сколько частиц и рука. */
 export interface Now { dt: number; lapse: number; time: number; count: number; warm: boolean; hand: Hand | null; homes: number; /** Бывают ли здесь тела. */ bodies: boolean; puffs: readonly Puff[] }
 
@@ -33,9 +35,9 @@ export function passport(world: World, units: Units, now: Now): ArrayBuffer {
   f.set([of(m => m.tension), 0, now.time, now.warm ? 1 : 0], 40);
   f.set([world.outsideWarmth, now.lapse, world.dust, world.gap ? 1 : 0], 44);
   f.set([units.joule, units.sumKg, units.sumJoule, now.lapse * world.hurry], 48);
-  world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs, ...edgeOf(k), k.tension, k.oily ? 1 : 0, k.floats?.speck ?? 0, k.floats?.grit ?? 0], 56 + i * 24));
-  f.set(world.air, 56 + 8 * 24);
-  f.set(world.pulls.map(p => p.radius), 256); f.set([...world.wind, blows(world) ? 1 : 0], 260); u.set([now.homes, now.bodies ? 1 : 0], 264);
-  now.puffs.slice(0, PUFFS).forEach((p, i, all) => f.set([...p.at, p.radius, ...p.speed, p.warmth, p.made, p.rate, 1 / sharesOf(p, world.size), i ? 0 : all.length], 268 + i * 12));
+  world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs, ...edgeOf(k), k.tension, k.oily ? 1 : 0, k.floats?.speck ?? 0, k.floats?.grit ?? 0, k.floats?.bead ?? k.floats?.speck ?? 0], 56 + i * KIND));
+  f.set(world.air, AFTER);
+  f.set(world.pulls.map(p => p.radius), AFTER + 8); f.set([...world.wind, blows(world) ? 1 : 0], AFTER + 12); u.set([now.homes, now.bodies ? 1 : 0], AFTER + 16);
+  now.puffs.slice(0, PUFFS).forEach((p, i, all) => f.set([...p.at, p.radius, ...p.speed, p.warmth, p.made, p.rate, 1 / sharesOf(p, world.size), i ? 0 : all.length], AFTER + 20 + i * 12));
   return raw;
 }

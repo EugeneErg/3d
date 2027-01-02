@@ -13,14 +13,16 @@ fn dew(c: vec3u, i: u32) {
   var m = cells[i].body; let n = molesOf(&m); let area = world.size * world.size;
   if (n <= 0 || label(i) < 0) { return; }
   let p = absolute(press[i]); let g = length(pull((vec3f(c) + 0.5) * world.size));
-  var film = cells[i].film; let some = massOf(&film) > 0; let part = shares(&film);
+  // Сухие крупинки на стенке воду не разбавляют: они не растворились.
+  var film = cells[i].film; for (var q = 0u; q < world.kinds; q++) { if (world.kind[q].speck > 0) { film.kg[q] = 0; } } let some = massOf(&film) > 0; let part = shares(&film);
   for (var k = 0u; k < 6u; k++) {
     let j = beside(c, i, k);
     if (j == i || !solid(j)) { continue; }
     let t = seen[j].x; let by = touch(i, t, g);
     heatOver(j, BODY, i, BODY, by.x * (t - seen[i].x) * area * world.warming);
+    chill(i, &m, t, seen[i].x, by.x);
     for (var q = 0u; q < world.kinds; q++) {
-      let has = max(m.kg[q], 0f); let lies = max(film.kg[q], 0f);
+      if (world.kind[q].speck > 0) { continue; } let has = max(m.kg[q], 0f); let lies = max(film.kg[q], 0f);
       if (has + lies <= 0) { continue; }
       // В готовой плёнке вещество держит его доля, первая капля – чистая.
       let own = has / world.kind[q].molar / n; let holds = select(1f, part[q], some && part[q] > 0);

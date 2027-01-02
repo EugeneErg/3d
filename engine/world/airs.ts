@@ -1,6 +1,6 @@
 import { FLOUR, SILT, SMOKE, SOOT, WATER, type Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
-import { PAINT } from "../matter/looks";
+import { PAINT, TILE } from "../matter/looks";
 import { bricks, dig, passages } from "./passages";
 import type { Recipe } from "./recipe";
 import type { Tool } from "./scene";
@@ -46,5 +46,18 @@ export function steps(): Recipe {
     puffs: [{ stuff: SMOKE, at: [0.07, 0.35, deep / 2], radius: 0.045, speed: [0.1, 0, 0], warmth: 213, rate: 4e-6 }],
     tools: [puff("Холодный дым", SMOKE, 0.01, 213, 0.1), puff("Тёплый дым", SMOKE, 0.01, 343, 0.1), puff("Мука", FLOUR, 4, 293, 0.1), puff("Мелкий песок", SILT, 60, 293, 0.1)],
     view: { look: [wide / 2 + 0.02, 0.22, deep / 2], distance: 1.3, turn: 0.35, tilt: 0.14 },
+  };
+}
+
+/** Коптилка у белой стены под козырьком, сверху открыто. Копоть садится там, где горячее касается холодного. */
+export function sooty(): Recipe {
+  const wide = 0.3, high = 0.36, deep = 0.2, thick = 0.01, under = 0.28;
+  return {
+    name: "Копоть на стене", hint: "Огонёк коптит у белой стены, над ним козырёк, сверху открыто. Стена холодная, и горячая копоть на неё садится: подождите минуту. Холодная почти не пачкает – выдохните и сравните.",
+    vessel: [wide, high, deep], cell: 0.01, around: 1, above: 4, top: "open", liquid: { warmth: 293, depth: 0 },
+    blocks: [{ look: TILE, low: [0, 0, deep - thick], high: [wide, high, deep] }, { look: TILE, low: [0.08, under, 0.1], high: [0.22, under + thick, deep - thick] }],
+    puffs: [{ stuff: SOOT, at: [wide / 2, 0.06, deep - 0.03], radius: 0.02, speed: [0, 0.4, 0], warmth: 900, rate: 2e-6 }],
+    tools: [puff("Горячая копоть", SOOT, 0.005, 700, 0.5), puff("Холодная копоть", SOOT, 0.005, 293, 0.5), puff("Пар", WATER, 0.3, 372, 0.6), puff("Мука", FLOUR, 3, 293, 0.5)],
+    view: { look: [wide / 2 + 0.02, 0.18, deep / 2], distance: 0.85, turn: Math.PI + 0.35, tilt: 0.02 },
   };
 }

@@ -30,7 +30,10 @@ fn ground(p: vec3f, d: vec3f) -> vec3f {
   let thin = 0.012 * eye.tile; let line = max(1 - smoothstep(thin, thin + foot, q.x), 1 - smoothstep(thin, thin + foot, q.y)) * min(1f, 2 * thin / foot + 0.1);
   return light(p, vec3f(0, 1, 0)) * eye.floor * (1 - 0.35 * line) / PI;
 }
-fn solid(i: i32, p: vec3f, d: vec3f, n: vec3f) -> vec3f { if (i == -1) { return ground(p, d); } return grainOf(u32(bars[i].eats.w), bars[i].tint.rgb, p - bars[i].low.xyz, footOf(length(p - eye.at))) * light(p, n) / PI; }
+fn solid(i: i32, p: vec3f, d: vec3f, n: vec3f) -> vec3f {
+  if (i == -1) { return ground(p, d); } let rest = dusty(p, n); // и слой того, что на стенку село
+  return mix(grainOf(u32(bars[i].eats.w), bars[i].tint.rgb, p - bars[i].low.xyz, footOf(length(p - eye.at))), rest.rgb, rest.w) * light(p, n) / PI;
+}
 // Короткий взгляд для отражений: пол, бруски, небо. Воду и лёд в отражении не ищет – упрощение.
 // Шершавый металл отражает не в одну сторону, а пучком (GGX: Walter и др., 2007): среднее по нескольким направлениям пучка плюс блик источника.
 fn rough_(p: vec3f, d: vec3f, n: vec3f, a: f32) -> vec3f {

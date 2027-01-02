@@ -39,6 +39,8 @@ import fall from "./fall.wgsl";
 import falls from "../../laws/falls.wgsl";
 import count from "./count.wgsl";
 import derive from "./derive.wgsl";
+import chill from "./chill.wgsl";
+import creeps from "../../laws/creeps.wgsl";
 import trade from "./change.wgsl";
 import dew from "./dew.wgsl";
 import wall from "./wall.wgsl";
@@ -156,7 +158,7 @@ export class Pipes {
     this.slack = [0, 1].map(colour => make("ease", wind + slack, { colour })); this.blow = make("blow", wind + blow); this.outrun = make("outrun", wind + outrun, { parts: PARTS });
     this.pool = make("pool", cell + pool); this.still = make("still", cell + still);
     this.convey = make("convey", line(1) + cells + convey, { parts: PARTS }); this.cloud = make("cloud", cell + falls + cloud); this.puff = make("puff", line(1) + cells + puff); this.fall = make("fall", line(1) + cells + falls + fall, { parts: PARTS });
-    this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + air + dew + wall + touches + airs + boil + dry + trade);
+    this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + air + creeps + chill + dew + wall + touches + airs + boil + dry + trade);
     this.count = make("count", grain + shelf + count); this.take = make("take", grain + shelf + take); this.sift = make("sift", grain + travel + `@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n${sift}`);
     this.audit = [0, 1].map(who => make("audit", cells + audit, { who }));
     this.census = make("census", census);
