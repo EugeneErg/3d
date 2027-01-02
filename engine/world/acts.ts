@@ -32,7 +32,7 @@ export function tossed(tool: Throw, scene: Place, eye: Vec3, to: Vec3): Thing {
 
 /** Струя над точкой at; саму точку можно вести. */
 export function stream(tool: Pour, scene: Place): (frame: number, at: Vec3) => Drops {
-  const jet = tap([0, 0, 0], { radius: tool.radius, speed: tool.speed }, scene.size), off = tool.radius + scene.size;
+  const jet = tap([0, 0, 0], { radius: tool.radius, speed: tool.speed, loose: !!tool.stuff.heaps }, scene.size), off = tool.radius + scene.size;
   return (frame, at) => {
     const run = jet(frame, scene.gravity), { drops } = run, [x, , z] = clamp(at, scene, off), y = scene.reach.high[1] - scene.size;
     for (let p = 0; p < drops.length; p += 6) { drops[p]! += x; drops[p + 1]! += y; drops[p + 2]! += z; }

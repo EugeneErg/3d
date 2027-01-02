@@ -41,5 +41,5 @@ fn around(c: vec3u) -> vec2f {
   // Место даёт только вода, твёрдое не подвинется: клетка просит столько, какая её доля не занята телом. Просила бы за всю – клетка внутри тела, которой взять негде,
   // копила бы давление и выплёскивала его в воду у своего края: держат ровно по клеткам стену в тихой воде, а вода у неё бежит.
   let firm = flow[i].w - max(room[i].w, 0f);
-  let a = around(c); ease[i].w = -crowding(a.x, inner, a.y) * clamp(1 - firm, 0f, 1f) * world.size / world.dt;
+  let a = around(c); ease[i].w = -crowding(a.x, inner && world.loose == 0, a.y) * clamp(1 - firm, 0f, 1f) * world.size / world.dt;
 }

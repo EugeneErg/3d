@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 const KINDS = ["природа", "опыт", "вывод", "способ", "описание", "костыль", "на глаз"], PLAIN = new Set(["0.5", "0.33333", "27", "24"]);
 const list = JSON.parse(await readFile("engine/laws/numbers.json", "utf8")), bad = [], used = new Set();
 // Описания: вещества, свет и сцены сами состоят из чисел, а records – раскладка памяти. Это данные, а не законы.
-const DATA = new Set(["matter/substances.ts", "matter/lights.ts", "world/recipes.ts", "world/trials.ts", "world/lab.ts", "world/bench.ts", "world/maze.ts", "world/records.ts", "world/records.wgsl"]);
+const DATA = new Set(["matter/substances.ts", "matter/lights.ts", "world/recipes.ts", "world/trials.ts", "world/heaps.ts", "world/lab.ts", "world/bench.ts", "world/maze.ts", "world/records.ts", "world/records.wgsl"]);
 for (const dir of ["engine/device", "engine/ways", "engine/math", "engine/matter", "engine/laws", "engine/world", "engine/ways/gpu", "engine/ways/cpu", "engine/ways/gpu/shore", "engine/body", "engine/view"]) for (const file of (await readdir(dir)).filter(f => /\.(wgsl|ts)$/.test(f))) {
   const key = `${dir.endsWith("shore") ? "shore" : dir.split("/")[1]}/${file}`, lines = (await readFile(`${dir}/${file}`, "utf8")).split("\n");
   if (DATA.has(key)) continue;

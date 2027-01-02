@@ -81,7 +81,7 @@ const warms = ({ half, radius }: Body, size: number) => (half ?? [radius!, radiu
 /** Всё, что в сцене из частиц: налитое, что потечёт само и на сколько частиц завести место. У тел они тоже есть – частицы тепла. */
 function grainsOf({ cell: size, liquid, pours, blocks, bodies, later, shapes, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
   const puts = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
-  const start = poured(liquid, wide, edge, size, at => blocks.some(({ low, high }) => { const from = spot(low), to = spot(high); return at.every((v, a) => v > from[a]! && v < to[a]!); }) || bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet, size);
+  const start = poured(liquid, wide, edge, size, at => blocks.some(({ low, high }) => { const from = spot(low), to = spot(high); return at.every((v, a) => v > from[a]! && v < to[a]!); }) || bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), { ...jet, loose: !!liquid.stuff?.heaps }, size);
   const poured_ = start.length / 6 + puts.reduce((n, d) => n + d.drops.length / 6, 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6);
   // Ничего не налито, а тела велено дробить – это удар в пустой комнате: греться там не от чего.
   return { capacity: shapes && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { ...run(f, g), warmth: liquid.warmth } : null };

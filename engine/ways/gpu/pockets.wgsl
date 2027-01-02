@@ -43,6 +43,6 @@ fn owner(c: vec3u, i: u32) -> i32 {
 // иначе запертый газ делился бы почти на ноль и взрывался.
 fn space(i: u32) -> f32 { return clamp(1 - flow[i].w, select(0f, 0.5, gassy(before[i].w)), 1f); }
 // Газ под неплотной крышкой: лишний выходит в щель, недостающий входит. GIVE до ready занято: касается ли объём крышки.
-fn vented(r: u32) -> bool { return world.gap > 0 && atomicLoad(&pile[r * PILE + GIVE]) > 0; }
+fn vented(r: u32) -> bool { return world.loose > 0 || (world.gap > 0 && atomicLoad(&pile[r * PILE + GIVE]) > 0); } // между зёрнами воздух проходит: сыпучее его не запирает
 fn held_(r: u32) -> f32 { return select(sum(r, GROWN), world.outside * sum(r, VOLUME), vented(r)); }
 const MANY_ = 512f; // сумма газа по всему объёму мельче не меряется: крупнее, чем в книге

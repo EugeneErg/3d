@@ -56,7 +56,7 @@ fn breath(v: f32) -> Mix {
 // Какая доля вещества k уже выстроилась в твёрдое. У точки плавления температура стоит, а доля меняется: её говорит тепло.
 fn settled(m: ptr<function, Mix>, k: u32, t: f32) -> f32 {
   let w = world.kind[k]; let kg = (*m).kg[k];
-  if (kg <= 0) { return 0f; }
+  if (kg <= 0 || w.heaps > 0) { return 0f; } // зёрна тверды каждое само по себе, но вместе они не кусок
   if (t < w.melts - 0.01) { return 1f; } if (t > w.melts + 0.01) { return 0f; }
   var h = (*m).heat; for (var n = 0u; n < world.kinds; n++) { if (n != k) { h -= (*m).kg[n] * denseHeat(n, t); } }
   return clamp(1 - h / (kg * w.fusion), 0f, 1f);

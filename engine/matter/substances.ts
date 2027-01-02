@@ -29,6 +29,8 @@ export interface Substance {
   grain?: Grain;
   /** Трение твёрдого о такое же, доля от нажима. У тех, кого знает закон твёрдого, оно вместе с прочностью – в solid/stuffs.hpp. */
   grips?: number;
+  /** Сыпучее: трение зёрен друг о друга, доля от нажима – тангенс угла, под которым осыпается куча, – и о стекло. Не задано – не сыпучее. */
+  heaps?: number; slides?: number;
   /** Летучесть: множитель к давлению пара. Не задана – как в природе, 0 – не испаряется совсем (таких нет, но для опыта удобно). */
   volatile?: number;
   /** Сколько его в обычном комнатном воздухе, доля молекул. Не задано – нет. */
@@ -59,6 +61,13 @@ export const HONEY: Substance = { name: "Мёд", density: 1420, packs: 1450, mo
 export const MILK: Substance = { ...WATER, name: "Молоко", density: 1030, viscosity: 5.6e-4, scatters: [2550, 3210, 3770], absorbs: [1.1, 2.4, 14] };
 /** Вода с одним процентом красного красителя для силикона: рассеяние и поглощение самого красителя – Papas и др., 2013. Плотность воды. */
 export const INK: Substance = { ...WATER, name: "Краска", scatters: [1700, 0.1, 20], absorbs: [100, 11000, 5000] };
+/** Сыпучие. Плотность – вместе с пустотами. Трение шариков (0,44) и природных зёрен о стекло (0,3) измерено: Rousseau и др., 2022. Углы кучи остальных – таблица EngineeringToolbox: песок 35°, щебень 40°, пшеница 28°. Насыпная плотность песка, щебня и пшеницы, тепло – по памяти. О стекло у песка и щебня взято то же 0,3, у пшеницы – оценка.
+ * Вязкость – воздуха между зёрнами: своей у них нет. Рассеяние – из размера зерна, цвет – из того, сколько света сухая куча отражает; оценка. */
+const LOOSE = { molar: 0.0601, melts: 1986, boils: 2503, fusion: 148e3, vaporization: 1.1e7, heatSolid: 800, heatLiquid: 1300, heatGas: 1000, conductsSolid: 0.3, conducts: 0.3, conductsGas: 0.02, swells: 0, tension: 0, wets: 90, leaves: 90, viscosity: 1.8e-5, loosens: 0, bends: 1, hazes: 0, volatile: 0 } satisfies Partial<Substance>;
+export const SAND: Substance = { ...LOOSE, name: "Песок", density: 1600, packs: 1600, heaps: 0.7, slides: 0.3, scatters: [4000, 4000, 4000], absorbs: [60, 190, 560], tint: [0.76, 0.6, 0.42] };
+export const BEADS: Substance = { ...LOOSE, name: "Стеклянные шарики", density: 1470, packs: 1470, heaps: 0.44, slides: 0.23, scatters: [4000, 4000, 4000], absorbs: [12, 8, 8], tint: [0.85, 0.88, 0.88] };
+export const GRAVEL: Substance = { ...LOOSE, name: "Щебень", density: 1520, packs: 1520, heaps: 0.84, slides: 0.3, scatters: [4000, 4000, 4000], absorbs: [480, 520, 560], tint: [0.45, 0.44, 0.42] };
+export const WHEAT: Substance = { ...LOOSE, name: "Пшеница", density: 770, packs: 770, heaps: 0.53, slides: 0.3, scatters: [4000, 4000, 4000], absorbs: [70, 320, 1500], tint: [0.74, 0.52, 0.26] };
 // Из чего сосуды. Тот же паспорт: стенка отличается от воды только числами. У стекла нет точки плавления, 1000 К – размягчение.
 export const GLASS: Substance = { name: "Стекло", density: 2500, packs: 2500, molar: 0.0601, melts: 1000, boils: 2500, fusion: 1e5, vaporization: 1e7, heatSolid: 840, heatLiquid: 1300, heatGas: 800, conductsSolid: 1, conducts: 1, conductsGas: 0.02, swells: 2.7e-5, tension: 0.3, wets: 0, leaves: 0, viscosity: 1, loosens: 3e5, bends: 1.52, absorbs: [1.7, 0.45, 0.9], hazes: 0, tint: [0.9, 0.95, 0.93] };
 // Воздух – сухая смесь азота и кислорода как одно вещество. Когда дойдём до горения, разделится на два.

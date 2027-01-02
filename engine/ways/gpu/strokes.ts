@@ -1,4 +1,4 @@
-import { blows } from "./passport";
+import { blows, loose } from "./passport";
 import type { World } from "../../world/world";
 import { BODIES } from "../../world/records";
 import type { Firm } from "./firm";
@@ -10,6 +10,9 @@ import { BIDS, ROOM, ROUNDS } from "./strand";
 const REPLY = 4;
 /** Сколько пачек нужно, чтобы обойти таблицу тел. */
 const TABLE = Math.ceil(BODIES / 64);
+
+/** Сколько раз туда и обратно обходим напряжения сыпучего: на малой модели ответ не менялся с шести проходов. */
+const GRITS = 5;
 
 /** Дела одного шага, каждое целиком: какие программы и в каком порядке. Когда какое дело нужно, решает solver. */
 export class Strokes {
@@ -37,7 +40,7 @@ export class Strokes {
   /** Перенос: частицы – на сетку, а за ними и тела. */
   spread(crowd: number, firm: Firm | null): void {
     const { pipes: p, memory: { tasks } } = this;
-    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level, p.film);
+    this.use(tasks.spread); this.run(p.scatter, crowd); firm?.enter(this.pass); this.use(tasks.gas); this.over(p.settle, ...p.level); if (loose(this.world)) return; this.over(p.film); // тонкий слой воды держит натяжение, зёрна – трение
     this.use(tasks.slab); this.run(p.heap, crowd); this.over(...p.rise); this.run(p.slope, crowd); this.over(p.urge, p.lay);
   }
 
@@ -63,13 +66,23 @@ export class Strokes {
     if (firm) { this.use(tasks.brace); this.over(p.brace); }
     this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);
     if (firm) { firm.lean(this.pass); this.use(tasks.layers); this.run(p.heed, TABLE); this.run(p.haul[0]!, TABLE); }
-    this.use(tasks.rub); this.over(p.drag); this.use(tasks.layers);
-    for (let k = 0; k < rubs; k++) { for (const pipe of p.shear) this.listed(pipe, 0); if (firm) { this.listed(p.tug[0]!, 0); this.run(p.haul[1]!, TABLE); this.listed(p.tug[1]!, 0); } }
-    this.over(p.drawn);
+    if (loose(world)) this.grit(); else this.rub(firm, rubs);
     this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
     this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, firm);
     this.use(tasks.speed); this.over(p.push); if (firm) { this.use(tasks.sway); this.over(p.part); this.use(tasks.speed); }
     this.over(p.extend[firm ? 0 : 1]!, p.slide);
+  }
+
+  /** Трение слоёв жидкости и её о тела. */
+  private rub(firm: Firm | null, rubs: number): void {
+    const { pipes: p, memory: { tasks } } = this; this.use(tasks.rub); this.over(p.drag); this.use(tasks.layers);
+    for (let k = 0; k < rubs; k++) { for (const pipe of p.shear) this.listed(pipe, 0); if (firm) { this.listed(p.tug[0]!, 0); this.run(p.haul[1]!, TABLE); this.listed(p.tug[1]!, 0); } }
+    this.over(p.drawn);
+  }
+  /** Трение зёрен. */
+  private grit(): void {
+    const { pipes: { grind, grit: [fast, there, back0, back, tell] } } = this; this.use(this.memory.tasks.grit); this.over(grind);
+    for (let k = 0; k < GRITS; k++) this.over(fast!, there!, back0!, back!); this.over(tell!);
   }
 
   /** Частицы едут с сеткой. */
