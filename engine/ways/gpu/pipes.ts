@@ -58,6 +58,9 @@ import layers from "./layers.wgsl";
 import drag from "./drag.wgsl";
 import shear from "./shear.wgsl";
 import drawn from "./drawn.wgsl";
+import haul from "./haul.wgsl";
+import ties from "./ties.wgsl";
+import tug from "./tug.wgsl";
 import edges from "./edges.wgsl";
 import inflow from "./inflow.wgsl";
 import ready from "./ready.wgsl";
@@ -114,7 +117,7 @@ export class Pipes {
   readonly count; readonly derive; readonly trade; readonly enter; readonly take; /** Несмешивающиеся жидкости расходятся. */ readonly sift;
   readonly audit: GPUComputePipeline[]; readonly census; /** Струи: кто цепляется к нити у кромки; как едут. */ readonly spill: GPUComputePipeline[]; readonly strand: GPUComputePipeline[]; /** Частицы расходятся, если лежат теснее своего размера. */ readonly space: GPUComputePipeline[];
   /** Вода встречает тела. До трения и давления: где стоит тело, сетка движется с ним (mould) и поддаётся по его плотности (brace). Внутри решения: тело отвечает на толчок целиком (heed), его грани сдвигаются (sway). После: вода и тело снова врозь (part). */
-  readonly mould; readonly brace; readonly heed; readonly sway; readonly part;
+  readonly mould; readonly brace; readonly heed; readonly sway; readonly part; /** Внутри поиска трения: слои говорят телу, как тянут (tug), тело выбирает ход (haul), его грани едут следом. */ readonly haul: GPUComputePipeline[]; readonly tug: GPUComputePipeline[];
   readonly gentle: GPUComputePipeline[];
   readonly relax: GPUComputePipeline[];
 
@@ -134,11 +137,11 @@ export class Pipes {
     const board = pockets + line(1), cell = board + cells, grain = line(3);
     const shelf = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n`;
     this.scatter = make("scatter", scatter); this.settle = make("settle", settle);
-    this.level = [0, 1].map(twice => make("level", level, { twice })); this.film = make("film", sole + film); const thin = slab + sole; this.lay = make("lay", thin + lay); this.heap = make("heap", thin + heap); this.rise = [0, 1].map(last => make("rise", thin + rise, { last })); this.slope = make("slope", thin + slope); this.urge = make("urge", thin + urge); this.swirl = make("swirl", line(1) + swirl); this.drag = make("drag", line(1) + hull + layers + sole + whose + edging + drag); this.drawn = make("drawn", hull + layers + drawn);
+    this.level = [0, 1].map(twice => make("level", level, { twice })); this.film = make("film", sole + film); const thin = slab + sole; this.lay = make("lay", thin + lay); this.heap = make("heap", thin + heap); this.rise = [0, 1].map(last => make("rise", thin + rise, { last })); this.slope = make("slope", thin + slope); this.urge = make("urge", thin + urge); this.swirl = make("swirl", line(1) + whose + swirl); this.drag = make("drag", line(1) + hull + layers + sole + whose + edging + drag); this.drawn = make("drawn", hull + layers + drawn);
     this.shear = [0, 1, 2].flatMap(axis => [0, 1].map(colour => make("shear", tiles + hull + layers + shear, { axis, colour }))); this.edges = make("edges", hull + sole + edges); this.inflow = make("inflow", inflow);
     this.push = make("push", push); this.extend = [1, 0].map(pieces => make("extend", hull + extend, { pieces })); this.slide = make("slide", slide); this.gather = make("gather", travel + inside + under + stream + thread + gather);
     const string = `@group(0) @binding(1) var<storage, read_write> place: array<vec4f>;\n${bead}${thread}`;
-    this.spill = [0, 1, 2].map(task => make("spill", string + sole + spill, { task })); this.strand = Array.from({ length: 10 }, (_, task) => make("strand", string + strand, { task })); this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace); this.heed = make("heed", hull + heed); this.sway = make("sway", hull + rim + sway); this.part = make("part", hull + rim + part);
+    this.spill = [0, 1, 2].map(task => make("spill", string + sole + spill, { task })); this.strand = Array.from({ length: 10 }, (_, task) => make("strand", string + strand, { task })); this.mould = make("mould", hull + rim + mould); this.brace = make("brace", hull + rim + brace); this.heed = make("heed", hull + heed); this.haul = [0, 1].map(task => make("haul", hull + ties + haul, { task })); this.tug = [0, 1].map(task => make("tug", tiles + hull + ties + layers + tug, { task })); this.sway = make("sway", hull + rim + sway); this.part = make("part", hull + rim + part);
     this.crowd = make("crowd", hull + crowd); this.shift = make("shift", travel + inside + under + shift);
     this.space = [0, 1, 2, 3].map(task => make("space", travel + space, { task }));
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);

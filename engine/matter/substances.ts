@@ -75,6 +75,8 @@ export const GRANITE: Substance = { name: "Гранит", density: 2450, packs: 
 export const MORTAR: Substance = { name: "Раствор", density: 2200, packs: 2200, molar: 0.065, grips: 0.7, melts: 1500, boils: 3500, fusion: 3e5, vaporization: 1e7, heatSolid: 790, heatLiquid: 1400, heatGas: 800, conductsSolid: 2.8, conducts: 1.5, conductsGas: 0.02, swells: 6e-5, tension: 0.3, wets: 0, leaves: 0, viscosity: 1, loosens: 2e5, bends: 1.54, absorbs: [1e5, 1e5, 1e5], hazes: 0, tint: [0.56, 0.56, 0.53] };
 /** Сшитая резина с сажей. Не плавится, а разлагается: 500 К – предел, дальше это уже другое вещество. По памяти. */
 export const RUBBER: Substance = { name: "Резина", density: 970, packs: 970, molar: 0.068, melts: 500, boils: 900, fusion: 1e5, vaporization: 1e6, heatSolid: 1900, heatLiquid: 2000, heatGas: 1500, conductsSolid: 0.16, conducts: 0.16, conductsGas: 0.02, swells: 6.6e-4, tension: 0.03, wets: 90, leaves: 60, viscosity: 1e3, loosens: 50000, bends: 1.52, absorbs: [1e5, 1e5, 1e5], hazes: 0, tint: [0.42, 0.05, 0.05] };
+/** Из чего сделан шар для опыта: непрозрачное, неразрушимое, плотность – какую скажут. Остальное – как у резины: в холодной жидкости оно ни на что не влияет. */
+export const BALL = (packs: number): Substance => ({ ...RUBBER, name: "Шар", density: packs, packs, grips: 0.5 });
 /** Светлая весенняя древесина и тёмная летняя, волокна вдоль доски. */
 const FIBRES: Grain = { size: [0.25, 0.007, 0.007], varies: 0.15, parts: [{ share: 0.7, tint: [0.68, 0.49, 0.29] }, { share: 0.3, tint: [0.46, 0.29, 0.14] }] };
 /** Сосна не плавится: в жизни она раньше обуглится. Пока горения нет, точка плавления стоит заведомо выше всего, что здесь бывает. */

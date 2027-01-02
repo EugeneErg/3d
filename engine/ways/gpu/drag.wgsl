@@ -19,7 +19,8 @@ fn cling(q: vec3i, e: vec3i, a: u32) -> f32 {
   let i = node(c); let q = vec3i(c); var hold = vec4f(0, 0, 0, ownOf(i)); var u = flow[i].xyz;
   for (var a = 0u; a < 3u; a++) {
     let e = along(a); if (ease[i][a] <= 0 || !(wet(q) || wet(q - e))) { continue; }
-    u[a] -= pushedBy(i, a); let l = layer(q, a); if (l.firm || l.density == 0) { continue; }
+    let l = layer(q, a); if (shared_(i, a)) { u[a] = parted(c, i, a, u[a]) - lone(i, a); } else if (!l.firm) { u[a] -= pushedBy(i, a); } if (l.density == 0) { continue; }
+    if (l.firm) { hold[a] = u[a]; u[a] = goes(c, u32(owner_(i) - 1), a, START); continue; } // тело идёт целиком: какой бы ни была эта грань, знает о ней haul
     var hard = 0f; var slim = 0f;
     for (var k = 0u; k < 12u; k++) {
       let b = k % 3u; if (b == a) { continue; } let o = select(-1, 1, (k / 3u) % 2u == 1u) * along(b); let c2 = select(q, q - e, k > 5u);

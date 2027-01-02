@@ -60,7 +60,10 @@ export class Strokes {
     this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.edges);
     if (firm) { this.use(tasks.brace); this.over(p.brace); }
     this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);
-    this.use(tasks.rub); this.over(p.drag); this.use(tasks.layers); for (let k = 0; k < rubs; k++) for (const pipe of p.shear) this.listed(pipe, 0); this.over(p.drawn);
+    if (firm) { firm.lean(this.pass); this.use(tasks.layers); this.run(p.heed, TABLE); this.run(p.haul[0]!, TABLE); }
+    this.use(tasks.rub); this.over(p.drag); this.use(tasks.layers);
+    for (let k = 0; k < rubs; k++) { for (const pipe of p.shear) this.listed(pipe, 0); if (firm) { this.listed(p.tug[0]!, 0); this.run(p.haul[1]!, TABLE); this.listed(p.tug[1]!, 0); } }
+    this.over(p.drawn);
     this.use(tasks.speed); this.over(p.inflow); this.use(tasks.gas); this.over(p.ready[0]!);
     this.use(tasks.speedTiles); this.listed(p.spread, 1); this.solve(world.sweeps, p.answer[0]!, firm);
     this.use(tasks.speed); this.over(p.push); if (firm) { this.use(tasks.sway); this.over(p.part); this.use(tasks.speed); }

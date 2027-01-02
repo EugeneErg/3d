@@ -14,7 +14,7 @@ fn drop(c: vec3u, i: u32, a: u32) -> f32 {
 fn nudge(x: vec3f, bulk: f32, r: u32) {
   let far = x / world.size - origin(r) - vector(r, COM); var push = vec3f(0);
   for (var a = 0u; a < 3u; a++) {
-    let s = spot(x, a);
+    let s = stance(x, a);
     for (var k = 0u; k < 8u; k++) { let q = foot(x, s, k, a); let i = node(q); push[a] += share(corner(k), s.part) * drop(q, i, a) * bitcast<f32>(atomicLoad(&clump[slot(i, BEARS + a)])); }
   }
   pushed(r, push * (bulk * world.dt / world.size), far);

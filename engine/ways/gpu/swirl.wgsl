@@ -19,7 +19,7 @@ fn wet(c: vec3i) -> bool { return all(c >= vec3i(0)) && all(c < vec3i(world.cell
     g[a] = (select(here, mid(q + e), up) - select(here, mid(q - e), down)) / (world.size * max(f32(up) + f32(down), 1f));
   }
   let s = 0.5 * (g + transpose(g));
-  var m = poured(i);
-  let own = blend(&m, told(i, WARMTH));
+  var m = whose(c); if (massOf(&m) <= 0) { return; }
+  let own = blend(&m, denseWarmth(&m));
   ease[i].w = own.viscosity / world.density + seen[i].z * stir(sqrt(2 * (dot(s[0], s[0]) + dot(s[1], s[1]) + dot(s[2], s[2]))));
 }

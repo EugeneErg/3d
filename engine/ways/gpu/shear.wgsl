@@ -10,24 +10,21 @@ fn at(c: vec3i, a: u32) -> f32 { return select(0f, flow[node(vec3u(c))][a], free
   if (any(c >= world.cells)) { return; }
   let i = node(c); let q = vec3i(c); let e = along(a);
   if (ease[i][a] <= 0 || !(wet(q) || wet(q - e))) { return; }
-  let me = layer(q, a); if (me.density == 0 || me.density >= HEAVY) { return; }
+  let me = layer(q, a); if (me.firm || me.density == 0) { return; } // грани тела двигает haul, все разом
   let own = before[i][a]; let k = world.dt / (world.size * world.size); var pull_ = 0f; var tied = 0f;
   // Вдоль: слой растягивается и сжимается.
-  for (var s = 0; s < 2 && !me.firm; s++) {
+  for (var s = 0; s < 2; s++) {
     let o = select(-e, e, s == 1); let cell = select(q - e, q, s == 1); if (!wet(cell)) { continue; }
-    let to = q + o; if (free(to, a) && layer(to, a).firm) { continue; } // спереди и сзади твёрдого не трение, а давление
+    let to = q + o; if (free(to, a) && layer(to, a).firm) { let t = braced(me); tied += t; pull_ += t * at(to, a); continue; }
     let t = 2 * ease[node(vec3u(cell))].w * k; tied += t; pull_ += t * at(to, a);
   }
   // Поперёк: соседние слои едут мимо.
   for (var n = 0u; n < 6u; n++) {
     let b = n % 3u; if (b == a) { continue; } let up = n > 2u; let o = along(b); let r = q + select(-o, o, up);
     if (!(wet(q) && wet(q - e) && wet(r) && wet(r - e))) { continue; }
-    let he = layer(r, a); if (he.density == 0 || (me.firm && he.firm)) { continue; }
+    let he = layer(r, a); if (he.density == 0) { continue; }
     var t: f32; var turn = 0f;
-    if (me.firm || he.firm) {
-      var liquid = me; if (me.firm) { liquid = he; }
-      t = liquid.density * grip(liquid, select(q, r, me.firm), a, before[he.i][a] - own, max(walls[liquid.i].w, walls[liquid.j].w)) * world.dt / world.size;
-    } else {
+    if (he.firm) { t = tie(me, q, a, before[he.i][a] - own); } else {
       t = edge(me.i, me.j, he.i, he.j) * k; let f = select(q, r, up); let g = f - e;
       if (!layer(f, b).firm && !layer(g, b).firm) { turn = select(-1f, 1f, up) * (at(f, b) - at(g, b)); }
     }

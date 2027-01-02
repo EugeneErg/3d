@@ -1,5 +1,5 @@
 import { spoutOf } from "../laws/flow";
-import { ALUMINIUM, type Substance } from "../matter/substances";
+import { ALUMINIUM, BALL, type Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import type { Body, Recipe, Top } from "./recipe";
 import type { Tool } from "./scene";
@@ -82,5 +82,15 @@ export function duo(one: Substance, two: Substance, ratio: number | null, stand:
     name: "Две жидкости", hint: "Водите пальцем: перемешается. Масло с водой потом разойдутся, молоко и краска – нет.", vessel: box, cell: 0.0075, above: 10, liquid: { stuff: one, warmth: ROOM, depth: 0 }, spare: 2.5,
     pours: [{ stuff: one, low: all[0], high: all[1] }, { stuff: other, low: rest[0], high: rest[1] }], topSpeed: 2.5, tools: [pour("Лить первую", one), pour("Лить вторую", other)],
     view: { look: [0.19, 0.1, 0.1], distance: 0.62, turn: 2.7, tilt: 0.16 },
+  };
+}
+
+/** Шар в столбе жидкости 20 × 20 × 28 см. packs – его плотность, кг/м³. Легче жидкости – стоит на дне, тяжелее – у самого верха: сразу видно, куда поедет. */
+export function ball(stuff: Substance, packs: number): Recipe {
+  const wide = 0.2, depth = 0.28, radius = 0.025, gap = 0.015, made = BALL(packs), y = packs < stuff.density ? radius + gap : depth - radius - gap;
+  return {
+    name: "Шар в жидкости", hint: "Плотнее жидкости – тонет, легче – всплывает. «Бросить» – ещё один такой же. Палец толкает воду.", vessel: [wide, 0.34, wide], cell: 0.01, above: 8, liquid: { stuff, warmth: ROOM, depth }, spare: 0.5, topSpeed: 2.5,
+    bodies: [{ stuff: made, radius, at: [wide / 2, y, wide / 2] }], tools: [{ title: "Бросить шар", kind: "throw", stuff: made, radius, speed: 1, warmth: ROOM }],
+    view: { look: [0.14, 0.17, 0.14], distance: 0.72, turn: 2.7, tilt: 0.16 },
   };
 }
