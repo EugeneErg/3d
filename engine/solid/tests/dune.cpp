@@ -1,0 +1,55 @@
+// Куча: сверка с опытами. Обвал в лотке (Rousseau и др., 2022), обвал круглого столба (Lube и др., 2004), слой на наклоне, угол струйки, глубина ямы от шара (Uehara и др., 2003).
+#include <initializer_list>
+#include "../../../core/include/stiff/world.hpp"
+#include <cmath>
+#include <cstdio>
+using namespace stiff;
+static World w;
+static const float g = 9.81f;
+static Dune& bed(Vec3 size, float heaps, float slides, float d = .005f) { w.dune.open(0, size, heaps, 1600 / Dune::packed, d); w.dune.smooth = slides; return w.dune; }
+static int calm(Dune& q, Vec3 pull = {0, -g, 0}) { q.restless = true; int f = 0; while (q.restless && f < 600) q.slide(1 / 60.f, pull), f++; return f; }
+static float far(const Dune& q, float over) { int i = q.n[0] - 1; while (i > 0 && q.high[i + q.n[0] * (q.n[1] / 2)] < over) i--; return (i + 1) * q.d; }
+static void slump(const char* name, float heaps, float slides) {
+  Dune& q = bed({.9f, 1, .06f}, heaps, slides); q.pile({0, 0, 0}, {.9f, .02f, .06f}); q.pile({0, .02f, 0}, {.22f, .13f, .06f});
+  const double was = q.volume(); const int f = calm(q); printf("обвал %s: доехал %.1f см, встал за %.2f с, сыпучего %.1e\n", name, (far(q, .0225f) - .22f) * 100, f / 60., fabs(q.volume() / was - 1));
+}
+static void column(const char* name, float a) {  // радиус 9 см
+  const float r = .09f, wide = .9f; Dune& q = bed({wide, 1, wide}, .6f, .6f);
+  for (int j = 0; j < q.n[1]; j++) for (int i = 0; i < q.n[0]; i++) { const float x = (i + .5f) * q.d - wide / 2, z = (j + .5f) * q.d - wide / 2; if (x * x + z * z < r * r) q.high[i + q.n[0] * j] = a * r; }
+  calm(q); float top = 0; for (int e = 0; e < q.n[0] * q.n[1]; e++) top = std::fmax(top, q.high[e]); printf("столб %s: край %.2f, верх %.2f от радиуса\n", name, (far(q, .001f) - wide / 2) / r, top / r);
+}
+static void slab(const char* name, float heaps, float slides, float hold, float go) {  // слой 5 см на наклонённом полу: стоит на hold°, на go° едет, как брусок
+  auto run = [&](float deg) {
+    Dune& q = bed({1.4f, 1, .2f}, heaps, slides); q.pile({.4f, 0, 0}, {.9f, .05f, .2f}); auto mid = [&] { double m = 0, s = 0; for (int e = 0; e < q.n[0] * q.n[1]; e++) m += q.high[e], s += q.high[e] * (e % q.n[0] + .5) * q.d; return s / m; };
+    calm(q); const double was = mid(); const float a = deg * 3.14159f / 180; for (int f = 0; f < 24; f++) { q.restless = true; q.slide(1 / 60.f, {g * std::sin(a), -g * std::cos(a), 0}); } return (mid() - was) * 1e3;
+  };
+  const float a = go * 3.14159f / 180, mu = std::fmin(heaps, slides); const double stands = run(hold), runs = run(go); printf("слой %s: на %.0f° сполз на %.1f мм; на %.0f° за 0,4 с уехал на доли ожидаемого: %.2f\n", name, hold, stands, go, runs / (.08 * g * (std::sin(a) - mu * std::cos(a)) * 1e3));
+}
+static void pour() {
+  Dune& q = bed({.5f, 1, .5f}, .7f, .3f); for (int f = 0; f < 600; f++) q.sow(.25f, .25f, .015f, 3.5e-4f / 60), q.slide(1 / 60.f, {0, -g, 0});
+  const int m = q.n[0] / 2, s = int(.08f / q.d); const float along = q.high[m + 4 + q.n[0] * m] - q.high[m + 4 + s + q.n[0] * m]; printf("струйка: склон %.1f°\n", std::atan(along / (s * q.d)) * 57.2958);
+}
+static double ball(float across, float rho, float drop) {  // глубина к измеренной
+  w.open({.4f, 2, .4f}); w.gravity.clear(); w.gravity.add({.2f, -6.371e6f, .2f}, g * 6.371e6f * 6.371e6f); Stuff p; p.friction = .5f; w.pane = w.addStuff(p); Stuff s; s.density = 1600; s.friction = .7f; const int k = w.addStuff(s);
+  w.dune.open(k, w.size, .7f, 1600 / Dune::packed, .005f); w.dune.flies = false; w.dune.pile({0, 0, 0}, {.4f, .2f, .4f}); const double was = w.dune.volume();
+  Stuff b; b.density = rho; b.friction = .4f; b.bounce = .3f; const int id = w.addBall(w.addStuff(b), {.2013f, .2f + across / 2 + .001f, .1987f}, across / 2, {0, -std::sqrt(2 * g * drop), 0});
+  for (int f = 0; f < 360; f++) w.step(1 / 240.f);
+  const double deep = .2 - (w.body[id].x.y - across / 2), known = .14 / .7 * std::sqrt(rho / 1600) * std::pow(across, 2 / 3.) * std::pow(drop + deep, 1 / 3.);
+  printf("шар %.1f см, %4.0f кг/м³, с %.0f см: яма %.1f мм, по опытам %.1f; сыпучего %.1e; катится %.1e\n", across * 100, rho, drop * 100, deep * 1e3, known * 1e3, fabs(w.dune.volume() / was - 1), length(w.body[id].v)); return deep / known;
+}
+// Три шара в куче и струйка поверх: всё должно замереть по-настоящему, и песок никуда не деться.
+static void crowd() {
+  w.open({.9f, 2, .9f}); w.gravity.clear(); w.gravity.add({.45f, -6.371e6f, .45f}, g * 6.371e6f * 6.371e6f); Stuff p; p.friction = .5f; w.pane = w.addStuff(p); Stuff s; s.density = 1600; s.friction = .7f; const int k = w.addStuff(s);
+  w.dune.open(k, w.size, .7f, 1600 / Dune::packed, .0075f); w.dune.smooth = .3f; w.dune.flies = false; w.dune.pile({.32f, 0, .32f}, {.58f, .24f, .58f}); auto live = [](int n) { int last = 0; for (int f = 0; f < n; f++) { w.step(1 / 60.f); if (w.dune.restless) last = f + 1; } return last / 60.; };
+  live(150); const double was = w.dune.volume(); Stuff b; b.density = 7870; b.friction = .4f; b.bounce = .3f; const int steel = w.addStuff(b); b.density = 570; const int pine = w.addStuff(b);
+  w.addBall(steel, {.55f, .45f, .45f}, .025f, {0, -3, 0}); live(60); w.addBall(steel, {.35f, .45f, .55f}, .04f, {0, -3, 0}); live(60); w.addBall(pine, {.5f, .45f, .62f}, .04f, {0, -3, 0}); live(60);
+  for (int f = 0; f < 150; f++) w.dune.sow(.5f, .62f, .015f, 5.9e-6f), w.step(1 / 60.f);
+  printf("шары и струйка: замерло через %.1f с, сыпучего %.1e\n", live(600), fabs(w.dune.volume() / (was + 150 * 5.9e-6) - 1));
+}
+int main() {
+  crowd();
+  slump("шариков", .44f, .23f); slump("щебня", .84f, .3f); column("0,9", .9f); column("2,2", 2.2f);
+  slab("на стекле", .7f, .3f, 13, 25); slab("на шершавом", .7f, .7f, 30, 42); pour();
+  double low = 9, high = 0; for (float d : {.025f, .05f}) for (float rho : {700.f, 2500.f, 7870.f}) for (float h : {.05f, .2f, .8f}) { const double q = ball(d, rho, h); low = std::fmin(low, q); high = std::fmax(high, q); }
+  printf("ямы к измеренным: от %.2f до %.2f\n", low, high);
+}

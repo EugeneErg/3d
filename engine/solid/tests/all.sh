@@ -3,15 +3,28 @@
 # Границы – из измеренного (docs/core-law.md), а где его нет – из последней версии, которую смотрел автор.
 node scripts/check-numbers.mjs || { echo "Число без источника."; exit 1; }
 set -u; at=$(mktemp -d); bad=0; owed=0
-for t in cubes press squeeze pull bend slice apart grip beam neck room shot pillar tumble; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 engine/solid/tests/$t.cpp -o $at/$t || exit 1; done
+for t in cubes press squeeze pull bend slice apart grip beam neck room shot pillar tumble dune; do ${CLANG:-clang++} -O3 -march=native -ffast-math -fno-finite-math-only -std=c++20 engine/solid/tests/$t.cpp -o $at/$t || exit 1; done
 within() { if awk "BEGIN{exit !($2 >= $3 && $2 <= $4)}"; then echo "  верно  $1: $2"; else echo "  НЕТ    $1: $2, ждали $3–$4"; bad=1; fi; }
 # Известный долг: не мешает обновлять страницы, но в итоге назван. debt имя число до_скольки
 debt() { if awk "BEGIN{exit !($2 <= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть до $3"; owed=$((owed + 1)); fi; }
+atleast() { if awk "BEGIN{exit !($2 >= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть от $3"; owed=$((owed + 1)); fi; }
 mean() { awk '{s+=$1; n++} END{print n ? s/n : -1}'; }
 get() { sed -n "s/.*$1.*/\1/p"; }
 echo "Полёт"; $at/tumble > $at/t
 within "дощечка кувыркнулась" $(get 'перевернулась \([0-9]*\)' < $at/t) 1 1
 within "энергия вращения за 10 с, %" $(get 'ушла на \([-0-9.e+]*\)' < $at/t) 0 1
+echo "Куча"; $at/dune > $at/d
+within "обвал шариков, см (опыт 18 ± 1)" $(get 'шариков: доехал \([0-9.]*\)' < $at/d) 16 20
+atleast "обвал щебня, см (опыт 11 ± 1)" $(get 'щебня: доехал \([0-9.]*\)' < $at/d) 10
+within "столб 0,9: край к радиусу (опыт 2,1)" $(get '0,9: край \([0-9.]*\)' < $at/d) 1.9 2.3
+within "столб 2,2: край к радиусу (опыт 3,4)" $(get '2,2: край \([0-9.]*\)' < $at/d) 2.8 3.8
+within "слой на стекле едет как брусок" $(get 'на стекле.*ожидаемого: \([0-9.]*\)' < $at/d) .85 1.15
+within "слой на шершавом едет как брусок" $(get 'на шершавом.*ожидаемого: \([0-9.]*\)' < $at/d) .8 1.2
+within "угол струйки, ° (трение 0,7 – это 35°)" $(get 'склон \([0-9.]*\)' < $at/d) 33 37
+within "шары в куче и струйка поверх: замерло, с" $(get 'замерло через \([0-9.]*\)' < $at/d) 0 4
+within "яма от шара к измеренной, самая мелкая" $(get 'от \([0-9.]*\) до' < $at/d) .55 1.2
+within "яма от шара к измеренной, самая глубокая" $(get 'от [0-9.]* до \([0-9.]*\)' < $at/d) .8 1.3
+within "сыпучего стало больше или меньше, раз на миллион" $(get 'сыпучего \([-0-9.e+]*\).*' < $at/d | awk '{if($1>m)m=$1} END{print m*1e6}') 0 5
 echo "Удар шаром, гранит, шесть нарезок"
 for v in 10 20; do for d in 77123 1234577 998877 5 111 2222; do $at/cubes $v .012 .02 g $d; done > $at/g$v; done
 within "10 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\([0-9]*\)' < $at/g10 | mean) 30 100
@@ -19,7 +32,6 @@ within "10 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\(
 # 10 м/с – 75 Дж/кг: по дробильным опытам (JKMRC, по памяти) это раскол на несколько крупных частей. Прежние 80–100 давала ошибка: гранит гнулся.
 # 20 м/с – всё ещё мельче, чем в жизни: долг.
 # Было 25–65, но тогда порванные грани местами числились целыми (Joint::spent), и куски выходили крупнее, чем есть.
-atleast() { if awk "BEGIN{exit !($2 >= $3)}"; then echo "  долг закрыт: $1: $2"; else echo "  ДОЛГ   $1: $2, должно быть от $3"; owed=$((owed + 1)); fi; }
 atleast "20 м/с, большой кусок, %" $(get 'кусков *[0-9]*: *\([0-9]*\)' < $at/g20 | mean) 10
 within "20 м/с, прямых шагов" $(get '× \([0-9]*\) =' < $at/g20 | mean) 300 3000
 echo "Удар шаром, металл и резина, 20 м/с"; $at/cubes 20 .012 .02 ilr > $at/m

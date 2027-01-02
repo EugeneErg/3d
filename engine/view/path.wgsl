@@ -43,7 +43,7 @@ fn panes(p: vec3f, d: vec3f, end: f32) {
     left *= (1 - f) * exp(-b.eats.rgb * (min(q.y, end) - q.x));
   }
 }
-struct Face { tint: vec4f, warm: f32 } // цвет и w – как в eye.kinds; температура, К
+struct Face { tint: vec4f, warm: f32, n: vec3f } // цвет и w – как в eye.kinds; температура, К; куда смотрит само зерно
 var<private> met: u32; // во что непрозрачное упёрся луч: DARK – твёрдое, иначе жидкий металл
 struct End { x: vec3f, d: vec3f, n: vec3f, which: i32, first: f32 } // which: -3 – непрозрачное вещество
 // Путь луча до того, на чём он кончится. Гнётся и отражается на каждой границе; из двух путей идёт по тому, где света больше.

@@ -10,6 +10,7 @@ struct Way { in_: f32, out: f32, enters: vec3f, leaves: vec3f, gate: u32 } // ga
 fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
   var w = Way(-1e9, 1e9, vec3f(0), vec3f(0), 0u); let o = p - b.at; let t = -dot(o, d); let far = dot(o, o) - t * t; if (far > b.reach * b.reach) { w.in_ = 2e9; return w; }
   if (b.rings > 0) { return grown(b, p, d); }
+  if (heaps_(b)) { return heaped(b, p, d); }
   if (b.planes.y == 0) { let h = sqrt(b.round * b.round - far); w.in_ = t - h; w.out = t + h; w.enters = (o + d * w.in_) / b.round; w.leaves = (o + d * w.out) / b.round; return w; }
   let q = back(b.turn, o); let e = back(b.turn, d);
   for (var k = 0u; k < b.planes.y; k++) {
@@ -40,6 +41,30 @@ fn grown(b: Body, p: vec3f, d: vec3f) -> Way {
   }
   if (in_) { w.out = last; w.leaves = d; } return w;
 }
+// --- куча: высоты над полом ---
+// Столбиков b.edges.x × b.edges.y, стороной b.spin.x, угол – b.speed, в осях тела; выше b.spin.y зёрен нет. Между серединами столбиков высота меняется ровно.
+const EDGE = 1e-3; // м: слой тоньше зерна – это голый пол
+fn heightIn(b: Body, c: vec2i) -> f32 { let q = vec2u(clamp(c, vec2i(0), vec2i(b.edges) - 1)); let i = q.x + b.edges.x * q.y; return shape[b.planes.x + i / 4u][i % 4u] - EDGE; }
+fn patch_(b: Body, c: vec2i) -> vec4f { return vec4f(heightIn(b, c), heightIn(b, c + vec2i(1, 0)), heightIn(b, c + vec2i(0, 1)), heightIn(b, c + vec2i(1, 1))); }
+// Где луч сверху входит в кучу. Внутри одного квадрата разность высот луча и поверхности – квадратный трёхчлен: корень точный.
+fn heaped(b: Body, p: vec3f, d: vec3f) -> Way {
+  var w = Way(2e9, 1e9, vec3f(0), vec3f(0), 0u); let h = b.spin.x; let q = back(b.turn, p - b.at) - b.speed; let e = back(b.turn, d); let safe = select(e, vec3f(1e-9), abs(e) < vec3f(1e-9)); let turn = 1 / safe;
+  let size = vec3f(f32(b.edges.x) * h, b.spin.y, f32(b.edges.y) * h); let one = -q * turn; let two = (size - q) * turn; let low = min(one, two); let high = max(one, two);
+  var t = max(max(low.x, max(low.y, low.z)), 0f); let last = min(high.x, min(high.y, high.z)); if (t >= last) { return w; }
+  let g = (q.xz + e.xz * t) / h - 0.5; var c = vec2i(floor(g)); let step = vec2i(sign(safe.xz)); let wide = abs(turn.xz) * h; var next = ((vec2f(c) + max(vec2f(step), vec2f(0)) + 0.5) * h - q.xz) * turn.xz;
+  for (var k = 0u; k < b.edges.x + b.edges.y + 2u && t < last; k++) {
+    let to = min(min(next.x, next.y), last); let v = patch_(b, c);
+    if (max(max(v.x, v.y), max(v.z, v.w)) >= min(q.y + e.y * t, q.y + e.y * to)) {
+      let f = (q.xz + e.xz * t) / h - 0.5 - vec2f(c); let r = e.xz / h; let a = v.y - v.x; let s = v.z - v.x; let m = v.w - v.y - v.z + v.x;
+      // разность = A + B·τ + C·τ², τ – от входа в квадрат
+      let A = q.y + e.y * t - (v.x + a * f.x + s * f.y + m * f.x * f.y); let B = e.y - (a * r.x + s * r.y + m * (f.x * r.y + f.y * r.x)); let C = -m * r.x * r.y; var x = 1e9;
+      if (A <= 0) { if (t > 0 && B < 0) { x = 0f; } } else if (abs(C) < 1e-6) { if (B < 0) { x = -A / B; } } else { let D = B * B - 4 * A * C; if (D >= 0) { let z = -0.5 * (B + select(-1f, 1f, B >= 0) * sqrt(D)); let x1 = z / C; let x2 = A / z; x = min(select(1e9, x1, x1 > 0), select(1e9, x2, x2 > 0)); } }
+      if (x <= to - t + 1e-6) { let o = f + r * x; w.in_ = t + x; w.out = 2e9; w.enters = turned(b.turn, normalize(vec3f(-(a + m * o.y) / h, 1, -(s + m * o.x) / h))); return w; }
+    }
+    t = to; if (next.x <= next.y) { c.x += step.x; next.x += wide.x; } else { c.y += step.y; next.y += wide.y; }
+  }
+  return w;
+}
 // Ближайшее тело из списка. Точка бывает уже внутри соседнего осколка: они касаются, а луч отступил от грани – тогда входим сразу.
 fn listed(head: u32, p: vec3f, d: vec3f, was: Hit) -> Hit {
   var out = was; var e = nest[head];
@@ -57,11 +82,12 @@ fn seek(p: vec3f, d: vec3f, end: f32) -> Hit {
   }
   return out;
 }
+fn heaps_(b: Body) -> bool { return b.edges.x > 0 && b.rings == 0; }
 fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p);
   if (m == VOID) {
     out = seek(p, d, end);
-    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
+    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, heaps_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
   } else {
     // Блоки одного целого тела стоят вплотную, и границы между ними нет: луч переходит из одного в другой.
     var w = along_(body[inside_], p, d); for (var k = 0; k < THROUGH && w.out < end && body[inside_].planes.y > 0; k++) { let next = seams[w.gate]; if (next == 0) { break; } inside_ = next - 1; let was = w; w = along_(body[inside_], p, d); if (w.in_ > w.out || w.out < was.out) { w = was; break; } }
@@ -77,5 +103,6 @@ const PARTS = 4; // на столько отрезков делим путь в 
 // Каким глаз видит непрозрачное в точке x. Температура у тела одна, средняя: её процессор кладёт на место трения (grips). Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
 fn faceOfBody(x: vec3f, n: vec3f) -> Face {
   let b = body[inside_]; let kind = u32(b.kind); let plain = eye.kinds[kind]; let which = u32(eye.drawn[kind / 4u][kind % 4u]);
-  return Face(vec4f(grainOf(which, plain.rgb, rests[inside_].xyz + back(b.turn, x - b.at), footOf(length(x - eye.at))), plain.w), b.grips);
+  let own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (heaps_(b)) { relief = bumpy(which, n, own, foot); }
+  return Face(vec4f(grainOf(which, plain.rgb, own, foot), plain.w), b.grips, relief);
 }

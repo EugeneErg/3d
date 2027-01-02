@@ -10,9 +10,10 @@ export function touch(stage: Stage): (now: number) => void {
   const fingers = new Map<number, { x: number; y: number }>();
   let last: { at: Vec3; t: number } | null = null;
   /** Где палец лёг и ещё не сдвинулся: тогда это касание, а не поворот. Там, где толкать нечего, один палец поворачивает, а касание бросает. */
-  let tap: { x: number; y: number } | null = null; const dry = () => !stage.way.flows;
+  let tap: { x: number; y: number } | null = null; const dry = () => !stage.way.flows && stage.tool?.kind !== "pour";
   const toward = (e: PointerEvent): Vec3 => { const d = camera.ray(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2), l = Math.hypot(...d); return d.map(q => q / l) as Vec3; };
   const deep = (e: PointerEvent): Vec3 => {
+    const far = stage.way.reaches?.(camera.eye, toward(e)); if (far) return along(camera.eye, toward(e), far);
     const d = camera.ray(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2);
     return along(camera.eye, d, dot(sub(camera.look, camera.eye), camera.forward) / dot(d, camera.forward));
   };

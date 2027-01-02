@@ -6,7 +6,7 @@ import { block, dice, tap } from "./shapes";
 import { airOf, EARTH, PER_CELL, ROOM, usual } from "./usual";
 import { BASE, GROUND, PANE, vessel } from "./vessel";
 import type { Drops, Grip } from "./world";
-import type { Fineness, Thing } from "./yard";
+import type { Fineness, Sown, Thing } from "./yard";
 
 /** Чем закрыт верх: ничем; сеткой (пар проходит, жидкость нет); крышкой с щелью. */
 export type Top = "open" | "mesh" | "lid";
@@ -27,6 +27,8 @@ export interface Recipe {
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
   /** Что налито ещё: вещество и какое место оно занимает, от угла сосуда. */
   pours?: { stuff: Substance; low: Vec3; high: Vec3; warmth?: number }[];
+  /** Сыпучее кучей: столбы, что стоят с начала, углы от угла сосуда. Струя jet тогда сыплет на неё. */
+  pile?: { stuff: Substance; blocks: { low: Vec3; high: Vec3 }[] };
   /** Стеклянные бруски внутри: полки, перегородки, ступени. Углы – от угла сосуда; тоньше клетки не бывает. */
   blocks?: { low: Vec3; high: Vec3 }[];
   bodies?: Body[];
@@ -69,8 +71,8 @@ export function cook(recipe: Recipe): Scene {
 }
 
 /** Все вещества сцены. Порядок первых четырёх – налитое, воздух, стекло, дно – знает vessel. */
-function kindsOf({ liquid, pours, base, bodies, later, tools }: Whole): Substance[] {
-  return [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...pours.map(p => p.stuff), ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
+function kindsOf({ liquid, pours, pile, base, bodies, later, tools }: Whole): Substance[] {
+  return [...new Set([liquid.stuff ?? WATER, AIR, GLASS, base?.stuff ?? ALUMINIUM, ...pours.map(p => p.stuff), ...(pile ? [pile.stuff] : []), ...[...bodies, ...(later ? [later.body] : [])].map(b => b.stuff), ...tools.flatMap(t => t.kind === "air" ? [] : [t.stuff])])];
 }
 
 /** Тело на своём месте в мире. */
@@ -79,22 +81,28 @@ const stand = ({ stuff, half, radius, at, speed, warmth = ROOM }: Body, { spot, 
 const warms = ({ half, radius }: Body, size: number) => (half ?? [radius!, radius!, radius!]).reduce((n, h) => n * Math.ceil(4 * h / size - 1e-6), 1);
 
 /** Всё, что в сцене из частиц: налитое, что потечёт само и на сколько частиц завести место. У тел они тоже есть – частицы тепла. */
-function grainsOf({ cell: size, liquid, pours, blocks, bodies, later, shapes, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
+function grainsOf({ cell: size, liquid, pours, blocks, bodies, later, shapes, pile, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
   const puts = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
-  const start = poured(liquid, wide, edge, size, at => blocks.some(({ low, high }) => { const from = spot(low), to = spot(high); return at.every((v, a) => v > from[a]! && v < to[a]!); }) || bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), { ...jet, loose: !!liquid.stuff?.heaps }, size);
+  const start = poured(liquid, wide, edge, size, at => blocks.some(({ low, high }) => { const from = spot(low), to = spot(high); return at.every((v, a) => v > from[a]! && v < to[a]!); }) || bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && !pile && tap(spot(jet.at), { ...jet, loose: !!liquid.stuff?.heaps }, size);
   const poured_ = start.length / 6 + puts.reduce((n, d) => n + d.drops.length / 6, 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6);
-  // Ничего не налито, а тела велено дробить – это удар в пустой комнате: греться там не от чего.
-  return { capacity: shapes && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { ...run(f, g), warmth: liquid.warmth } : null };
+  // Ничего не налито, а тела велено дробить или насыпана куча – это пустая комната: греться там не от чего.
+  return { capacity: (shapes || pile) && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { ...run(f, g), warmth: liquid.warmth } : null };
 }
 
 /** Тела: какие стоят с начала, какое упадёт само, какое держат. Нет ни их, ни того, чем их бросить, – нет и двора. */
-function yardOf({ cell, bodies, later, held, tools, shapes }: Whole, frame: Frame): Pick<Scene, "yard" | "grip" | "falls"> {
-  const thrown = tools.flatMap(t => t.kind === "throw" ? [t.stuff] : []), all = [...bodies, ...(later ? [later.body] : [])].map(b => b.stuff); if (!all.length && !thrown.length) return { grip: null };
+function yardOf({ cell, bodies, later, held, tools, shapes, pile, jet }: Whole, frame: Frame): Pick<Scene, "yard" | "grip" | "falls" | "sows"> {
+  const thrown = tools.flatMap(t => t.kind === "throw" ? [t.stuff] : []), all = [...bodies, ...(later ? [later.body] : [])].map(b => b.stuff); if (!all.length && !thrown.length && !pile) return { grip: null };
   return {
-    yard: { made: [...new Set([...all, ...thrown])].map(s => frame.kinds.indexOf(s)), grain: shapes ?? { fine: FINE * cell, rough: ROUGH * cell }, things: bodies.map(b => stand(b, frame)) },
+    yard: { made: [...new Set([...all, ...thrown])].map(s => frame.kinds.indexOf(s)), grain: shapes ?? { fine: FINE * cell, rough: ROUGH * cell }, things: bodies.map(b => stand(b, frame)),
+      ...(pile && { pile: { kind: frame.kinds.indexOf(pile.stuff), finest: cell, blocks: pile.blocks.map(({ low, high }) => ({ low: frame.spot(low), high: frame.spot(high) })) } }) },
+    ...(pile && jet && { sows: trickle(frame.spot(jet.at), jet, jet.at[1]) }),
     grip: held ? grip(held, bodies[held.body]!, frame, cell) : null, falls: f => later && f === later.frame ? stand(later.body, frame) : null,
   };
 }
+/** Струйка на кучу: первые зёрна ещё летят high метров, потом сыплется ровно. */
+const trickle = (at: Vec3, { radius, speed }: { radius: number; speed: number }, high: number) => (frame: number, gravity: Vec3): Sown | null => {
+  const g = Math.hypot(...gravity), falls = g ? (Math.sqrt(speed ** 2 + 2 * g * high) - speed) / g : high / speed; return frame / 60 < falls ? null : { at, radius, volume: Math.PI * radius ** 2 * speed / 60 };
+};
 /** До какого размера дробить тело у места удара и вдали от него, в клетках: мельче полуклетки вода осколка не почувствует, крупнее полутора – не увидит трещины. */
 const FINE = 0.6, ROUGH = 1.6;
 

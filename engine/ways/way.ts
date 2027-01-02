@@ -1,6 +1,6 @@
 import type { Grains, Things } from "./sight";
 import type { Vec3 } from "../math/vector";
-import type { Thing } from "../world/yard";
+import type { Sown, Thing } from "../world/yard";
 import type { Drops, Grip, Hand } from "../world/world";
 import type { Audit } from "./gpu/auditor";
 
@@ -29,6 +29,8 @@ export interface Way {
   readonly notes?: Note[];
   /** Поставить или бросить тело. */
   put(thing: Thing): void;
+  /** Подсыпать на кучу; нет – куч здесь не бывает. reaches – сколько метров от eye вдоль way до кучи или пола; мимо – ноль. */
+  sow?(sown: Sown): void; reaches?(eye: Vec3, way: Vec3): number;
   health(): Promise<Health>;
   /** Состояние одной записью, чтобы переслать; пусто – слишком велико, его повторяют по записи действий. load ставит обратно в такую же сцену. */
   save(): Promise<Uint8Array<ArrayBuffer> | null>; load(state: Uint8Array): void;

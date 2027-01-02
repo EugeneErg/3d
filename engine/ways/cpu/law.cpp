@@ -42,6 +42,19 @@ EXPORT int put(int stuff, float hx, float hy, float hz, float x, float y, float 
 // Брусок из вещества, которого закон не знает: сразу из клеток.
 EXPORT int pack(int stuff, float hx, float hy, float hz, float x, float y, float z, float step, float warm) { const int b = world.addIce(stuff, {x, y, z}, {hx, hy, hz}, step, 0, false); if (b < 0) return -1; soaked.riders.enroll(Folk::grains + b, warm, {hx, hy, hz}); return b; }
 EXPORT int hurl(int stuff, float x, float y, float z, float radius, float vx, float vy, float vz, float fine, float warm) { const int k = yard.fling(stuff, {x, y, z}, radius, {vx, vy, vz}, fine); if (k >= 0) soaked.riders.enroll(Folk::shots + k, warm); return k >= 0; }
+// Сыпучее лежит кучей: тело, у которого форма – высоты над полом (core/include/stiff/dune.hpp). Плотность насыпи, трение зёрен друг о друга и о пол; finest – шаг высот, м.
+// Летучих песчинок пока нет: всё, что выбил шар, ложится в вал.
+EXPORT int heap(int kind, float density, float heaps, float slides, float finest) {
+  if (made == stiff::World::maxStuff) return -1; stiff::Stuff s; s.density = density; s.friction = heaps; look[made] = kind; const int k = world.addStuff(s);
+  world.dune.open(k, world.size, heaps, density / stiff::Dune::packed, finest); world.dune.smooth = slides; world.dune.flies = false; return made++;
+}
+EXPORT void pile(float ax, float ay, float az, float bx, float by, float bz) { world.dune.pile({ax, ay, az}, {bx, by, bz}); }
+EXPORT void sow(float x, float z, float radius, float volume) { world.dune.sow(x, z, radius, volume); }
+EXPORT float meets(float x, float y, float z, float wx, float wy, float wz) { return world.dune.here() ? world.dune.meets({x, y, z}, {wx, wy, wz}) : 0; }
+// Сколько в куче, м³; высота над точкой, м; движется ли.
+EXPORT float heaped() { return world.dune.here() ? world.dune.volume() : 0; }
+EXPORT float height(float x, float z) { return world.dune.surface(world.dune.column(x, z)); }
+EXPORT int sliding() { return world.dune.here() && world.dune.restless; }
 EXPORT double live(double seconds, int steps) { const double was = yard.clock; yard.go(was + seconds, steps); return yard.clock - was; }
 EXPORT int busy() { return yard.busy; }
 // Разложить тела для картинки. Возвращает, сколько их.
@@ -55,6 +68,7 @@ EXPORT int lay() {
     if (id >= 0) { const stiff::Body& b = world.body[id]; shelf.ball(wide(b.x), b.q, b.radius, kind); return; }
     V at; D radius; int stuff; if (yard.flying(at, radius, stuff)) shelf.ball(at, {}, radius, kind);
   });
+  if (const stiff::Dune& q = world.dune; q.here()) { float top = 0; for (int i = 0; i < q.n[0] * q.n[1]; i++) top = stiff::max(top, q.surface(i)); shelf.warmth = 0; if (top > 0) shelf.heap({}, q.n, q.d, top, [&](int i) { return q.surface(i); }, look[q.stuff], q.number); }
   return shelf.filled;
 }
 EXPORT int laid() { return shelf.sides; }

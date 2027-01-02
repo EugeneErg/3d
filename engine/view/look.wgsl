@@ -10,7 +10,7 @@
       // Металл – зеркало: жидкий чистое, твёрдый шершавое. Остальное непрозрачное – матовое.
       if (met != DARK) { c = eye.tint.rgb * glance(near, r); } else {
         let what_ = faceAt(e.x, e.n);
-        if (what_.tint.w >= 2) { c = what_.tint.rgb * rough_(near, e.d, e.n, max(what_.tint.w - 2, 0.03)); } else { c = what_.tint.rgb * light(e.x, e.n) / PI; }
+        if (what_.tint.w >= 2) { c = what_.tint.rgb * rough_(near, e.d, e.n, max(what_.tint.w - 2, 0.03)); } else { c = what_.tint.rgb * light(e.x, what_.n) / PI; }
         // Раскалённое светится само; сколько поверхность не отражает, столько и излучает (Кирхгоф).
         c += (1 - what_.tint.rgb) * eye.burn / (exp(min(eye.waves / max(what_.warm, 1f), vec3f(80))) - 1);
       }

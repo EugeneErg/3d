@@ -3,7 +3,7 @@ import type { Substance } from "../matter/substances";
 import type { Look } from "../matter/looks";
 import type { Drops, World } from "./world";
 import type { Lab } from "./lab";
-import type { Thing, Yard } from "./yard";
+import type { Sown, Thing, Yard } from "./yard";
 
 /** Картинка: бруски, из которых нарисованы стенки, высота пола комнаты и откуда смотреть. */
 export interface Box { min: Vec3; max: Vec3; look: Look }
@@ -18,6 +18,8 @@ export interface Play {
   pour(frame: number, gravity: Vec3): Drops | null;
   /** Что само падает в этом кадре. */
   falls?(frame: number): Thing | null;
+  /** Сколько сыпучего упало на кучу в этом кадре. */
+  sows?(frame: number, gravity: Vec3): Sown | null;
 }
 
 /** Сцена целиком. Каждый берёт из неё только своё: ядро – мир, художник – картинку, страница – остальное. */

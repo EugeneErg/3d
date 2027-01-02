@@ -827,14 +827,16 @@ class World {
       for (int j = j0; j <= j1; j++) for (int k = i0; k <= i1; k++) {
         real& h = dune.high[k + dune.n[0] * j];
         real low, top;
-        if (h <= 0 || !span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top) || low >= h - real(0.0003) || top < h) continue;
-        moved += h - max(low, 0);
-        h = max(low, 0);
+        const int e = k + dune.n[0] * j;
+        if (h <= 0 || !span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top)) continue;
+        const real beneath = dune.beneath(e), left = min(beneath, max(low, 0)); if (beneath - left < real(0.0003)) continue;  // what lies on it stays
+        moved += beneath - left;
+        h -= beneath - left;
       }
       if (moved <= 0) continue;
       moved *= dune.d * dune.d;
       const real fast = length(b.v), grain = real(0.0045), one_ = real(4.18879) * grain * grain * grain / Dune::packed;
-      const int fly = int(min(moved * clamp((fast - 1) / 8, 0, real(0.6)) / one_, 600));
+      const int fly = !dune.flies ? 0 : int(min(moved * clamp((fast - 1) / 8, 0, real(0.6)) / one_, 600));
       const Vec3 way = {b.v.x, 0, b.v.z};
       for (int k = 0; k < fly && dusts < 5000; k++) {
         const real a = uniform() * real(6.2831853), r = b.radius * (real(0.7) + real(0.5) * uniform());
@@ -867,7 +869,19 @@ class World {
     }
     if (wind.on || stream.on) erode(dt);
     dune.seep(dt);
-    dune.slide(dt);
+    lid();
+    dune.slide(dt, gravity.at(size * real(0.5)));
+  }
+  // Where bodies lie in the heap.
+  void lid() {
+    dune.clear();
+    for (int i = 0; i < bodies; i++) {
+      const Body& b = body[i]; if (!b.alive || dust(b) || b.lump >= 0 || i == dune.body) continue;
+      auto at = [&](real x, int a) { return int(clamp(x / dune.d, 0, real(dune.n[a] - 1))); };
+      for (int j = at(b.x.z - b.radius, 1); j <= at(b.x.z + b.radius, 1); j++) for (int k = at(b.x.x - b.radius, 0); k <= at(b.x.x + b.radius, 0); k++) {
+        real low, top; if (span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top)) dune.cover(k + dune.n[0] * j, low, top);
+      }
+    }
   }
   // Wind lifts grains where it is faster than about 6 m/s at the ground, the flux growing as its cube (Bagnold 1941).
   void erode(real dt) {

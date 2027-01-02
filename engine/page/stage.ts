@@ -5,7 +5,7 @@ import { hang } from "../view/lamp";
 import { Painter } from "../view/painter";
 import { Ways } from "../ways/ways";
 import type { Way } from "../ways/way";
-import { stream, tossed } from "../world/acts";
+import { type Pour, stream, tossed } from "../world/acts";
 import type { Scene, Tool } from "../world/scene";
 import type { Drops, Hand } from "../world/world";
 import { Diary } from "./diary";
@@ -26,7 +26,7 @@ export class Stage {
   readonly changed: (() => void)[] = [];
   /** Что делает палец; нет ничего – толкает. */
   tool: Tool | null = null;
-  private flow: { jet: (frame: number, at: Vec3) => Drops; at: Vec3 } | null = null;
+  private flow: { jet: (at: Vec3) => void; at: Vec3 } | null = null;
   private readonly ways: Ways;
   private frames = 0;
   private owed = 0;
@@ -52,14 +52,20 @@ export class Stage {
   /** Доливает то, что положено на этот кадр мира. */
   pour(): void {
     const { scene } = this, falls = scene.falls?.(this.frames), more = scene.pour(this.frames++, scene.gravity); if (falls) this.way.put(falls);
+    const sown = scene.sows?.(this.frames, scene.gravity); if (sown) this.way.sow?.(sown);
     if (more) this.way.flows?.add(more);
-    if (this.flow) this.way.flows?.add(this.flow.jet(this.frames, this.flow.at));
+    this.flow?.jet(this.flow.at);
   }
 
   /** Палец с инструментом коснулся точки at; eye – откуда смотрят. */
   use(at: Vec3, eye = this.camera.eye): void {
     const { tool, scene } = this; if (!tool) return; this.diary.note("use", scene.tools.indexOf(tool), at, eye);
-    if (tool.kind === "throw") this.way.put(tossed(tool, scene, eye, at)); else if (tool.kind === "pour") this.flow = { jet: stream(tool, scene), at };
+    if (tool.kind === "throw") this.way.put(tossed(tool, scene, eye, at)); else if (tool.kind === "pour") this.flow = { jet: this.pourer(tool), at };
+  }
+  /** Чем льёт палец: частицами или прямо на кучу. */
+  private pourer(tool: Pour): (at: Vec3) => void {
+    const { way, scene } = this; if (way.sow) return at => way.sow!({ at, radius: tool.radius, volume: Math.PI * tool.radius ** 2 * tool.speed / 60 });
+    const jet = stream(tool, scene); return at => way.flows?.add(jet(this.frames, at));
   }
   /** Палец ведёт струю; ничего – убрали. */
   lead(at: Vec3 | null): void { if (this.flow) { this.diary.note("lead", at); if (at) this.flow.at = at; else this.flow = null; } }

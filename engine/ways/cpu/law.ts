@@ -3,7 +3,7 @@ import type { Vec3 } from "../../math/vector";
 import type { Play } from "../../world/scene";
 import type { Drops, World } from "../../world/world";
 import { ROOM } from "../../world/usual";
-import type { Thing, Yard } from "../../world/yard";
+import type { Pile, Sown, Thing, Yard } from "../../world/yard";
 import type { Afloat, Heard } from "../gpu/shore/coast";
 import type { Crowd, Health, Note, Way } from "../way";
 import { type Laid, Shelf, wake } from "./shelf";
@@ -12,6 +12,7 @@ import { type Laid, Shelf, wake } from "./shelf";
 interface Core extends Laid {
   begin(x: number, y: number, z: number): void; fence(x: number, y: number, z: number, nx: number, ny: number, nz: number): void; stuff(what: number, kind: number, density: number, melts: number): number; plain(kind: number, density: number, rubs: number, melts: number): number; calm(): void; pull(x: number, y: number, z: number, strength: number): number;
   put(stuff: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, fine: number, rough: number, dice: number, warm: number): number; pack(stuff: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, step: number, warm: number): number; roof(x: number, y: number, z: number): void; hurl(stuff: number, x: number, y: number, z: number, radius: number, vx: number, vy: number, vz: number, fine: number, warm: number): number;
+  heap(kind: number, density: number, heaps: number, slides: number, finest: number): number; pile(ax: number, ay: number, az: number, bx: number, by: number, bz: number): void; sow(x: number, z: number, radius: number, volume: number): void; meets(x: number, y: number, z: number, wx: number, wy: number, wz: number): number; heaped(): number; height(x: number, z: number): number; sliding(): number;
   live(seconds: number, steps: number): number; busy(): number;
   bathe(step: number): void; heard(): void; eve(): void; told(lived: number): number; hulks(): number; points(): number; spread(): number; moved(): number;
   births(): number; born(): number; mated(first: number, many: number): void; states(): number; warmed(): void; strays(): number; joined(many: number): void; hold(): void; lead(x: number, y: number, z: number): void;
@@ -42,8 +43,19 @@ export class Law implements Way {
     this.shelf = new Shelf(gpu);
     law.begin(...wide); law.bathe(step); for (let a = 0; a < 3; a++) for (const far of a === 1 ? [0] : [0, 1]) { const at = [0, 0, 0], out = [0, 0, 0]; at[a] = far ? wide[a]! : 0; out[a] = far ? -1 : 1; law.fence(at[0]!, at[1]!, at[2]!, out[0]!, out[1]!, out[2]!); }
     if (yard.grain.roof) law.roof(...wide);
+    if (yard.pile) this.heap(yard.pile);
     yard.things.forEach((t, k) => { this.put(t); if (world.grip?.who === k) law.hold(); }); this.show();
   }
+
+  private heap({ kind, blocks, finest }: Pile): void {
+    const { core, world: { reach: { low: o }, kinds } } = this, m = kinds[kind]!; if (core.heap(kind, m.packs, m.heaps!, m.slides!, finest) < 0) throw new Error("слишком много веществ в одной сцене");
+    for (const { low, high } of blocks) core.pile(low[0] - o[0], low[1] - o[1], low[2] - o[2], high[0] - o[0], high[1] - o[1], high[2] - o[2]);
+  }
+  sow({ at, radius, volume }: Sown): void { const { low } = this.world.reach; this.core.sow(at[0] - low[0], at[2] - low[2], radius, volume); }
+  reaches(eye: Vec3, way: Vec3): number { const { low } = this.world.reach; return this.core.meets(eye[0] - low[0], eye[1] - low[1], eye[2] - low[2], ...way); }
+  /** Куча: сколько в ней, м³, едет ли и какой она высоты над точкой, м. */
+  get heaped(): { volume: number; sliding: boolean } { return { volume: this.core.heaped(), sliding: !!this.core.sliding() }; }
+  height(x: number, z: number): number { const { low } = this.world.reach; return this.core.height(x - low[0], z - low[2]); }
 
   /** Умеет ли закон мять и колоть это вещество. Остальные – одно целое: их форма сразу из клеток. */
   private known(kind: number): boolean { return KNOWN.includes(this.world.kinds[kind]!.name); }

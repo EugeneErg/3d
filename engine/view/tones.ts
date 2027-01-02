@@ -31,7 +31,7 @@ export function tonesOf({ kinds, pours, yard }: Sight, grains: Grain[]): Tones {
     // Преломление твёрдого следует из плотности: молекулы те же, стоят реже или теснее (Гладстон и Дейл, 1863).
     clears: each([0, 0, 0, 1], m => [...m.absorbs, 1 + (m.bends - 1) * m.packs / m.density]), hazes: each([0], m => [m.hazes]), drawn: each([0], m => [nth(grains, m.grain)]),
     kinds: each([0, 0, 0, 0], m => [...m.tint, metallic(m) ? 2 + roughOf(m) : opaque(m) ? 1 : 0]),
-    dark: metal || kinds.some((m, k) => (pours[k]! > 0 || yard?.made.includes(k)) && opaque(m)),
+    dark: metal || kinds.some((m, k) => (pours[k]! > 0 || yard?.made.includes(k)) && opaque(m)) || !!yard?.pile,
   };
 }
 

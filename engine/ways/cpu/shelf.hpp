@@ -45,6 +45,13 @@ class Shelf {
     float* to = plane[sides]; for (int i = 0; i < all; i++) to[i] = cell(i); for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
   }
 
+  // Куча: высоты high(i) над полом, n[0] × n[1] столбиков стороной h; corner – её угол в осях мира, top – самая высокая, edition – которая по счёту форма.
+  template <class High> void heap(V corner, const int* n, float h, float top, High&& high, int kind, int edition) {
+    const int all = n[0] * n[1], rows = (all + 3) / 4; if (sides + rows > faces) return;
+    const V half = {D(n[0] * h / 2), D(top / 2), D(n[1] * h / 2)}; Record* r = next(corner + half, {}, len(half) + h, kind, half); if (!r) return;
+    put(r->speed, half * -1); r->spin[0] = h; r->spin[1] = top; r->spin[2] = float(edition); r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]);
+    for (int i = 0; i < all; i++) plane[sides][i] = high(i); for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
+  }
   void ball(V at, const stiff::Quat& q, float radius, int kind) { if (Record* r = next(at, q, radius, kind, {})) r->round = radius; }
   // Выпуклое вокруг at; own – где его середина в целом бруске: от неё идёт рисунок вещества.
   void convex(const stiff::Polyhedron& p, V at, const stiff::Quat& q, int kind, V own) {
