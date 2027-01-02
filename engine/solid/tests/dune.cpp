@@ -46,6 +46,15 @@ static void crowd() {
   for (int f = 0; f < 150; f++) w.dune.sow(.5f, .62f, .015f, 5.9e-6f), w.step(1 / 60.f);
   printf("шары и струйка: замерло через %.1f с, сыпучего %.1e\n", live(600), fabs(w.dune.volume() / (was + 150 * 5.9e-6) - 1));
 }
+// Узкий лоток закидали шарами: сыпучему негде встать рядом с ними, но выше, чем его поднимет удар, оно не бывает.
+static void pelt() {
+  w.open({.8f, 1, .06f}); w.gravity.clear(); w.gravity.add({.4f, -6.371e6f, .03f}, g * 6.371e6f * 6.371e6f); Stuff p; p.friction = .5f; w.pane = w.addStuff(p); Stuff s; s.density = 1600; s.friction = .7f; const int k = w.addStuff(s);
+  w.dune.open(k, w.size, .7f, 1600 / Dune::packed, .005f); w.dune.smooth = .3f; w.dune.flies = false; w.dune.pile({0, 0, 0}, {.8f, .02f, .06f}); w.dune.pile({0, .02f, 0}, {.22f, .13f, .06f}); for (int f = 0; f < 60; f++) w.step(1 / 60.f);
+  const double was = w.dune.volume(); Stuff b; b.density = 7870; b.friction = .4f; b.bounce = .3f; const int steel = w.addStuff(b); float top = 0;
+  for (int n = 0; n < 40; n++) { w.addBall(steel, {.03f + .19f * ((n * 7) % 10) / 10, .5f, .025f + .01f * (n % 2)}, .02f, {0, -2, 0}); for (int f = 0; f < 15; f++) { w.step(1 / 60.f); for (int e = 0; e < w.dune.n[0] * w.dune.n[1]; e++) top = std::fmax(top, w.dune.surface(e)); } }
+  int last = 0; for (int f = 0; f < 600; f++) { w.step(1 / 60.f); if (w.dune.restless) last = f + 1; } float ball = 0; for (int i = 0; i < w.bodies; i++) if (w.body[i].alive) ball = std::fmax(ball, w.body[i].x.y);
+  printf("сорок шаров в лоток: выше всего сыпучее %.2f м, шары %.2f м, замерло через %.1f с, сыпучего %.1e\n", top, ball, last / 60., fabs(w.dune.volume() / was - 1));
+}
 // Полка с окошком 5 × 5 см, сверху песок: расход не зависит от высоты, снизу растёт куча, сверху остаётся воронка под углом трения.
 static void glass(const char* name, float heaps, float coarse) {
   const float wide = .25f, base = .26f; w.open({wide, 1, wide}); w.gravity.clear(); w.gravity.add({.125f, -6.371e6f, .125f}, g * 6.371e6f * 6.371e6f); Stuff s; s.density = 1600; s.friction = heaps; const int k = w.addStuff(s);
@@ -55,6 +64,7 @@ static void glass(const char* name, float heaps, float coarse) {
   const float lip = up.high[6 + 50 * 25], in = up.high[16 + 50 * 25]; printf("; осталось наверху %.0f %%, склон воронки %.0f°, внизу склон %.0f°, песка %.1e, едет %d\n", up.volume() / all * 100, std::atan((lip - in) / .05f) * 57.3, std::atan((w.dune.high[25 + 50 * 25] - w.dune.high[45 + 50 * 25]) / .1f) * 57.3, fabs((up.volume() + w.dune.volume() + w.fall.volume()) / all - 1), up.restless || w.dune.restless);
 }
 int main() {
+  pelt();
   glass("песок", .7f, .0015f); glass("шарики", .44f, .003f);
   crowd();
   slump("шариков", .44f, .23f); slump("щебня", .84f, .3f); column("0,9", .9f); column("2,2", 2.2f);

@@ -871,21 +871,7 @@ class World {
         dusts++;
         moved -= one_;
       }
-      // The rest is heaped up around, thickest close by.
-      for (int pass = 0; pass < 2 && moved > 0; pass++) {
-        const real far = b.radius * real(1.7) + 3 * dune.d;
-        const int a0 = int(clamp((b.x.x - far) / dune.d, 0, real(dune.n[0] - 1))), a1 = int(clamp((b.x.x + far) / dune.d, 0, real(dune.n[0] - 1)));
-        const int c0 = int(clamp((b.x.z - far) / dune.d, 0, real(dune.n[1] - 1))), c1 = int(clamp((b.x.z + far) / dune.d, 0, real(dune.n[1] - 1)));
-        static real whole;
-        if (!pass) whole = 0;
-        for (int j = c0; j <= c1; j++) for (int k = a0; k <= a1; k++) {
-          const real x = (k + real(0.5)) * dune.d - b.x.x, z = (j + real(0.5)) * dune.d - b.x.z, r = sqrt(x * x + z * z);
-          real low, top;
-          if (r > far || span(i, x + b.x.x, z + b.x.z, low, top)) continue;
-          const real part = (far - r) * (far - r);
-          if (!pass) whole += part; else if (whole > 0) dune.high[k + dune.n[0] * j] += moved * part / (whole * dune.d * dune.d);
-        }
-      }
+      if (moved > 0) dune.rim(b.x.x, b.x.z, b.radius, moved, [&](real x, real z) { real low, top; return !span(i, x, z, low, top); });
       dune.restless = true;
       dune.number++;
     }
@@ -893,8 +879,10 @@ class World {
   // Where bodies lie in the heap.
   void lid(Heap& dune) {
     dune.clear();
-    for (int i = 0; i < bodies; i++) {
-      const Body& b = body[i]; if (!b.alive || dust(b) || b.lump >= 0 || i == dune.body) continue;
+    static int list[maxBodies]; int many = 0;
+    for (int i = 0; i < bodies; i++) if (const Body& b = body[i]; b.alive && !dust(b) && b.lump < 0 && i != dune.body) { int k = many++; for (; k > 0 && body[list[k - 1]].x.y > b.x.y; k--) list[k] = list[k - 1]; list[k] = i; }  // from below upwards
+    for (int k_ = 0; k_ < many; k_++) {
+      const int i = list[k_]; const Body& b = body[i];
       auto at = [&](real x, int a) { return int(clamp(x / dune.d, 0, real(dune.n[a] - 1))); };
       for (int j = at(b.x.z - b.radius, 1); j <= at(b.x.z + b.radius, 1); j++) for (int k = at(b.x.x - b.radius, 0); k <= at(b.x.x + b.radius, 0); k++) {
         real low, top; if (span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top) && top > dune.base) dune.cover(k + dune.n[0] * j, max(low - dune.base, 0), top - dune.base);

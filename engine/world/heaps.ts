@@ -11,7 +11,7 @@ const sift = (stuff: Substance): Tool => ({ title: "Сыпать", kind: "pour",
 const ball = (title: string, stuff: Substance, radius: number, speed = 3): Tool => ({ title: `${title} шар ${radius * 200} см`, kind: "throw", stuff, radius, speed, warmth: ROOM });
 
 /** Столб посреди ящика оседает в кучу. Склон у неё такой, какой держат сами зёрна. high – высота столба, thick – половина ширины, wide – ящик, cell – шаг, с каким помним высоту. */
-export function heap(stuff: Substance, { high = 0.24, thick = 0.13, wide = 0.9, cell = 0.0075 } = {}): Recipe {
+export function heap(stuff: Substance, { high = 0.18, thick = 0.13, wide = 0.9, cell = 0.0075 } = {}): Recipe {
   const low = wide / 2 - thick, up = wide / 2 + thick;
   return {
     name: "Куча", hint: "Столб оседает в кучу и замирает. Бросьте в неё шар – останется вмятина с валом – или подсыпьте пальцем.", vessel: [wide, 0.12, wide], cell, above: 54, around: 4,

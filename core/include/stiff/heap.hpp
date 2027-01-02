@@ -72,6 +72,27 @@ class Heap {
     if (!many) add(x, z, v);
     restless = true; number++;
   }
+  // Sand a body of this radius has pushed out from under itself lies down around it as low as it can: a ring with the slope of rest outside, no higher than its volume needs.
+  // free(x, z) says whether a column is not this body's own.
+  template <class F> void rim(real x, real z, real radius, real v, F&& free) {
+    const real need = v / (d * d);
+    for (real far = 2 * radius + 4 * d;; far *= 2) {
+      const int a0 = side((x - far) / d, 0), a1 = side((x + far) / d, 0), c0 = side((z - far) / d, 1), c1 = side((z + far) / d, 1); int many = 0; real low = 1e9f, top = 0;
+      for (int j = c0; j <= c1; j++) for (int i = a0; i <= a1; i++) {
+        const real u = (i + real(0.5)) * d - x, w = (j + real(0.5)) * d - z, r = sqrt(u * u + w * w); const int e = i + n[0] * j; if (r > far || !free(u + x, w + z)) continue;
+        list[many] = e; drop[many++] = slope * max(r - radius, 0); low = min(low, surface(e)); top = max(top, surface(e) + slope * r);
+      }
+      const bool all = !a0 && !c0 && a1 == n[0] - 1 && c1 == n[1] - 1;
+      auto room = [&](int k, real level) { const int e = list[k]; const real to = level - drop[k]; return above[e] <= 0 ? max(to - high[e], 0) : to <= above[e] ? max(min(to, under[e]) - high[e], 0) : max(under[e] + to - above[e] - high[e], 0); };
+      auto takes = [&](real level) { real sum = 0; for (int k = 0; k < many; k++) sum += room(k, level); return sum; };
+      if (!all && (!many || takes(low + slope * (far - radius)) < need)) continue;  // the ring would reach beyond: look wider
+      real from = low, to = top + need; for (int k = 0; k < 40; k++) { const real mid = (from + to) / 2; if (takes(mid) < need) from = mid; else to = mid; }
+      const real whole = takes(to); if (whole <= 0) { add(x, z, v); return; }
+      for (int k = 0; k < many; k++) drop[k] = room(k, to);
+      for (int k = 0; k < many; k++) high[list[k]] += drop[k] * (need / whole);
+      return;
+    }
+  }
   // How far a ray goes before it meets the heap or the floor under it; none - 0.
   real meets(Vec3 from, Vec3 way) const {
     real t = 0; const real step = d / 2;
@@ -109,13 +130,17 @@ class Heap {
 
   // A body lies in the heap: in column e it takes the room from `low` to `top`. high[] counts only sand: first what is beneath the body, the rest lies on it.
   void clear() { if (covered) for (int e = 0; e < n[0] * n[1]; e++) under[e] = above[e] = 0; covered = false; }
-  void cover(int e, real low, real top) { under[e] = low; above[e] = top; covered = true; }
+// Told from below upwards: one that lies on another holds the whole height with it; one still above the sand holds nothing.
+  void cover(int e, real low, real top) { if (above[e] > 0) { if (low <= above[e] + d) above[e] = max(above[e], top); } else if (low <= high[e] + d) under[e] = low, above[e] = top, covered = true; }
   real upon(int e) const { const real q = high[e] - under[e]; return above[e] > 0 && q > speck ? q : real(0); }
   real beneath(int e) const { return high[e] - upon(e); }
+  real moves(int e) const { const real q = upon(e); return q > 0 ? q : high[e]; }  // what of it can run: over a body only what lies on it
   real surface(int e) const { const real q = upon(e); return q > 0 ? above[e] + q : high[e]; }
 
   // A slope starts to run a degree or two steeper than it stops at, so heaps go in separate slides and come to real rest (Jaeger, Liu and Nagel 1989, from memory).
   static constexpr real still = real(1e-3);  // m/s: a layer that creeps less than its own grain in a second has stopped
+  static constexpr real lull = real(0.5);    // s
+  static constexpr real film = real(1e-4);   // m: a layer thinner than the finest sand does not run, it is dust on what it lies
   static constexpr real speck = real(1e-5);  // m: a layer this thin is no layer
   static constexpr real wakes = real(1.05);
 
@@ -123,7 +148,9 @@ class Heap {
   // So a column falls down and runs out as in experiments (docs/models/slide.cpp), and a heap at rest costs nothing. pull is the gravity here, as it lies to the floor: what goes along the
   // floor drives sand down a tilted one.
   void slide(real dt, Vec3 pull) {
-    const real g = -pull.y; if (!restless || g <= 0) return;
+    const real g = -pull.y; if (!restless) { watched = 0; return; } if (g <= 0) return;
+    if (watched <= 0) for (int e = 0; e < n[0] * n[1]; e++) was[e] = high[e];
+    watched += dt;
     const int w = n[0], l = n[1];
     const real sine = slope / sqrt(1 + slope * slope); squeeze = (1 - sine) / (1 + sine);
     for (int e = 0; e < w * l; e++) {
@@ -147,6 +174,10 @@ class Heap {
       run(step, here_);
       number++;
     }
+    if (watched < lull) return;
+    // As with bodies: a shape that has not changed by a grain of dust for so long is at rest.
+    watched = 0; real most = 0; for (int e = 0; e < n[0] * n[1]; e++) most = max(most, abs(high[e] - was[e]));
+    if (most < film) { restless = false; for (int e = 0; e < n[0] * n[1]; e++) pace[0][e] = pace[1][e] = 0; }
   }
 
   // Water creeps from full pores to emptier ones; the level it stands at evens out like that of a very slow pool.
@@ -186,10 +217,10 @@ class Heap {
   };
   // How high a neighbour looks to sand as high as `own`. One full up to a body: what is higher than the body runs over it, what is beside leans on it.
   real seen(int e, real own) const {
-    if (above[e] <= 0 || high[e] < under[e] - speck || high[e] > under[e] + speck) return surface(e);
+    if (above[e] <= 0 || high[e] < under[e] - film || high[e] > under[e] + speck) return surface(e);
     return own > above[e] ? above[e] : own > under[e] ? own : high[e];
   }
-  bool shut(int e, real own) const { return above[e] > 0 && own <= above[e] && high[e] >= under[e] - speck; }
+  bool shut(int e, real own) const { return above[e] > 0 && own <= above[e] && high[e] >= under[e] - film; }
   // Speed through the side between column (i, j) and the one before it along `axis`, a step later: carried motion, the slope, then friction.
   real hurry(int axis, int i, int j, real dt, real g, real down, real aside) const {
     const int w = n[0], l = n[1], own = axis ? w : 1, side = axis ? 1 : w, r = i + w * j, k = r - own, at_ = axis ? j : i, to = axis ? l : w, cross = axis ? i : j, far = axis ? w : l;
@@ -198,26 +229,29 @@ class Heap {
     const bool left = cross > 0, right = cross + 1 < far;
     // a heap nobody moves is asked only whether it stands
     const real steep = (sr - sk) / d, tilt = ((right ? seen(k + side, hk) + seen(r + side, hr) : hk + hr) - (left ? seen(k - side, hk) + seen(r - side, hr) : hk + hr)) / (d * (left && right ? 4 : 2));
-    const real bend = 1 + steep * steep + tilt * tilt, hold = slope * min(loose[k], loose[r]) + min(stand[k], stand[r]) / d;
+    const real bend = sqrt(1 + steep * steep + tilt * tilt), mid = real(0.5) * (moves(k) + moves(r)), beside = (left ? 0 : 1) + (right ? 0 : 1);
+    const real walls = beside * smooth * squeeze * mid / (2 * d);  // rubs on a wall beside it: grains press sideways over the whole depth (Janssen)
+    const real hold = slope * min(loose[k], loose[r]) + min(stand[k], stand[r]) / d + walls;
     const real* q = pace[1 - axis]; const real over = real(0.25) * (q[k] + q[r] + (right ? q[k + side] + q[r + side] : 0));
     // Either the surface runs over sand at rest, or the whole depth slides on the floor: then the slope pushes only as hard as grains press sideways (Rankine).
     // What is furthest from rest happens.
     real lean = steep - down / g, sway = tilt - aside / g, grip = hold;
-    const real low = squeeze * steep - down / g, lie = squeeze * tilt - aside / g, floor_ = min(slope, smooth) * min(loose[k], loose[r]);
+    const real low = squeeze * steep - down / g, lie = squeeze * tilt - aside / g, floor_ = min(slope, smooth) * min(loose[k], loose[r]) + walls;
     if (sqrt(low * low + lie * lie) - floor_ > sqrt(lean * lean + sway * sway) - hold) lean = low, sway = lie, grip = floor_;
-    if (v * v + over * over < still * still && lean * lean + sway * sway <= grip * grip * (wakes * wakes)) return 0;
+    const real fast = v * v + over * over, stays = fast == 0 ? wakes : fast < still * still ? (1 + wakes) / 2 : real(0);  // what has just started is let go on; what only creeps stops before it gets down to the angle of rest
+    if (stays > 0 && lean * lean + sway * sway <= grip * grip * (stays * stays)) return 0;
     real carried = 0;
-    const real mid = real(0.5) * (high[k] + high[r]);
-    if (mid > real(1e-4)) {  // motion is carried with its sand (Stelling and Duinmeijer 2003)
-      const real after = at_ + 1 < to ? pace[axis][r + own] : 0, before = at_ > 1 ? pace[axis][k] : 0;
-      auto pass = [&](real u, int from, int into) { return u * (u > 0 ? high[from] : high[into]); };
-      const real here_ = pass(v, k, r), out = (here_ + (at_ + 1 < to ? pass(after, r, r + own) : 0)) / 2, in = ((at_ > 1 ? pass(before, k - own, k) : 0) + here_) / 2;
-      carried = ((out * (out > 0 ? v : after) - in * (in > 0 ? before : v)) - v * (out - in)) / (mid * d) + (over > 0 ? over * (left ? v - pace[axis][r - side] : 0) : over * (right ? pace[axis][r + side] - v : 0)) / d;
+    if (mid > speck) {  // motion is carried with its sand (Stelling and Duinmeijer 2003): what comes in brings its own speed, and never more than there is to mix with
+      auto pass = [&](real u, int from, int into) { return u * (u > 0 ? moves(from) : moves(into)); };
+      const real after = at_ + 1 < to ? pace[axis][r + own] : 0, before = at_ > 1 ? pace[axis][k] : 0, here_ = pass(v, k, r);
+      const real back_ = max(-(here_ + (at_ + 1 < to ? pass(after, r, r + own) : 0)) / 2, 0) / (mid * d), ahead = max(((at_ > 1 ? pass(before, k - own, k) : 0) + here_) / 2, 0) / (mid * d), by = abs(over) / d, all = back_ + ahead + by;
+      const real across = over > 0 ? (left ? pace[axis][r - side] : v) : (right ? pace[axis][r + side] : v);
+      carried = (back_ * (v - after) + ahead * (v - before) + by * (v - across)) / max(all * dt, 1);
     }
     const real push = g * dt / bend, x = v - carried * dt - lean * push, y = over - sway * push, size = sqrt(x * x + y * y);
     const real drag = push * grip;
     const real u = size > drag ? x * (1 - drag / size) : real(0);
-    return u != 0 && shut(u > 0 ? r : k, u > 0 ? hk : hr) ? real(0) : u;
+    return abs(u) < real(1e-6) || moves(u > 0 ? k : r) < film || shut(u > 0 ? r : k, u > 0 ? hk : hr) ? real(0) : u;
   }
   // Sand goes where its speed takes it, and no column gives more than it has; water goes with its sand.
   void run(real dt, const Area& where) {
@@ -225,7 +259,7 @@ class Heap {
     where.each([&](int i, int j) { const int e = i + w * j; take[e] = flow[e] = bring[e] = 0; });
     auto each = [&](auto&& f) { where.each([&](int i, int j) { for (int a = 0; a < 2; a++) { const int r = i + w * j, k = r - (a ? w : 1); const real u = pace[a][r]; if (u != 0) f(u > 0 ? k : r, u > 0 ? r : k, abs(u) * dt / d); } }); };
     each([&](int from, int, real part) { take[from] += part; });
-    each([&](int from, int to, real part) { part /= max(take[from], real(1)); const real over = upon(from), has = over > 0 ? over : high[from], level = surface(from); real q = has * part;
+    each([&](int from, int to, real part) { part /= max(take[from], real(1)); const real level = surface(from); real q = moves(from) * part;
       if (above[to] > 0 && level <= above[to]) q = min(q, max(under[to] - high[to], 0) / 4);  // room left beneath the body, shared by four sides
       const real m = high[from] > 0 ? wet[from] * q / high[from] : real(0); flow[from] -= q; flow[to] += q; bring[from] -= m; bring[to] += m; });
     where.each([&](int i, int j) { const int e = i + w * j; high[e] = max(high[e] + flow[e], 0), wet[e] = max(wet[e] + bring[e], 0); });
@@ -235,7 +269,9 @@ class Heap {
  private:
   real squeeze = 1;  // share of the weight above that grains press sideways with
   real flow[maxColumns], take[maxColumns], bring[maxColumns], stand[maxColumns], loose[maxColumns], pace[2][maxColumns], next[2][maxColumns], under[maxColumns], above[maxColumns];
-  int list[maxColumns];  // pace: through the side before a column, m/s
+  real was[maxColumns], watched = 0;  // the shape half a second ago, and since when
+  int list[maxColumns]; real drop[maxColumns];
+  int side(real q, int a) const { return int(clamp(q, 0, real(n[a] - 1))); }  // pace: through the side before a column, m/s
 };
 
 }  // namespace stiff
