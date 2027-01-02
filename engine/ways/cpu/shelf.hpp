@@ -3,7 +3,7 @@
 #include "../../solid/place.hpp"
 #include "../../../core/include/stiff/body.hpp"
 #include "../../../core/include/stiff/heap.hpp"
-#include "../../../core/include/stiff/orb.hpp"
+#include "../../../core/include/stiff/flight.hpp"
 #include "../../solid/pose.hpp"
 #include "../../solid/solid.hpp"
 namespace law {
@@ -61,12 +61,20 @@ class Shelf {
     put(r->speed, V{} - middle); r->spin[0] = h; r->spin[1] = half.y; r->spin[2] = float(edition); r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]); put(r->ease, V{} - at); put(r->skew, room - at);
     for (int i = 0; i < all; i++) plane[sides][i * 2] = end[i][0], plane[sides][i * 2 + 1] = end[i][1]; for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
   }
-  // Куча вокруг точки: на каждом углу клеток – откуда и докуда песок вдоль луча. falls – не то, что лежит, а то, что ещё падает.
-  void orb(const stiff::Orb& o, V room, int kind, bool falls) {
+  // Куча вокруг точки: на каждом углу клеток – откуда и докуда песок вдоль луча.
+  void orb(const stiff::Orb& o, V room, int kind) {
     constexpr int all = stiff::Orb::tips, rows = (all + 1) / 2; if (sides + rows > faces) return; float top = 0;
-    for (int t = 0; t < all; t++) { float a, b; o.corner(t, falls, a, b); plane[sides][t * 2] = a; plane[sides][t * 2 + 1] = b; top = b > top ? b : top; } if (top <= 0) return;
-    const V at = wide(o.middle); Record* r = next(at, {}, D(top), kind, {}); if (!r) return; r->spin[2] = float(o.number % 65536) + (falls ? .5f : 0); r->edges[0] = stiff::Orb::N; put(r->ease, V{} - at); put(r->skew, room - at);
+    for (int t = 0; t < all; t++) { float a, b; o.corner(t, a, b); plane[sides][t * 2] = a; plane[sides][t * 2 + 1] = b; top = b > top ? b : top; } if (top <= 0) return;
+    const V at = wide(o.middle); Record* r = next(at, {}, D(top), kind, {}); if (!r) return; r->spin[2] = float(o.number % 65536); r->edges[0] = stiff::Orb::N; put(r->ease, V{} - at); put(r->skew, room - at);
     for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
+  }
+  // Летящее к точке: тело из клеток, каким оно было, а следом кривая – с какого расстояния начало то, что теперь на этом: rows значений до spin[1].
+  void flight(const stiff::Flight& f, V room, int kind) {
+    const int all = f.n[0] * f.n[1] * f.n[2], rows = (all + 3) / 4, more = (stiff::Flight::rows + 3) / 4; if (sides + rows + more > faces) return; stiff::Vec3 low, high; f.box(low, high); if (low.x > high.x) return;
+    const V at = wide(f.middle); float far = 0; for (int a = 0; a < 3; a++) { const float q = -low[a] > high[a] ? -low[a] : high[a]; far += q * q; } far = stiff::sqrt(stiff::real(far)); Record* r = next(at, {}, D(far), kind, {}); if (!r) return;
+    put(r->speed, wide(f.corner)); r->spin[0] = f.h; r->spin[1] = far; r->spin[2] = stiff::Flight::rows; r->edges[0] = unsigned(f.n[0]); r->edges[1] = unsigned(f.n[1]); r->rings = unsigned(f.n[2]);
+    put(r->ease, V{most(D(low.x), -at.x), most(D(low.y), -at.y), most(D(low.z), -at.z)}); put(r->skew, V{least(D(high.x), room.x - at.x), least(D(high.y), room.y - at.y), least(D(high.z), room.z - at.z)});
+    float* to = plane[sides]; for (int i = 0; i < all; i++) to[i] = f.full[i]; to = plane[sides + rows]; for (int k = 0; k < stiff::Flight::rows; k++) to[k] = f.began(far * k / (stiff::Flight::rows - 1)); for (int i = 0; i < rows + more; i++) seam[sides + i] = 0; sides += rows + more;
   }
   // Струя вниз от top: через каждый шаг h её середина (в плоскости пола) и радиус; clock – сколько времени, speed и pull – с чем вышла и как ускоряется: рисунок зёрен падает вместе с ней.
   template <class Row> void strand(V from, const stiff::Quat& way, const M3& turn, float top, float h, int rows, Row&& row, int kind, float clock, float speed, float pull) {

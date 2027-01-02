@@ -7,7 +7,7 @@
 #include "dune.hpp"
 #include "fall.hpp"
 #include "ground.hpp"
-#include "orb.hpp"
+#include "flight.hpp"
 #include "meet.hpp"
 #include "sheet.hpp"
 #include "mantle.hpp"
@@ -324,7 +324,7 @@ class World {
     for (Heap* h : heap_) h->open(which, size, friction, packed_ / Heap::packed, step), h->smooth = slides, h->coarse = coarse; grid_ = step; turns = true; dune.flies = false; ground.lay(heap_, Ground::lie({0, 1, 0}, size), size, step); laid.clear();
   }
   static constexpr int centres = 2;
-  Orb orb[centres]; Gravity<> laid;  // heaps around masses inside the room; what the maps are laid for
+  Orb orb[centres]; Flight flight[centres]; Gravity<> laid;  // heaps around masses inside the room; what the maps are laid for
   bool round() const { return orb[0].on; }
   // A column along this ray.
   Lie ray(const Orb& o, Vec3 w) const { Lie q; q.from = o.middle; q.up = w; const Vec3 a = abs(w.x) < real(0.6) ? Vec3{1, 0, 0} : Vec3{0, 1, 0}; q.right = Orb::unit(cross(a, w)); q.fore = cross(q.right, w); return q; }
@@ -337,7 +337,7 @@ class World {
     if (!turns) return; bool same = laid.count == gravity.count, in = false; for (int k = 0; k < gravity.count; k++) { const auto &a = gravity.mass[k], &b = laid.mass[k]; same &= k < laid.count && a.gm == b.gm && length(a.position - b.position) < real(1e-6) * length(a.position) + real(1e-6); in |= inside(a.position) && a.gm > 0; }
     if (same) return; const Vec3 pull = gravity.at(size * real(0.5)); const real g = length(pull); if (!in && !round()) { if (g < real(1e-6) || dot(pull, dune.lie.up) < -near_ * g) return; } laid = gravity;
     static Moving moving; static struct Piece { Vec3 x; real v; } piece[1 << 19]; int many = 0; auto keep = [&](Vec3 x, real v) { if (many < 1 << 19) piece[many++] = {x, v}; else piece[many - 1].v += v; };
-    for (const Heap* h : heap_) Moving::take(*h, keep); for (Orb& o : orb) if (o.on) { scatter(o, keep); o.on = false; } fall.each(g, keep); fall.clear();
+    for (const Heap* h : heap_) Moving::take(*h, keep); for (Orb& o : orb) if (o.on) { scatter(o, keep); o.on = false; } for (Flight& f : flight) { f.each(keep); f.on = false; } fall.each(g, keep); fall.clear();
     if (in) { int n = 0; for (int k = 0; k < gravity.count && n < centres; k++) if (inside(gravity.mass[k].position) && gravity.mass[k].gm > 0) { orb[n].open(gravity.mass[k].position, gravity.mass[k].gm, gravity.mass[k].core, dune.slope, dune.density); reach(orb[n++]); } }
     const Lie lie = in || g < real(1e-6) ? dune.lie : Ground::lie(pull * (-1 / g), size); ground.lay(heap_, lie, size, grid_); moving.clear(dune.n[0] * dune.n[1]);
     if (in) hover(piece, many); else for (int k = 0; k < many; k++) moving.put(heap_, piece[k].x, piece[k].v);
@@ -346,7 +346,7 @@ class World {
   // What of every ray is open: to a wall, or where something else pulls harder.
   void reach(Orb& o) {
     for (int e = 0; e < Orb::cells; e++) { const Vec3 w = Orb::net.way[e]; real to = 1e9f; for (int a = 0; a < 3; a++) if (abs(w[a]) > real(1e-6)) to = min(to, ((w[a] > 0 ? size[a] : 0) - o.middle[a]) / w[a]);
-      const real step = to / 64; for (int k = 1; k <= 64; k++) if (dot(gravity.at(o.middle + w * (step * k)), w) > 0) { to = step * (k - 1); break; }
+      const real step = to / 64; bool held = false; for (int k = 1; k <= 64; k++) { const bool in = dot(gravity.at(o.middle + w * (step * k)), w) <= 0; if (held && !in) { to = step * (k - 1); break; } held |= in; }  // right at the point its own pull is nothing, and the other mass has the upper hand there: the ray goes on
       real cut[2 * Ground::blocks + 2] = {0, to}; int many = 1;  // open stretches between shelves; a ray serves the longest
       for (int b = 0; b < ground.many; b++) { real in = 0, out = to; for (int a = 0; a < 3; a++) { const real s = 1 / (abs(w[a]) < real(1e-6) ? real(1e-6) : w[a]), p = (ground.block[b].low[a] - o.middle[a]) * s, q = (ground.block[b].high[a] - o.middle[a]) * s; in = max(in, min(p, q)); out = min(out, max(p, q)); } if (in >= out) continue;
         for (int k = many - 1; k >= 0; k--) { real &from = cut[2 * k], &till = cut[2 * k + 1]; if (out <= from || in >= till) continue; if (out < till && in > from) cut[2 * many] = out, cut[2 * many++ + 1] = till; if (in > from) till = in; else from = min(out, till); } }
@@ -354,13 +354,13 @@ class World {
   }
   // Pieces of sand hang on the rays they are on; each belongs to the point it is drawn to. What a shelf hides from both goes to the end of the ray nearest to it.
   template <class P> void hover(const P* piece, int many) {
-    static real lever[centres][Orb::cells]; for (auto& q : lever) for (real& v : q) v = 0;
-    for (int k = 0; k < many; k++) { int best = 0; real far = -1; for (int n = 0; n < centres; n++) if (orb[n].on) { const Vec3 d = piece[k].x - orb[n].middle; const real r = length(d), spare = (r > 0 ? orb[n].roof[Orb::cellAt(d)] : real(1)) - r; if (far == -1 || spare > far) far = spare, best = n; }
-      const Vec3 d = piece[k].x - orb[best].middle; const int e = Orb::cellAt(length(d) > 0 ? d : Vec3{1, 0, 0}); orb[best].air[e] += piece[k].v; lever[best][e] += piece[k].v * length(d); }
-    for (int n = 0; n < centres; n++) if (orb[n].on) orb[n].hang(lever[n]);
+    auto whose = [&](Vec3 x) { int best = 0; real far = -1; for (int n = 0; n < centres; n++) if (orb[n].on) { const Vec3 d = x - orb[n].middle; const real r = length(d), spare = (r > 0 ? orb[n].roof[Orb::cellAt(d)] : real(1)) - r; if (far == -1 || spare > far) far = spare, best = n; } return best; };
+    for (int n = 0; n < centres; n++) if (orb[n].on) { const Vec3 mid = orb[n].middle; Vec3 low{1e9f, 1e9f, 1e9f}, high = low * real(-1); for (int k = 0; k < many; k++) if (whose(piece[k].x) == n) for (int a = 0; a < 3; a++) low[a] = min(low[a], piece[k].x[a] - mid[a]), high[a] = max(high[a], piece[k].x[a] - mid[a]); if (low.x > high.x) continue;
+      const real edge = dune.d / 4; for (int a = 0; a < 3; a++) low[a] = max(low[a] - edge, -mid[a]), high[a] = min(high[a] + edge, size[a] - mid[a]); flight[n].open(mid, low, high, dune.d); for (int k = 0; k < many; k++) if (whose(piece[k].x) == n) flight[n].put(piece[k].x - mid, piece[k].v); }
   }
+  // A heap in pieces: four to a cell across.
   template <class F> static void scatter(const Orb& o, F&& give) {
-    for (int e = 0; e < Orb::cells; e++) { auto part = [&](real from, real to) { if (to - from < real(1e-6)) return; const int k = int((to - from) / real(0.006)) + 1; for (int c = 0; c < k; c++) { const real a = from + (to - from) * c / k, b = from + (to - from) * (c + 1) / k; give(o.middle + Orb::net.way[e] * ((a + b) / 2), o.room(e, a, b)); } }; part(o.bed[e], o.high[e]); if (o.air[e] > 0) part(o.foot[e], o.end(e)); }
+    for (int e = 0; e < Orb::cells; e++) if (const real from = o.bed[e], deep = o.high[e] - from; deep > real(1e-6)) { const int k = int(deep / real(0.005)) + 1; for (int c = 0; c < k; c++) { const real a = from + deep * c / k, b = from + deep * (c + 1) / k, mid = (a + b) / 2; for (int s = 0; s < 4; s++) give(o.middle + Orb::unit(Orb::net.way[e] + Orb::net.along[e][0] * (Orb::net.width[e][1] * (s & 1 ? real(.25) : real(-.25))) + Orb::net.along[e][1] * (Orb::net.width[e][0] * (s & 2 ? real(.25) : real(-.25)))) * mid, o.room(e, a, b) / 4); } }
   }
   static constexpr real near_ = real(0.996);  // cosine: five degrees
   Meeting meeting;
@@ -889,7 +889,7 @@ class World {
     auto pull = [&](Vec3 x) { return gravity.at(x); };
     for (Orb& o : orb) if (o.on) { aside(o); o.clear(); near(o, [&](int i, int e, real low, real top) { (void)i; o.cover(e, low, top); }, false); }
     fall.live(dt, [&](const Fall::Stream& s) { return length(gravity.at(s.lie.out({0, s.y * real(0.6), 0}))); }, [&](const Fall::Stream& s, const Fall::Portion&) { return orb[s.home].at(s.lie.up); }, [&](const Fall::Stream& s, const Fall::Portion& p, real radius) { orb[s.home].sow(s.lie.up, radius, p.volume); });
-    for (Orb& o : orb) o.live(dt, pull);
+    for (int n = 0; n < centres; n++) { flight[n].live(dt, orb[n]); orb[n].live(dt, pull); }
   }
   // Rays that meet a body: f(body, ray, where it enters, where it leaves).
   template <class F> void near(const Orb& o, F&& f, bool awake) const {

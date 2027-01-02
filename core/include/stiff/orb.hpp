@@ -7,7 +7,7 @@ namespace stiff {
 
 class Orb {
  public:
-  static constexpr int N = 40, cells = 6 * N * N, tips = 6 * (N + 1) * (N + 1);
+  static constexpr int N = 28, cells = 6 * N * N, tips = 6 * (N + 1) * (N + 1);
   // --- the net of rays, one for all: a cube blown up to a ball, cells of one angle. Sides of a cell: +p, +q, -p, -q; the one across is `side ^ 2` ---
   struct Net { Vec3 way[cells], along[cells][2]; real solid[cells], angle[cells][4], width[cells][4]; short to[cells][4]; unsigned char back[cells][4]; short round[tips][4]; char rounds[tips]; bool made; };
   static inline Net net = {};
@@ -39,22 +39,18 @@ class Orb {
   static real root(real x) { if (x <= real(1e-30)) return 0; double r = exp(log(x) / 3); for (int k = 0; k < 2; k++) r -= (r * r * r - x) / (3 * r * r); return real(r); }
 
   // --- one heap ---
-  bool on = false; Vec3 middle; real gm = 0, core = 0; real slope = real(0.7), density = 1600; int number = 0; bool restless = false, flying = false;
+  bool on = false; Vec3 middle; real gm = 0, core = 0; real slope = real(0.7), density = 1600; int number = 0; bool restless = false;
   real bed[cells], roof[cells], high[cells];      // from where and how far a ray is open; how far along it sand lies
-  real air[cells], foot[cells], rush[cells];     // sand coming down along the ray: volume, its lower end, speed
-  void open(Vec3 at_, real gm_, real core_, real friction, real packed_) { make(); held = false; on = true; middle = at_; gm = gm_; core = core_; slope = friction; density = packed_; for (int e = 0; e < cells; e++) bed[e] = high[e] = air[e] = foot[e] = rush[e] = under[e] = above[e] = 0, speed[e][0] = speed[e][1] = speed[e][2] = speed[e][3] = 0; drift = owed = {}; restless = flying = false; watched = 0; number++; }
+  void open(Vec3 at_, real gm_, real core_, real friction, real packed_) { make(); held = false; on = true; middle = at_; gm = gm_; core = core_; slope = friction; density = packed_; for (int e = 0; e < cells; e++) bed[e] = high[e] = under[e] = above[e] = 0, speed[e][0] = speed[e][1] = speed[e][2] = speed[e][3] = 0; drift = {}; pushed = {}; came = 0; restless = false; watched = 0; number++; }
   // What of the ray is open. A heap that has a shelf to lie on is not free to move as a whole.
   void stretch(int e, real from, real to) { bed[e] = high[e] = from; roof[e] = max(from, to); held |= from > 0; }
   real room(int e, real from, real to) const { return net.solid[e] * (cube(to) - cube(from)) / 3; }
-  double volume() const { double v = 0; if (on) for (int e = 0; e < cells; e++) v += double(net.solid[e]) * (double(cube(high[e])) - cube(bed[e])) / 3 + air[e]; return v; }
-  // Smooth over the corners of cells. Of what lies, or of what falls: both ends; where falling sand ends sideways, it comes to an edge.
-  void corner(int t, bool falls, real& low, real& top) const {
-    low = top = 0; int many = 0; for (int k = 0; k < net.rounds[t]; k++) { const int e = net.round[t][k]; if (falls) { if (air[e] <= 0) continue; low += foot[e]; top += end(e); many++; } else low += bed[e], top += high[e], many++; } if (many) low /= real(many), top /= real(many); if (falls && many < net.rounds[t]) low = top = (low + top) / 2;
-  }
-  real end(int e) const { return root(cube(foot[e]) + 3 * air[e] / net.solid[e]); }
+  double volume() const { double v = 0; if (on) for (int e = 0; e < cells; e++) v += double(net.solid[e]) * (double(cube(high[e])) - cube(bed[e])) / 3; return v; }
+  // Smooth over the corners of cells: from where and how far sand lies.
+  void corner(int t, real& low, real& top) const { low = top = 0; const int many = net.rounds[t]; for (int k = 0; k < many; k++) low += bed[net.round[t][k]] / many, top += high[net.round[t][k]] / many; }
   real at(Vec3 v) const {  // smooth height in a direction
     real p, q; const int f = where(v, p, q); p = clamp(p, 0, N - real(0.001)); q = clamp(q, 0, N - real(0.001)); const int i = int(p), j = int(q), t = f * (N + 1) * (N + 1) + i + (N + 1) * j; p -= i; q -= j;
-    real a, b, c, d, n; corner(t, false, n, a); corner(t + 1, false, n, b); corner(t + N + 1, false, n, c); corner(t + N + 2, false, n, d); return (a * (1 - p) + b * p) * (1 - q) + (c * (1 - p) + d * p) * q;
+    real a, b, c, d, n; corner(t, n, a); corner(t + 1, n, b); corner(t + N + 1, n, c); corner(t + N + 2, n, d); return (a * (1 - p) + b * p) * (1 - q) + (c * (1 - p) + d * p) * q;
   }
   // Volume that comes down in this direction within a circle of this radius.
   void sow(Vec3 v, real wide, real much) {
@@ -73,21 +69,15 @@ class Orb {
     real from = low, to = top + root(much) * 4; double all = 0; for (int k = 0; k < 40; k++) { const real mid = (from + to) / 2; all = 0; for (int m = 0; m < many; m++) all += takes(m, mid); if (all < much) from = mid; else to = mid; }
     all = 0; for (int m = 0; m < many; m++) all += takes(m, to); if (all <= 0) return; for (int m = 0; m < many; m++) if (const real q = takes(m, to); q > 0) grow(list[m], real(q * (much / all))); restless = true; number++;
   }
-  // Sand hung on rays: pieces of it, and how far they are on the whole (volume times distance). A ray that only grazes the sand gets less of it than a cell is wide: that is no shape but the net showing, and it goes to the neighbour that has most.
-  void hang(const real* lever) {
-    flying = true; for (int e = 0; e < cells; e++) if (air[e] > 0) { const real mid = lever[e] / air[e]; drop[e] = air[e] / (net.solid[e] * max(mid * mid, real(1e-5))); foot[e] = clamp(mid - drop[e] / 2, bed[e], max(roof[e] - drop[e], high[e])); } else drop[e] = 0;
-    for (int e = 0; e < cells; e++) if (air[e] > 0 && drop[e] < foot[e] * 2 * eighth / N) { int to = -1; for (int s = 0; s < 4; s++) { const int o = net.to[e][s]; if (drop[o] > drop[e] && (to < 0 || drop[o] > drop[to])) to = o; } if (to >= 0) air[to] += air[e], air[e] = foot[e] = drop[e] = 0; }
-  }
+  // Sand that has come down along a ray, and its speed. Once all of a step is in, `settle`: what it brought of motion, the whole heap has.
+  void takes(int e, real v, real fast) { grow(e, v); pushed += net.way[e] * (-fast * v); came += v; }
+  void settle() { if (came <= 0) return; const double all = volume(); if (all > 0 && !held) drift += pushed * real(1 / all); pushed = {}; came = 0; restless = true; number++; }
   void clear() { for (int e = 0; e < cells; e++) under[e] = above[e] = 0; }
   void cover(int e, real low, real top) { if (high[e] <= top) under[e] = max(low, 0), above[e] = top; }
 
   // pull(x) is the pull at a place in the room.
   template <class Pull> void live(real dt, Pull&& pull) {
     if (!on) return;
-    if (flying) {
-      flying = false; number++;
-      for (int e = 0; e < cells; e++) if (air[e] > 0) { const real g = -dot(pull(middle + net.way[e] * max(foot[e], real(1e-3))), net.way[e]); rush[e] += max(g, 0) * dt; foot[e] -= rush[e] * dt; if (foot[e] <= high[e]) { grow(e, air[e]); air[e] = rush[e] = 0; restless = true; } else flying = true; }
-    }
     if (!restless) { watched = 0; return; }
     if (watched <= 0) for (int e = 0; e < cells; e++) was[e] = high[e];
     watched += dt; number++; for (int e = 0; e < cells; e++) weight[e] = pull(middle + net.way[e] * max(high[e], real(1e-3)));
@@ -102,14 +92,10 @@ class Orb {
   void shift(real dt) {
     Vec3 force; double mass = 0, far = 0; real g = 0; for (int e = 0; e < cells; e++) { const real v = net.solid[e] * cube(high[e]) / 3; if (v <= 0) continue; const real q = gm * high[e] / cube(max(high[e], core)); force += net.way[e] * (-q * v * real(0.75)); mass += v; far += v * high[e]; g += q * v; }  // inside a ball the pull grows as the distance: three quarters of that at its skin on average
     if (mass <= 0) return; force = force * real(1 / mass); g /= real(mass); const real wide = real(far / mass); if (g <= 0) return; const real calm = 2 * sqrt(g / max(wide, real(1e-3)));
-    if (length(force) < true_ * g && length(drift) < Heap::still) { drift = {}; return; }  // near enough to the middle
-    drift = (drift + force * dt) * (1 / (1 + calm * dt)); owed += drift * dt; if (length(owed) < wide * 2 * eighth / N / 2) return;  // by half a cell at once: every move smooths the heap a little
-    const Vec3 move = owed; owed = {};
-    for (int e = 0; e < cells; e++) { const Vec3 w = net.way[e]; const real r = high[e]; Vec3 x = w * max(r, real(1e-4)) - move; const real there = at(unit(x)), on_ = dot(move, w); drop[e] = clamp(on_ + sqrt(max(there * there - dot(move, move) + on_ * on_, 0)), 0, roof[e]); if (above[e] > 0) drop[e] = min(drop[e], max(under[e], r)); }
-    double now = 0, open_ = 0; for (int e = 0; e < cells; e++) { const double v = double(net.solid[e]) * cube(drop[e]) / 3; now += v; if (drop[e] < roof[e] && drop[e] > 0 && above[e] <= 0) open_ += v; }
-    if (open_ <= 0) return; const real fit = real(1 + (mass - now) / open_); if (fit < real(0.5)) return; for (int e = 0; e < cells; e++) { high[e] = drop[e]; if (drop[e] < roof[e] && drop[e] > 0 && above[e] <= 0) high[e] = root(cube(drop[e]) * fit); }
+    if (length(force) < true_ * g) { force = {}; if (length(drift) < Heap::still) { drift = {}; return; } }  // near enough to the middle: nothing more drives it, what it has dies out
+    drift = (drift + force * dt) * (1 / (1 + calm * dt));  // how the heap itself moves over the rays, `run` counts: what goes out of one goes into the next
   }
-  real stride() const { real s = 1; for (int e = 0; e < cells; e++) if (high[e] - bed[e] > Heap::speck) { real u = 0; for (real q : speed[e]) u = max(u, abs(q)); s = min(s, real(0.3) * max(high[e], real(0.01)) * 2 * eighth / N / (sqrt(length(weight[e]) * high[e]) + u + real(1e-6))); } return max(s, real(2e-4)); }
+  real stride() const { real s = 1; const real fast = length(drift); for (int e = 0; e < cells; e++) if (high[e] - bed[e] > Heap::speck) { real u = 0; for (real q : speed[e]) u = max(u, abs(q)); s = min(s, real(0.45) * max(high[e], real(0.03)) * 2 * eighth / N / (sqrt(length(weight[e]) * high[e]) + u + fast + real(1e-6))); } return max(s, real(2e-4)); }
   real seen(int e, real own) const { if (own < bed[e] && lies(e) < Heap::film) return own; const real most = above[e] > 0 ? under[e] : roof[e]; return own > high[e] && high[e] >= most - Heap::film && (above[e] <= 0 || own <= above[e]) ? own : high[e]; }
   real lies(int e) const { return high[e] - bed[e]; }
   void run(real dt) {
@@ -120,6 +106,8 @@ class Orb {
     for (int e = 0; e < cells; e++) for (int s = 0; s < 4; s++) if (speed[e][s] > 0) {  // the sand turns about the point as a wedge: the deeper, the slower
       const int o = net.to[e][s]; const real under_ = max(bed[e], min(bed[o], high[e])); const real wants = speed[e][s] * net.width[e][s] * (cube(high[e]) - cube(under_)) / max(high[e], Heap::speck) * dt / 3; real v = wants * give[e]; const real most = above[o] > 0 ? under[o] : roof[o]; v = min(v, most > high[o] ? room(o, high[o], most) / 4 : above[o] > 0 && high[e] > above[o] ? v : real(0)); gain[e] -= v; gain[o] += v; if (v < wants) speed[e][s] *= v / wants, speed[o][net.back[e][s]] = -speed[e][s];  // what is not let through has hit something and stopped
     }
+    if (dot(drift, drift) > 0) for (int e = 0; e < cells; e++) { real off[4], all = 0; for (int s = 0; s < 4; s++) { const int o = net.to[e][s]; off[s] = max(dot(drift, unit(net.way[o] - net.way[e])), 0) * net.width[e][s] * high[e] * high[e] / 2 * dt; all += off[s]; }
+      const real has = net.solid[e] * cube(high[e]) / 3 + min(gain[e], 0), part = all > 0 ? min(1, max(has, 0) * real(0.9) / all) : real(0); for (int s = 0; s < 4; s++) if (off[s] > 0) { const int o = net.to[e][s]; const real most = above[o] > 0 ? under[o] : roof[o], v = min(off[s] * part, most > high[o] ? room(o, high[o], most) / 4 : real(0)); gain[e] -= v; gain[o] += v; } }
     for (int e = 0; e < cells; e++) if (gain[e] != 0) grow(e, gain[e]);
   }
   // Speed through a side a step later: as Heap::hurry, on the ball.
@@ -134,7 +122,7 @@ class Orb {
     return abs(u) < real(1e-6) || (u > 0 ? lies(k) : lies(r)) < Heap::film ? real(0) : u;
   }
   static constexpr real true_ = real(0.02);  // share of the pull that may be left over: how exact the middle is
-  bool held = false; Vec3 drift, owed; real under[cells], above[cells], speed[cells][4], next[cells][4], lean[cells][2], goes[cells][2], gain[cells], give[cells], was[cells], drop[cells], watched = 0; Vec3 weight[cells]; int list[cells];
+  bool held = false; Vec3 drift, pushed; real came = 0; real under[cells], above[cells], speed[cells][4], next[cells][4], lean[cells][2], goes[cells][2], gain[cells], give[cells], was[cells], drop[cells], watched = 0; Vec3 weight[cells]; int list[cells];
 };
 
 }  // namespace stiff

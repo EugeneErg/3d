@@ -22,16 +22,32 @@ fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
 // --- тело из клеток: подтаяло или намёрзло ---
 // Клеток b.edges.x × b.edges.y × b.rings, стороной b.spin.x, угол – b.speed, в осях тела. В каждой – сколько в ней твёрдого; по четыре в строке shape. Поверхность там, где половина.
 fn cellIn(b: Body, c: vec3i) -> f32 { let n = vec3i(vec2i(b.edges), i32(b.rings)); if (any(c < vec3i(0)) || any(c >= n)) { return 0f; } let i = u32(c.x + n.x * (c.y + n.y * c.z)); return shape[b.planes.x + i / 4u][i % 4u]; }
-fn filled(b: Body, q: vec3f) -> f32 {
+// Летящее сыпучее: клетки – каким оно было, а между тем и этим одна кривая, по b.spin.z значений до b.spin.y: с какого расстояния от середины начало то, что теперь на этом.
+fn flies(b: Body) -> bool { return b.rings > 0 && b.spin.z > 0; }
+fn began(b: Body, q: vec3f) -> vec3f {
+  let r = length(q); let g = clamp(r / b.spin.y, 0, 1 - 1e-5) * (b.spin.z - 1); let c = u32(g); let first = b.planes.x + (b.edges.x * b.edges.y * b.rings + 3u) / 4u; let i = c + 1u; let one = shape[first + c / 4u][c % 4u]; let two = shape[first + i / 4u][i % 4u]; return q * (mix(one, two, g - f32(c)) / max(r, 1e-6));
+}
+fn filled(b: Body, here: vec3f) -> f32 {
+  var q = here; if (flies(b)) { q = began(b, here); }
   let g = (q - b.speed) / b.spin.x - 0.5; let c = vec3i(floor(g)); let f = g - vec3f(c); var v: array<f32, 4>;
   for (var k = 0; k < 4; k++) { let o = c + vec3i(0, k & 1, k >> 1); v[k] = mix(cellIn(b, o), cellIn(b, o + vec3i(1, 0, 0)), f.x); } return mix(mix(v[0], v[1], f.y), mix(v[2], v[3], f.y), f.z) - 0.5;
 }
 fn risen(b: Body, q: vec3f) -> vec3f { var g = vec3f(0); for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = 0.5 * b.spin.x; g[a] = filled(b, q - e) - filled(b, q + e); } return turned(b.turn, normalize(g + vec3f(0, 1e-9, 0))); }
 const STRIDE = 0.7; // шаг вдоль луча, клеток: мельче самой тонкой корки, какую клетки держат
+// Первое место, где луч входит в летящее. Чем ближе к середине, тем теснее прежние клетки, тем мельче шаг.
+fn flown(b: Body, q: vec3f, e: vec3f, start: f32, last: f32, face: vec3f) -> Way {
+  var w = Way(2e9, 1e9, vec3f(0), vec3f(0), 0u); var t = start; var was = filled(b, q + e * t); if (was > 0 && t > 0) { w.in_ = t; w.out = 2e9; w.enters = select(risen(b, q + e * t), face, any(face != vec3f(0))); return w; }
+  for (var k = 0; k < 400 && t < last; k++) {
+    let x = q + e * t; let tight = clamp(length(x) / max(length(began(b, x)), 1e-6), 0.25, 1); let next = t + STRIDE * b.spin.x * tight; let now = filled(b, q + e * next);
+    if (now > 0 && was <= 0) { let hi = mix(t, next, clamp(was / (was - now), 0.05, 0.95)); w.in_ = hi; w.out = 2e9; w.enters = risen(b, q + e * hi); return w; } was = now; t = next;
+  }
+  return w;
+}
 // Первый отрезок пути внутри тела, что кончается впереди.
 fn grown(b: Body, p: vec3f, d: vec3f) -> Way {
   var w = Way(2e9, 1e9, vec3f(0), vec3f(0), 0u); let q = back(b.turn, p - b.at); let e = back(b.turn, d); let h = b.spin.x; let turn = 1 / select(e, vec3f(1e-9), abs(e) < vec3f(1e-9));
-  let one = (b.speed - q) * turn; let two = (b.speed + vec3f(vec2f(b.edges), f32(b.rings)) * h - q) * turn; let low = min(one, two); let high = max(one, two); var t = max(max(low.x, max(low.y, low.z)), 0f); let last = min(high.x, min(high.y, high.z)); if (t >= last) { return w; }
+  let one = (b.speed - q) * turn; let two = (b.speed + vec3f(vec2f(b.edges), f32(b.rings)) * h - q) * turn; let low = min(one, two); let high = max(one, two); var t = max(max(low.x, max(low.y, low.z)), 0f); let last = min(high.x, min(high.y, high.z)); if (t >= last && !flies(b)) { return w; }
+  if (flies(b)) { let box1 = (b.ease - q) * turn; let box2 = (b.skew - q) * turn; let from_ = min(box1, box2); let to = max(box1, box2); let wall = max(from_.x, max(from_.y, from_.z)); t = max(wall, 0f); let end = min(to.x, min(to.y, to.z)); if (t >= end) { return w; } return flown(b, q, e, t, end, select(vec3f(0), -e, t == wall)); }
   var was = filled(b, q + e * t); var in_ = was > 0; if (in_) { w.in_ = t; w.enters = risen(b, q + e * t); } let step = STRIDE * h;
   for (var k = 0; k < 400 && t < last; k++) {
     let next = min(t + step, last); let now = select(filled(b, q + e * next), -0.5, next == last); if ((now > 0) == in_) { t = next; was = now; continue; }
@@ -131,12 +147,13 @@ fn seek(p: vec3f, d: vec3f, end: f32) -> Hit {
 }
 fn heaps_(b: Body) -> bool { return b.edges.x > 0 && b.edges.y > 0 && b.rings == 0; }
 fn orbs_(b: Body) -> bool { return b.edges.x > 0 && b.edges.y == 0 && b.rings == 0; }
+fn grains_(b: Body) -> bool { return heaps_(b) || pours_(b) || orbs_(b) || flies(b); }
 fn pours_(b: Body) -> bool { return b.edges.x == 0 && b.edges.y > 0 && b.rings == 0; }
 fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p);
   if (m == VOID) {
     out = seek(p, d, end);
-    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, heaps_(body[inside_]) || pours_(body[inside_]) || orbs_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
+    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, grains_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
   } else {
     // Блоки одного целого тела стоят вплотную, и границы между ними нет: луч переходит из одного в другой.
     var w = along_(body[inside_], p, d); for (var k = 0; k < THROUGH && w.out < end && body[inside_].planes.y > 0; k++) { let next = seams[w.gate]; if (next == 0) { break; } inside_ = next - 1; let was = w; w = along_(body[inside_], p, d); if (w.in_ > w.out || w.out < was.out) { w = was; break; } }
@@ -152,6 +169,6 @@ const PARTS = 4; // на столько отрезков делим путь в 
 // Каким глаз видит непрозрачное в точке x. Температура у тела одна, средняя: её процессор кладёт на место трения (grips). Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
 fn faceOfBody(x: vec3f, n: vec3f) -> Face {
   let b = body[inside_]; let kind = u32(b.kind); let plain = eye.kinds[kind]; let which = u32(eye.drawn[kind / 4u][kind % 4u]);
-  var own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (pours_(b)) { let y = b.speed.y - own.y; own.y = (sqrt(b.spin.y * b.spin.y + 2 * b.spin.z * y) - b.spin.y) / b.spin.z - b.round; } if (heaps_(b) || pours_(b) || orbs_(b)) { relief = turned(b.turn, bumpy(which, back(b.turn, n), own, foot)); }
+  var own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (pours_(b)) { let y = b.speed.y - own.y; own.y = (sqrt(b.spin.y * b.spin.y + 2 * b.spin.z * y) - b.spin.y) / b.spin.z - b.round; } if (flies(b)) { own = began(b, own); } if (grains_(b)) { relief = turned(b.turn, bumpy(which, back(b.turn, n), own, foot)); }
   return Face(vec4f(grainOf(which, plain.rgb, own, foot), plain.w), b.grips, relief);
 }
