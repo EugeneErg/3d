@@ -6,7 +6,7 @@ const { instance: { exports: core } } = await WebAssembly.instantiate(readFileSy
 const wide = [2.376, 1.404, 1.008]; let bad = 0;
 for (const hit of [0, 1, 0]) {  // последний раз – на памяти прежних сцен, как у кнопки «Заново»
   core.begin(...wide); core.fence(0, 0, 0, 0, 1, 0); for (const a of [0, 2]) for (const far of [0, 1]) { const at = [0, 0, 0], out = [0, 0, 0]; at[a] = far * wide[a]; out[a] = 1 - 2 * far; core.fence(...at, ...out); }
-  core.pull(1.2, -6.371e6, 0.5, 9.81 * 6.371e6 ** 2); const kinds = [2790, 917, 2500, 7870, 11340, 970].map((density, k) => core.stuff(k, k, density));
+  core.pull(1.2, -6.371e6, 0.5, 9.81 * 6.371e6 ** 2, 0); const kinds = [2790, 917, 2500, 7870, 11340, 970].map((density, k) => core.stuff(k, k, density));
   kinds.forEach((s, k) => core.put(s, 0.09, 0.32, 0.12, 0.24 + 0.38 * k, 0.32, 0.5, 0, 0, 0, 0.035, 0.1, 77123 + 911 * k));
   core.hurl(kinds[3], 0.24 + 0.38 * hit, 0.35, 0.85, 0.1, 0, 0, -11, 0.035); for (let t = 0, n = 0; t < 1.5 && n < 1e5; n++) t += core.live(1 / 60, 1);
   const n = core.lay(), f = new Float32Array(core.memory.buffer, core.records(), n * 32), u = new Uint32Array(f.buffer, f.byteOffset, n * 32), seams = new Uint32Array(core.memory.buffer, core.seams(), core.laid()); let lost = 0, seen = new Set(), odd = 0;
