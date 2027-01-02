@@ -20,10 +20,10 @@ static void column(const char* name, float a) {  // радиус 9 см
 }
 static void slab(const char* name, float heaps, float slides, float hold, float go) {  // слой 5 см на наклонённом полу: стоит на hold°, на go° едет, как брусок
   auto run = [&](float deg) {
-    Dune& q = bed({1.4f, 1, .2f}, heaps, slides); q.pile({.4f, 0, 0}, {.9f, .05f, .2f}); auto mid = [&] { double m = 0, s = 0; for (int e = 0; e < q.n[0] * q.n[1]; e++) m += q.high[e], s += q.high[e] * (e % q.n[0] + .5) * q.d; return s / m; };
-    calm(q); const double was = mid(); const float a = deg * 3.14159f / 180; for (int f = 0; f < 24; f++) { q.restless = true; q.slide(1 / 60.f, {g * std::sin(a), -g * std::cos(a), 0}); } return (mid() - was) * 1e3;
-  };
-  const float a = go * 3.14159f / 180, mu = std::fmin(heaps, slides); const double stands = run(hold), runs = run(go); printf("слой %s: на %.0f° сполз на %.1f мм; на %.0f° за 0,4 с уехал на доли ожидаемого: %.2f\n", name, hold, stands, go, runs / (.08 * g * (std::sin(a) - mu * std::cos(a)) * 1e3));
+    const float a = deg * 3.14159f / 180; Dune& q = bed({1.4f, 1, .2f}, heaps, slides); for (int e = 0; e < q.n[0] * q.n[1]; e++) q.floor[e] = (q.n[0] - e % q.n[0]) * q.d * std::tan(a); q.pile({.4f, 0, 0}, {.9f, .05f / std::cos(a), .2f});
+    auto mid = [&] { double m = 0, s = 0; for (int e = 0; e < q.n[0] * q.n[1]; e++) m += q.high[e], s += q.high[e] * (e % q.n[0] + .5) * q.d; return s / m; }; const double was = mid();
+    for (int f = 0; f < 24; f++) { q.restless = true; q.slide(1 / 60.f, {0, -g, 0}); } return (mid() - was) * 1e3; };
+  const float a = go * 3.14159f / 180, mu = std::fmin(heaps, slides); const double stands = run(hold), runs = run(go); printf("слой %s: на %.0f° сполз на %.1f мм; на %.0f° за 0,4 с уехал на доли ожидаемого: %.2f\n", name, hold, stands, go, runs / (.08 * g * std::cos(a) * (std::sin(a) - mu * std::cos(a)) * 1e3));
 }
 static void pour() {
   Dune& q = bed({.5f, 1, .5f}, .7f, .3f); for (int f = 0; f < 600; f++) q.sow(.25f, .25f, .015f, 3.5e-4f / 60), q.slide(1 / 60.f, {0, -g, 0});
@@ -55,15 +55,36 @@ static void pelt() {
   int last = 0; for (int f = 0; f < 600; f++) { w.step(1 / 60.f); if (w.dune.restless) last = f + 1; } float ball = 0; for (int i = 0; i < w.bodies; i++) if (w.body[i].alive) ball = std::fmax(ball, w.body[i].x.y);
   printf("сорок шаров в лоток: выше всего сыпучее %.2f м, шары %.2f м, замерло через %.1f с, сыпучего %.1e\n", top, ball, last / 60., fabs(w.dune.volume() / was - 1));
 }
+// Ящик с песком повернули: тяга идёт под углом, потом вверх. Куча должна встать так же, как если бы повернули саму сцену, и ничего не потерять.
+static void turned() {
+  auto box = [&](Vec3 pull) { const float l = length(pull), far = 6.371e6f; w.gravity.clear(); w.gravity.add(Vec3{.25f, .2f, .25f} + pull * (far / l), l * far * far); };
+  for (float deg : {45.f, 90.f, 135.f, 180.f}) {
+    w.open({.5f, .4f, .5f}); box({0, -g, 0}); Stuff s; s.density = 1600; s.friction = .7f; w.sand(w.addStuff(s), .7f, .3f, 1600, .0075f, .0015f); w.dune.pile({.15f, 0, .15f}, {.35f, .12f, .35f}); for (int f = 0; f < 90; f++) w.step(1 / 60.f);
+    auto all = [&] { double v = 0; w.heaps([&](Heap& h) { v += h.volume(); }); return v; }; const double was = all(); const float a = deg * 3.14159f / 180; const Vec3 down = {std::sin(a), -std::cos(a), 0}; box(down * g);
+    int last = 0, land = 0; for (int f = 0; f < 600; f++) { w.step(1 / 60.f); bool on = false, air = false; w.heaps([&](Heap& h) { on |= h.restless || h.flying; air |= h.flying; }); if (on) last = f + 1; if (air) land = f + 1; }
+    Vec3 mid = {0, 0, 0}; double m = 0; float steep = 0; w.heaps([&](Heap& h) { for (int e = 0; e < h.n[0] * h.n[1]; e++) if (!h.none[e] && h.high[e] > 0) { mid += h.lie.out({(e % h.n[0] + .5f) * h.d, h.floor[e] + h.high[e] / 2, (e / h.n[0] + .5f) * h.d}) * h.high[e]; m += h.high[e]; if (e % h.n[0] + 1 < h.n[0] && !h.none[e + 1] && h.high[e] > .01f && h.high[e + 1] > .01f) steep = std::fmax(steep, std::fabs(h.level(e + 1) - h.level(e)) / h.d); } });
+    mid = mid * float(1 / m); printf("повернули на %3.0f°: упало за %.2f с, замерло через %.1f с, середина (%.2f, %.2f, %.2f), круче всего %.2f, песка %.1e\n", deg, land / 60., last / 60., mid.x, mid.y, mid.z, steep, fabs(all() / was - 1));
+  }
+}
 // Полка с окошком 5 × 5 см, сверху песок: расход не зависит от высоты, снизу растёт куча, сверху остаётся воронка под углом трения.
 static void glass(const char* name, float heaps, float coarse) {
   const float wide = .25f, base = .26f; w.open({wide, 1, wide}); w.gravity.clear(); w.gravity.add({.125f, -6.371e6f, .125f}, g * 6.371e6f * 6.371e6f); Stuff s; s.density = 1600; s.friction = heaps; const int k = w.addStuff(s);
-  auto heap = [&](Heap& h, float y) { h.open(k, w.size, heaps, 1600 / Dune::packed, .005f); h.smooth = .3f; h.base = y; h.coarse = coarse; }; w.dune.flies = false; heap(w.dune, 0); Heap& up = w.shelf[0]; heap(up, base);
-  up.support([&](float x, float z) { return x < .1f || x > .15f || z < .1f || z > .15f; }); up.pile({0, 0, 0}, {wide, .16f, wide}); const double all = up.volume(); double was = all; float top = 0; printf("часы, %s, л/с по полсекунды:", name);
+  const float a = .1f, c = .15f; w.ground.add({0, base - .01f, 0}, {wide, base, a}); w.ground.add({0, base - .01f, c}, {wide, base, wide}); w.ground.add({0, base - .01f, a}, {a, base, c}); w.ground.add({c, base - .01f, a}, {wide, base, c});
+  w.sand(k, heaps, .3f, 1600, .005f, coarse); Heap& up = w.shelf[0]; up.pile({0, 0, 0}, {wide, .16f, wide}); const double all = up.volume(); double was = all; float top = 0; printf("часы, %s, л/с по полсекунды:", name);
   for (int f = 1; f <= 1200; f++) { w.step(1 / 60.f); top = std::fmax(top, w.dune.high[25 + 50 * 25]); if (f % 30 == 0 && f <= 330) { const double v = up.volume(); printf(" %.2f", (was - v) * 2e3); was = v; } }
   const float lip = up.high[6 + 50 * 25], in = up.high[16 + 50 * 25]; printf("; осталось наверху %.0f %%, склон воронки %.0f°, внизу склон %.0f°, песка %.1e, едет %d\n", up.volume() / all * 100, std::atan((lip - in) / .05f) * 57.3, std::atan((w.dune.high[25 + 50 * 25] - w.dune.high[45 + 50 * 25]) / .1f) * 57.3, fabs((up.volume() + w.dune.volume() + w.fall.volume()) / all - 1), up.restless || w.dune.restless);
 }
+// Часы перевернули, когда половина уже внизу: всё сыплется обратно сквозь то же окошко.
+static void upended() {
+  const float wide = .25f, far = 6.371e6f; w.open({wide, .45f, wide}); auto pull = [&](float s) { w.gravity.clear(); w.gravity.add({.125f, .225f + s * far, .125f}, g * far * far); }; pull(-1); Stuff s; s.density = 1600; s.friction = .7f;
+  const float a = .1f, c = .15f, y = .22f, t = .23f; w.ground.add({0, y, 0}, {wide, t, a}); w.ground.add({0, y, c}, {wide, t, wide}); w.ground.add({0, y, a}, {a, t, c}); w.ground.add({c, y, a}, {wide, t, c});
+  w.sand(w.addStuff(s), .7f, .3f, 1600, .005f, .0015f); w.shelf[0].pile({0, 0, 0}, {wide, .1f, wide}); auto all = [&] { double v = w.fall.volume(); w.heaps([&](Heap& h) { v += h.volume(); }); return v; }; const double was = all(); for (int f = 0; f < 150; f++) w.step(1 / 60.f);
+  const double down = w.dune.volume() / was; pull(1); for (int f = 0; f < 60; f++) w.step(1 / 60.f); const double one = w.shelf[0].volume(); for (int f = 0; f < 60; f++) w.step(1 / 60.f); const double two = w.shelf[0].volume(); for (int f = 0; f < 1200; f++) w.step(1 / 60.f); bool on = false; w.heaps([&](Heap& h) { on |= h.restless || h.flying; });
+  printf("часы перевернули: было внизу %.0f %%, сыплется обратно %.2f л/с, осталось на полке %.0f %%, песка %.1e, едет %d\n", down * 100, (one - two) * 1e3, w.shelf[0].volume() / was * 100, fabs(all() / was - 1), on);
+}
 int main() {
+  upended();
+  turned();
   pelt();
   glass("песок", .7f, .0015f); glass("шарики", .44f, .003f);
   crowd();

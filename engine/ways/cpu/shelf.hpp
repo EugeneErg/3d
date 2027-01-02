@@ -2,6 +2,7 @@
 #pragma once
 #include "../../solid/place.hpp"
 #include "../../../core/include/stiff/body.hpp"
+#include "../../../core/include/stiff/heap.hpp"
 #include "../../solid/pose.hpp"
 #include "../../solid/solid.hpp"
 namespace law {
@@ -45,17 +46,24 @@ class Shelf {
     float* to = plane[sides]; for (int i = 0; i < all; i++) to[i] = cell(i); for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
   }
 
-  // Куча: высоты high(i) над полом, n[0] × n[1] столбиков стороной h; corner – её угол в осях мира, top – самая высокая, edition – которая по счёту форма.
-  template <class High> void heap(V corner, const int* n, float h, float top, High&& high, int kind, int edition) {
-    const int all = n[0] * n[1], rows = (all + 3) / 4; if (sides + rows > faces) return;
-    const V half = {D(n[0] * h / 2), D(top / 2), D(n[1] * h / 2)}; Record* r = next(corner + half, {}, len(half) + h, kind, half); if (!r) return;
-    put(r->speed, half * -1); r->spin[0] = h; r->spin[1] = top; r->spin[2] = float(edition); r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]);
-    for (int i = 0; i < all; i++) plane[sides][i] = high(i); for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
+  // Куча: в каждом столбике песок от low до top, столбиков n[0] × n[1] стороной h; from – угол карты, way и turn – как она лежит, room – комната: наружу песок не торчит, хоть карта и режет стены лесенкой.
+  // of(i, low, top) – что в столбике; нет столбика – false: тогда продолжаем соседей, чтобы у стены не было ступенек.
+  template <class Of> void heap(V from, const stiff::Quat& way, const M3& turn, V room, const int* n, float h, Of&& of, int kind, int edition) {
+    static float end[stiff::Heap::maxColumns][2]; static bool is[stiff::Heap::maxColumns]; const int all = n[0] * n[1], rows = (all + 1) / 2; if (sides + rows > faces) return;
+    float low = 1e9f, top = -1e9f; for (int i = 0; i < all; i++) { is[i] = of(i, end[i][0], end[i][1]); if (is[i] && end[i][1] > end[i][0]) low = end[i][0] < low ? end[i][0] : low, top = end[i][1] > top ? end[i][1] : top; } if (top < low) return;
+    for (int i = 0; i < all; i++) if (!is[i]) {
+      int many = 0; float sum[2] = {0, 0}; const int x = i % n[0], z = i / n[0];
+      for (int a = -1; a < 2; a++) for (int b = -1; b < 2; b++) { const int p = x + a, q = z + b; if (p < 0 || q < 0 || p >= n[0] || q >= n[1] || !is[p + n[0] * q]) continue; const int far = p + a + n[0] * (q + b); const bool more = p + a >= 0 && p + a < n[0] && q + b >= 0 && q + b < n[1] && is[far]; for (int k = 0; k < 2; k++) sum[k] += more ? 2 * end[p + n[0] * q][k] - end[far][k] : end[p + n[0] * q][k]; many++; }
+      for (int k = 0; k < 2; k++) end[i][k] = many ? sum[k] / many : k ? -1e3f : 1e3f;
+    }
+    low -= h; top += h; const V half = {D(n[0] * h / 2), (top - low) / 2, D(n[1] * h / 2)}, middle = {half.x, low + half.y, half.z}, at = from + turn * middle; Record* r = next(at, way, len(half) + h, kind, middle); if (!r) return;
+    put(r->speed, V{} - middle); r->spin[0] = h; r->spin[1] = half.y; r->spin[2] = float(edition); r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]); put(r->ease, V{} - at); put(r->skew, room - at);
+    for (int i = 0; i < all; i++) plane[sides][i * 2] = end[i][0], plane[sides][i * 2 + 1] = end[i][1]; for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
   }
   // Струя вниз от top: через каждый шаг h её середина (в плоскости пола) и радиус; clock – сколько времени, speed и pull – с чем вышла и как ускоряется: рисунок зёрен падает вместе с ней.
-  template <class Row> void strand(V top, float h, int rows, Row&& row, int kind, float clock, float speed, float pull) {
+  template <class Row> void strand(V from, const stiff::Quat& way, const M3& turn, float top, float h, int rows, Row&& row, int kind, float clock, float speed, float pull) {
     if (sides + rows > faces) return; V low = {1e9f, 0, 1e9f}, high = {-1e9f, 0, -1e9f}; for (int i = 0; i < rows; i++) if (const auto& r = row[i]; r[2] > 0) { low = {least(low.x, D(r[0] - r[2])), 0, least(low.z, D(r[1] - r[2]))}; high = {most(high.x, D(r[0] + r[2])), 0, most(high.z, D(r[1] + r[2]))}; }
-    const float deep = h * (rows - 1); const V half = {(high.x - low.x) * D(.5f), D(deep / 2), (high.z - low.z) * D(.5f)}, middle = {low.x + half.x, top.y - D(deep / 2), low.z + half.z}; Record* r = next(middle, {}, len(half), kind, {}); if (!r) return;
+    const float deep = h * (rows - 1); const V half = {(high.x - low.x) * D(.5f), D(deep / 2), (high.z - low.z) * D(.5f)}, middle = {low.x + half.x, top - D(deep / 2), low.z + half.z}; Record* r = next(from + turn * middle, way, len(half), kind, {}); if (!r) return;
     put(r->speed, half); r->spin[0] = h; r->spin[1] = speed; r->spin[2] = pull; r->round = clock; r->edges[1] = unsigned(rows);
     for (int i = 0; i < rows; i++) { float* to = plane[sides]; to[0] = row[i][0] - middle.x; to[1] = row[i][1] - middle.z; to[2] = row[i][2]; to[3] = 0; seam[sides++] = 0; }
   }

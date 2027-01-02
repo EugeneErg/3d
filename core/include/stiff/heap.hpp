@@ -5,6 +5,15 @@
 
 namespace stiff {
 
+// Where the map of heights lies: columns go along `up`, against the pull; i runs along `right`, j along `fore`.
+struct Lie {
+  Vec3 from = {0, 0, 0}, right = {1, 0, 0}, up = {0, 1, 0}, fore = {0, 0, 1};
+  Vec3 turn(Vec3 v) const { return {dot(v, right), dot(v, up), dot(v, fore)}; }
+  Vec3 in(Vec3 x) const { return turn(x - from); }
+  Vec3 back(Vec3 v) const { return right * v.x + up * v.y + fore * v.z; }
+  Vec3 out(Vec3 x) const { return from + back(x); }
+};
+
 class Heap {
  public:
   static constexpr int maxColumns = 40000;
@@ -12,7 +21,11 @@ class Heap {
   int n[2] = {0, 0}, stuff = -1;
   real d = real(0.01), slope = real(0.6), smooth = real(0.6), density = 1600;  // smooth: friction on the floor under it; density of the heap, air included
   bool flies = true;  // whether a blow throws grains into the air; if not, all of them go to the rim
-  real base = 0;  // height of the support over the floor of the room, m: a floor, a shelf
+  Lie lie;
+  real floor[maxColumns], roof[maxColumns];  // where a column begins and ends, m along `up`: what bears it may be a floor, a wall, a corner, a shelf
+  bool none[maxColumns];  // no such column here
+  real air[maxColumns], foot[maxColumns], rush = 0;  // sand that lost its support: how much, where its lower end is, how fast all of it falls
+  bool flying = false;
   real wide[maxColumns];  // where there is no support under a column: how wide the gap is, m (four areas by the edge around); elsewhere 0
   real coarse = 0;  // size of a grain, m: what passes a gap is narrower than it by a grain
   real high[maxColumns];
@@ -32,9 +45,12 @@ class Heap {
     d = max(finest, sqrt(size.x * size.z / (maxColumns - 800)));
     n[0] = int(size.x / d + real(0.5)); n[1] = int(size.z / d + real(0.5));
     stuff = which; slope = friction; density = solid * packed;
-    for (int e = 0; e < n[0] * n[1]; e++) high[e] = wet[e] = wide[e] = pace[0][e] = pace[1][e] = under[e] = above[e] = 0;
-    number++;
+    for (int e = 0; e < n[0] * n[1]; e++) high[e] = wet[e] = wide[e] = pace[0][e] = pace[1][e] = under[e] = above[e] = floor[e] = air[e] = 0, roof[e] = 1e9f, none[e] = false;
+    lie = {}; rush = 0; flying = false; number++;
   }
+  // An empty column that is not there: a map is laid anew from these.
+  void blank(int e) { high[e] = wet[e] = wide[e] = pace[0][e] = pace[1][e] = under[e] = above[e] = floor[e] = air[e] = 0; roof[e] = 1e9f; none[e] = true; }
+  real top(int e) const { return above[e]; }  // of the body in this column
   bool here() const { return stuff >= 0; }
   int column(real x, real z) const { return int(clamp(x / d, 0, real(n[0]) - real(0.5))) + n[0] * int(clamp(z / d, 0, real(n[1]) - real(0.5))); }
   // Height of what bears at a place: under a body, the sand beneath it.
@@ -42,10 +58,12 @@ class Heap {
     const real p = clamp(x / d - real(0.5), 0, real(n[0]) - real(1.001)), q = clamp(z / d - real(0.5), 0, real(n[1]) - real(1.001));
     const int i = int(p), j = int(q), e = i + n[0] * j;
     const real s = p - real(i), t = q - real(j);
-    return base + (beneath(e) * (1 - s) + beneath(e + 1) * s) * (1 - t) + (beneath(e + n[0]) * (1 - s) + beneath(e + n[0] + 1) * s) * t;
+    real sum = 0, all = 0; const int to[4] = {e, e + 1, e + n[0], e + n[0] + 1}; const real part[4] = {(1 - s) * (1 - t), s * (1 - t), (1 - s) * t, s * t};
+    for (int k = 0; k < 4; k++) if (!none[to[k]]) all += part[k], sum += part[k] * (floor[to[k]] + beneath(to[k]));
+    return all > real(1e-3) ? sum / all : real(-1e9);
   }
   Vec3 normal(real x, real z) const { return upright(Vec3{at(x - d, z) - at(x + d, z), 2 * d, at(x, z - d) - at(x, z + d)}); }
-  real volume() const { real v = 0; for (int e = 0; e < n[0] * n[1]; e++) v += high[e]; return v * d * d; }
+  real volume() const { real v = 0; for (int e = 0; e < n[0] * n[1]; e++) v += high[e] + air[e]; return v * d * d; }
 
   void cone(Vec3 top, real steep) {
     for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
@@ -66,7 +84,7 @@ class Heap {
     radius = max(radius, 2 * d);  // heights know nothing finer; on one column it would stand as a needle
     int many = 0;
     for (int pass = 0; pass < 2; pass++) for (int j = 0; j < n[1]; j++) for (int i = 0; i < n[0]; i++) {
-      const real u = (i + real(0.5)) * d - x, w = (j + real(0.5)) * d - z; if (u * u + w * w > radius * radius) continue;
+      const real u = (i + real(0.5)) * d - x, w = (j + real(0.5)) * d - z; if (u * u + w * w > radius * radius || none[i + n[0] * j]) continue;
       if (pass) high[i + n[0] * j] += v / (real(many) * d * d); else many++;
     }
     if (!many) add(x, z, v);
@@ -79,11 +97,11 @@ class Heap {
     for (real far = 2 * radius + 4 * d;; far *= 2) {
       const int a0 = side((x - far) / d, 0), a1 = side((x + far) / d, 0), c0 = side((z - far) / d, 1), c1 = side((z + far) / d, 1); int many = 0; real low = 1e9f, top = 0;
       for (int j = c0; j <= c1; j++) for (int i = a0; i <= a1; i++) {
-        const real u = (i + real(0.5)) * d - x, w = (j + real(0.5)) * d - z, r = sqrt(u * u + w * w); const int e = i + n[0] * j; if (r > far || !free(u + x, w + z)) continue;
-        list[many] = e; drop[many++] = slope * max(r - radius, 0); low = min(low, surface(e)); top = max(top, surface(e) + slope * r);
+        const real u = (i + real(0.5)) * d - x, w = (j + real(0.5)) * d - z, r = sqrt(u * u + w * w); const int e = i + n[0] * j; if (r > far || none[e] || !free(u + x, w + z)) continue;
+        list[many] = e; drop[many++] = slope * max(r - radius, 0); low = min(low, level(e)); top = max(top, level(e) + slope * r);
       }
       const bool all = !a0 && !c0 && a1 == n[0] - 1 && c1 == n[1] - 1;
-      auto room = [&](int k, real level) { const int e = list[k]; const real to = level - drop[k]; return above[e] <= 0 ? max(to - high[e], 0) : to <= above[e] ? max(min(to, under[e]) - high[e], 0) : max(under[e] + to - above[e] - high[e], 0); };
+      auto room = [&](int k, real level) { const int e = list[k]; const real to = level - drop[k] - floor[e]; return above[e] <= 0 ? max(to - high[e], 0) : to <= above[e] ? max(min(to, under[e]) - high[e], 0) : max(under[e] + to - above[e] - high[e], 0); };
       auto takes = [&](real level) { real sum = 0; for (int k = 0; k < many; k++) sum += room(k, level); return sum; };
       if (!all && (!many || takes(low + slope * (far - radius)) < need)) continue;  // the ring would reach beyond: look wider
       real from = low, to = top + need; for (int k = 0; k < 40; k++) { const real mid = (from + to) / 2; if (takes(mid) < need) from = mid; else to = mid; }
@@ -94,23 +112,28 @@ class Heap {
     }
   }
   // How far a ray goes before it meets the heap or the floor under it; none - 0.
-  real meets(Vec3 from, Vec3 way) const {
+  real meets(Vec3 from, Vec3 way) const {  // both as the map lies
     real t = 0; const real step = d / 2;
-    for (int k = 0; k < 4000; k++, t += step) { const Vec3 x = from + way * t; const bool over = x.x >= 0 && x.z >= 0 && x.x <= n[0] * d && x.z <= n[1] * d; if (over && lies(x.x, x.z) && x.y <= base + surface(column(x.x, x.z)) && x.y > base - step) return t; }
+    for (int k = 0; k < 4000; k++, t += step) { const Vec3 x = from + way * t; const bool over = x.x >= 0 && x.z >= 0 && x.x <= n[0] * d && x.z <= n[1] * d; if (over && lies(x.x, x.z) && x.y <= level(column(x.x, x.z)) && x.y > floor[column(x.x, x.z)] - step) return t; }
     return 0;
   }
-  // Columns without support: held(x, z) says whether there is one. Each gap is measured whole.
-  template <class F> void support(F&& held) {
+  // Columns marked with wide = -1 have no support: each gap is measured whole.
+  void gaps() {
     const int w = n[0], l = n[1];
-    for (int j = 0; j < l; j++) for (int i = 0; i < w; i++) wide[i + w * j] = held((i + real(0.5)) * d, (j + real(0.5)) * d) ? real(0) : real(-1);
     for (int s = 0; s < w * l; s++) if (wide[s] == -1) {
       int many = 0, edge = 0; list[many++] = s; wide[s] = -2;
       for (int k = 0; k < many; k++) { const int e = list[k], i = e % w, j = e / w; const int to[4] = {i ? e - 1 : -1, i + 1 < w ? e + 1 : -1, j ? e - w : -1, j + 1 < l ? e + w : -1}; for (int q : to) if (q < 0 || wide[q] == 0) edge++; else if (wide[q] == -1) wide[q] = -2, list[many++] = q; }
       for (int k = 0; k < many; k++) wide[list[k]] = 4 * d * many / edge;
     }
   }
+  // What hangs in the air falls, all with one speed; what has come down lies.
+  void drop_(real dt, real g) {
+    if (!flying) return; rush += g * dt; flying = false;
+    for (int e = 0; e < n[0] * n[1]; e++) if (air[e] > 0) { foot[e] -= rush * dt; if (foot[e] <= level(e)) high[e] += air[e], air[e] = 0, restless = true; else flying = true; }
+    if (!flying) rush = 0; number++;
+  }
   // Is there anything to lie on at this place: a support or sand over a gap.
-  bool lies(real x, real z) const { const int e = column(x, z); return wide[e] == 0 || high[e] > speck; }
+  bool lies(real x, real z) const { const int e = column(x, z); return !none[e] && (wide[e] == 0 || high[e] > speck); }
   // What falls through the gaps. Grains pass at a speed set by the width alone, however much lies above: an arch over the gap carries the rest (Beverloo 1961, by Mankoc et al. 2007).
   static constexpr real passes = real(0.58) * 4 / real(3.14159265), narrows = real(1.4);
   template <class F> void drain(real dt, real g, F&& fell) {  // fell(x, z, volume, speed, area)
@@ -136,6 +159,8 @@ class Heap {
   real beneath(int e) const { return high[e] - upon(e); }
   real moves(int e) const { const real q = upon(e); return q > 0 ? q : high[e]; }  // what of it can run: over a body only what lies on it
   real surface(int e) const { const real q = upon(e); return q > 0 ? above[e] + q : high[e]; }
+
+  real level(int e) const { return floor[e] + surface(e); }
 
   // A slope starts to run a degree or two steeper than it stops at, so heaps go in separate slides and come to real rest (Jaeger, Liu and Nagel 1989, from memory).
   static constexpr real still = real(1e-3);  // m/s: a layer that creeps less than its own grain in a second has stopped
@@ -217,36 +242,47 @@ class Heap {
   };
   // How high a neighbour looks to sand as high as `own`. One full up to a body: what is higher than the body runs over it, what is beside leans on it.
   real seen(int e, real own) const {
-    if (above[e] <= 0 || high[e] < under[e] - film || high[e] > under[e] + speck) return surface(e);
-    return own > above[e] ? above[e] : own > under[e] ? own : high[e];
+    if (above[e] <= 0 || high[e] < under[e] - film || high[e] > under[e] + speck) return level(e);
+    own -= floor[e]; return floor[e] + (own > above[e] ? above[e] : own > under[e] ? own : high[e]);
   }
-  bool shut(int e, real own) const { return above[e] > 0 && own <= above[e] && high[e] >= under[e] - film; }
+  bool shut(int e, real own) const { return above[e] > 0 && own - floor[e] <= above[e] && high[e] >= under[e] - film; }
+  // What pushes a whole depth down a floor of this slope when it grows thicker by `more` along the way. At rest grains press sideways as rest needs, within what Rankine lets them;
+  // on the move as weakly as they can, unless they must hold up what comes down behind them.
+  real thrust(real fall, real more, bool rests) const {
+    const real weak = fall + squeeze * more; if (!rests) return fall * more < 0 ? fall + more : weak; const real strong = fall + more / squeeze; return weak * strong <= 0 ? 0 : abs(weak) < abs(strong) ? weak : strong;
+  }
+  // Slope of what carries the sand from one column to the next: of the floor where the layer is thin, of sand at rest where it is deep.
+  real bed(int a, int b) const { const real h = real(0.5) * (high[a] + high[b]), deep = h / (h + 4 * d); return (floor[b] - floor[a] + deep * (high[b] - high[a])) / d; }
+  static real turned(real a, real b) { return max((1 + a * b) / sqrt((1 + a * a) * (1 + b * b)), 0); }
   // Speed through the side between column (i, j) and the one before it along `axis`, a step later: carried motion, the slope, then friction.
   real hurry(int axis, int i, int j, real dt, real g, real down, real aside) const {
     const int w = n[0], l = n[1], own = axis ? w : 1, side = axis ? 1 : w, r = i + w * j, k = r - own, at_ = axis ? j : i, to = axis ? l : w, cross = axis ? i : j, far = axis ? w : l;
-    const real v = pace[axis][r], hk = surface(k), hr = surface(r), sk = seen(k, hr), sr = seen(r, hk);
-    if (max(high[k], high[r]) < real(1e-5)) return 0;
-    const bool left = cross > 0, right = cross + 1 < far;
+    const real v = pace[axis][r], hk = level(k), hr = level(r), sk = seen(k, hr), sr = seen(r, hk);
+    if (none[k] || none[r] || max(high[k], high[r]) < real(1e-5)) return 0;
+    const bool left = cross > 0 && !none[k - side] && !none[r - side], right = cross + 1 < far && !none[k + side] && !none[r + side];
     // a heap nobody moves is asked only whether it stands
+    const real across_ = d * (left && right ? 4 : 2), fall = (floor[r] - floor[k]) / d, roll = ((right ? floor[k + side] + floor[r + side] : floor[k] + floor[r]) - (left ? floor[k - side] + floor[r - side] : floor[k] + floor[r])) / across_;
     const real steep = (sr - sk) / d, tilt = ((right ? seen(k + side, hk) + seen(r + side, hr) : hk + hr) - (left ? seen(k - side, hk) + seen(r - side, hr) : hk + hr)) / (d * (left && right ? 4 : 2));
-    const real bend = sqrt(1 + steep * steep + tilt * tilt), mid = real(0.5) * (moves(k) + moves(r)), beside = (left ? 0 : 1) + (right ? 0 : 1);
+    const real bend = sqrt((1 + steep * steep + tilt * tilt) * (1 + fall * fall + roll * roll)), mid = real(0.5) * (moves(k) + moves(r)), beside = (left ? 0 : 1) + (right ? 0 : 1);
     const real walls = beside * smooth * squeeze * mid / (2 * d);  // rubs on a wall beside it: grains press sideways over the whole depth (Janssen)
     const real hold = slope * min(loose[k], loose[r]) + min(stand[k], stand[r]) / d + walls;
     const real* q = pace[1 - axis]; const real over = real(0.25) * (q[k] + q[r] + (right ? q[k + side] + q[r + side] : 0));
     // Either the surface runs over sand at rest, or the whole depth slides on the floor: then the slope pushes only as hard as grains press sideways (Rankine).
     // What is furthest from rest happens.
     real lean = steep - down / g, sway = tilt - aside / g, grip = hold;
-    const real low = squeeze * steep - down / g, lie = squeeze * tilt - aside / g, floor_ = min(slope, smooth) * min(loose[k], loose[r]) + walls;
-    if (sqrt(low * low + lie * lie) - floor_ > sqrt(lean * lean + sway * sway) - hold) lean = low, sway = lie, grip = floor_;
-    const real fast = v * v + over * over, stays = fast == 0 ? wakes : fast < still * still ? (1 + wakes) / 2 : real(0);  // what has just started is let go on; what only creeps stops before it gets down to the angle of rest
+    const real fast = v * v + over * over; const bool rests = fast < still * still;
+    const real low = thrust(fall - down / g, steep - fall, rests), lie_ = thrust(roll - aside / g, tilt - roll, rests), floor_ = min(slope, smooth) * min(loose[k], loose[r]) + walls;
+    if (sqrt(low * low + lie_ * lie_) - floor_ > sqrt(lean * lean + sway * sway) - hold) lean = low, sway = lie_, grip = floor_;
+    const real stays = fast == 0 ? wakes : fast < still * still ? (1 + wakes) / 2 : real(0);  // what has just started is let go on; what only creeps stops before it gets down to the angle of rest
     if (stays > 0 && lean * lean + sway * sway <= grip * grip * (stays * stays)) return 0;
     real carried = 0;
     if (mid > speck) {  // motion is carried with its sand (Stelling and Duinmeijer 2003): what comes in brings its own speed, and never more than there is to mix with
       auto pass = [&](real u, int from, int into) { return u * (u > 0 ? moves(from) : moves(into)); };
       const real after = at_ + 1 < to ? pace[axis][r + own] : 0, before = at_ > 1 ? pace[axis][k] : 0, here_ = pass(v, k, r);
-      const real back_ = max(-(here_ + (at_ + 1 < to ? pass(after, r, r + own) : 0)) / 2, 0) / (mid * d), ahead = max(((at_ > 1 ? pass(before, k - own, k) : 0) + here_) / 2, 0) / (mid * d), by = abs(over) / d, all = back_ + ahead + by;
-      const real across = over > 0 ? (left ? pace[axis][r - side] : v) : (right ? pace[axis][r + side] : v);
-      carried = (back_ * (v - after) + ahead * (v - before) + by * (v - across)) / max(all * dt, 1);
+      const real back_ = max(-(here_ + (at_ + 1 < to ? pass(after, r, r + own) : 0)) / 2, 0) / (mid * d), ahead = max(((at_ > 1 ? pass(before, k - own, k) : 0) + here_) / 2, 0) / (mid * d), one = left ? (max(q[k], 0) * moves(k - side) + max(q[r], 0) * moves(r - side)) / (2 * mid * d) : real(0), two = right ? (max(-q[k + side], 0) * moves(k + side) + max(-q[r + side], 0) * moves(r + side)) / (2 * mid * d) : real(0), all = back_ + ahead + one + two;
+      // Where the floor bends, it takes from the blow all that went into it: after a right angle nothing is left.
+      const real on = at_ + 1 < to ? bed(r, r + own) : fall, from_ = at_ > 1 ? bed(k - own, k) : fall, here_bed = bed(k, r);
+      carried = (back_ * (v - after * turned(on, here_bed)) + ahead * (v - before * turned(from_, here_bed)) + (left ? one * (v - pace[axis][r - side]) : real(0)) + (right ? two * (v - pace[axis][r + side]) : real(0))) / max(all * dt, 1);
     }
     const real push = g * dt / bend, x = v - carried * dt - lean * push, y = over - sway * push, size = sqrt(x * x + y * y);
     const real drag = push * grip;
@@ -259,8 +295,9 @@ class Heap {
     where.each([&](int i, int j) { const int e = i + w * j; take[e] = flow[e] = bring[e] = 0; });
     auto each = [&](auto&& f) { where.each([&](int i, int j) { for (int a = 0; a < 2; a++) { const int r = i + w * j, k = r - (a ? w : 1); const real u = pace[a][r]; if (u != 0) f(u > 0 ? k : r, u > 0 ? r : k, abs(u) * dt / d); } }); };
     each([&](int from, int, real part) { take[from] += part; });
-    each([&](int from, int to, real part) { part /= max(take[from], real(1)); const real level = surface(from); real q = moves(from) * part;
-      if (above[to] > 0 && level <= above[to]) q = min(q, max(under[to] - high[to], 0) / 4);  // room left beneath the body, shared by four sides
+    each([&](int from, int to, real part) { part /= max(take[from], real(1)); const real from_ = level(from) - floor[to]; real q = moves(from) * part;
+      if (above[to] > 0 && from_ <= above[to]) q = min(q, max(under[to] - high[to], 0) / 4);  // room left beneath the body, shared by four sides
+      q = min(q, max(roof[to] - level(to), 0) / 4);
       const real m = high[from] > 0 ? wet[from] * q / high[from] : real(0); flow[from] -= q; flow[to] += q; bring[from] -= m; bring[to] += m; });
     where.each([&](int i, int j) { const int e = i + w * j; high[e] = max(high[e] + flow[e], 0), wet[e] = max(wet[e] + bring[e], 0); });
   }

@@ -28,6 +28,8 @@ class Fall {
   // How deep below its source is what left `age` ago, and how fast it goes.
   static real deep(const Stream& s, real age, real g) { age = max(age, 0); return age * (s.v + g * age / 2); }
   static real radius(const Stream& s, const Portion& p, real deep, real g) { return sqrt(p.volume / real(p.to - p.from) / (real(3.14159265) * sqrt(s.v * s.v + 2 * g * deep))); }
+  // Everything on its way: where it is and how much.
+  template <class F> void each(real g, F&& f) const { for (const Stream& s : stream) for (int k = 0; k < s.many; k++) { const Portion& p = at(s, k); f(Vec3{p.x, s.y - deep(s, real(clock - (p.from + p.to) / 2), g), p.z}, p.volume); } }
   // Time goes by. top(x, y, z): height of what lies below this place; lands(x, y, z, radius, volume) takes what has come to it.
   template <class Top, class Lands> void live(real dt, real g, Top&& top, Lands&& lands) {
     clock += dt;
