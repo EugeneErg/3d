@@ -82,7 +82,27 @@ static void upended() {
   const double down = w.dune.volume() / was; pull(1); for (int f = 0; f < 60; f++) w.step(1 / 60.f); const double one = w.shelf[0].volume(); for (int f = 0; f < 60; f++) w.step(1 / 60.f); const double two = w.shelf[0].volume(); for (int f = 0; f < 1200; f++) w.step(1 / 60.f); bool on = false; w.heaps([&](Heap& h) { on |= h.restless || h.flying; });
   printf("часы перевернули: было внизу %.0f %%, сыплется обратно %.2f л/с, осталось на полке %.0f %%, песка %.1e, едет %d\n", down * 100, (one - two) * 1e3, w.shelf[0].volume() / was * 100, fabs(all() / was - 1), on);
 }
-int main() {
+// Тяга к точке посреди ящика: песок собирается вокруг неё. По всем сторонам он на одном расстоянии (в пределах угла покоя), сама точка – в его середине.
+static void gathered(const char* name, Vec3 room, Vec3 low, Vec3 high, int many) {
+  w.open(room); w.gravity.clear(); w.gravity.add({room.x / 2, -6.371e6f, room.z / 2}, g * 6.371e6f * 6.371e6f); Stuff s; s.density = 1600; s.friction = .7f; w.sand(w.addStuff(s), .7f, .3f, 1600, .0075f, .0015f); w.dune.pile(low, high); for (int f = 0; f < 60; f++) w.step(1 / 60.f);
+  const double was = w.dune.volume(), one = was / many; const float r = std::cbrt(3 * one / 12.566); w.gravity.clear(); for (int k = 0; k < many; k++) w.gravity.add({room.x * (many == 1 ? .5f : .25f + .5f * k), room.y / 2, room.z / 2}, g * r * r, r);
+  int last = 0; for (int f = 0; f < 900; f++) { w.step(1 / 60.f); bool on = false; for (Orb& o : w.orb) on |= o.on && (o.restless || o.flying); if (on) last = f + 1; }
+  double all = 0; for (Orb& o : w.orb) if (o.on) { all += o.volume(); Vec3 mid; double m = 0; float lo = 9, hi = 0; for (int e = 0; e < Orb::cells; e++) { const double v = o.room(e, o.bed[e], o.high[e]); mid += Orb::net.way[e] * float(v * .75 * o.high[e]); m += v; if (o.roof[e] > 1.5f * r) lo = std::fmin(lo, o.high[e]), hi = std::fmax(hi, o.high[e]); }
+    printf("к точке, %s: шар был бы %.3f м, вышло от %.3f до %.3f, середина сбоку на %.4f м\n", name, r, lo, hi, length(mid * float(1 / m))); }
+  printf("к точке, %s: замерло через %.1f с, песка %.1e\n", name, last / 60., fabs(all / was - 1));
+  Stuff b; b.density = 7870; b.friction = .4f; b.bounce = .3f; const Vec3 c = w.orb[0].middle; const int id = w.addBall(w.addStuff(b), c + Vec3{0, room.y * .4f, 0}, .02f, {0, -2, 0}); for (int f = 0; f < 600; f++) w.step(1 / 60.f); printf("  шар бросили: лежит в %.3f м от точки, катится %.1e, песка %.1e\n", length(w.body[id].x - c), length(w.body[id].v), fabs((w.orb[0].volume() + w.orb[1].volume()) / was - 1));
+}
+// Часы при тяге к точке под полкой: верхний песок ложится на полку, из-за неё не уходит и сквозь неё не висит.
+static void shelved() {
+  const float wide = .25f; w.open({wide, .47f, wide}); w.gravity.clear(); w.gravity.add({.125f, -6.371e6f, .125f}, g * 6.371e6f * 6.371e6f); Stuff s; s.density = 1600; s.friction = .7f;
+  const float a = .11f, c = .14f, y = .25f, t = .26f; w.ground.add({0, y, 0}, {wide, t, a}); w.ground.add({0, y, c}, {wide, t, wide}); w.ground.add({0, y, a}, {a, t, c}); w.ground.add({c, y, a}, {wide, t, c});
+  w.sand(w.addStuff(s), .7f, .3f, 1600, .005f, .0015f); w.shelf[0].pile({0, 0, 0}, {wide, .16f, wide}); w.step(1 / 60.f); const double was = w.shelf[0].volume() + w.dune.volume() + w.fall.volume(); const float r = std::cbrt(3 * was / 12.566);
+  w.gravity.clear(); w.gravity.add({.125f, .235f, .125f}, g * r * r, r); int last = 0; for (int f = 0; f < 900; f++) { w.step(1 / 60.f); if (w.orb[0].restless || w.orb[0].flying) last = f + 1; }
+  const Orb& o = w.orb[0]; double up = 0, gap = 0; for (int e = 0; e < Orb::cells; e++) { const float high = Orb::net.way[e].y; if (high <= 0) continue; const double v = o.room(e, o.bed[e], o.high[e]); if (o.middle.y + high * o.high[e] > t) up += v; if (v > 0 && o.bed[e] > 0) gap = std::fmax(gap, fabs(o.middle.y + high * o.bed[e] - t)); }
+  printf("часы к точке: над полкой %.0f %% песка, от полки до песка %.4f м, замерло через %.1f с, песка %.1e\n", up / was * 100, gap, last / 60., fabs((o.volume() + w.fall.volume()) / was - 1));
+}
+int main(int many, char**) {
+  gathered("куча", {.9f, .42f, .9f}, {.32f, 0, .32f}, {.58f, .18f, .58f}, 1); gathered("две точки", {.9f, .42f, .9f}, {.32f, 0, .32f}, {.58f, .18f, .58f}, 2); gathered("лоток", {.8f, .3f, .06f}, {0, 0, 0}, {.3f, .13f, .06f}, 1); shelved(); if (many > 1) return 0;
   upended();
   turned();
   pelt();

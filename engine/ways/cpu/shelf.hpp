@@ -3,6 +3,7 @@
 #include "../../solid/place.hpp"
 #include "../../../core/include/stiff/body.hpp"
 #include "../../../core/include/stiff/heap.hpp"
+#include "../../../core/include/stiff/orb.hpp"
 #include "../../solid/pose.hpp"
 #include "../../solid/solid.hpp"
 namespace law {
@@ -59,6 +60,13 @@ class Shelf {
     low -= h; top += h; const V half = {D(n[0] * h / 2), (top - low) / 2, D(n[1] * h / 2)}, middle = {half.x, low + half.y, half.z}, at = from + turn * middle; Record* r = next(at, way, len(half) + h, kind, middle); if (!r) return;
     put(r->speed, V{} - middle); r->spin[0] = h; r->spin[1] = half.y; r->spin[2] = float(edition); r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]); put(r->ease, V{} - at); put(r->skew, room - at);
     for (int i = 0; i < all; i++) plane[sides][i * 2] = end[i][0], plane[sides][i * 2 + 1] = end[i][1]; for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
+  }
+  // Куча вокруг точки: на каждом углу клеток – откуда и докуда песок вдоль луча. falls – не то, что лежит, а то, что ещё падает.
+  void orb(const stiff::Orb& o, V room, int kind, bool falls) {
+    constexpr int all = stiff::Orb::tips, rows = (all + 1) / 2; if (sides + rows > faces) return; float top = 0;
+    for (int t = 0; t < all; t++) { float a, b; o.corner(t, falls, a, b); plane[sides][t * 2] = a; plane[sides][t * 2 + 1] = b; top = b > top ? b : top; } if (top <= 0) return;
+    const V at = wide(o.middle); Record* r = next(at, {}, D(top), kind, {}); if (!r) return; r->spin[2] = float(o.number % 65536) + (falls ? .5f : 0); r->edges[0] = stiff::Orb::N; put(r->ease, V{} - at); put(r->skew, room - at);
+    for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
   }
   // Струя вниз от top: через каждый шаг h её середина (в плоскости пола) и радиус; clock – сколько времени, speed и pull – с чем вышла и как ускоряется: рисунок зёрен падает вместе с ней.
   template <class Row> void strand(V from, const stiff::Quat& way, const M3& turn, float top, float h, int rows, Row&& row, int kind, float clock, float speed, float pull) {

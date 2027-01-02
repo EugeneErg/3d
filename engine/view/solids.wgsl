@@ -10,7 +10,7 @@ struct Way { in_: f32, out: f32, enters: vec3f, leaves: vec3f, gate: u32 } // ga
 fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
   var w = Way(-1e9, 1e9, vec3f(0), vec3f(0), 0u); let o = p - b.at; let t = -dot(o, d); let far = dot(o, o) - t * t; if (far > b.reach * b.reach) { w.in_ = 2e9; return w; }
   if (b.rings > 0) { return grown(b, p, d); }
-  if (heaps_(b)) { return heaped(b, p, d); } if (pours_(b)) { return poured_(b, p, d); }
+  if (heaps_(b)) { return heaped(b, p, d); } if (pours_(b)) { return poured_(b, p, d); } if (orbs_(b)) { return orbed(b, p, d); }
   if (b.planes.y == 0) { let h = sqrt(b.round * b.round - far); w.in_ = t - h; w.out = t + h; w.enters = (o + d * w.in_) / b.round; w.leaves = (o + d * w.out) / b.round; return w; }
   let q = back(b.turn, o); let e = back(b.turn, d);
   for (var k = 0u; k < b.planes.y; k++) {
@@ -72,6 +72,28 @@ fn heaped(b: Body, p: vec3f, d: vec3f) -> Way {
   }
   return w;
 }
+// --- куча вокруг точки ---
+// Шесть граней куба, раздутого в шар, по b.edges.x клеток на сторону; на углах клеток – откуда и докуда песок вдоль луча. Те же грани и углы, что в stiff/orb.hpp. Возвращает, насколько точка x (от середины) выше низа и верха.
+fn shelled(b: Body, x: vec3f) -> vec2f {
+  let r = length(x); let v = x / max(r, 1e-9); let w = abs(v); let a = select(select(2u, 1u, w.y > w.x && w.y >= w.z), 0u, w.x >= w.y && w.x >= w.z); let n = b.edges.x; let big = max(w[a], 1e-9);
+  let g = clamp((atan(vec2f(v[(a + 1u) % 3u], v[(a + 2u) % 3u]) / big) * 4 / PI + 1) * 0.5 * f32(n), vec2f(0), vec2f(f32(n) - 1e-3)); let c = vec2u(g); let f = g - vec2f(c); let t = (a * 2u + select(0u, 1u, v[a] < 0)) * (n + 1u) * (n + 1u) + c.x + (n + 1u) * c.y;
+  return vec2f(r) - mix(mix(tipOf(b, t), tipOf(b, t + 1u), f.x), mix(tipOf(b, t + n + 1u), tipOf(b, t + n + 2u), f.x), f.y) + vec2f(0, EDGE);
+}
+fn tipOf(b: Body, t: u32) -> vec2f { let v = shape[b.planes.x + t / 2u]; return select(v.xy, v.zw, (t & 1u) == 1u); }
+fn orbed(b: Body, p: vec3f, d: vec3f) -> Way {
+  var w = Way(2e9, 1e9, vec3f(0), vec3f(0), 0u); let q = p - b.at; let over = 1 / select(d, vec3f(1e-9), abs(d) < vec3f(1e-9)); let one = (b.ease - q) * over; let two = (b.skew - q) * over; let in_ = min(one, two); let out = max(one, two); let wall = max(in_.x, max(in_.y, in_.z));
+  let t0 = -dot(q, d); let half_ = sqrt(max(b.reach * b.reach - (dot(q, q) - t0 * t0), 0f)); var t = max(max(t0 - half_, wall), 0f); let last = min(t0 + half_, min(out.x, min(out.y, out.z))); if (t >= last) { return w; }
+  var was = shelled(b, q + d * t); if (t > 0 && t == wall && was.x >= 0 && was.y <= 0) { w.in_ = t; w.out = 2e9; w.enters = select(select(vec3f(0, 0, -sign(d.z)), vec3f(0, -sign(d.y), 0), in_.y == wall), vec3f(-sign(d.x), 0, 0), in_.x == wall); return w; }
+  let fine = b.reach / f32(b.edges.x); var inside = was.x >= 0 && was.y <= 0;
+  for (var k = 0; k < 400 && t < last; k++) {
+    let far = max(max(was.y, -was.x), 0f); let next = min(t + max(far * 0.5, fine), last); let now = shelled(b, q + d * next); let is = now.x >= 0 && now.y <= 0;
+    if (is && !inside) { var lo = t; var hi = next; for (var s = 0; s < 7; s++) { let mid = (lo + hi) * 0.5; let v = shelled(b, q + d * mid); if (v.x >= 0 && v.y <= 0) { hi = mid; } else { lo = mid; } }
+      let x = q + d * hi; let end = shelled(b, x); let skin = end.y > -end.x; var g = vec3f(0); for (var a = 0u; a < 3u; a++) { var e = vec3f(0); e[a] = fine * 0.5; let u = shelled(b, x + e) - shelled(b, x - e); g[a] = select(-u.x, u.y, skin); }
+      w.in_ = hi; w.out = 2e9; w.enters = normalize(g); return w; }
+    inside = is; was = now; t = next;
+  }
+  return w;
+}
 // --- струя сыпучего: труба, что книзу сужается ---
 // Рядов b.edges.y через b.spin.x вниз от верха; в ряду середина (по x и z) и радиус. Между рядами – косой конус: корень точный. Ящик вокруг – b.speed в обе стороны.
 fn poured_(b: Body, p: vec3f, way_: vec3f) -> Way {
@@ -107,13 +129,14 @@ fn seek(p: vec3f, d: vec3f, end: f32) -> Hit {
   }
   return out;
 }
-fn heaps_(b: Body) -> bool { return b.edges.x > 0 && b.rings == 0; }
+fn heaps_(b: Body) -> bool { return b.edges.x > 0 && b.edges.y > 0 && b.rings == 0; }
+fn orbs_(b: Body) -> bool { return b.edges.x > 0 && b.edges.y == 0 && b.rings == 0; }
 fn pours_(b: Body) -> bool { return b.edges.x == 0 && b.edges.y > 0 && b.rings == 0; }
 fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p);
   if (m == VOID) {
     out = seek(p, d, end);
-    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, heaps_(body[inside_]) || pours_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
+    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, heaps_(body[inside_]) || pours_(body[inside_]) || orbs_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
   } else {
     // Блоки одного целого тела стоят вплотную, и границы между ними нет: луч переходит из одного в другой.
     var w = along_(body[inside_], p, d); for (var k = 0; k < THROUGH && w.out < end && body[inside_].planes.y > 0; k++) { let next = seams[w.gate]; if (next == 0) { break; } inside_ = next - 1; let was = w; w = along_(body[inside_], p, d); if (w.in_ > w.out || w.out < was.out) { w = was; break; } }
@@ -129,6 +152,6 @@ const PARTS = 4; // на столько отрезков делим путь в 
 // Каким глаз видит непрозрачное в точке x. Температура у тела одна, средняя: её процессор кладёт на место трения (grips). Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
 fn faceOfBody(x: vec3f, n: vec3f) -> Face {
   let b = body[inside_]; let kind = u32(b.kind); let plain = eye.kinds[kind]; let which = u32(eye.drawn[kind / 4u][kind % 4u]);
-  var own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (pours_(b)) { let y = b.speed.y - own.y; own.y = (sqrt(b.spin.y * b.spin.y + 2 * b.spin.z * y) - b.spin.y) / b.spin.z - b.round; } if (heaps_(b) || pours_(b)) { relief = turned(b.turn, bumpy(which, back(b.turn, n), own, foot)); }
+  var own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (pours_(b)) { let y = b.speed.y - own.y; own.y = (sqrt(b.spin.y * b.spin.y + 2 * b.spin.z * y) - b.spin.y) / b.spin.z - b.round; } if (heaps_(b) || pours_(b) || orbs_(b)) { relief = turned(b.turn, bumpy(which, back(b.turn, n), own, foot)); }
   return Face(vec4f(grainOf(which, plain.rgb, own, foot), plain.w), b.grips, relief);
 }

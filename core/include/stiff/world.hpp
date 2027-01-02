@@ -7,6 +7,7 @@
 #include "dune.hpp"
 #include "fall.hpp"
 #include "ground.hpp"
+#include "orb.hpp"
 #include "meet.hpp"
 #include "sheet.hpp"
 #include "mantle.hpp"
@@ -57,7 +58,7 @@ class World {
   void open(Vec3 interior) {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = sheets = 0;
-    dune.close(); for (Heap& h : shelf) h.close(); fall.clear(); ground.clear(); turns = false; inner.close();
+    dune.close(); for (Heap& h : shelf) h.close(); fall.clear(); ground.clear(); turns = false; laid.clear(); for (Orb& o : orb) o.on = false; inner.close();
     attraction = 0; loose = -1; looked = 0;
     for (Mantle& m : mantle) m.body = -1;
     skips = heats = strucks = scraps = 0;
@@ -314,22 +315,52 @@ class World {
   Ground ground;
   Heap* heap_[Ground::grounds] = {&dune, &shelf[0], &shelf[1]};
   bool turns = false; real grid_ = real(0.01);  // whether the map follows the pull
-  template <class F> void heaps(F&& f) { if (dune.here()) f(dune); for (Heap& h : shelf) if (h.here()) f(h); }
-  template <class F> void heaps(F&& f) const { if (dune.here()) f(dune); for (const Heap& h : shelf) if (h.here()) f(h); }
+  template <class F> void heaps(F&& f) { if (round()) return; if (dune.here()) f(dune); for (Heap& h : shelf) if (h.here()) f(h); }
+  template <class F> void heaps(F&& f) const { if (round()) return; if (dune.here()) f(dune); for (const Heap& h : shelf) if (h.here()) f(h); }
   // The heap that catches what falls from here.
   Heap* below(real x, real y, real z) { Heap* best = nullptr; heaps([&](Heap& h) { if (!h.lies(x, z)) return; const real f = h.floor[h.column(x, z)]; if (f < y - real(1e-4) && (!best || f > best->floor[best->column(x, z)])) best = &h; }); return best; }
   // Loose matter of this kind in a room with these shelves (ground.add before). It may be pulled any way.
   void sand(int which, real friction, real slides, real packed_, real step, real coarse) {
-    for (Heap* h : heap_) h->open(which, size, friction, packed_ / Heap::packed, step), h->smooth = slides, h->coarse = coarse; grid_ = step; turns = true; dune.flies = false; ground.lay(heap_, Ground::lie({0, 1, 0}, size), size, step);
+    for (Heap* h : heap_) h->open(which, size, friction, packed_ / Heap::packed, step), h->smooth = slides, h->coarse = coarse; grid_ = step; turns = true; dune.flies = false; ground.lay(heap_, Ground::lie({0, 1, 0}, size), size, step); laid.clear();
   }
-  // The pull has turned: the map is laid across it anew, and the sand stays where it was. Within a few degrees the old map will do: what of the pull goes along it just drives the sand.
-  void turn_(Vec3 pull) {
-    const real g = length(pull); if (!turns || g < real(1e-6)) return; const Vec3 up = pull * (-1 / g); if (dot(up, dune.lie.up) > near_) return;
-    static Moving moving; static Heap old[Ground::grounds]; for (int k = 0; k < Ground::grounds; k++) old[k] = *heap_[k]; const Lie was = dune.lie;
-    ground.lay(heap_, Ground::lie(up, size), size, grid_); moving.clear(dune.n[0] * dune.n[1]);
-    for (const Heap& h : old) Moving::take(h, [&](Vec3 x, real v) { moving.put(heap_, x, v); });
-    fall.each(length(pull), [&](Vec3 x, real v) { moving.put(heap_, was.out(x), v); }); fall.clear(); moving.settle(heap_);
-    for (int i = 0; i < bodies; i++) if (!body[i].fixed) body[i].calm = 0;
+  static constexpr int centres = 2;
+  Orb orb[centres]; Gravity<> laid;  // heaps around masses inside the room; what the maps are laid for
+  bool round() const { return orb[0].on; }
+  // A column along this ray.
+  Lie ray(const Orb& o, Vec3 w) const { Lie q; q.from = o.middle; q.up = w; const Vec3 a = abs(w.x) < real(0.6) ? Vec3{1, 0, 0} : Vec3{0, 1, 0}; q.right = Orb::unit(cross(a, w)); q.fore = cross(q.right, w); return q; }
+  // The point that sand let go here falls to.
+  int drawn(Vec3 x) const { int best = 0; real most = -1e9f; const Vec3 g = gravity.at(x); for (int n = 0; n < centres; n++) if (orb[n].on) { const Vec3 d = orb[n].middle - x; const real q = dot(g, d) / max(length(d), real(1e-6)); if (q > most) most = q, best = n; } return best; }
+  // A mass inside the room draws from all sides: no one map lies across such a pull.
+  bool inside(Vec3 x) const { return x.x > 0 && x.y > 0 && x.z > 0 && x.x < size.x && x.y < size.y && x.z < size.z; }
+  // The pull has turned: maps are laid across it anew, and the sand stays where it was. Within a few degrees an even pull will do with the old map: what of it goes along the map just drives the sand.
+  void turn_() {
+    if (!turns) return; bool same = laid.count == gravity.count, in = false; for (int k = 0; k < gravity.count; k++) { const auto &a = gravity.mass[k], &b = laid.mass[k]; same &= k < laid.count && a.gm == b.gm && length(a.position - b.position) < real(1e-6) * length(a.position) + real(1e-6); in |= inside(a.position) && a.gm > 0; }
+    if (same) return; const Vec3 pull = gravity.at(size * real(0.5)); const real g = length(pull); if (!in && !round()) { if (g < real(1e-6) || dot(pull, dune.lie.up) < -near_ * g) return; } laid = gravity;
+    static Moving moving; static struct Piece { Vec3 x; real v; } piece[1 << 19]; int many = 0; auto keep = [&](Vec3 x, real v) { if (many < 1 << 19) piece[many++] = {x, v}; else piece[many - 1].v += v; };
+    for (const Heap* h : heap_) Moving::take(*h, keep); for (Orb& o : orb) if (o.on) { scatter(o, keep); o.on = false; } fall.each(g, keep); fall.clear();
+    if (in) { int n = 0; for (int k = 0; k < gravity.count && n < centres; k++) if (inside(gravity.mass[k].position) && gravity.mass[k].gm > 0) { orb[n].open(gravity.mass[k].position, gravity.mass[k].gm, gravity.mass[k].core, dune.slope, dune.density); reach(orb[n++]); } }
+    const Lie lie = in || g < real(1e-6) ? dune.lie : Ground::lie(pull * (-1 / g), size); ground.lay(heap_, lie, size, grid_); moving.clear(dune.n[0] * dune.n[1]);
+    if (in) hover(piece, many); else for (int k = 0; k < many; k++) moving.put(heap_, piece[k].x, piece[k].v);
+    moving.settle(heap_); for (int i = 0; i < bodies; i++) if (!body[i].fixed) body[i].calm = 0;
+  }
+  // What of every ray is open: to a wall, or where something else pulls harder.
+  void reach(Orb& o) {
+    for (int e = 0; e < Orb::cells; e++) { const Vec3 w = Orb::net.way[e]; real to = 1e9f; for (int a = 0; a < 3; a++) if (abs(w[a]) > real(1e-6)) to = min(to, ((w[a] > 0 ? size[a] : 0) - o.middle[a]) / w[a]);
+      const real step = to / 64; for (int k = 1; k <= 64; k++) if (dot(gravity.at(o.middle + w * (step * k)), w) > 0) { to = step * (k - 1); break; }
+      real cut[2 * Ground::blocks + 2] = {0, to}; int many = 1;  // open stretches between shelves; a ray serves the longest
+      for (int b = 0; b < ground.many; b++) { real in = 0, out = to; for (int a = 0; a < 3; a++) { const real s = 1 / (abs(w[a]) < real(1e-6) ? real(1e-6) : w[a]), p = (ground.block[b].low[a] - o.middle[a]) * s, q = (ground.block[b].high[a] - o.middle[a]) * s; in = max(in, min(p, q)); out = min(out, max(p, q)); } if (in >= out) continue;
+        for (int k = many - 1; k >= 0; k--) { real &from = cut[2 * k], &till = cut[2 * k + 1]; if (out <= from || in >= till) continue; if (out < till && in > from) cut[2 * many] = out, cut[2 * many++ + 1] = till; if (in > from) till = in; else from = min(out, till); } }
+      int best = 0; for (int k = 1; k < many; k++) if (cut[2 * k + 1] - cut[2 * k] > cut[2 * best + 1] - cut[2 * best]) best = k; o.stretch(e, cut[2 * best], cut[2 * best + 1]); }
+  }
+  // Pieces of sand hang on the rays they are on; each belongs to the point it is drawn to. What a shelf hides from both goes to the end of the ray nearest to it.
+  template <class P> void hover(const P* piece, int many) {
+    static real lever[centres][Orb::cells]; for (auto& q : lever) for (real& v : q) v = 0;
+    for (int k = 0; k < many; k++) { int best = 0; real far = -1; for (int n = 0; n < centres; n++) if (orb[n].on) { const Vec3 d = piece[k].x - orb[n].middle; const real r = length(d), spare = (r > 0 ? orb[n].roof[Orb::cellAt(d)] : real(1)) - r; if (far == -1 || spare > far) far = spare, best = n; }
+      const Vec3 d = piece[k].x - orb[best].middle; const int e = Orb::cellAt(length(d) > 0 ? d : Vec3{1, 0, 0}); orb[best].air[e] += piece[k].v; lever[best][e] += piece[k].v * length(d); }
+    for (int n = 0; n < centres; n++) if (orb[n].on) orb[n].hang(lever[n]);
+  }
+  template <class F> static void scatter(const Orb& o, F&& give) {
+    for (int e = 0; e < Orb::cells; e++) { auto part = [&](real from, real to) { if (to - from < real(1e-6)) return; const int k = int((to - from) / real(0.006)) + 1; for (int c = 0; c < k; c++) { const real a = from + (to - from) * c / k, b = from + (to - from) * (c + 1) / k; give(o.middle + Orb::net.way[e] * ((a + b) / 2), o.room(e, a, b)); } }; part(o.bed[e], o.high[e]); if (o.air[e] > 0) part(o.foot[e], o.end(e)); }
   }
   static constexpr real near_ = real(0.996);  // cosine: five degrees
   Meeting meeting;
@@ -779,7 +810,7 @@ class World {
     }
   }
   bool dust(const Body& b) const { return b.ball && b.stuff == dune.stuff && b.radius < real(0.012); }
-  void duneContacts(real dt) { heaps([&](const Heap& h) { press(h, dt); }); }
+  void duneContacts(real dt) { if (round()) { for (Orb& o : orb) if (o.on) lean(o, dt); return; } heaps([&](const Heap& h) { press(h, dt); }); }
   void press(const Heap& dune, real dt) {
     const real g = length(gravity.at(size * real(0.5)));
     for (int i = 0; i < bodies; i++) {
@@ -800,16 +831,17 @@ class World {
         if (contacts == had) return;
         Contact& c = contact[had];
         // At speed the ground must also be thrown aside: rho v^2.
-        c.most = (dune.bears(around - x.y, wide, g, dune.soaked(e)) + dune.density * fast * fast) * area * dt / real(substeps);
-        // Yesterday's push of a blow must not throw the body back: loose ground gives nothing back.
-        if (length(b.v) > real(0.25)) c.normalPush = 0, c.tangentPush = c.spinPush = {};
-        c.normalPush = min(c.normalPush, c.most);
-        c.friction = min(sqrt(stuff[b.stuff].friction * dune.slope), dune.slope);
-        c.bounce = 0;
-        c.rolling = b.ball ? real(0.25) * b.radius : real(0);  // it stands in its own dent
-        c.round = false;
+        yields(c, b, (dune.bears(around - x.y, wide, g, dune.soaked(e)) + dune.density * fast * fast) * area * dt);
       });
     }
+  }
+  // A place where a body stands on sand that bears no more than `most`, N s.
+  void yields(Contact& c, const Body& b, real most) const {
+    c.most = most / real(substeps);
+    // Yesterday's push of a blow must not throw the body back: loose ground gives nothing back.
+    if (length(b.v) > real(0.25)) c.normalPush = 0, c.tangentPush = c.spinPush = {};
+    c.normalPush = min(c.normalPush, c.most); c.friction = min(sqrt(stuff[b.stuff].friction * dune.slope), dune.slope); c.bounce = 0;
+    c.rolling = b.ball ? real(0.25) * b.radius : real(0); c.round = false;  // it stands in its own dent
   }
   // Mean height of the heap around a body.
   real level(Vec3 x, real radius) const { return level(dune, x, radius); }
@@ -844,13 +876,39 @@ class World {
   }
   // What a body sinking into a heap pushes away goes to the rim around it; at speed a part of it flies.
   void loosen_(real dt) {
-    const Vec3 force = gravity.at(size * real(0.5)); turn_(force); const Vec3 pull = dune.lie.turn(force); const real g = -pull.y;
+    turn_(); if (round()) { around(dt); return; } const Vec3 force = gravity.at(size * real(0.5)); const Vec3 pull = dune.lie.turn(force); const real g = -pull.y;
     heaps([&](Heap& h) { aside(h); });
     if (dune.here() && (wind.on || stream.on)) erode(dt);
     int which = 0;
-    heaps([&](Heap& h) { which++; if (g > 0) h.drain(dt, g, [&](real x, real z, real v, real speed, real) { lost[0] += v; lost[1] += v * x; lost[2] += v * z; lost[3] = speed; lost[4] += v * h.floor[h.column(x, z)]; }); if (lost[0] > 0 && !fall.leave(which, lost[1] / lost[0], lost[4] / lost[0], lost[2] / lost[0], lost[3], lost[0], dt)) h.sow(lost[1] / lost[0], lost[2] / lost[0], 0, lost[0]); for (real& q : lost) q = 0; });
-    if (g > 0) fall.live(dt, g, [&](real x, real y, real z) { const Heap* h = below(x, y, z); return h ? h->level(h->column(x, z)) : real(-1e9); }, [&](real x, real y, real z, real radius, real volume) { below(x, y, z)->sow(x, z, radius, volume); });
+    heaps([&](Heap& h) { which++; if (g > 0) h.drain(dt, g, [&](real x, real z, real v, real speed, real) { lost[0] += v; lost[1] += v * x; lost[2] += v * z; lost[3] = speed; lost[4] += v * h.floor[h.column(x, z)]; }); if (lost[0] > 0 && !fall.leave(which, lost[1] / lost[0], lost[4] / lost[0], lost[2] / lost[0], lost[3], lost[0], dt, h.lie)) h.sow(lost[1] / lost[0], lost[2] / lost[0], 0, lost[0]); for (real& q : lost) q = 0; });
+    if (g > 0) fall.live(dt, [&](const Fall::Stream&) { return g; }, [&](const Fall::Stream& s, const Fall::Portion& p) { const Heap* h = below(p.x, s.y, p.z); return h ? h->level(h->column(p.x, p.z)) : real(-1e9); }, [&](const Fall::Stream& s, const Fall::Portion& p, real radius) { below(p.x, s.y, p.z)->sow(p.x, p.z, radius, p.volume); });
     heaps([&](Heap& h) { if (g > 0) h.drop_(dt, g); h.seep(dt); lid(h); h.slide(dt, pull); });
+  }
+  // --- heaps around centres ---
+  void around(real dt) {
+    auto pull = [&](Vec3 x) { return gravity.at(x); };
+    for (Orb& o : orb) if (o.on) { aside(o); o.clear(); near(o, [&](int i, int e, real low, real top) { (void)i; o.cover(e, low, top); }, false); }
+    fall.live(dt, [&](const Fall::Stream& s) { return length(gravity.at(s.lie.out({0, s.y * real(0.6), 0}))); }, [&](const Fall::Stream& s, const Fall::Portion&) { return orb[s.home].at(s.lie.up); }, [&](const Fall::Stream& s, const Fall::Portion& p, real radius) { orb[s.home].sow(s.lie.up, radius, p.volume); });
+    for (Orb& o : orb) o.live(dt, pull);
+  }
+  // Rays that meet a body: f(body, ray, where it enters, where it leaves).
+  template <class F> void near(const Orb& o, F&& f, bool awake) const {
+    for (int i = 0; i < bodies; i++) { const Body& b = body[i]; if (!b.alive || b.fixed || (awake && resting(b)) || b.lump >= 0) continue; const Vec3 d = b.x - o.middle; const real far = length(d), wide = far > b.radius ? sqrt(far * far - b.radius * b.radius) / far : real(-1); 
+      for (int e = 0; e < Orb::cells; e++) { if (far > b.radius && dot(Orb::net.way[e], d) < wide * far) continue; real low, top; if (span(ray(o, Orb::net.way[e]), i, 0, 0, low, top) && top > 0) f(i, e, low, top); } }
+  }
+  void aside(Orb& o) {
+    int now = -1; real moved = 0; static bool own[Orb::cells]; auto done = [&] { if (now >= 0 && moved > 0) { const Body& b = body[now]; const Vec3 d = b.x - o.middle; o.rim(length(d) > 0 ? Orb::unit(d) : Vec3{1, 0, 0}, b.radius, moved, [&](int e) { return !own[e]; }); } for (bool& q : own) q = false; moved = 0; };
+    done(); near(o, [&](int i, int e, real low, real top) { if (i != now) done(), now = i; own[e] = true; const real h = o.high[e], left = max(low, o.bed[e]); if (top < h || h - left < real(0.0003)) return; moved += o.room(e, left, h); o.high[e] = left; o.restless = true; }, true); done();
+  }
+  // Bodies on a heap around a point: as `press`.
+  void lean(const Orb& o, real dt) {
+    for (int i = 0; i < bodies; i++) {
+      const Body& b = body[i]; if (!b.alive || resting(b) || dust(b) || b.fixed) continue; const Vec3 d = b.x - o.middle; const real far = length(d); if (far < real(1e-6)) continue; const Vec3 up = d * (1 / far); real around_ = 0; const Lie l = ray(o, up);
+      for (int k = 0; k < 8; k++) { const real a = real(k) * real(0.785398), r = b.radius * real(1.25) + real(0.01); around_ += o.at(Orb::unit(d + l.right * (r * cosine(a)) + l.fore * (r * cosine(a - real(1.5708))))) / 8; } if (far - b.radius > around_ + real(0.3)) continue;
+      const real g = length(gravity.at(b.x)); real wide = 0; auto each = [&](auto&& f) { soles(i, [&](Vec3 x, Vec3 n, real area, int feature) { const Vec3 q = x - o.middle; const real r = length(q); if (r < real(1e-6)) return; const Vec3 w = q * (1 / r); f(x, n, area, feature, r, dot(n, w), r - o.at(w)); }); };
+      each([&](Vec3, Vec3, real area, int, real, real in, real over) { if (in < real(-0.2) && over < real(0.002)) wide += area * -in; }); wide = sqrt(wide);
+      each([&](Vec3 x, Vec3 n, real area, int feature, real r, real in, real over) { const real fast = max(dot(b.at(x - b.x), n), 0); if (over > real(0.0015) + fast * dt || in > real(0.5)) return; const int had = contacts; touch(i, -1, 1 << 20 | feature, x, n * -1, max(over, 0)); if (contacts == had) return; yields(contact[had], b, (dune.bears(around_ - r, wide, g) + dune.density * fast * fast) * area * dt); });
+    }
   }
   real lost[5] = {};
   // What a body pushes away in one heap.

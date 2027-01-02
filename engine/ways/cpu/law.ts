@@ -10,7 +10,7 @@ import { type Laid, Shelf, wake } from "./shelf";
 
 /** Что умеет программа твёрдого, см. law.cpp. */
 interface Core extends Laid {
-  begin(x: number, y: number, z: number): void; fence(x: number, y: number, z: number, nx: number, ny: number, nz: number): void; stuff(what: number, kind: number, density: number, melts: number): number; plain(kind: number, density: number, rubs: number, melts: number): number; calm(): void; pull(x: number, y: number, z: number, strength: number): number;
+  begin(x: number, y: number, z: number): void; fence(x: number, y: number, z: number, nx: number, ny: number, nz: number): void; stuff(what: number, kind: number, density: number, melts: number): number; plain(kind: number, density: number, rubs: number, melts: number): number; calm(): void; pull(x: number, y: number, z: number, strength: number, core: number): number;
   put(stuff: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, fine: number, rough: number, dice: number, warm: number): number; pack(stuff: number, hx: number, hy: number, hz: number, x: number, y: number, z: number, step: number, warm: number): number; roof(x: number, y: number, z: number): void; hurl(stuff: number, x: number, y: number, z: number, radius: number, vx: number, vy: number, vz: number, fine: number, warm: number): number;
   heap(kind: number, density: number, heaps: number, slides: number, finest: number, coarse: number): number; block(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number; pile(ax: number, ay: number, az: number, bx: number, by: number, bz: number): void; pour(source: number, x: number, y: number, z: number, speed: number, volume: number, seconds: number): number; lies(k: number): number; meets(x: number, y: number, z: number, wx: number, wy: number, wz: number): number; heaped(): number; height(x: number, z: number): number; sliding(): number;
   live(seconds: number, steps: number): number; busy(): number;
@@ -84,8 +84,8 @@ export class Law implements Way {
   /** Тяжесть меняют на ходу: своя масса на каждое притяжение. */
   private weigh(): void {
     const { gravity: g, pulls, reach: { low, high } } = this.world, tug = JSON.stringify([g, pulls]); if (tug === this.tug) return; this.tug = tug; const { core } = this, size = Math.hypot(...g); core.calm();
-    if (size > 0) { const at = g.map((v, a) => (high[a]! - low[a]!) / 2 + v / size * DEEP); core.pull(at[0]!, at[1]!, at[2]!, size * DEEP ** 2); }
-    for (const p of pulls) core.pull(p.at[0] - low[0], p.at[1] - low[1], p.at[2] - low[2], p.strength);
+    if (size > 0) { const at = g.map((v, a) => (high[a]! - low[a]!) / 2 + v / size * DEEP); core.pull(at[0]!, at[1]!, at[2]!, size * DEEP ** 2, 0); }
+    for (const p of pulls) core.pull(p.at[0] - low[0], p.at[1] - low[1], p.at[2] - low[2], p.strength, p.radius);
   }
   frame(_: GPUCommandEncoder, part = 1): void { this.live(part / 60); }
   /** Живёт столько секунд, сколько успевает, и говорит сколько. */

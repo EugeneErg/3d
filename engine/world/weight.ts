@@ -1,6 +1,7 @@
 import type { Vec3 } from "../math/vector";
 import { EARTH } from "./usual";
 import type { World } from "./world";
+import type { Yard } from "./yard";
 
 /** Тяжесть для любой сцены: ровная или от тел. Тело стоит в долях размера сцены (x) и собирает свою долю жидкости (share);
  * сила такая, чтобы на поверхности собранного шара тянуло как на Земле, – в баке и в кастрюле одинаково. */
@@ -14,9 +15,11 @@ export type Weight = keyof typeof PULLS;
 export const WEIGHTS = Object.keys(PULLS) as Weight[];
 
 /** Ставит сцене такую тяжесть. capped – верх сосуда выбирает зритель; иначе без ровной тяжести закрываем его сеткой: вода улетела бы за край мира. */
-export function weigh(world: World, name: Weight, capped: boolean): void {
+export function weigh(world: World & { yard?: Yard }, name: Weight, capped: boolean): void {
   const { even, way = [0, -1, 0], bodies } = PULLS[name] as (typeof PULLS)[Weight] & { way?: Vec3 }, at = (k: number, part: number) => world.cells[k]! * world.size * part;
   world.gravity = way.map(w => w * even) as Vec3; if (!capped) world.mesh = world.gravity[1] >= 0;
-  const volume = world.capacity / world.rest * world.size ** 3, radius = (share: number) => Math.cbrt(3 * volume * share / (4 * Math.PI));
+  // Сколько здесь того, что соберётся: налитое или насыпанное. Насыпать могут и потом, поэтому не меньше сороковой доли комнаты.
+  const loose = world.yard?.pile?.blocks.reduce((s, { low, high }) => s + low.reduce((v, l, a) => v * (high[a]! - l), 1), 0), room = world.cells.reduce((v, c) => v * c * world.size, 1);
+  const volume = world.yard?.pile ? Math.max(loose!, room / 40) : world.capacity / world.rest * world.size ** 3, radius = (share: number) => Math.cbrt(3 * volume * share / (4 * Math.PI));
   world.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)] as Vec3, strength: EARTH * radius(b.share) ** 2, radius: radius(b.share) }));
 }

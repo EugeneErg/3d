@@ -6,13 +6,13 @@ namespace stiff {
 
 template <int Capacity = 8>
 struct Gravity {
-  struct Mass { Vec3 position; real gm; };  // gm = G * mass
+  struct Mass { Vec3 position; real gm, core; };  // gm = G * mass; core: radius of the ball the mass fills evenly, so inside it the pull falls off to its middle
   Mass mass[Capacity];
   int count = 0;
 
-  bool add(Vec3 position, real gm) {
+  bool add(Vec3 position, real gm, real core = 0) {
     if (count >= Capacity) return false;
-    mass[count++] = {position, gm};
+    mass[count++] = {position, gm, core};
     return true;
   }
   void clear() { count = 0; }
@@ -21,7 +21,7 @@ struct Gravity {
     for (int i = 0; i < count; i++) {
       Vec3 d = mass[i].position - x;
       real r = length(d);
-      if (r > 0) g += d * (mass[i].gm / r / r / r);
+      const real w = max(r, mass[i].core); if (r > 0) g += d * (mass[i].gm / w / w / w);
     }
     return g;
   }
