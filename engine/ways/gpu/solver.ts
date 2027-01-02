@@ -1,6 +1,6 @@
 import { read } from "../../device/read";
 import { GONE, MIX } from "../../world/records";
-import type { Drops, Hand, World } from "../../world/world";
+import type { Drops, Hand, Puff, World } from "../../world/world";
 import type { Flows, Crowd, Health, Way } from "../way";
 import type { Play } from "../../world/scene";
 import { audit, type Audit } from "./auditor";
@@ -29,6 +29,8 @@ export class Solver implements Way, Flows {
   /** Которое по счёту расположение вещества: меняется реже, у спящего мира едут только тепло и газ. */
   layout = 0;
   hand: Hand | null = null;
+  /** Источники в воздухе на этот кадр. */
+  private puffs: Puff[] = [];
   readonly hold = null;
   private readonly units: Units;
   /** Сколько вещества и тепла долили в сцену после начала. */
@@ -43,7 +45,7 @@ export class Solver implements Way, Flows {
 
   constructor(private readonly gpu: GPUDevice, private readonly pipes: Pipes, readonly world: World & Pick<Play, "reach">, bodies?: (memory: Memory) => Firm) {
     this.units = unitsOf(world); this.rhythm = new Rhythm(world);
-    this.windy = world.outside > 0 && world.stove > 0 || differs(world, world.warmth); this.turns = setsAlone(world);
+    this.windy = world.airy || world.outside > 0 && world.stove > 0 || differs(world, world.warmth); this.turns = setsAlone(world);
     this.memory = new Memory(gpu, pipes.layout, world, bodies !== undefined); this.census = new Census(gpu, this.memory); this.strokes = new Strokes(pipes, this.memory, world); this.firm = bodies?.(this.memory) ?? null;
     this.parts = world.kinds.some(m => m.oily);
     this.add({ drops: world.start(), warmth: world.warmth }); for (const d of world.puts) this.add(d); this.given.fill(0);
@@ -82,6 +84,8 @@ export class Solver implements Way, Flows {
     this.rhythm.wake(); this.census.joined(more.bulks ? 0 : n, fast, more.bulks ? 0 : thickOf(world, more.made, more.warmth)); this.count += n; this.edition++; this.layout++; p.holds.forEach((v, k) => { this.given[k]! += v; });
   }
 
+  breathe(puff: Puff): void { this.puffs.push(puff); }
+
   /** Меняет воздух комнаты: дальше снаружи приходит уже такой. */
   air(warmth: number): void {
     const { world } = this; if (differs(world, warmth)) this.windy = true;
@@ -111,13 +115,13 @@ export class Solver implements Way, Flows {
       if (flows) strokes.loosen(crowd, firm);
       strokes.end();
     }
-    this.census.take(encoder, pass => { pass.setPipeline(this.pipes.census); pass.setBindGroup(0, this.memory.tasks.census); pass.dispatchWorkgroups(crowd); });
+    this.puffs = []; this.census.take(encoder, pass => { pass.setPipeline(this.pipes.census); pass.setBindGroup(0, this.memory.tasks.census); pass.dispatchWorkgroups(crowd); });
   }
 
   free(): void { this.census.free(); this.memory.free(); }
 
   private tell(dt: number, span = 0): void {
     const { time, count, warm, hand, lapse } = this;
-    this.gpu.queue.writeBuffer(this.memory.world, 0, passport(this.world, this.units, { dt, lapse, time, count, warm, hand, homes: this.memory.homes, bodies: this.firm !== null })); this.time += span;
+    this.gpu.queue.writeBuffer(this.memory.world, 0, passport(this.world, this.units, { dt, lapse, time, count, warm, hand, homes: this.memory.homes, bodies: this.firm !== null, puffs: this.puffs })); this.time += span;
   }
 }

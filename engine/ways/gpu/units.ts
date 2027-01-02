@@ -8,8 +8,11 @@ export interface Units { density: number; joule: number; sumKg: number; sumJoule
 
 const poured = (world: World) => world.kinds.filter((_, k) => world.pours[k]! > 0);
 
+/** Плотность, от которой считаем мерку в сцене из одного воздуха, кг/м³: с запасом на самый густой песок в нём. */
+const LIGHT = 20;
 export function unitsOf(world: World): Units {
-  const density = densityOf(world), whole = density * world.size ** 3, full = Math.max(...poured(world).map(m => gasHeat(m, m.boils))) + 2e5, all = whole / world.rest * world.capacity;
+  // Где ничего не налито, а только летает, мерка мельче: дыма в клетке микрограммы.
+  const density = world.airy && world.start().length === 0 ? LIGHT : densityOf(world), whole = density * world.size ** 3, full = Math.max(...poured(world).map(m => gasHeat(m, m.boils))) + 2e5, all = whole / world.rest * world.capacity;
   return { density, whole, joule: whole * full / 2 ** 27, sumKg: all * Math.max(...world.kinds.map(m => m.packs)) / density / 2 ** 30, sumJoule: all * full / 2 ** 30 };
 }
 

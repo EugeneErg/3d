@@ -34,6 +34,9 @@ import blow from "./blow.wgsl";
 import outrun from "./outrun.wgsl";
 import convey from "./convey.wgsl";
 import cloud from "./cloud.wgsl";
+import puff from "./puff.wgsl";
+import fall from "./fall.wgsl";
+import falls from "../../laws/falls.wgsl";
 import count from "./count.wgsl";
 import derive from "./derive.wgsl";
 import trade from "./change.wgsl";
@@ -112,7 +115,7 @@ export class Pipes {
   /** Разметка объёмов газа и делёж газа внутри них. */
   readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly grown; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
-  readonly berth; readonly drift; readonly gust; /** Ветер там, где газ не считаем; ветер толкает воду. */ readonly steady; readonly breeze; readonly strain; readonly slack: GPUComputePipeline[]; readonly blow; readonly outrun; readonly convey; readonly cloud;
+  readonly berth; readonly drift; readonly gust; /** Ветер там, где газ не считаем; ветер толкает воду. */ readonly steady; readonly breeze; readonly strain; readonly slack: GPUComputePipeline[]; readonly blow; readonly outrun; readonly convey; readonly cloud; /** Источники в воздухе; крупинки падают. */ readonly puff; readonly fall;
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
   readonly weigh; readonly spread; readonly reset; readonly chart;
   /** Обмен пишет в книгу, книга применяет к клеткам (enter) и частицам (take). */
@@ -152,7 +155,7 @@ export class Pipes {
     this.drift = make("drift", wind + drift); this.gust = make("gust", wind + gust); this.steady = make("steady", wind + steady); this.breeze = make("breeze", wind + breeze); this.strain = make("strain", wind + strain);
     this.slack = [0, 1].map(colour => make("ease", wind + slack, { colour })); this.blow = make("blow", wind + blow); this.outrun = make("outrun", wind + outrun, { parts: PARTS });
     this.pool = make("pool", cell + pool); this.still = make("still", cell + still);
-    this.convey = make("convey", line(1) + cells + convey, { parts: PARTS }); this.cloud = make("cloud", cell + cloud);
+    this.convey = make("convey", line(1) + cells + convey, { parts: PARTS }); this.cloud = make("cloud", cell + falls + cloud); this.puff = make("puff", line(1) + cells + puff); this.fall = make("fall", line(1) + cells + falls + fall, { parts: PARTS });
     this.enter = make("enter", cell + enter); this.derive = make("derive", cell + derive); this.trade = make("trade", cell + air + dew + wall + touches + airs + boil + dry + trade);
     this.count = make("count", grain + shelf + count); this.take = make("take", grain + shelf + take); this.sift = make("sift", grain + travel + `@group(0) @binding(6) var<storage, read_write> mixes: array<Mix>;\n${sift}`);
     this.audit = [0, 1].map(who => make("audit", cells + audit, { who }));

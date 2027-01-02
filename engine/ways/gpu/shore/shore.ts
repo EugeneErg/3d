@@ -1,6 +1,6 @@
 import type { Vec3 } from "../../../math/vector";
 import type { Scene } from "../../../world/scene";
-import type { Drops, Grip, Hand } from "../../../world/world";
+import type { Drops, Grip, Hand, Puff } from "../../../world/world";
 import type { Thing, Yard } from "../../../world/yard";
 import { Law } from "../../cpu/law";
 import type { Crowd, Flows, Health, Way } from "../../way";
@@ -39,6 +39,7 @@ export class Shore implements Way, Flows {
   get hand(): Hand | null { return this.solver.hand; }
   set hand(v: Hand | null) { this.solver.hand = v; }
   add(more: Drops): void { this.solver.add(more); }
+  breathe(puff: Puff): void { this.solver.breathe(puff); }
   air(warmth: number): void { this.solver.air(warmth); }
   audit() { return this.solver.audit(); }
 

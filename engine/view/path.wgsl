@@ -26,10 +26,10 @@ fn stops(p: vec3f, d: vec3f) -> Stop {
 struct Hit { t: f32, into: u32, n: vec3f, x: vec3f } // into: 9 – ничего не встретил; n – навстречу лучу
 var<private> left: vec3f; var<private> got: vec3f; var<private> gathers: bool;
 // Мутное на пути: рассеивает. Свету от источника капли почти не мешают идти вперёд, глаз видит то, что они бросили вбок.
-fn scatter(per: f32, long: f32, x: vec3f, d: vec3f, tint: vec3f, lit_: f32, milk: bool) {
-  if (!gathers) { left *= exp(-per * long * 0.15); return; }
+fn scatter(per: f32, long: f32, x: vec3f, d: vec3f, tint: vec3f, lit_: f32, kind: vec2f, milk: bool) { // kind: насколько шлёт вперёд; что пропадает для света, идущего насквозь
+  if (!gathers) { left *= exp(-per * long * kind.y); return; }
   let s = toward(x); let sent = shone(eye.glow, eye.half / s.w, 1f) * lit_; let base = 0.5 * (eye.dome + eye.floor * eye.dome) / PI;
-  var c = sent * mix(1 / (4 * PI), forward(dot(s.xyz, d), 0.85), 0.5) + base;
+  var c = tint * (sent * mix(1 / (4 * PI), forward(dot(s.xyz, d), kind.x), 0.5) + base);
   if (milk) { c = tint * (sent * arrived(x) * 0.5 + eye.dome) / PI; }
   let stop = 1 - exp(-per * long); got += left * stop * c; left *= 1 - stop;
 }
@@ -41,6 +41,7 @@ fn panes(p: vec3f, d: vec3f, end: f32) {
     let x = p + d * q.x; let n = faceOf(b.low.xyz, b.high.xyz, x); let f = sheetThrows(max(-dot(n, d), 0f), b.low.w);
     if (gathers) { let r = reflect(d, n); got += left * f * glance(x, r); }
     left *= (1 - f) * exp(-b.eats.rgb * (min(q.y, end) - q.x));
+    let back_ = d * (min(q.y, end) - q.x); for (var side = 0; side < 2; side++) { let y = x + back_ * f32(side); let m = faceOf(b.low.xyz, b.high.xyz, y); let rest = dusty(y, m); if (rest.w > 0.003) { if (gathers) { got += left * rest.w * rest.rgb * light(y, select(m, -m, dot(m, d) > 0)) / PI; } left *= 1 - rest.w; } }
   }
 }
 struct Face { tint: vec4f, warm: f32, n: vec3f } // цвет и w – как в eye.kinds; температура, К; куда смотрит само зерно

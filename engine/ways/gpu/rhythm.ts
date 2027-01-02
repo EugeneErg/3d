@@ -32,9 +32,13 @@ export class Rhythm {
   /** Кто-то вмешался: толкнул, повёл, добавил вещества. */
   wake(): void { this.calm.wake(); }
 
+  /** Всё время, за которое обмен ещё не считали. */
+  private spend(): number { const { due } = this; this.due = 0; return due; }
   /** tally – последняя перепись; warm – есть ли в мире тёплое и холодное. */
   next(part: number, tally: Tally, warm: boolean): Beat {
     const span = part / 60, flows = tally.flowing > 0; this.due += span; this.idle++;
+    // В воздухе всегда что-то летит: его считаем каждый кадр.
+    if (this.world.airy && !flows) return { steps: 1, flows, lapse: this.spend(), each: true, asleep: true };
     const { gravity, size, pulls } = this.world, pull = Math.hypot(...gravity), fast = fastestNow(tally, pull);
     const steps = Math.max(1, flows ? Math.ceil(this.full * part - 1e-6) : pulls.length ? Math.ceil(this.full * part) : Math.ceil(span * Math.max(fast / (HOP * size), Math.sqrt(pull / (SINK * size))))), each = flows && warm;
     const lapse = each ? span / steps : this.idle % (flows ? LULL : this.rare) === 0 ? this.due : 0; if (lapse) this.due = 0;

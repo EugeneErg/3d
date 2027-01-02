@@ -51,7 +51,7 @@ fn thick(i: u32) -> array<f32, FOG + 1> {
     for (var k = 0u; k <= FOG; k++) {
       if (k < HEAT && k >= world.kinds) { continue; }
       let x = from_[k]; let v = (x + slope * (to[k] - x)) * f;
-      if (v <= 0) { continue; }
+      if (v <= 0 && k != HEAT) { continue; } // тепло крупинок меряем от их плавления, и в пыльном воздухе оно бывает меньше нуля
       if (k == FOG) { let all = foggy(src); for (var q = 0u; q < world.kinds; q++) { let kg = cells[src].grain.kg[q]; if (kg > 0) { carry(src, GRAIN, dst, GRAIN, q, v * kg / all); } } } else { carry(src, BODY, dst, BODY, k, v); }
     }
   }

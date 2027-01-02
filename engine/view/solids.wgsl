@@ -158,7 +158,7 @@ fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     // Блоки одного целого тела стоят вплотную, и границы между ними нет: луч переходит из одного в другой.
     var w = along_(body[inside_], p, d); for (var k = 0; k < THROUGH && w.out < end && body[inside_].planes.y > 0; k++) { let next = seams[w.gate]; if (next == 0) { break; } inside_ = next - 1; let was = w; w = along_(body[inside_], p, d); if (w.in_ > w.out || w.out < was.out) { w = was; break; } }
     let long = clamp(w.out, 0f, end); let mist = eye.mists[core / 4u][core % 4u];
-    if (mist > 0) { for (var k = 0; k < PARTS; k++) { scatter(mist, long / f32(PARTS), p + d * long * (f32(k) + 0.5) / f32(PARTS), d, eye.kinds[core].rgb, 1f, true); } }
+    if (mist > 0) { for (var k = 0; k < PARTS; k++) { scatter(mist, long / f32(PARTS), p + d * long * (f32(k) + 0.5) / f32(PARTS), d, eye.kinds[core].rgb, 1f, vec2f(0, 0.15), true); } }
     if (w.out >= end) { return out; } out.t = max(w.out, 0f); out.n = -w.leaves; out.into = VOID;
   }
   out.x = p + d * out.t; return out;

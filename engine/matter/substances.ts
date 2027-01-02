@@ -3,6 +3,9 @@ export interface Grain { size: [number, number, number]; varies: number; parts: 
 /** Цвет издалека, когда зёрен не разглядеть. */
 const blend = (g: Grain) => [0, 1, 2].map(c => g.parts.reduce((s, p) => s + p.share * p.tint[c]!, 0)) as [number, number, number];
 
+/** Крупинки в воздухе: поперечник, м; плотность самой крупинки, кг/м³; какую долю погашенного света они рассеивают, а не съедают, по цветам; насколько шлют его вперёд (0 – во все стороны, 1 – прямо). stops – сколько гасит килограмм, м²: измеренное, для тех, что мельче волны света; у крупных это следует из размера. */
+export interface Floats { speck: number; grit: number; glints: [number, number, number]; ahead: number; stops?: number }
+
 /** Паспорт вещества: только числа. Кривые, фазы и давление пара из них считаются. Температуры в кельвинах, остальное в СИ. */
 export interface Substance {
   name: string; density: number; molar: number;
@@ -33,6 +36,8 @@ export interface Substance {
   heaps?: number; slides?: number;
   /** Летучесть: множитель к давлению пара. Не задана – как в природе, 0 – не испаряется совсем (таких нет, но для опыта удобно). */
   volatile?: number;
+  /** Каким оно висит в воздухе. Не задано – каплями тумана: их размер считается. */
+  floats?: Floats;
   /** Сколько его в обычном комнатном воздухе, доля молекул. Не задано – нет. */
   aired?: number;
 }
@@ -94,3 +99,11 @@ export const BALL = (packs: number): Substance => ({ ...RUBBER, name: "Шар", 
 const FIBRES: Grain = { size: [0.25, 0.007, 0.007], varies: 0.15, parts: [{ share: 0.7, tint: [0.68, 0.49, 0.29] }, { share: 0.3, tint: [0.46, 0.29, 0.14] }] };
 /** Сосна не плавится: в жизни она раньше обуглится. Пока горения нет, точка плавления стоит заведомо выше всего, что здесь бывает. */
 export const PINE: Substance = { name: "Сосна", density: 570, packs: 570, molar: 0.162, melts: 3000, boils: 4000, fusion: 1e5, vaporization: 1e6, heatSolid: 1600, heatLiquid: 1600, heatGas: 1600, conductsSolid: 0.13, conducts: 0.13, conductsGas: 0.02, swells: 0, tension: 0.03, wets: 40, leaves: 15, viscosity: 1, loosens: 2e5, bends: 1.5, absorbs: [1e4, 1e4, 1e4], hazes: 0, tint: blend(FIBRES), grain: FIBRES };
+// То, что летает. Дым тления – капельки смол; гасит 2–15 м²/г, рассеивает 0,8–1,0 погашенного; копоть – 8,7 м²/г (docs/library.md). Размеры, плотности крупинок и цвет муки и песка – по памяти. Тепло – как у песка: весят они мало, и на ответ это не влияет.
+/** Белый дым: тлеет дерево, бумага, благовония. */
+export const SMOKE: Substance = { ...LOOSE, name: "Дым", density: 1100, packs: 1100, absorbs: [1e4, 1e4, 1e4], tint: [0.75, 0.7, 0.6], floats: { speck: 3e-7, grit: 1100, glints: [0.93, 0.94, 0.96], ahead: 0.6, stops: 5000 } };
+/** Чёрный дым: сажа коптящего пламени. */
+export const SOOT: Substance = { ...LOOSE, name: "Копоть", density: 1800, packs: 1800, absorbs: [1e5, 1e5, 1e5], tint: [0.04, 0.04, 0.04], floats: { speck: 1e-6, grit: 1800, glints: [0.2, 0.2, 0.2], ahead: 0.6, stops: 8700 } };
+export const FLOUR: Substance = { ...LOOSE, name: "Мука", density: 600, packs: 600, absorbs: [1e4, 1e4, 1e4], tint: [0.9, 0.87, 0.8], floats: { speck: 4e-5, grit: 1450, glints: [0.98, 0.96, 0.91], ahead: 0.7 } };
+/** Мелкий песок, две десятых миллиметра. */
+export const SILT: Substance = { ...SAND, name: "Мелкий песок", absorbs: [1e4, 1e4, 1e4], floats: { speck: 2e-4, grit: 2650, glints: [0.9, 0.8, 0.64], ahead: 0.6 } };

@@ -5,7 +5,7 @@ import { hang } from "../view/lamp";
 import { Painter } from "../view/painter";
 import { Ways } from "../ways/ways";
 import type { Way } from "../ways/way";
-import { type Pour, stream, tossed } from "../world/acts";
+import { breath, type Pour, stream, tossed } from "../world/acts";
 import type { Scene, Tool } from "../world/scene";
 import type { Drops, Hand } from "../world/world";
 import { Diary } from "./diary";
@@ -55,6 +55,7 @@ export class Stage {
   pour(): void {
     const { scene } = this, falls = scene.falls?.(this.frames), more = scene.pour(this.frames++, scene.gravity); if (falls) this.way.put(falls);
     if (scene.sows) this.way.sow?.(scene.sows());
+    for (const puff of scene.breathes?.() ?? []) this.way.flows?.breathe(puff);
     if (more) this.way.flows?.add(more);
     this.flow?.jet(this.flow.at);
   }
@@ -62,7 +63,7 @@ export class Stage {
   /** Палец с инструментом коснулся точки at; eye – откуда смотрят. */
   use(at: Vec3, eye = this.camera.eye): void {
     const { tool, scene } = this; if (!tool) return; this.diary.note("use", scene.tools.indexOf(tool), at, eye);
-    if (tool.kind === "throw") this.way.put(tossed(tool, scene, eye, at)); else if (tool.kind === "pour") this.flow = { jet: this.pourer(tool), at };
+    if (tool.kind === "throw") this.way.put(tossed(tool, scene, eye, at)); else if (tool.kind === "breathe") this.flow = { jet: to => this.way.flows?.breathe(breath(tool, scene, eye, to)), at }; else if (tool.kind === "pour") this.flow = { jet: this.pourer(tool), at };
   }
   /** Чем льёт палец: частицами или прямо на кучу. */
   private pourer(tool: Pour): (at: Vec3) => void {

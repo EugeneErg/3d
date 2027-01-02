@@ -2,14 +2,14 @@ import { spreadsOf } from "../laws/flow";
 import type { Vec3 } from "../math/vector";
 import type { Play, Tool } from "./scene";
 import { tap } from "./shapes";
-import type { Drops, World } from "./world";
+import type { Drops, Puff, World } from "./world";
 import type { Thing } from "./yard";
 
 /** Что действию нужно знать о сцене. */
 type Place = Pick<World, "size" | "gravity" | "kinds"> & Pick<Play, "reach">;
 
 type Of<K extends Tool["kind"]> = Extract<Tool, { kind: K }>;
-export type Throw = Of<"throw">; export type Pour = Of<"pour">;
+export type Throw = Of<"throw">; export type Pour = Of<"pour">; export type Breathe = Of<"breathe">;
 const clamp = (v: Vec3, scene: Place, off: number) => v.map((q, a) => Math.min(scene.reach.high[a]! - off, Math.max(scene.reach.low[a]! + off, q))) as Vec3;
 
 /** Где луч из from к to входит во внутренность сосуда: доля пути. */
@@ -28,6 +28,12 @@ function flight(tool: Throw, scene: Place, eye: Vec3, to: Vec3): { from: Vec3; s
 /** Брошенный шар. */
 export function tossed(tool: Throw, scene: Place, eye: Vec3, to: Vec3): Thing {
   const { from, speed } = flight(tool, scene, eye, to); return { radius: tool.radius, kind: scene.kinds.indexOf(tool.stuff), at: from, speed, warmth: tool.warmth };
+}
+
+/** Выдох в точке at: вверх или от глаза вглубь. */
+export function breath(tool: Breathe, scene: Place, eye: Vec3, at: Vec3): Puff {
+  const from = clamp(at, scene, tool.radius + scene.size), g = Math.hypot(...scene.gravity), way = tool.up && g ? scene.gravity.map(v => -v / g) : at.map((v, a) => v - eye[a]!), far = Math.max(Math.hypot(...way), 1e-6);
+  return { at: from, radius: tool.radius, speed: way.map(v => v / far * tool.speed) as Vec3, warmth: tool.warmth, made: scene.kinds.indexOf(tool.stuff), rate: tool.rate };
 }
 
 /** Струя над точкой at; саму точку можно вести. */

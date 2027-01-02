@@ -19,7 +19,8 @@ fn gasWarmth(m: ptr<function, Mix>, fog: ptr<function, Mix>) -> f32 {
   var h = (*m).heat; var c = 0f;
   for (var k = 0u; k < world.kinds; k++) {
     let w = world.kind[k]; let q = max((*m).kg[k], 0f); let f = max((*fog).kg[k], 0f);
-    h -= q * gasHeat(k, 0f) + f * (w.fusion - w.heatLiquid * w.melts); c += q * w.heatGas + f * w.heatLiquid;
+    // Крупинки своего размера – твёрдые, капли тумана – жидкие.
+    let firm_ = w.speck > 0; h -= q * gasHeat(k, 0f) + f * select(w.fusion - w.heatLiquid * w.melts, -w.heatSolid * w.melts, firm_); c += q * w.heatGas + f * select(w.heatLiquid, w.heatSolid, firm_);
   }
   // Газа так мало, что единица книги меняет его температуру на градус и больше: измерить её нельзя. Иначе такой пузырёк
   // «остывал» бы до сжижения воздуха, а потом взрывался. На энергию это не влияет.

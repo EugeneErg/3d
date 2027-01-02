@@ -1,24 +1,35 @@
-// Сколько света гасит туман в каждой клетке и сколько его туда доходит от источника. Физику только читает.
+// Что видно в воздухе: сколько света гасит в каждой клетке всё, что в ней висит, сколько рассеивает и какого цвета, и сколько света доходит туда от источника. И слой, что лёг на стенку. Физику только читает.
 struct Field { cells: vec3u, size: f32, dust: f32, density: f32, spare: vec2f, to: vec3f, near: f32, middle: vec3f } // куда от середины до источника и единица на расстояние
 struct Mix { kg: array<f32, 8>, heat: f32, spare: array<f32, 3> }
 struct Cell { body: Mix, film: Mix, grain: Mix }
+struct Floats { stops: f32, ahead: f32, spare: vec2f, glints: vec4f, tint: vec4f } // сколько гасит килограмм, м² (ноль – капли тумана: считаем по размеру), насколько шлёт вперёд; что рассеивает из погашенного; цвет слоя
 @group(0) @binding(0) var<uniform> field: Field;
 @group(0) @binding(1) var<storage, read> cells: array<Cell>;
 @group(0) @binding(2) var<storage, read> room: array<vec4f>;
-@group(0) @binding(3) var haze: texture_storage_3d<rgba16float, write>;
-fn sum(kg: array<f32, 8>) -> f32 { var s = 0f; for (var k = 0; k < 8; k++) { s += kg[k]; } return s; }
-// Сколько капли гасят на метре: вдвое больше своего сечения; размер – сколько воды на пылинку.
-fn stops(c: vec3u) -> f32 {
-  let m = field.cells + 1u; let i = c.x + m.x * (c.y + m.y * c.z); if (room[i].x == 1) { return 0f; }
-  let kg = max(sum(cells[i].grain.kg), 0f) / (field.size * field.size * field.size); if (kg <= 1e-7) { return 0f; }
-  return 1.5 * kg / (field.density * max(pow(kg / (field.dust * 4.19 * field.density), 0.33333), 1e-7));
+@group(0) @binding(3) var haze: texture_storage_3d<rgba16float, write>; // гасит метр; света дошло; насколько шлёт вперёд; что из погашенного пропадает для света, идущего насквозь
+@group(0) @binding(4) var<uniform> floats: array<Floats, 8>;
+@group(0) @binding(5) var smog: texture_storage_3d<rgba16float, write>; // какую долю погашенного рассеивает, по цветам
+@group(0) @binding(6) var rug: texture_storage_3d<rgba16float, write>; // слой на стенке: цвет и насколько он её закрыл
+fn nodeOf(c: vec3u) -> u32 { let m = field.cells + 1u; return c.x + m.x * (c.y + m.y * c.z); }
+struct Murk { stops: f32, lost: f32, ahead: f32, glints: vec3f }
+// Свет, посланный вперёд, для луча не потерян; ушедший вбок и съеденный – потерян (lost). Крупинка гасит вдвое больше своего сечения. У капель тумана размер – сколько воды на пылинку.
+fn murk(c: vec3u, whole: bool) -> Murk {
+  var r = Murk(0, 0, 0, vec3f(0)); let i = nodeOf(c); if (room[i].x == 1) { return r; } let per = 1 / (field.size * field.size * field.size); var fog = 0f; var wet = Floats();
+  for (var k = 0u; k < 8u; k++) {
+    let kg = cells[i].grain.kg[k] * per; if (kg <= 0) { continue; } let f = floats[k]; if (f.stops <= 0) { fog += kg; wet = f; continue; }
+    let s = kg * f.stops; r.stops += s; r.lost += s * (1 - f.glints.g * f.ahead); if (whole) { r.ahead += s * f.ahead; r.glints += s * f.glints.rgb; }
+  }
+  if (fog > 1e-7) { let s = 1.5 * fog / (field.density * max(pow(fog / (field.dust * 4.19 * field.density), 0.33333), 1e-7)); r.stops += s; r.lost += s * (1 - wet.ahead); r.ahead += s * wet.ahead; r.glints += s * wet.glints.rgb; }
+  return r;
 }
 // Сколько света в среднем по самой клетке: у входа весь, к выходу убывает.
 fn within(stops: f32) -> f32 { return select(1 - 0.5 * stops, (1 - exp(-stops)) / stops, stops > 0.001); }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c >= field.cells)) { return; }
-  let own = stops(c); var way = 0f; let x = (vec3f(c) + 0.5) * field.size; let d = normalize(field.to + (field.middle - x) * field.near);
-  if (own > 0) { for (var k = 1; k < 24; k++) { let q = vec3f(c) + 0.5 + d * f32(k) * 1.5; if (any(q < vec3f(0)) || any(q >= vec3f(field.cells))) { break; } way += stops(vec3u(q)); } }
-  // Вбок капли отклоняют мало, вперёд много.
-  textureStore(haze, c, vec4f(own, exp(-0.15 * 1.5 * field.size * way) * within(0.15 * field.size * own), 0, 0));
+  let own = murk(c, true); var way = 0f; let x = (vec3f(c) + 0.5) * field.size; let d = normalize(field.to + (field.middle - x) * field.near); let all = max(own.stops, 1e-9);
+  if (own.stops > 0) { for (var k = 1; k < 24; k++) { let q = vec3f(c) + 0.5 + d * f32(k) * 1.5; if (any(q < vec3f(0)) || any(q >= vec3f(field.cells))) { break; } way += murk(vec3u(q), false).lost; } }
+  textureStore(haze, c, vec4f(own.stops, exp(-1.5 * field.size * way) * within(field.size * own.lost), own.ahead / all, own.lost / all)); textureStore(smog, c, vec4f(own.glints / all, 0));
+  // Слой закрывает стенку, когда крупинки легли рядом: сечение каждой – половина того, что она гасит на лету.
+  let i = nodeOf(c); var shut = 0f; var tint = vec3f(0); for (var k = 0u; k < 8u; k++) { let s = 0.5 * max(cells[i].film.kg[k], 0f) / (field.size * field.size) * floats[k].stops; shut += s; tint += s * floats[k].tint.rgb; }
+  textureStore(rug, c, vec4f(tint / max(shut, 1e-9), 1 - exp(-shut)));
 }

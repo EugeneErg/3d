@@ -56,6 +56,7 @@
 | Сцены старых страниц на новом ядре | `docs/core-scenes.md` |
 | Договор ядра, план | `docs/core-contract.md`, `docs/core-plan.md` |
 | **Жидкость: вязкость, сверка с опытом** | `docs/core-liquid.md` |
+| **Дым, пар, пыль: то, что несёт воздух** | `docs/core-air.md` |
 | **Сыпучее: закон, сверка, чего нет** | `docs/core-grit.md` |
 | Малые модели сыпучего: едущий слой кучи; толща на частицах | `docs/models/slide.cpp`, `docs/models/heap.cpp` |
 | Малая модель тонкого слоя: работа по кругу, счёт энергии | `docs/models/slab.py` |

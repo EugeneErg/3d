@@ -170,3 +170,11 @@
 - 🕓 [Liberzon, Shemer](https://typeset.io/pdf/statistical-analysis-of-the-spatial-evolution-of-the-2mh4t8yfe9.pdf) (выдержка): лоток 5 м, подробные измерения.
 - ✅ JONSWAP, Hasselmann и др., 1973; Biésel, 1951, высота волны от плиты – по памяти.
 - 🕓 Открытое море без берегов считают с замкнутыми краями: что ушло вправо, вошло слева. Тогда разгон растёт со временем. У нас замкнутых краёв нет.
+
+## Дым, пар и пыль (2 января 2027)
+- ✅ **Скорость падения от пылинки до гравия:** Ferguson и Church, 2004, формула и числа C1 = 18, C2 = 1 для природных зёрен – [разбор с кодом](https://nbviewer.jupyter.org/github/zsylvester/notebooks/blob/master/grain_settling.ipynb) (выдержка). Мелкое – Стокс, крупное – вихри за зерном.
+- ✅ **Песок в воздухе измерен:** [w = 4,248·d + 0,174](https://hero.epa.gov/hero/index.cfm/reference/details/reference_id/3014387) (выдержка; d – мм, w – м/с, r² = 0,89). Мерка для формулы.
+- ✅ **Копоть гасит 8,7 м²/г:** Mulholland и Croarkin, 2000 ([карточка NIST](https://firedoc.nist.gov/article/knczXYQBWEcjUZEYB_PX); само число – из [обсуждения FDS](https://groups.google.com/g/fds-smv/c/i0Ir91_kjSY), выдержка). [Forestieri и др.](https://repository.library.noaa.gov/view/noaa/21580/noaa_21580_DS1.pdf): поглощение 9,1 ± 1,1 м²/г.
+- ✅ **Белый дым тления:** гасит 2–15,5 м²/г, съедает не больше 0,3, рассеивает 0,8–1,0 погашенного ([выдержка](https://par.nsf.gov/servlets/purl/10630657)). Огонь темнее тления.
+- 🕓 **Почему дым на сетке размазан:** теряет проекция давления и перенос. [Zehnder и др., 2018](https://history.siggraph.org/?p=100744) (выдержка): отражение вместо проекции, потери в сто раз меньше; [Narain и др., 2019](https://doi.org/10.1145/3340257) – второй порядок. Перенос – Selle и др., 2008, МакКормак.
+- ❌ Закручивать вихри силой (Fedkiw и др., 2001, по памяти): красиво, но это энергия из ниоткуда.

@@ -94,10 +94,10 @@ export class Strokes {
   /** Газ: вода уже знает свою скорость, для газа она движущаяся стенка. Плотности 1 : 800, ошибка порядка тысячной. */
   blow(): void {
     const { pipes: p, memory: { tasks }, world } = this;
-    this.use(tasks.berth); this.over(p.berth); this.use(tasks.wind); this.over(p.drift, p.gust, p.strain);
+    this.use(tasks.berth); this.over(p.berth); this.use(tasks.wind); this.over(p.drift, p.gust); if (world.airy) { this.use(tasks.convey); this.over(p.puff); this.use(tasks.wind); } this.over(p.strain);
     for (let k = 0; k < world.sweeps; k++) this.over(...p.slack);
     this.over(p.blow); this.use(tasks.slide); this.over(p.slide);
-    for (let k = 0; k < PARTS; k++) { this.use(tasks.wind); this.over(p.outrun); this.use(tasks.convey); this.over(p.convey); this.enter(); }
+    for (let k = 0; k < PARTS; k++) { this.use(tasks.wind); this.over(p.outrun); this.use(tasks.convey); this.over(p.convey); this.enter(); if (world.airy) { this.use(tasks.convey); this.over(p.fall); this.enter(); } }
   }
 
   /** Объём: где частицы легли тесно, их раздвигает тот же решатель. */

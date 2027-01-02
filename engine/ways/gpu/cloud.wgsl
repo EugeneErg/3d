@@ -18,7 +18,7 @@ fn holds(k: u32, t: f32, others: f32, p: f32) -> f32 {
   var m = cells[i].body; var g = cells[i].grain; let p = absolute(press[i]); let n = molesOf(&m);
   if (n <= 0 && massOf(&g) <= 0) { return; }
   for (var k = 0u; k < world.kinds; k++) {
-    let steam = max(m.kg[k], 0f); let fog = max(g.kg[k], 0f);
+    if (world.kind[k].speck > 0) { continue; } let steam = max(m.kg[k], 0f); let fog = max(g.kg[k], 0f);
     if (steam + fog <= 0) { continue; }
     let others = max(molesOf(&m) - steam / world.kind[k].molar, 0f); let spare = steam - holds(k, gasWarmth(&m, &g), others, p);
     if (spare <= 0 && fog <= 0) { continue; }
@@ -30,12 +30,12 @@ fn holds(k: u32, t: f32, others: f32, p: f32) -> f32 {
     }
     let got = carry(i, BODY, i, GRAIN, k, 0.5 * (lo + hi)); m.kg[k] -= got; g.kg[k] += got;
   }
-  // Капля падает по Стоксу. Её размер – сколько плотного пришлось на каждую пылинку. Падает то, что висело до этого шага.
-  g = cells[i].grain; let all = massOf(&g);
+  // Капля падает по тому же закону, что и всякая крупинка. Её размер – сколько плотного пришлось на каждую пылинку. Падает то, что висело до этого шага.
+  g = cells[i].grain; for (var k = 0u; k < world.kinds; k++) { if (world.kind[k].speck > 0) { g.kg[k] = 0; } } let all = massOf(&g);
   if (all <= 0) { return; }
   m = cells[i].body; let now = gasWarmth(&m, &g); let s = world.size; let way = pull((vec3f(c) + 0.5) * s); let density = all / bulkOf(&g, now);
-  let r = pow(all / (s * s * s * world.dust * 4.19 * density), 0.33333);
-  let fall = 0.2222 * density * r * r / max(thins(&m, now), 1e-6);
+  let size = 2 * pow(all / (s * s * s * world.dust * 4.19 * density), 0.33333); let down = length(way); if (down <= 0) { return; }
+  let fall = falls(size, density, calm(), max(thins(&m, now), 1e-6), down) / down;
   for (var a = 0u; a < 3u; a++) {
     let j = beside(c, i, select(a, a + 3u, way[a] > 0)); let part = min(abs(way[a]) * fall * world.lapse / s, 0.3);
     if (j == i || part <= 0) { continue; }

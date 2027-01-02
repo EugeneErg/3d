@@ -1,7 +1,7 @@
 import type { Grains, Things } from "./sight";
 import type { Vec3 } from "../math/vector";
 import type { Sown, Thing } from "../world/yard";
-import type { Drops, Grip, Hand } from "../world/world";
+import type { Drops, Grip, Hand, Puff } from "../world/world";
 import type { Audit } from "./gpu/auditor";
 
 /** Всё ли в порядке с жителями мира: сколько твёрдых на месте, сколько улетело за край, у скольких место – уже не число. */
@@ -42,6 +42,6 @@ export interface Way {
 }
 /** Долить, поменять воздух, толкнуть рукой, вести держателем, свести книгу. */
 export interface Flows {
-  add(more: Drops): void; air(warmth: number): void; audit(): Promise<Audit>;
+  add(more: Drops): void; /** Источник в воздухе на один кадр. */ breathe(puff: Puff): void; air(warmth: number): void; audit(): Promise<Audit>;
   hand: Hand | null; readonly hold: Grip | null; readonly warm: boolean;
 }
