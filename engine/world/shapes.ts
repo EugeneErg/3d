@@ -18,18 +18,18 @@ export function block(min: Vec3, max: Vec3, size: number, speed: Vec3, random: (
   return out;
 }
 
-/** Носик: радиус, м, и с какой скоростью из него течёт, м/с. Сыпучее (loose) сплошной струи не держит: зёрна летят каждое само. */
-export interface Spout { radius: number; speed: number; loose?: boolean }
+/** Носик: радиус, м, и с какой скоростью из него течёт, м/с. */
+export interface Spout { radius: number; speed: number }
 /**
  * Кран: круглая струя, туда, куда тянет. Каждая частица выходит в свой миг внутри кадра, иначе струя рвалась бы на слои: отвесную ведёт закон струи (ways/gpu/strand) и до этого мига держит в кране, остальные уже успели пролететь своё.
  * Место по кругу и миг – ровные последовательности (золотое сечение), чтобы струя была одинаковой по всей длине.
  */
-export function tap(at: Vec3, { radius, speed, loose = false }: Spout, size: number): (frame: number, gravity: Vec3) => Pick<Drops, "drops" | "jet"> {
+export function tap(at: Vec3, { radius, speed }: Spout, size: number): (frame: number, gravity: Vec3) => Pick<Drops, "drops" | "jet"> {
   const each = Math.PI * radius ** 2 * speed / 60 / (size / 2) ** 3;
   return (frame, gravity) => {
     const from = Math.floor(frame * each), n = Math.floor((frame + 1) * each) - from, drops = new Float32Array(n * 6), g = Math.hypot(...gravity);
     // Носик смотрит вниз по y. Тянет вбок или не тянет совсем – струя не отвесная, и закон для неё другой: частицы летят сами.
-    const jet = !loose && g > 0 && -gravity[1] > 0.999 * g;
+    const jet = g > 0 && -gravity[1] > 0.999 * g;
     for (let k = 0; k < n; k++) {
       const turn = (from + k) * 2.39996, r = radius * Math.sqrt((from + k) * 0.7549 % 1), since = (k + 0.5) / n / 60, x = [r * Math.cos(turn), 0, r * Math.sin(turn)], v = [0, -speed, 0];
       if (jet) { drops.set([at[0] + x[0]!, at[1], at[2] + x[2]!, ...v], k * 6); continue; }

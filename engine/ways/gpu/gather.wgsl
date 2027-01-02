@@ -16,13 +16,12 @@ fn pour_(p: u32) {
   }
   place[p] = vec4f(settleAt(t.at), length(t.at - x) / world.dt);
 }
-fn rubbing(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < world.kinds; k++) { s += max((*m).kg[k], 0f) * world.kind[k].slides; } return s / max(massOf(m), 1e-30); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let p = id.x;
   if (p >= world.count || left_(place[p])) { return; }
   var m = mixes[p]; if (m.apart > 0) { return; } dodges = true; // ту, что едет с телом, ведёт берег
   if (m.jet > 0) { pour_(p); return; }
-  let x = place[p].xyz; var v = vec3f(0); var deep = under(x); if (world.loose > 0) { deep = select(0f, 1f, before[node(cellOf(x))].w == LIQUID); } let own = pull(x) * world.dt;
+  let x = place[p].xyz; var v = vec3f(0); let deep = under(x); let own = pull(x) * world.dt;
   for (var c = 0u; c < 3u; c++) {
     let s = spot(x, c);
     var now = 0f; var slope = vec3f(0);
@@ -40,8 +39,6 @@ fn rubbing(m: ptr<function, Mix>) -> f32 { var s = 0f; for (var k = 0u; k < worl
   let t = travel(x, way * world.dt);
   // Капля, что лежит на стенке отдельно от большой воды, – плёнка толщиной в частицу: летит сама, но стенка её держит.
   var hold = 0f; if (deep < 1 && any(t.hit == vec3u(1u))) { let all = blend(&m, denseWarmth(&m)); hold = (1 - deep) * filmed(all.viscosity / all.density, world.size * pow(world.rest, -THIRD)) * world.dt; }
-  // Зерно, что упало на голую стенку: её толчок остановил его поперёк, а трение отнимает вдоль не больше μ от этого толчка.
-  if (world.loose > 0) { var blow = 0f; var along = vec3f(0); for (var c = 0u; c < 3u; c++) { if (t.hit[c] == 1u) { blow += abs(v[c]); } else { along[c] = v[c]; } } hold = (1 - deep) * stuck(length(along), rubbing(&m) * blow); }
   for (var c = 0u; c < 3u; c++) { if (t.hit[c] == 1u) { motion[p * 3u + c].x = 0; } else { motion[p * 3u + c].x /= 1 + hold; } }
   place[p] = vec4f(settleAt(t.at), length(t.at - x) / world.dt); // сколько проехала на деле: лежащую на дне тяжесть лишь прижимает
 }

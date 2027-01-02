@@ -8,7 +8,7 @@ import { Strand } from "./strand";
 
 /** Счёт сверки: мест, кроме «снаружи», и чисел на место. */
 export const HOMES = 5, SLOTS = 9;
-type Task = "spill" | "strand" | "space" | "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "spread" | "count" | "gas" | "grit" | "slab" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
+type Task = "spill" | "strand" | "space" | "speed" | "room" | "need" | "step" | "nudge" | "sway" | "brace" | "spread" | "count" | "gas" | "slab" | "rub" | "layers" | "cells" | "berth" | "wind" | "slide" | "convey" | "chart" | "speedTiles" | "roomTiles" | "audit" | "census";
 
 /** Память одной сцены на видеокарте: полки, чем они заполнены вначале и какой программе какие восемь нужны. О порядке счёта не знает. */
 export class Memory {
@@ -61,7 +61,6 @@ export class Memory {
       sway: task(place, motion, clump, flow, before, press, seen, room), brace: task(place, motion, clump, flow, before, ease, seen, room),
       spread: task(place, motion, pile, flow, before, mixes, press, room), count: task(place, motion, book, flow, before, mixes, press, room),
       slab: task(place, slab, pile, flow, before, mixes, sheet, room),
-      grit: task(book, seen, make(nodes * 64), flow, before, ease, press, gale),
       gas: task(book, seen, pile, flow, before, ease, press, room), rub: task(book, seen, clump, flow, before, ease, press, gale), layers: task(list, seen, clump, flow, before, ease, press, gale), cells: task(book, seen, pile, flow, before, store, press, room),
       berth: task(book, seen, pile, flow, before, store, lift, room), wind: task(wind, seen, pile, flow, before, gale, lift, room),
       slide: task(place, motion, pile, wind, before, gale, press, room), convey: task(book, seen, gale, wind, before, store, lift, room),

@@ -10,6 +10,8 @@ import type { Scene, Tool } from "../world/scene";
 import type { Drops, Hand } from "../world/world";
 import { Diary } from "./diary";
 
+/** На какой высоте над кучей рука, из которой сыплют, м. */
+const HAND = 0.2;
 /** Сцена, что сейчас идёт: ядро, картинка, глаз и ход времени. О кнопках и пальцах не знает. */
 export class Stage {
   readonly painter: Painter;
@@ -52,7 +54,7 @@ export class Stage {
   /** Доливает то, что положено на этот кадр мира. */
   pour(): void {
     const { scene } = this, falls = scene.falls?.(this.frames), more = scene.pour(this.frames++, scene.gravity); if (falls) this.way.put(falls);
-    const sown = scene.sows?.(this.frames, scene.gravity); if (sown) this.way.sow?.(sown);
+    if (scene.sows) this.way.sow?.(scene.sows());
     if (more) this.way.flows?.add(more);
     this.flow?.jet(this.flow.at);
   }
@@ -64,7 +66,7 @@ export class Stage {
   }
   /** Чем льёт палец: частицами или прямо на кучу. */
   private pourer(tool: Pour): (at: Vec3) => void {
-    const { way, scene } = this; if (way.sow) return at => way.sow!({ at, radius: tool.radius, volume: Math.PI * tool.radius ** 2 * tool.speed / 60 });
+    const { way, scene } = this; if (way.sow) return at => way.sow!({ source: 1, at: [at[0], Math.min(at[1] + HAND, scene.reach.high[1]), at[2]], radius: tool.radius, speed: tool.speed, seconds: 1 / 60 });
     const jet = stream(tool, scene); return at => way.flows?.add(jet(this.frames, at));
   }
   /** Палец ведёт струю; ничего – убрали. */

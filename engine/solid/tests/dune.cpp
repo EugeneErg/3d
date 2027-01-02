@@ -46,7 +46,16 @@ static void crowd() {
   for (int f = 0; f < 150; f++) w.dune.sow(.5f, .62f, .015f, 5.9e-6f), w.step(1 / 60.f);
   printf("шары и струйка: замерло через %.1f с, сыпучего %.1e\n", live(600), fabs(w.dune.volume() / (was + 150 * 5.9e-6) - 1));
 }
+// Полка с окошком 5 × 5 см, сверху песок: расход не зависит от высоты, снизу растёт куча, сверху остаётся воронка под углом трения.
+static void glass(const char* name, float heaps, float coarse) {
+  const float wide = .25f, base = .26f; w.open({wide, 1, wide}); w.gravity.clear(); w.gravity.add({.125f, -6.371e6f, .125f}, g * 6.371e6f * 6.371e6f); Stuff s; s.density = 1600; s.friction = heaps; const int k = w.addStuff(s);
+  auto heap = [&](Heap& h, float y) { h.open(k, w.size, heaps, 1600 / Dune::packed, .005f); h.smooth = .3f; h.base = y; h.coarse = coarse; }; w.dune.flies = false; heap(w.dune, 0); Heap& up = w.shelf[0]; heap(up, base);
+  up.support([&](float x, float z) { return x < .1f || x > .15f || z < .1f || z > .15f; }); up.pile({0, 0, 0}, {wide, .16f, wide}); const double all = up.volume(); double was = all; float top = 0; printf("часы, %s, л/с по полсекунды:", name);
+  for (int f = 1; f <= 1200; f++) { w.step(1 / 60.f); top = std::fmax(top, w.dune.high[25 + 50 * 25]); if (f % 30 == 0 && f <= 330) { const double v = up.volume(); printf(" %.2f", (was - v) * 2e3); was = v; } }
+  const float lip = up.high[6 + 50 * 25], in = up.high[16 + 50 * 25]; printf("; осталось наверху %.0f %%, склон воронки %.0f°, внизу склон %.0f°, песка %.1e, едет %d\n", up.volume() / all * 100, std::atan((lip - in) / .05f) * 57.3, std::atan((w.dune.high[25 + 50 * 25] - w.dune.high[45 + 50 * 25]) / .1f) * 57.3, fabs((up.volume() + w.dune.volume() + w.fall.volume()) / all - 1), up.restless || w.dune.restless);
+}
 int main() {
+  glass("песок", .7f, .0015f); glass("шарики", .44f, .003f);
   crowd();
   slump("шариков", .44f, .23f); slump("щебня", .84f, .3f); column("0,9", .9f); column("2,2", 2.2f);
   slab("на стекле", .7f, .3f, 13, 25); slab("на шершавом", .7f, .7f, 30, 42); pour();

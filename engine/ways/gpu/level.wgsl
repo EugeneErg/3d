@@ -7,15 +7,10 @@ override twice = 0;
 // Наполненность вокруг клетки. По одной клетке мерить нельзя: в ней восемь случайных частиц. Сглаживаем дважды:
 // неровность мельче четырёх клеток – не рельеф, а разброс частиц, и давление не должно на неё отвечать.
 // Воду считаем всю, и ту, что сжата: она весит, и поверхность над ней выше. Не считали бы – правка объёма поднимала бы её даром, и тонкий слой разгонялся бы вечно.
-// Кого спросить в стороне o. За стенкой зёрна – зеркало тех, что перед ней: стенку вовсе не считать – и поверхность тонкого слоя вышла бы ниже настоящей, а с ней вес и трение, на две пятых.
-fn beside_(c: vec3u, o: vec3i) -> vec3i {
-  var r = o; if (world.loose > 0) { for (var a = 0; a < 3; a++) { var e = vec3i(0); e[a] = o[a]; if (o[a] != 0 && shut_(vec3i(c) + e)) { r[a] = 0; } } } return vec3i(c) + r;
-}
-fn shut_(q: vec3i) -> bool { return any(q < vec3i(0)) || any(q >= vec3i(world.cells)) || before[node(vec3u(q))].w == SOLID; }
 fn level(c: vec3u) -> f32 {
   var sum = 0f; var n = 0f;
   for (var k = 0; k < 27; k++) {
-    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = beside_(c, o);
+    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o;
     if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
     let j = node(vec3u(q));
     if (before[j].w == SOLID) { continue; }
@@ -31,7 +26,7 @@ fn restOf(j: u32) -> Rest { if (twice == 1) { return Rest(ease[j].w, ease[j].z);
 fn aside(c: vec3u) -> Rest {
   var r = Rest(0, 0); var n = 0f;
   for (var k = 0; k < 27; k++) {
-    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = beside_(c, o); if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; } let j = node(vec3u(q)); if (before[j].w == SOLID) { continue; }
+    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1; let q = vec3i(c) + o; if (any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; } let j = node(vec3u(q)); if (before[j].w == SOLID) { continue; }
     let w = f32((2 - abs(o.x)) * (2 - abs(o.y)) * (2 - abs(o.z))); let s = restOf(j); r.water += w * s.water; r.space += w * s.space; n += w;
   }
   return Rest(r.water / max(n, 1f), r.space / max(n, 1f));

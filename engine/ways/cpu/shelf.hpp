@@ -52,6 +52,13 @@ class Shelf {
     put(r->speed, half * -1); r->spin[0] = h; r->spin[1] = top; r->spin[2] = float(edition); r->edges[0] = unsigned(n[0]); r->edges[1] = unsigned(n[1]);
     for (int i = 0; i < all; i++) plane[sides][i] = high(i); for (int i = 0; i < rows; i++) seam[sides + i] = 0; sides += rows;
   }
+  // Струя вниз от top: через каждый шаг h её середина (в плоскости пола) и радиус; clock – сколько времени, speed и pull – с чем вышла и как ускоряется: рисунок зёрен падает вместе с ней.
+  template <class Row> void strand(V top, float h, int rows, Row&& row, int kind, float clock, float speed, float pull) {
+    if (sides + rows > faces) return; V low = {1e9f, 0, 1e9f}, high = {-1e9f, 0, -1e9f}; for (int i = 0; i < rows; i++) if (const auto& r = row[i]; r[2] > 0) { low = {least(low.x, D(r[0] - r[2])), 0, least(low.z, D(r[1] - r[2]))}; high = {most(high.x, D(r[0] + r[2])), 0, most(high.z, D(r[1] + r[2]))}; }
+    const float deep = h * (rows - 1); const V half = {(high.x - low.x) * D(.5f), D(deep / 2), (high.z - low.z) * D(.5f)}, middle = {low.x + half.x, top.y - D(deep / 2), low.z + half.z}; Record* r = next(middle, {}, len(half), kind, {}); if (!r) return;
+    put(r->speed, half); r->spin[0] = h; r->spin[1] = speed; r->spin[2] = pull; r->round = clock; r->edges[1] = unsigned(rows);
+    for (int i = 0; i < rows; i++) { float* to = plane[sides]; to[0] = row[i][0] - middle.x; to[1] = row[i][1] - middle.z; to[2] = row[i][2]; to[3] = 0; seam[sides++] = 0; }
+  }
   void ball(V at, const stiff::Quat& q, float radius, int kind) { if (Record* r = next(at, q, radius, kind, {})) r->round = radius; }
   // Выпуклое вокруг at; own – где его середина в целом бруске: от неё идёт рисунок вещества.
   void convex(const stiff::Polyhedron& p, V at, const stiff::Quat& q, int kind, V own) {

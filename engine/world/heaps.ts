@@ -1,4 +1,5 @@
 import { PINE, STEEL, type Substance } from "../matter/substances";
+import type { Vec3 } from "../math/vector";
 import type { Recipe } from "./recipe";
 import type { Tool } from "./scene";
 import { ROOM } from "./usual";
@@ -33,19 +34,19 @@ export function slump(stuff: Substance): Recipe {
 export function strew(stuff: Substance): Recipe {
   const wide = 0.5;
   return {
-    name: "Насыпать", hint: "Сыплется в середину само. Куча растёт и всё время осыпается до своего угла: шарики 24°, пшеница 28°, песок 35°, щебень 40°.", vessel: [wide, 0.12, wide], cell: 0.0075, above: 40, around: 6,
+    name: "Насыпать", hint: "Струйка сыплется сама. Куча растёт и всё время осыпается до своего угла: шарики 24°, пшеница 28°, песок 35°, щебень 40°.", vessel: [wide, 0.12, wide], cell: 0.0075, above: 40, around: 6,
     pile: { stuff, blocks: [] }, jet: { at: [wide / 2, 0.27, wide / 2], radius: 0.015, speed: 0.5 }, tools: [ball("Стальной", STEEL, 0.025), sift(stuff)],
     view: { look: [wide / 2, 0.07, wide / 2], distance: 0.9, turn: 0.6, tilt: 0.3 },
   };
 }
 
-/** Песочные часы: полка с квадратным окошком 5 × 5 см, сверху насыпано. Расход у зёрен не зависит от того, сколько их наверху, – поэтому часы и ходят ровно. */
+/** Песочные часы: полка с квадратным окошком, сверху насыпано. Расход у зёрен не зависит от того, сколько их наверху, – поэтому часы и ходят ровно. Вода – для сравнения. */
 export function glass(stuff: Substance): Recipe {
-  const cell = 0.0125, wide = 20 * cell, shelf = 20 * cell, hole = 4 * cell, high = 13 * cell, a = (wide - hole) / 2, b = (wide + hole) / 2, top = shelf + cell;
+  const loose = !!stuff.heaps, cell = loose ? 0.005 : 0.0125, wide = 0.25, shelf = 0.25, hole = loose ? 0.03 : 0.05, high = 0.1625, a = (wide - hole) / 2, b = (wide + hole) / 2, top = shelf + (loose ? 0.01 : cell), column = { stuff, low: [0, top, 0] as Vec3, high: [wide, top + high, wide] as Vec3 };
   return {
-    name: "Песочные часы", hint: "Сверху остаётся воронка, снизу растёт куча. Вода вытекала бы всё медленнее, зёрна – всё время одинаково.", vessel: [wide, top + high + 4 * cell, wide], cell, topSpeed: 2.5,
+    name: "Песочные часы", hint: "Сверху остаётся воронка, снизу растёт куча. Вода вытекала бы всё медленнее, зёрна – всё время одинаково.", vessel: [wide, top + high + 0.05, wide], cell,
     blocks: [{ low: [0, shelf, 0], high: [wide, top, a] }, { low: [0, shelf, b], high: [wide, top, wide] }, { low: [0, shelf, a], high: [a, top, b] }, { low: [b, shelf, a], high: [wide, top, b] }],
-    liquid: { stuff, warmth: ROOM, depth: 0 }, pours: [{ stuff, low: [0, top, 0], high: [wide, top + high, wide] }],
+    ...(loose ? { pile: { stuff, blocks: [column] }, tools: [sift(stuff)], above: 40, around: 6 } : { liquid: { stuff, warmth: ROOM, depth: 0 }, pours: [column], topSpeed: 2.5 }),
     view: { look: [wide / 2, 0.24, wide / 2], distance: 1.05, turn: 0.5, tilt: 0.12 },
   };
 }

@@ -10,7 +10,7 @@ struct Way { in_: f32, out: f32, enters: vec3f, leaves: vec3f, gate: u32 } // ga
 fn along_(b: Body, p: vec3f, d: vec3f) -> Way {
   var w = Way(-1e9, 1e9, vec3f(0), vec3f(0), 0u); let o = p - b.at; let t = -dot(o, d); let far = dot(o, o) - t * t; if (far > b.reach * b.reach) { w.in_ = 2e9; return w; }
   if (b.rings > 0) { return grown(b, p, d); }
-  if (heaps_(b)) { return heaped(b, p, d); }
+  if (heaps_(b)) { return heaped(b, p, d); } if (pours_(b)) { return poured_(b, p, d); }
   if (b.planes.y == 0) { let h = sqrt(b.round * b.round - far); w.in_ = t - h; w.out = t + h; w.enters = (o + d * w.in_) / b.round; w.leaves = (o + d * w.out) / b.round; return w; }
   let q = back(b.turn, o); let e = back(b.turn, d);
   for (var k = 0u; k < b.planes.y; k++) {
@@ -58,10 +58,28 @@ fn heaped(b: Body, p: vec3f, d: vec3f) -> Way {
       let f = (q.xz + e.xz * t) / h - 0.5 - vec2f(c); let r = e.xz / h; let a = v.y - v.x; let s = v.z - v.x; let m = v.w - v.y - v.z + v.x;
       // разность = A + B·τ + C·τ², τ – от входа в квадрат
       let A = q.y + e.y * t - (v.x + a * f.x + s * f.y + m * f.x * f.y); let B = e.y - (a * r.x + s * r.y + m * (f.x * r.y + f.y * r.x)); let C = -m * r.x * r.y; var x = 1e9;
-      if (A <= 0) { if (t > 0 && B < 0) { x = 0f; } } else if (abs(C) < 1e-6) { if (B < 0) { x = -A / B; } } else { let D = B * B - 4 * A * C; if (D >= 0) { let z = -0.5 * (B + select(-1f, 1f, B >= 0) * sqrt(D)); let x1 = z / C; let x2 = A / z; x = min(select(1e9, x1, x1 > 0), select(1e9, x2, x2 > 0)); } }
+      if (A <= 0) { if (k == 0 && t > 0) { let face = select(select(vec3f(0, 0, -sign(e.z)), vec3f(0, -sign(e.y), 0), t == low.y), vec3f(-sign(e.x), 0, 0), t == low.x); return Way(t, 2e9, turned(b.turn, face), vec3f(0), 0u); } } else if (abs(C) < 1e-6) { if (B < 0) { x = -A / B; } } else { let D = B * B - 4 * A * C; if (D >= 0) { let z = -0.5 * (B + select(-1f, 1f, B >= 0) * sqrt(D)); let x1 = z / C; let x2 = A / z; x = min(select(1e9, x1, x1 > 0), select(1e9, x2, x2 > 0)); } }
       if (x <= to - t + 1e-6) { let o = f + r * x; w.in_ = t + x; w.out = 2e9; w.enters = turned(b.turn, normalize(vec3f(-(a + m * o.y) / h, 1, -(s + m * o.x) / h))); return w; }
     }
     t = to; if (next.x <= next.y) { c.x += step.x; next.x += wide.x; } else { c.y += step.y; next.y += wide.y; }
+  }
+  return w;
+}
+// --- струя сыпучего: труба, что книзу сужается ---
+// Рядов b.edges.y через b.spin.x вниз от верха; в ряду середина (по x и z) и радиус. Между рядами – косой конус: корень точный. Ящик вокруг – b.speed в обе стороны.
+fn poured_(b: Body, p: vec3f, d: vec3f) -> Way {
+  var w = Way(2e9, 1e9, vec3f(0), vec3f(0), 0u); let q = p - b.at; let turn = 1 / select(d, vec3f(1e-9), abs(d) < vec3f(1e-9)); let one = (-b.speed - q) * turn; let two = (b.speed - q) * turn; let low = min(one, two); let high = max(one, two);
+  var t = max(max(low.x, max(low.y, low.z)), 0f); let last = min(high.x, min(high.y, high.z)); if (t >= last) { return w; }
+  let h = b.spin.x; let top = b.speed.y; var c = clamp(i32(floor((top - q.y - d.y * t) / h)), 0, i32(b.edges.y) - 2); let way = select(1, -1, d.y > 0);
+  for (var k = 0u; k < b.edges.y && t < last && c >= 0 && c < i32(b.edges.y) - 1; k++) {
+    let y = top - f32(c) * h; let to = min(last, select(last, (select(y - h, y, d.y > 0) - q.y) * turn.y, abs(d.y) > 1e-6)); let a = shape[b.planes.x + u32(c)].xyz; let z = shape[b.planes.x + u32(c) + 1u].xyz;
+    if (a.z > 0 && z.z > 0) {
+      let s = (z - a) / h; let down = y - q.y; let m = a + s * down; let o = vec3f(q.x - m.x, q.z - m.y, m.z); let r = vec3f(d.x + s.x * d.y, d.z + s.y * d.y, -s.z * d.y); // середина и радиус вдоль луча
+      let A = dot(r.xy, r.xy) - r.z * r.z; let B = dot(o.xy, r.xy) - o.z * r.z; let C = dot(o.xy, o.xy) - o.z * o.z; let D = B * B - A * C;
+      if (k == 0 && t > 0 && length(o.xy + r.xy * t) < o.z + r.z * t) { w.in_ = t; w.out = 2e9; w.enters = vec3f(0, -sign(d.y), 0); return w; }
+      if (D > 0 && A > 0) { let x = (-B - sqrt(D)) / A; if (x >= t - 1e-6 && x <= to) { let n = o.xy + r.xy * x; w.in_ = x; w.out = 2e9; w.enters = normalize(vec3f(n.x, dot(n, s.xy) + (o.z + r.z * x) * s.z, n.y)); return w; } }
+    }
+    t = to; c += way;
   }
   return w;
 }
@@ -83,11 +101,12 @@ fn seek(p: vec3f, d: vec3f, end: f32) -> Hit {
   return out;
 }
 fn heaps_(b: Body) -> bool { return b.edges.x > 0 && b.rings == 0; }
+fn pours_(b: Body) -> bool { return b.edges.x == 0 && b.edges.y > 0 && b.rings == 0; }
 fn throughBody(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
   var out = Hit(end, 9u, vec3f(0), p);
   if (m == VOID) {
     out = seek(p, d, end);
-    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, heaps_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
+    if (out.into == 9u) { return out; } let kind = u32(body[inside_].kind); out.into = select(HARD, DARK, heaps_(body[inside_]) || pours_(body[inside_]) || eye.kinds[kind].w > 0); if (out.into == HARD) { core = kind; }
   } else {
     // Блоки одного целого тела стоят вплотную, и границы между ними нет: луч переходит из одного в другой.
     var w = along_(body[inside_], p, d); for (var k = 0; k < THROUGH && w.out < end && body[inside_].planes.y > 0; k++) { let next = seams[w.gate]; if (next == 0) { break; } inside_ = next - 1; let was = w; w = along_(body[inside_], p, d); if (w.in_ > w.out || w.out < was.out) { w = was; break; } }
@@ -103,6 +122,6 @@ const PARTS = 4; // на столько отрезков делим путь в 
 // Каким глаз видит непрозрачное в точке x. Температура у тела одна, средняя: её процессор кладёт на место трения (grips). Место в самом теле известно, поэтому рисунок едет и вертится вместе с ним.
 fn faceOfBody(x: vec3f, n: vec3f) -> Face {
   let b = body[inside_]; let kind = u32(b.kind); let plain = eye.kinds[kind]; let which = u32(eye.drawn[kind / 4u][kind % 4u]);
-  let own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (heaps_(b)) { relief = bumpy(which, n, own, foot); }
+  var own = rests[inside_].xyz + back(b.turn, x - b.at); let foot = footOf(length(x - eye.at)); var relief = n; if (pours_(b)) { let y = b.speed.y - (x.y - b.at.y); own.y = (sqrt(b.spin.y * b.spin.y + 2 * b.spin.z * y) - b.spin.y) / b.spin.z - b.round; } if (heaps_(b) || pours_(b)) { relief = bumpy(which, n, own, foot); }
   return Face(vec4f(grainOf(which, plain.rgb, own, foot), plain.w), b.grips, relief);
 }

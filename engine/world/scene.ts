@@ -18,8 +18,8 @@ export interface Play {
   pour(frame: number, gravity: Vec3): Drops | null;
   /** Что само падает в этом кадре. */
   falls?(frame: number): Thing | null;
-  /** Сколько сыпучего упало на кучу в этом кадре. */
-  sows?(frame: number, gravity: Vec3): Sown | null;
+  /** Сколько сыпучего вылилось в этом кадре. */
+  sows?(): Sown;
 }
 
 /** Сцена целиком. Каждый берёт из неё только своё: ядро – мир, художник – картинку, страница – остальное. */

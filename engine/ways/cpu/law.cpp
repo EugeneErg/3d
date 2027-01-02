@@ -8,6 +8,8 @@ using namespace law;
 namespace {
 stiff::World world; Yard yard{world}; Soak soaked{yard};
 Shelf shelf; int look[stiff::World::maxStuff], made = 0, from_ = 0;
+// Полки: стеклянные бруски внутри комнаты. Где верх у них общий, там одна опора и одна куча.
+struct Slab { V low, high; } slab[16]; int slabs = 0;
 // Вещества по номеру: порядок знает страница (law.ts).
 const Matter& matterOf(int k) { static const Matter all[] = {granite, ice, glass, iron, lead, rubber, wood}; return all[k]; }
 Matter matter[stiff::World::maxStuff];  // те же вещества с плотностью, какую назвала страница: она у ядра одна на всех
@@ -16,7 +18,7 @@ void show(const Yard::Thing& t) { shelf.body(t.body, yard.where(t), [&](int k) {
 }
 // Комната high от начала осей; песок и шар бывают из тех же веществ, что тела.
 EXPORT void begin(float x, float y, float z) {
-  world.open({x, y, z}); world.gravity.clear(); yard.clear(); soaked.open(0); made = from_ = 0; shelf.clear();
+  world.open({x, y, z}); world.gravity.clear(); yard.clear(); soaked.open(0); made = from_ = slabs = 0; shelf.clear();
   stiff::Stuff wall; wall.density = glass.density; wall.young = pane::young; wall.friction = glass.rubs; wall.bounce = 0.3f; look[made++] = 0; world.pane = world.addStuff(wall);
 }
 // Стенка: точка на ней и куда она смотрит. Пружинит, но не ломается.
@@ -44,19 +46,40 @@ EXPORT int pack(int stuff, float hx, float hy, float hz, float x, float y, float
 EXPORT int hurl(int stuff, float x, float y, float z, float radius, float vx, float vy, float vz, float fine, float warm) { const int k = yard.fling(stuff, {x, y, z}, radius, {vx, vy, vz}, fine); if (k >= 0) soaked.riders.enroll(Folk::shots + k, warm); return k >= 0; }
 // Сыпучее лежит кучей: тело, у которого форма – высоты над полом (core/include/stiff/dune.hpp). Плотность насыпи, трение зёрен друг о друга и о пол; finest – шаг высот, м.
 // Летучих песчинок пока нет: всё, что выбил шар, ложится в вал.
-EXPORT int heap(int kind, float density, float heaps, float slides, float finest) {
+// coarse – размер зерна, м: в дыру шире зёрен проходит меньше. Полки ставят раньше (block).
+EXPORT int heap(int kind, float density, float heaps, float slides, float finest, float coarse) {
   if (made == stiff::World::maxStuff) return -1; stiff::Stuff s; s.density = density; s.friction = heaps; look[made] = kind; const int k = world.addStuff(s);
-  world.dune.open(k, world.size, heaps, density / stiff::Dune::packed, finest); world.dune.smooth = slides; world.dune.flies = false; return made++;
+  auto lay = [&](stiff::Heap& h, float base) { h.open(k, world.size, heaps, density / stiff::Dune::packed, finest); h.smooth = slides; h.coarse = coarse; h.base = base; };
+  lay(world.dune, 0); world.dune.flies = false; int up = 0;
+  for (int i = 0; i < slabs; i++) {
+    bool had = false; for (int q = 0; q < i; q++) had |= slab[q].high.y == slab[i].high.y; if (had) continue; if (up == stiff::World::shelves) return -1;
+    stiff::Heap& h = world.shelf[up++]; lay(h, slab[i].high.y); h.support([&](float x, float z) { for (int q = 0; q < slabs; q++) if (const Slab& s = slab[q]; s.high.y == slab[i].high.y && x > s.low.x && x < s.high.x && z > s.low.z && z < s.high.z) return true; return false; });
+  }
+  return made++;
 }
-EXPORT void pile(float ax, float ay, float az, float bx, float by, float bz) { world.dune.pile({ax, ay, az}, {bx, by, bz}); }
-EXPORT void sow(float x, float z, float radius, float volume) { world.dune.sow(x, z, radius, volume); }
-EXPORT float meets(float x, float y, float z, float wx, float wy, float wz) { return world.dune.here() ? world.dune.meets({x, y, z}, {wx, wy, wz}) : 0; }
-// Сколько в куче, м³; высота над точкой, м; движется ли.
-EXPORT float heaped() { return world.dune.here() ? world.dune.volume() : 0; }
+EXPORT int block(float ax, float ay, float az, float bx, float by, float bz) { if (slabs == 16) return -1; world.addBox(world.pane, {(ax + bx) / 2, (ay + by) / 2, (az + bz) / 2}, {(bx - ax) / 2, (by - ay) / 2, (bz - az) / 2}, {}, true); slab[slabs] = {{ax, ay, az}, {bx, by, bz}}; return slabs++; }
+// Столб стоит на самой высокой опоре не выше своего низа.
+EXPORT void pile(float ax, float ay, float az, float bx, float by, float bz) { stiff::Heap* on = &world.dune; world.heaps([&](stiff::Heap& h) { if (h.base <= ay + 1e-4f && h.base > on->base) on = &h; }); on->pile({ax, ay, az}, {bx, by, bz}); }
+// Льётся сверху: источник номер source, откуда, радиус, скорость и сколько м³ за это время, с.
+EXPORT int pour(int source, float x, float y, float z, float speed, float volume, float seconds) { return world.fall.leave(-1 - source, x, y, z, speed, volume, seconds); }
+EXPORT float meets(float x, float y, float z, float wx, float wy, float wz) { float near = 0; world.heaps([&](stiff::Heap& h) { const float t = h.meets({x, y, z}, {wx, wy, wz}); if (t > 0 && (near == 0 || t < near)) near = t; }); return near; }
+// Сколько сыпучего всего и сколько над опорой номер k, м³ (ноль – пол); высота кучи на полу, м; движется ли хоть одна.
+EXPORT double heaped() { double v = world.fall.volume(); world.heaps([&](stiff::Heap& h) { v += h.volume(); }); return v; }
+EXPORT double lies(int k) { int i = 0; double v = 0; world.heaps([&](stiff::Heap& h) { if (i++ == k) v = h.volume(); }); return v; }
 EXPORT float height(float x, float z) { return world.dune.surface(world.dune.column(x, z)); }
-EXPORT int sliding() { return world.dune.here() && world.dune.restless; }
+EXPORT int sliding() { bool on = world.fall.volume() > 0; world.heaps([&](stiff::Heap& h) { on |= h.restless; }); return on; }
 EXPORT double live(double seconds, int steps) { const double was = yard.clock; yard.go(was + seconds, steps); return yard.clock - was; }
 EXPORT int busy() { return yard.busy; }
+// Струя сыпучего: через каждый шаг вниз от источника – где её середина и какого она радиуса; ноль – здесь её нет.
+static void strand(const stiff::Fall::Stream& s, float g) {
+  static constexpr int rows = 96; static float row[rows][3]; using stiff::Fall; const Fall::Portion& first = Fall::at(s, 0); const float age = float(world.fall.clock - first.from); stiff::Heap* under = world.below(first.x, s.y, first.z); if (!under) return;
+  const float far = stiff::min(Fall::deep(s, age, g), s.y - under->base - under->surface(under->column(first.x, first.z))), step = far / (rows - 1); if (far <= 0) return;
+  for (int k = 0, p = 0; k < rows; k++) {  // порции по порядку: первая – ниже всех
+    const float y = step * (rows - 1 - k); while (p < s.many && Fall::deep(s, float(world.fall.clock - Fall::at(s, p).to), g) > y) p++;
+    float* r = row[rows - 1 - k]; r[0] = r[1] = r[2] = 0; if (p == s.many) continue; const Fall::Portion& q = Fall::at(s, p); if (Fall::deep(s, float(world.fall.clock - q.from), g) < y - step) continue; r[0] = q.x; r[1] = q.z; r[2] = Fall::radius(s, q, y, g);
+  }
+  shelf.strand({0, s.y, 0}, step, rows, row, look[world.dune.stuff], float(world.fall.clock), s.v, g);
+}
 // Разложить тела для картинки. Возвращает, сколько их.
 EXPORT int lay() {
   shelf.clear();
@@ -68,7 +91,10 @@ EXPORT int lay() {
     if (id >= 0) { const stiff::Body& b = world.body[id]; shelf.ball(wide(b.x), b.q, b.radius, kind); return; }
     V at; D radius; int stuff; if (yard.flying(at, radius, stuff)) shelf.ball(at, {}, radius, kind);
   });
-  if (const stiff::Dune& q = world.dune; q.here()) { float top = 0; for (int i = 0; i < q.n[0] * q.n[1]; i++) top = stiff::max(top, q.surface(i)); shelf.warmth = 0; if (top > 0) shelf.heap({}, q.n, q.d, top, [&](int i) { return q.surface(i); }, look[q.stuff], q.number); }
+  shelf.warmth = 0;
+  world.heaps([&](const stiff::Heap& q) { float top = 0; for (int i = 0; i < q.n[0] * q.n[1]; i++) top = stiff::max(top, q.surface(i)); if (top > 0) shelf.heap({0, q.base, 0}, q.n, q.d, top, [&](int i) { return q.surface(i); }, look[q.stuff], q.number); });
+  const float g = -world.gravity.at(world.size * .5f).y;
+  if (g > 0) for (const stiff::Fall::Stream& s : world.fall.stream) if (s.many) strand(s, g);
   return shelf.filled;
 }
 EXPORT int laid() { return shelf.sides; }

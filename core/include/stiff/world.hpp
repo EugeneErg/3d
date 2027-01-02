@@ -5,6 +5,7 @@
 #include "tie.hpp"
 #include "frozen.hpp"
 #include "dune.hpp"
+#include "fall.hpp"
 #include "meet.hpp"
 #include "sheet.hpp"
 #include "mantle.hpp"
@@ -55,7 +56,7 @@ class World {
   void open(Vec3 interior) {
     size = interior;
     bodies = pieces = bonds = contacts = stuffs = blows = broken = rods = sheets = 0;
-    dune.close(); inner.close();
+    dune.close(); for (Heap& h : shelf) h.close(); fall.clear(); inner.close();
     attraction = 0; loose = -1; looked = 0;
     for (Mantle& m : mantle) m.body = -1;
     skips = heats = strucks = scraps = 0;
@@ -306,7 +307,14 @@ class World {
   static constexpr int maxStrucks = 256;
   struct Struck { Vec3 at; real joules; int body; } struck[maxStrucks];  // solids of cells wait here for the next look at heat
   int strucks = 0;
-  Dune dune;       // loose matter at rest
+  Dune dune;       // loose matter at rest on the floor
+  static constexpr int shelves = 2;
+  Heap shelf[shelves];  // and on shelves above it
+  Fall fall;       // and on its way from one to another
+  template <class F> void heaps(F&& f) { if (dune.here()) f(dune); for (Heap& h : shelf) if (h.here()) f(h); }
+  template <class F> void heaps(F&& f) const { if (dune.here()) f(dune); for (const Heap& h : shelf) if (h.here()) f(h); }
+  // The heap that catches what falls from here.
+  Heap* below(real x, real y, real z) { Heap* best = nullptr; heaps([&](Heap& h) { if (h.base < y - real(1e-4) && h.lies(x, z) && (!best || h.base > best->base)) best = &h; }); return best; }
   Meeting meeting;
   real frame = 0;  // length of the step now
   int dusts = 0;   // grains of it in flight
@@ -754,19 +762,20 @@ class World {
     }
   }
   bool dust(const Body& b) const { return b.ball && b.stuff == dune.stuff && b.radius < real(0.012); }
-  void duneContacts(real dt) {
-    if (!dune.here()) return;
+  void duneContacts(real dt) { heaps([&](const Heap& h) { press(h, dt); }); }
+  void press(const Heap& dune, real dt) {
     const real g = length(gravity.at(size * real(0.5)));
     for (int i = 0; i < bodies; i++) {
       const Body& b = body[i];
       if (!b.alive || resting(b) || dust(b)) continue;
-      if (b.x.y - b.radius > level(b.x, b.radius) + real(0.3)) continue;
-      const real around = level(b.x, b.radius);
+      if (b.x.y + b.radius < dune.base) continue;  // it is below the support
+      if (b.x.y - b.radius > level(dune, b.x, b.radius) + real(0.3)) continue;
+      const real around = level(dune, b.x, b.radius);
       real wide = 0;
       soles(i, [&](Vec3 x, Vec3 n, real area, int) { if (n.y < real(-0.2) && x.y < dune.at(x.x, x.z) + real(0.002)) wide += area * -n.y; });
       wide = sqrt(wide);
       soles(i, [&](Vec3 x, Vec3 n, real area, int feature) {
-        if (x.x < 0 || x.z < 0 || x.x > size.x || x.z > size.z || x.y < 0) return;
+        if (x.x < 0 || x.z < 0 || x.x > size.x || x.z > size.z || x.y < dune.base || dune.wide[dune.column(x.x, x.z)] > 0) return;
         const real over = x.y - dune.at(x.x, x.z);
         const real fast = max(dot(b.at(x - b.x), n), 0);
         if (over > real(0.0015) + fast * dt || n.y > real(0.5)) return;
@@ -787,7 +796,8 @@ class World {
     }
   }
   // Mean height of the heap around a body.
-  real level(Vec3 x, real radius) const {
+  real level(Vec3 x, real radius) const { return level(dune, x, radius); }
+  static real level(const Heap& dune, Vec3 x, real radius) {
     real sum = 0;
     for (int k = 0; k < 8; k++) { const real a = real(k) * real(0.785398), r = radius * real(1.25) + real(0.01); sum += dune.at(x.x + r * cosine(a), x.z + r * cosine(a - real(1.5708))); }
     return sum / 8;
@@ -818,6 +828,17 @@ class World {
   }
   // What a body sinking into a heap pushes away goes to the rim around it; at speed a part of it flies.
   void loosen_(real dt) {
+    const Vec3 pull = gravity.at(size * real(0.5)); const real g = -pull.y;
+    heaps([&](Heap& h) { aside(h); });
+    if (dune.here() && (wind.on || stream.on)) erode(dt);
+    int which = 0;
+    heaps([&](Heap& h) { which++; if (g > 0) h.drain(dt, g, [&](real x, real z, real v, real speed, real) { lost[0] += v; lost[1] += v * x; lost[2] += v * z; lost[3] = speed; }); if (lost[0] > 0 && !fall.leave(which, lost[1] / lost[0], h.base, lost[2] / lost[0], lost[3], lost[0], dt)) h.sow(lost[1] / lost[0], lost[2] / lost[0], 0, lost[0]); for (real& q : lost) q = 0; });
+    if (g > 0) fall.live(dt, g, [&](real x, real y, real z) { const Heap* h = below(x, y, z); return h ? h->base + h->surface(h->column(x, z)) : real(-1e9); }, [&](real x, real y, real z, real radius, real volume) { below(x, y, z)->sow(x, z, radius, volume); });
+    heaps([&](Heap& h) { h.seep(dt); lid(h); h.slide(dt, pull); });
+  }
+  real lost[4] = {};
+  // What a body pushes away in one heap.
+  void aside(Heap& dune) {
     for (int i = 0; i < bodies; i++) {
       Body& b = body[i];
       if (!b.alive || resting(b) || dust(b) || b.lump >= 0) continue;
@@ -829,6 +850,7 @@ class World {
         real low, top;
         const int e = k + dune.n[0] * j;
         if (h <= 0 || !span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top)) continue;
+        low -= dune.base; top -= dune.base; if (top <= 0) continue;  // all of it is below the support
         const real beneath = dune.beneath(e), left = min(beneath, max(low, 0)); if (beneath - left < real(0.0003)) continue;  // what lies on it stays
         moved += beneath - left;
         h -= beneath - left;
@@ -867,19 +889,15 @@ class World {
       dune.restless = true;
       dune.number++;
     }
-    if (wind.on || stream.on) erode(dt);
-    dune.seep(dt);
-    lid();
-    dune.slide(dt, gravity.at(size * real(0.5)));
   }
   // Where bodies lie in the heap.
-  void lid() {
+  void lid(Heap& dune) {
     dune.clear();
     for (int i = 0; i < bodies; i++) {
       const Body& b = body[i]; if (!b.alive || dust(b) || b.lump >= 0 || i == dune.body) continue;
       auto at = [&](real x, int a) { return int(clamp(x / dune.d, 0, real(dune.n[a] - 1))); };
       for (int j = at(b.x.z - b.radius, 1); j <= at(b.x.z + b.radius, 1); j++) for (int k = at(b.x.x - b.radius, 0); k <= at(b.x.x + b.radius, 0); k++) {
-        real low, top; if (span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top)) dune.cover(k + dune.n[0] * j, low, top);
+        real low, top; if (span(i, (k + real(0.5)) * dune.d, (j + real(0.5)) * dune.d, low, top) && top > dune.base) dune.cover(k + dune.n[0] * j, max(low - dune.base, 0), top - dune.base);
       }
     }
   }

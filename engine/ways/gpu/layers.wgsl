@@ -6,7 +6,9 @@
 @group(0) @binding(6) var<storage, read_write> ease: array<vec4f>;
 @group(0) @binding(7) var<storage, read_write> press: array<f32>;
 @group(0) @binding(8) var<storage, read_write> walls: array<vec4f>; // xyz – как крепко держит грань стенка, на плотность, а на грани тела – скорость той жидкости, что делит её с телом, без прошлого давления (нет такой – что на грани было); w – вязкость самой жидкости, без вихрей, м²/с
+fn kind(c: vec3i) -> f32 { if (any(c < vec3i(0)) || any(c >= vec3i(world.cells))) { return SOLID; } return before[node(vec3u(c))].w; }
 fn wet(c: vec3i) -> bool { return kind(c) == LIQUID; }
+fn along(a: u32) -> vec3i { var e = vec3i(0); e[a] = 1; return e; }
 // Сдвинется ли эта грань: ноль – за ней стенка.
 fn free(c: vec3i, a: u32) -> bool { return all(c >= vec3i(0)) && all(c <= vec3i(world.cells)) && ease[node(vec3u(c))][a] > 0; }
 // Грань скорости a между клетками i и j: чья она и сколько там весит кубометр. Ноль – ничего нет.
