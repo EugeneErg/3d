@@ -8,11 +8,11 @@ export interface Units { density: number; joule: number; sumKg: number; sumJoule
 
 const poured = (world: World) => world.kinds.filter((_, k) => world.pours[k]! > 0);
 
-/** Плотность, от которой считаем мерку в сцене из одного воздуха, кг/м³: с запасом на самый густой песок в нём. */
-const LIGHT = 20;
+/** Плотность, от которой считаем мерку в сцене из одного воздуха, кг/м³. Одно число книги вмещает 16 таких клеток, а крупинки могут набиться в клетку вплотную: берём с запасом вдвое. */
+const light = ({ kinds }: World) => Math.max(...kinds.filter(m => m.floats).map(m => m.packs)) / 8;
 export function unitsOf(world: World): Units {
   // Где ничего не налито, а только летает, мерка мельче: дыма в клетке микрограммы.
-  const density = world.airy && world.start().length === 0 ? LIGHT : densityOf(world), whole = density * world.size ** 3, full = Math.max(...poured(world).map(m => gasHeat(m, m.boils))) + 2e5, all = whole / world.rest * world.capacity;
+  const density = world.airy && world.start().length === 0 && world.kinds.some(m => m.floats) ? light(world) : densityOf(world), whole = density * world.size ** 3, full = Math.max(...poured(world).map(m => gasHeat(m, m.boils))) + 2e5, all = whole / world.rest * world.capacity;
   return { density, whole, joule: whole * full / 2 ** 27, sumKg: all * Math.max(...world.kinds.map(m => m.packs)) / density / 2 ** 30, sumJoule: all * full / 2 ** 30 };
 }
 

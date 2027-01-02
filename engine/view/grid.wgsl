@@ -6,6 +6,11 @@
 @group(0) @binding(24) var rug: texture_3d<f32>;
 @group(0) @binding(5) var soft: sampler;
 // Слой пыли на стекле в точке x, где оно смотрит на n.
+// Дым на отрезке пути. Свет берём с той глубины, которую видно: в редком – середина отрезка, в густом – один свободный пробег.
+fn smoky(p: vec3f, d: vec3f, t: f32, long: f32) {
+  let block = eye.cells * eye.size; let per = textureSampleLevel(haze, soft, (p + d * (t + 0.5 * long)) / block, 0).x; if (per <= 0.01) { return; }
+  let x = p + d * (t + min(0.5 * long, 1 / per)); let g = textureSampleLevel(haze, soft, x / block, 0); let all = max(g.x, 1e-4); scatter(per, long, x, d, textureSampleLevel(smog, soft, x / block, 0).rgb / all, g.y / all, g.zw / all, false);
+}
 fn dusty(x: vec3f, n: vec3f) -> vec4f { if (eye.foggy == 0) { return vec4f(0); } let q = (x + n * 0.5 * eye.size) / (eye.cells * eye.size); if (any(q < vec3f(0)) || any(q > vec3f(1))) { return vec4f(0); } return textureSampleLevel(rug, soft, q, 0); }
 @group(0) @binding(14) var hollow: texture_3d<f32>; // однородные блоки, см. hollow
 @group(0) @binding(18) var brew: texture_3d<f32>; // что гасит жидкость и как гнёт, см. brew
@@ -109,7 +114,7 @@ fn throughWater(p: vec3f, d: vec3f, m: u32, end: f32) -> Hit {
     if (spot >= 0 && hit > 1e8) { hit = spot; into = FLOWS; }
     let long = min(hit, leave) - t; let x = p + d * (t + 0.5 * long);
     sip(m, x, long, d);
-    if (m == VOID && eye.foggy > 0) { let g = textureSampleLevel(haze, soft, x / block, 0); if (g.x > 0.01) { scatter(g.x, long, x, d, textureSampleLevel(smog, soft, x / block, 0).rgb, g.y, g.zw, false); } }
+    if (m == VOID && eye.foggy > 0) { smoky(p, d, t, long); }
     if (hit < 1e8) { break; }
     if (here.y > 0.5) { fresh = false; }
     axis = next; t = leave; c[next] += go[next];

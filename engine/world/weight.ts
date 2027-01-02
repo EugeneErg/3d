@@ -18,8 +18,8 @@ export const WEIGHTS = Object.keys(PULLS) as Weight[];
 export function weigh(world: World & { yard?: Yard }, name: Weight, capped: boolean): void {
   const { even, way = [0, -1, 0], bodies } = PULLS[name] as (typeof PULLS)[Weight] & { way?: Vec3 }, at = (k: number, part: number) => world.cells[k]! * world.size * part;
   world.gravity = way.map(w => w * even) as Vec3; if (!capped) world.mesh = world.gravity[1] >= 0;
-  // Сколько здесь того, что соберётся: налитое или насыпанное. Насыпать могут и потом, поэтому не меньше сороковой доли комнаты.
+  // Сколько здесь того, что соберётся: налитое или насыпанное. Насыпать и надуть могут и потом, поэтому не меньше сороковой доли комнаты.
   const loose = world.yard?.pile?.blocks.reduce((s, { low, high }) => s + low.reduce((v, l, a) => v * (high[a]! - l), 1), 0), room = world.cells.reduce((v, c) => v * c * world.size, 1);
-  const volume = world.yard?.pile ? Math.max(loose!, room / 40) : world.capacity / world.rest * world.size ** 3, radius = (share: number) => Math.cbrt(3 * volume * share / (4 * Math.PI));
+  const volume = world.yard?.pile || world.airy ? Math.max(loose ?? 0, room / 40) : world.capacity / world.rest * world.size ** 3, radius = (share: number) => Math.cbrt(3 * volume * share / (4 * Math.PI));
   world.pulls = bodies.map(b => ({ at: [at(0, b.x), at(1, 0.5), at(2, 0.5)] as Vec3, strength: EARTH * radius(b.share) ** 2, radius: radius(b.share) }));
 }

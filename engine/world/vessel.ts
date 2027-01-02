@@ -9,7 +9,7 @@ export const WALL = 1, OUTSIDE = 2;
 /** Номера веществ, из которых сосуды. */
 export const PANE = 2, BASE = 3;
 /** Стеклянный брусок внутри сосуда: от какой клетки до какой, не включая её; считаем от угла внутреннего места. Полка, перегородка, ступень – это он. */
-export interface Block { low: Vec3; high: Vec3 }
+export interface Block { low: Vec3; high: Vec3; /** Не стеклянный на вид: крашеный. */ look?: Look }
 /** Сосуд – слой клеток вокруг внутреннего места: бока стеклянные, дно – из base (не сказано – тоже стекло), верх открыт или закрыт. Выше края, если он ниже верха, и на around клеток вокруг – воздух комнаты. */
 export function vessel(inner: Vec3, size: number, thick: number, top: "open" | "lid", base: Substance | null = null, brim = inner[1], around = 0, blocks: Block[] = []) {
   const cells: Vec3 = [inner[0] + 2 + 2 * around, inner[1] + 1 + (top === "lid" ? 1 : 0), inner[2] + 2 + 2 * around];
@@ -37,8 +37,8 @@ export function vessel(inner: Vec3, size: number, thick: number, top: "open" | "
   return { cells, solid, made, heats, boxes };
 }
 /** Брусок стекла. Если он висит сам по себе, ни к чему не прислонён, у него видны торцы кругом – иначе глаз его не найдёт. */
-function shelf({ low, high }: Block, rest: Block[], inner: Vec3, size: number): Box[] {
-  const min = low.map(c => c * size) as Vec3, max = high.map(c => c * size) as Vec3, e = 0.002, glass = lookOf(GLASS);
+function shelf({ low, high, look }: Block, rest: Block[], inner: Vec3, size: number): Box[] {
+  const min = low.map(c => c * size) as Vec3, max = high.map(c => c * size) as Vec3, e = 0.002, glass = lookOf(GLASS); if (look) return [{ look, min, max }];
   const leans = low.some((v, a) => a !== 1 && (v <= 0 || high[a]! >= inner[a]!)) || rest.some(b => b.low.every((v, a) => v <= high[a]! && b.high[a]! >= low[a]!)); if (leans) return [{ look: glass, min, max }];
   const [x, y, z] = min, [X, Y, Z] = max;
   return [{ look: glass, min: [x + e, y, z + e], max: [X - e, Y, Z - e] }, { look: EDGE, min: [x, y, z], max: [X, Y, z + e] }, { look: EDGE, min: [x, y, Z - e], max: [X, Y, Z] }, { look: EDGE, min: [x, y, z + e], max: [x + e, Y, Z - e] }, { look: EDGE, min: [X - e, y, z + e], max: [X, Y, Z - e] }];

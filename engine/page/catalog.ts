@@ -6,7 +6,7 @@ import { cook, type Top } from "../world/recipe";
 import { RECIPES } from "../world/recipes";
 import type { Scene } from "../world/scene";
 import { glass, heap, slump, strew, tower } from "../world/heaps";
-import { airs } from "../world/airs";
+import { airs, smokeMaze, steps } from "../world/airs";
 import { ball, bars, calm, duo, forge, gale, pot, spread, wave, type Case, type Stand } from "../world/trials";
 
 /** Вопрос меню: как зовётся и из чего выбирать. Первый ответ – обычный, если не сказано иначе. */
@@ -50,6 +50,8 @@ export const CATALOG: Record<string, Entry> = {
   ball: { title: "Шар в жидкости", asks: ["first", "ball"], make: a => cook(ball(a.first, a.ball)) },
   gale: { title: "Ветер и шторм", asks: ["wind"], make: a => cook(gale(a.wind)) },
   air: { title: "Дым, пар и пыль", dark: true, make: () => cook(airs()) },
+  smoke: { title: "Дым в лабиринте", dark: true, make: () => cook(smokeMaze()) },
+  steps: { title: "Дым по ступеням", dark: true, make: () => cook(steps()) },
   strew: { title: "Насыпать", asks: ["grains"], make: a => cook(strew(a.grains)) },
   heap: { title: "Куча", asks: ["grains"], make: a => cook(heap(a.grains)) },
   glass: { title: "Песочные часы", asks: ["runs"], make: a => cook(glass(a.runs)) },

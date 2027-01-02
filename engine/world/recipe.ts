@@ -1,6 +1,7 @@
 import { spreadsOf } from "../laws/flow";
 import type { Vec3 } from "../math/vector";
 import { AIR, ALUMINIUM, GLASS, WATER, type Substance } from "../matter/substances";
+import type { Look } from "../matter/looks";
 import type { Box, Scene, Tool, View } from "./scene";
 import { block, dice, tap } from "./shapes";
 import { airOf, EARTH, PER_CELL, ROOM, usual } from "./usual";
@@ -30,7 +31,7 @@ export interface Recipe {
   /** Сыпучее кучей: столбы, что стоят с начала, углы от угла сосуда. Струя jet тогда сыплет на неё. */
   pile?: { stuff: Substance; blocks: { low: Vec3; high: Vec3 }[] };
   /** Стеклянные бруски внутри: полки, перегородки, ступени. Углы – от угла сосуда; тоньше клетки не бывает. */
-  blocks?: { low: Vec3; high: Vec3 }[];
+  blocks?: { low: Vec3; high: Vec3; look?: Look }[];
   bodies?: Body[];
   /** Как подробно дробить тела; не сказано – по размеру клетки. */
   shapes?: Fineness;
@@ -58,7 +59,7 @@ interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec
 export function cook(recipe: Recipe): Scene {
   const all: Whole = { ...plain, ...recipe }, { cell: size, around, above, top, pane, base, stove, outside, liquid, tools, hurry, view } = all;
   const inner = recipe.vessel.map(v => Math.round(v / size)) as Vec3, brim = inner[1], edge = (around + 1) * size, wide = inner.map(c => c * size) as Vec3, high = (brim + above) * size;
-  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around, all.blocks.map(({ low, high }) => { const from = low.map(v => Math.round(v / size)) as Vec3; return { low: from, high: high.map((v, a) => Math.max(from[a]! + 1, Math.round(v / size))) as Vec3 }; }));
+  const { cells, solid, made, heats, boxes } = vessel([inner[0], brim + above, inner[2]], size, pane.thick, top === "lid" ? "lid" : "open", base?.stuff ?? null, brim, around, all.blocks.map(({ low, high, look }) => { const from = low.map(v => Math.round(v / size)) as Vec3; return { look, low: from, high: high.map((v, a) => Math.max(from[a]! + 1, Math.round(v / size))) as Vec3 }; }));
   heats.forEach((_, i) => { if (made[i] === BASE) heats[i] = base!.warmth; else if (made[i] === PANE) heats[i] = pane.warmth ?? ROOM; });
   const airy = all.puffs.length > 0 || tools.some(t => t.kind === "breathe");
   const kinds = kindsOf(all), frame: Frame = { wide, edge, high, kinds, spot: v => [v[0] + edge, v[1] + size, v[2] + edge] };
