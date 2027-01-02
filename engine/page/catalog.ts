@@ -5,7 +5,7 @@ import { names, tests } from "../world/lab";
 import { cook, type Top } from "../world/recipe";
 import { RECIPES } from "../world/recipes";
 import type { Scene } from "../world/scene";
-import { glass, heap, slump, strew } from "../world/heaps";
+import { glass, heap, slump, strew, tower } from "../world/heaps";
 import { ball, bars, calm, duo, forge, gale, pot, spread, wave, type Case, type Stand } from "../world/trials";
 
 /** Вопрос меню: как зовётся и из чего выбирать. Первый ответ – обычный, если не сказано иначе. */
@@ -52,6 +52,7 @@ export const CATALOG: Record<string, Entry> = {
   heap: { title: "Куча", asks: ["grains"], make: a => cook(heap(a.grains)) },
   glass: { title: "Песочные часы", asks: ["runs"], make: a => cook(glass(a.runs)) },
   slump: { title: "Обвал: как в опыте", asks: ["grains"], usual: { grains: "Стеклянные шарики" }, make: a => cook(slump(a.grains)) },
+  tower: { title: "Насыпать на платформу", asks: ["grains"], usual: { grains: "Песок" }, make: a => cook(tower(a.grains)) },
   calm: { title: "Покой", asks: ["many"], make: a => cook(calm(a.many)) },
   // В кастрюле крышка собирала бы пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
   pot: { title: "Кипение", asks: ["what", "fire", "top"], usual: { top: "Верх открыт" }, dark: true, make: a => cook(pot(a.what, 1, a.what.boils - 1.5, a.fire, a.top)) },

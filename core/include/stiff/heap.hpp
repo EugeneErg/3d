@@ -27,6 +27,7 @@ class Heap {
   real air[maxColumns], foot[maxColumns], rush = 0;  // sand that lost its support: how much, where its lower end is, how fast all of it falls
   bool flying = false;
   real wide[maxColumns];  // where there is no support under a column: how wide the gap is, m (four areas by the edge around); elsewhere 0
+  int mouth[maxColumns];  // one number for all columns of one gap
   real coarse = 0;  // size of a grain, m: what passes a gap is narrower than it by a grain
   real high[maxColumns];
   real wet[maxColumns];  // water between the grains, m of height; the pores are full at `pores` times the height of sand
@@ -123,7 +124,7 @@ class Heap {
     for (int s = 0; s < w * l; s++) if (wide[s] == -1) {
       int many = 0, edge = 0; list[many++] = s; wide[s] = -2;
       for (int k = 0; k < many; k++) { const int e = list[k], i = e % w, j = e / w; const int to[4] = {i ? e - 1 : -1, i + 1 < w ? e + 1 : -1, j ? e - w : -1, j + 1 < l ? e + w : -1}; for (int q : to) if (q < 0 || wide[q] == 0) edge++; else if (wide[q] == -1) wide[q] = -2, list[many++] = q; }
-      for (int k = 0; k < many; k++) wide[list[k]] = 4 * d * many / edge;
+      for (int k = 0; k < many; k++) wide[list[k]] = 4 * d * many / edge, mouth[list[k]] = s;
     }
   }
   // What hangs in the air falls, all with one speed; what has come down lies.
@@ -136,12 +137,14 @@ class Heap {
   bool lies(real x, real z) const { const int e = column(x, z); return !none[e] && (wide[e] == 0 || high[e] > speck); }
   // What falls through the gaps. Grains pass at a speed set by the width alone, however much lies above: an arch over the gap carries the rest (Beverloo 1961, by Mankoc et al. 2007).
   static constexpr real passes = real(0.58) * 4 / real(3.14159265), narrows = real(1.4);
-  template <class F> void drain(real dt, real g, F&& fell) {  // fell(x, z, volume, speed, area)
-    for (int e = 0; e < n[0] * n[1]; e++) if (wide[e] > 0 && high[e] > 0) {
+  template <class F> void drain(real dt, real g, F&& fell) {  // fell(column, volume, speed)
+    for (int e = 0; e < n[0] * n[1]; e++) if (wide[e] > 0 && high[e] > film) {
       const real free = max(1 - narrows * coarse / wide[e], 0), v = passes * sqrt(g * wide[e]), q = min(high[e], v * free * free * sqrt(free) * dt); if (q <= 0) continue;
-      wet[e] *= 1 - q / high[e]; high[e] -= q; restless = true; number++; fell((e % n[0] + real(0.5)) * d, (e / n[0] + real(0.5)) * d, q * d * d, v, d * d);
+      wet[e] *= 1 - q / high[e]; high[e] -= q; restless = true; number++; fell(e, q * d * d, v);
     }
   }
+  // How fast sand comes into a column from the sides, along the map.
+  real enters(int e, int axis) const { const int i = axis ? e / n[0] : e % n[0]; const real far = i + 1 < n[axis] ? pace[axis][e + (axis ? n[0] : 1)] : real(0); return max(pace[axis][e], 0) + min(far, 0); }
   // Volume dropped at a place.
   void add(real x, real z, real v) {
     const real p = clamp(x / d - real(0.5), 0, real(n[0]) - real(1.001)), q = clamp(z / d - real(0.5), 0, real(n[1]) - real(1.001));

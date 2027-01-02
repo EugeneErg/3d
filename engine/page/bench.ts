@@ -8,7 +8,7 @@ import { Shore } from "../ways/gpu/shore/shore";
 import { Solver } from "../ways/gpu/solver";
 import { cook, type Top } from "../world/recipe";
 import type { Scene } from "../world/scene";
-import { glass, heap, slump, strew } from "../world/heaps";
+import { glass, heap, slump, strew, tower } from "../world/heaps";
 import { ball, calm, dam, duo, gale, forge, pot, spread, wave, type Case, type Stand } from "../world/trials";
 import type { Menu } from "./menu";
 import type { Stage } from "./stage";
@@ -21,7 +21,7 @@ export function bench(stage: Stage, menu: Menu, trouble: Trouble) {
   const flows = () => { const { flows } = stage.way; if (!flows) throw new Error("здесь ничего не течёт"); return flows; };
   const run = async (n: number, part = 1): Promise<void> => { for (let i = 0; i < n; i++) { await stage.way.waits; stage.pour(); const e = gpu.createCommandEncoder(); stage.way.frame(e, part); gpu.queue.submit([e.finish()]); stage.diary.time += part; if (i % 4 === 3) await gpu.queue.onSubmittedWorkDone(); } };
   return {
-    calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), spread: (s: Substance[], h?: number) => cook(spread(s, h)), heap: (s: Substance, how?: Parameters<typeof heap>[1]) => cook(heap(s, how)), strew: (s: Substance) => cook(strew(s)), glass: (s: Substance) => cook(glass(s)), slump: (s: Substance) => cook(slump(s)), gale: (u: number) => cook(gale(u)), ball: (s: Substance, packs: number) => cook(ball(s, packs)), duo: (a: Substance, b: Substance, r: number | null, h: Stand) => cook(duo(a, b, r, h)), STUFFS: { WATER, DYED, OIL, GLYCERIN, HONEY, MILK, INK, SAND, BEADS, GRAVEL, WHEAT }, dam: (n: number, s?: Substance) => cook(dam(n, s)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
+    calm: (n: number) => cook(calm(n)), wave: (n: number) => cook(wave(n)), spread: (s: Substance[], h?: number) => cook(spread(s, h)), heap: (s: Substance, how?: Parameters<typeof heap>[1]) => cook(heap(s, how)), strew: (s: Substance) => cook(strew(s)), glass: (s: Substance) => cook(glass(s)), tower: (s: Substance) => cook(tower(s)), slump: (s: Substance) => cook(slump(s)), gale: (u: number) => cook(gale(u)), ball: (s: Substance, packs: number) => cook(ball(s, packs)), duo: (a: Substance, b: Substance, r: number | null, h: Stand) => cook(duo(a, b, r, h)), STUFFS: { WATER, DYED, OIL, GLYCERIN, HONEY, MILK, INK, SAND, BEADS, GRAVEL, WHEAT }, dam: (n: number, s?: Substance) => cook(dam(n, s)), forge: (s: Substance, c: Case) => cook(forge(s, c)), SUBSTANCES, camera, painter,
     pot: (s: Substance, outside: number, warmth: number, stove: number, top?: Top) => cook(pot(s, outside, warmth, stove, top)),
     hand: (h: Hand | null) => { stage.push(h); }, lead: (to: Vec3) => { stage.guide(to); },
     /** Инструмент сцены по номеру: коснуться точки, вести, убрать; воздух – сразу. */

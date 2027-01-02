@@ -70,11 +70,11 @@ EXPORT int busy() { return yard.busy; }
 static M3 turnOf(const stiff::Lie& lie) { M3 turn; for (int i = 0; i < 3; i++) { const V a = wide(i == 0 ? lie.right : i == 1 ? lie.up : lie.fore); turn.a[0][i] = a.x; turn.a[1][i] = a.y; turn.a[2][i] = a.z; } return turn; }
 // Струя сыпучего: через каждый шаг вниз от источника – где её середина и какого она радиуса; ноль – здесь её нет.
 static void strand(const stiff::Fall::Stream& s, float g, const stiff::Quat& way, const M3& turn) {
-  static constexpr int rows = 96; static float row[rows][3]; using stiff::Fall; const Fall::Portion& first = Fall::at(s, 0); const float age = float(world.fall.clock - first.from); stiff::Heap* under = world.round() ? nullptr : world.below(first.x, s.y, first.z); if (!under && !world.round()) return; const float ground = under ? under->level(under->column(first.x, first.z)) : world.orb[s.home].at(s.lie.up);
+  static constexpr int rows = 96; static float row[rows][3]; using stiff::Fall; const float age = float(world.fall.clock - Fall::at(s, 0).from); const Fall::Portion first = Fall::moved(Fall::at(s, 0), age); stiff::Heap* under = world.round() ? nullptr : world.below(first.x, s.y, first.z); if (!under && !world.round()) return; const float ground = under ? under->level(under->column(first.x, first.z)) : world.orb[s.home].at(s.lie.up);
   const float far = stiff::min(Fall::deep(s, age, g), s.y - ground), step = far / (rows - 1); if (far <= 0) return;
   for (int k = 0, p = 0; k < rows; k++) {  // порции по порядку: первая – ниже всех
     const float y = step * (rows - 1 - k); while (p < s.many && Fall::deep(s, float(world.fall.clock - Fall::at(s, p).to), g) > y) p++;
-    float* r = row[rows - 1 - k]; r[0] = r[1] = r[2] = 0; if (p == s.many) continue; const Fall::Portion& q = Fall::at(s, p); if (Fall::deep(s, float(world.fall.clock - q.from), g) < y - step) continue; r[0] = q.x; r[1] = q.z; r[2] = Fall::radius(s, q, y, g);
+    float* r = row[rows - 1 - k]; r[0] = r[1] = r[2] = 0; if (p == s.many) continue; const Fall::Portion& q = Fall::at(s, p); if (Fall::deep(s, float(world.fall.clock - q.from), g) < y - step) continue; { const Fall::Portion there = Fall::moved(q, Fall::past(s, y, g)); r[0] = there.x; r[1] = there.z; } r[2] = Fall::radius(s, q, y, g);
   }
   shelf.strand(wide(s.lie.from), way, turn, s.y, step, rows, row, look[world.dune.stuff], float(world.fall.clock), s.v, g);
 }

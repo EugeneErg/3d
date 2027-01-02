@@ -41,6 +41,16 @@ export function strew(stuff: Substance): Recipe {
   };
 }
 
+/** Насыпать на платформу: куча растёт, пока её подошва не дойдёт до края, а потом весь излишек ссыпается вниз – на вторую, и с той на пол. */
+export function tower(stuff: Substance): Recipe {
+  const wide = 0.6, thick = 0.01, square = (half: number, low: number) => ({ low: [wide / 2 - half, low, wide / 2 - half] as Vec3, high: [wide / 2 + half, low + thick, wide / 2 + half] as Vec3 });
+  return {
+    name: "Платформы", hint: "Куча на верхней растёт, пока не займёт её до края. Дальше всё лишнее ссыпается на нижнюю, с неё – на пол. Подсыпьте сбоку пальцем или бросьте шар.", vessel: [wide, 0.5, wide], cell: 0.0075, around: 4, ...CLOSED,
+    blocks: [square(0.0825, 0.27), square(0.165, 0.13)], pile: { stuff, blocks: [] }, jet: { at: [wide / 2, 0.44, wide / 2], radius: 0.015, speed: 0.5 }, tools: [sift(stuff), ball("Стальной", STEEL, 0.025)],
+    view: { look: [wide / 2, 0.2, wide / 2], distance: 1.25, turn: 0.6, tilt: 0.22 },
+  };
+}
+
 /** Песочные часы: полка с квадратным окошком, сверху насыпано. Расход у зёрен не зависит от того, сколько их наверху, – поэтому часы и ходят ровно. Вода – для сравнения. */
 export function glass(stuff: Substance): Recipe {
   const loose = !!stuff.heaps, cell = loose ? 0.005 : 0.0125, wide = 0.25, shelf = 0.25, hole = loose ? 0.03 : 0.05, high = 0.1625, a = (wide - hole) / 2, b = (wide + hole) / 2, top = shelf + (loose ? 0.01 : cell), column = { stuff, low: [0, top, 0] as Vec3, high: [wide, top + high, wide] as Vec3 };

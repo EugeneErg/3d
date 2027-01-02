@@ -31,10 +31,17 @@ export function vessel(inner: Vec3, size: number, thick: number, top: "open" | "
   const boxes = [
     pane([-t, 0, -t], [0, y, z + t]), pane([x, 0, -t], [x + t, y, z + t]), pane([0, 0, -t], [x, y, 0]), pane([0, 0, z], [x, y, z + t]),
     pane([-t, -t, -t], [x + t, 0, z + t], lookOf(base ?? GLASS)), ...(top === "lid" ? [pane([-t, y, -t], [x + t, y + t, z + t])] : []),
-    ...blocks.map(({ low, high }) => pane(low.map(c => c * size) as Vec3, high.map(c => c * size) as Vec3)),
+    ...blocks.flatMap(one => shelf(one, blocks.filter(b => b !== one), inner, size)).map(b => pane(b.min, b.max, b.look)),
     ...rim([x, y, z], t, !base).map(e => pane(e.min, e.max, e.look)),
   ];
   return { cells, solid, made, heats, boxes };
+}
+/** Брусок стекла. Если он висит сам по себе, ни к чему не прислонён, у него видны торцы кругом – иначе глаз его не найдёт. */
+function shelf({ low, high }: Block, rest: Block[], inner: Vec3, size: number): Box[] {
+  const min = low.map(c => c * size) as Vec3, max = high.map(c => c * size) as Vec3, e = 0.002, glass = lookOf(GLASS);
+  const leans = low.some((v, a) => a !== 1 && (v <= 0 || high[a]! >= inner[a]!)) || rest.some(b => b.low.every((v, a) => v <= high[a]! && b.high[a]! >= low[a]!)); if (leans) return [{ look: glass, min, max }];
+  const [x, y, z] = min, [X, Y, Z] = max;
+  return [{ look: glass, min: [x + e, y, z + e], max: [X - e, Y, Z - e] }, { look: EDGE, min: [x, y, z], max: [X, Y, z + e] }, { look: EDGE, min: [x, y, Z - e], max: [X, Y, Z] }, { look: EDGE, min: [x, y, z + e], max: [x + e, Y, Z - e] }, { look: EDGE, min: [X - e, y, z + e], max: [X, Y, Z - e] }];
 }
 /** Торцы стекла: по ним глаз видит сосуд. */
 export function rim(size: Vec3, t: number, under: boolean): Box[] {

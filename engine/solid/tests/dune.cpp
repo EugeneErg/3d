@@ -110,7 +110,17 @@ static void shelved() {
   const Orb& o = w.orb[0]; double up = 0, gap = 0; for (int e = 0; e < Orb::cells; e++) { const float high = Orb::net.way[e].y; if (high <= 0) continue; const double v = o.room(e, o.bed[e], o.high[e]); if (o.middle.y + high * o.high[e] > t) up += v; if (v > 0 && o.bed[e] > 0) gap = std::fmax(gap, fabs(o.middle.y + high * o.bed[e] - t)); }
   printf("часы к точке: над полкой %.0f %% песка, от полки до песка %.4f м, замерло через %.1f с, песка %.1e\n", up / was * 100, gap, last / 60., fabs((o.volume() + w.fall.volume()) / was - 1));
 }
+// Сыплем на середину платформы. Пока куча на ней не дошла до края, вниз не падает ничего; потом – всё, что сыплется. Куча на ней – пирамида под углом откоса, а вниз песок падает у края, не под платформой и не в её середине.
+static void tower() {
+  const float wide = .6f, far = 6.371e6f, half = .0825f, y = .27f, c = wide / 2; w.open({wide, .5f, wide}); w.gravity.clear(); w.gravity.add({c, -far, c}, g * far * far); Stuff s; s.density = 1600; s.friction = .7f;
+  w.ground.add({c - half, y, c - half}, {c + half, y + .01f, c + half}); w.sand(w.addStuff(s), .7f, .3f, 1600, .0075f, .0015f); const float flow = 3.5e-4f; double poured = 0, before = 0, late = 0; float first = 0, out = 0;
+  for (int f = 0; f < 1200; f++) { const bool on = f < 900; if (on) w.fall.leave(-1, c, .44f, c, .5f, flow / 60, 1 / 60.f, w.dune.lie), poured += flow / 60; w.step(1 / 60.f); const double down = w.dune.volume(); if (!first && down > 1e-6) first = f / 60.f; if (f == 600) before = down; if (f == 840) late = down;
+    for (const Fall::Stream& q : w.fall.stream) if (q.source > 0) for (int k = 0; k < q.many; k++) { const Fall::Portion& p = Fall::at(q, k); out = std::fmax(out, std::fmax(0.f, half - std::fmax(fabs(p.x - c), fabs(p.z - c)))); } }
+  const Heap& up = w.shelf[0]; const int i = int(c / up.d), in = i - int(half * .25f / up.d), to = i - int(half * .8f / up.d); float ring = 0, most = 0; for (int k = 0; k < w.dune.n[0]; k++) { const float h = w.dune.high[k + w.dune.n[0] * i]; if (h > most) most = h, ring = fabs((k + .5f) * w.dune.d - c); }
+  printf("платформа: перелилось с %.1f с, на ней %.2f от пирамиды, склон %.0f°, вниз %.3f от струи, глубже края %.3f м, гребень внизу в %.3f м от середины, песка %.1e, едет %d\n", first, up.volume() / (4. / 3 * half * half * half * .7), std::atan((up.high[in + up.n[0] * i] - up.high[to + up.n[0] * i]) / ((in - to) * up.d)) * 57.3, (late - before) / (flow * 4), out, ring, fabs((up.volume() + w.dune.volume() + w.fall.volume()) / poured - 1), up.restless || w.dune.restless);
+}
 int main(int many, char**) {
+  tower();
   gathered("куча", {.9f, .42f, .9f}, {.32f, 0, .32f}, {.58f, .18f, .58f}, 1); gathered("две точки", {.9f, .42f, .9f}, {.32f, 0, .32f}, {.58f, .18f, .58f}, 2); gathered("лоток", {.8f, .3f, .06f}, {0, 0, 0}, {.3f, .13f, .06f}, 1); shelved(); flown(); if (many > 1) return 0;
   upended();
   turned();

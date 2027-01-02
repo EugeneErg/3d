@@ -5,7 +5,7 @@
 #include "tie.hpp"
 #include "frozen.hpp"
 #include "dune.hpp"
-#include "fall.hpp"
+#include "spill.hpp"
 #include "ground.hpp"
 #include "flight.hpp"
 #include "meet.hpp"
@@ -311,6 +311,7 @@ class World {
   int strucks = 0;
   Dune dune;       // loose matter at rest on the floor
   Heap shelf[Ground::grounds - 1];  // and on other grounds: shelves, nooks
+  Spill spill;
   Fall fall;       // and on its way from one to another; places are as the map lies
   Ground ground;
   Heap* heap_[Ground::grounds] = {&dune, &shelf[0], &shelf[1]};
@@ -321,7 +322,7 @@ class World {
   Heap* below(real x, real y, real z) { Heap* best = nullptr; heaps([&](Heap& h) { if (!h.lies(x, z)) return; const real f = h.floor[h.column(x, z)]; if (f < y - real(1e-4) && (!best || f > best->floor[best->column(x, z)])) best = &h; }); return best; }
   // Loose matter of this kind in a room with these shelves (ground.add before). It may be pulled any way.
   void sand(int which, real friction, real slides, real packed_, real step, real coarse) {
-    for (Heap* h : heap_) h->open(which, size, friction, packed_ / Heap::packed, step), h->smooth = slides, h->coarse = coarse; grid_ = step; turns = true; dune.flies = false; ground.lay(heap_, Ground::lie({0, 1, 0}, size), size, step); laid.clear();
+    for (Heap* h : heap_) h->open(which, size, friction, packed_ / Heap::packed, step), h->smooth = slides, h->coarse = coarse, h->flies = false; grid_ = step; turns = true; ground.lay(heap_, Ground::lie({0, 1, 0}, size), size, step); laid.clear();
   }
   static constexpr int centres = 2;
   Orb orb[centres]; Flight flight[centres]; Gravity<> laid;  // heaps around masses inside the room; what the maps are laid for
@@ -880,7 +881,7 @@ class World {
     heaps([&](Heap& h) { aside(h); });
     if (dune.here() && (wind.on || stream.on)) erode(dt);
     int which = 0;
-    heaps([&](Heap& h) { which++; if (g > 0) h.drain(dt, g, [&](real x, real z, real v, real speed, real) { lost[0] += v; lost[1] += v * x; lost[2] += v * z; lost[3] = speed; lost[4] += v * h.floor[h.column(x, z)]; }); if (lost[0] > 0 && !fall.leave(which, lost[1] / lost[0], lost[4] / lost[0], lost[2] / lost[0], lost[3], lost[0], dt, h.lie)) h.sow(lost[1] / lost[0], lost[2] / lost[0], 0, lost[0]); for (real& q : lost) q = 0; });
+    heaps([&](Heap& h) { which++; if (g > 0) spill.live(h, which, fall, dt, g); });
     if (g > 0) fall.live(dt, [&](const Fall::Stream&) { return g; }, [&](const Fall::Stream& s, const Fall::Portion& p) { const Heap* h = below(p.x, s.y, p.z); return h ? h->level(h->column(p.x, p.z)) : real(-1e9); }, [&](const Fall::Stream& s, const Fall::Portion& p, real radius) { below(p.x, s.y, p.z)->sow(p.x, p.z, radius, p.volume); });
     heaps([&](Heap& h) { if (g > 0) h.drop_(dt, g); h.seep(dt); lid(h); h.slide(dt, pull); });
   }
@@ -910,7 +911,6 @@ class World {
       each([&](Vec3 x, Vec3 n, real area, int feature, real r, real in, real over) { const real fast = max(dot(b.at(x - b.x), n), 0); if (over > real(0.0015) + fast * dt || in > real(0.5)) return; const int had = contacts; touch(i, -1, 1 << 20 | feature, x, n * -1, max(over, 0)); if (contacts == had) return; yields(contact[had], b, (dune.bears(around_ - r, wide, g) + dune.density * fast * fast) * area * dt); });
     }
   }
-  real lost[5] = {};
   // What a body pushes away in one heap.
   void aside(Heap& dune) {
     for (int i = 0; i < bodies; i++) {
