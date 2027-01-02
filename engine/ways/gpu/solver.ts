@@ -7,7 +7,7 @@ import { audit, type Audit } from "./auditor";
 import { Census } from "./census";
 import { Memory } from "./memory";
 import { parcel, ROWS } from "./parcel";
-import { passport } from "./passport";
+import { blows, passport } from "./passport";
 import type { Pipes } from "./pipes";
 import { Rhythm } from "./rhythm";
 import type { Firm } from "./firm";
@@ -93,7 +93,7 @@ export class Solver implements Way, Flows {
   /** Записывает кусок мира длиной в part шестидесятых секунды, не больше одной. Шаг счёта от этого не растёт. В одной отправке – один кадр. */
   frame(encoder: GPUCommandEncoder, part = 1): void {
     const span = part / 60, crowd = Math.ceil(this.count / 64), { strokes, windy, firm } = this;
-    if (this.hand) this.rhythm.wake();
+    if (this.hand || blows(this.world)) this.rhythm.wake();
     const { steps, flows, lapse, each, asleep: still } = this.rhythm.next(part, this.census.tally, this.warm), asleep = still && !firm; this.lapse = lapse; // спят ли тела, вода не знает
     this.tell(span / steps, span); const rubs = rubsOf(this.world, this.census.tally.thickest, span / steps);
     if (asleep && !lapse) return;
@@ -105,7 +105,7 @@ export class Solver implements Way, Flows {
       if (flows || trades || s === 0) strokes.spread(crowd, firm);
       // Книга нужна и трению жидкости; где ничего не течёт – только обмену.
       if (flows || trades) strokes.exchange(crowd, trades, windy);
-      if (flows) strokes.press(firm, rubs);
+      if (flows) strokes.press(firm, rubs, windy);
       if (!asleep) { if (flows && this.parts) strokes.part(crowd); strokes.move(crowd); if (firm) strokes.carry(firm, flows); }
       if (windy && trades) strokes.blow();
       if (flows) strokes.loosen(crowd, firm);

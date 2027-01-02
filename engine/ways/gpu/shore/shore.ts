@@ -20,9 +20,9 @@ export class Shore implements Way, Flows {
   /** Видеокарта ещё не ответила, что стало с телами: дальше нельзя. */
   waits: Promise<void> | null = null;
   /** Держатель: которое тело, где его середина и куда её ведут. */
-  readonly hold: Grip | null;
+  readonly hold: Grip | null; private readonly from: Vec3; private time = 0;
   constructor(gpu: GPUDevice, pipes: { grains: Pipes; shore: ShorePipes }, scene: Scene, yard: Yard) {
-    const law = this.law = new Law(gpu, yard, scene, scene.size / PER_SIDE); this.hold = scene.grip && { ...scene.grip };
+    const law = this.law = new Law(gpu, yard, scene, scene.size / PER_SIDE); this.hold = scene.grip && { ...scene.grip }; this.from = this.hold?.at ?? [0, 0, 0];
     this.solver = new Solver(gpu, pipes.grains, scene, memory => this.coast = new Coast(gpu, pipes.shore, memory, law, scene.cells, () => this.solver.count)); this.settle();
   }
 
@@ -50,8 +50,9 @@ export class Shore implements Way, Flows {
   load(): never { return this.solver.load(); }
 
   frame(encoder: GPUCommandEncoder, part = 1): void {
-    if (this.waits) return; const { law, coast, solver, hold } = this, way = hold ? hold.to.map((v, a) => v - hold.at[a]!) : [0, 0, 0], far = Math.hypot(...way), pace = far > 0 ? Math.min(ARM, far / (part / 60)) / far : 0, lead = way.map(v => v * pace) as Vec3;
-    if (hold) law.lead(lead); const lived = law.live(part / 60); if (lived <= 0) return; if (hold) hold.at = hold.at.map((v, a) => v + lead[a]! * lived) as Vec3;
+    if (this.waits) return; const { law, coast, solver, hold } = this, { course } = hold ?? {}; if (course) hold!.to = course(this.time + part / 60).map((v, a) => v + this.from[a]!) as Vec3;
+    const way = hold ? hold.to.map((v, a) => v - hold.at[a]!) : [0, 0, 0], far = Math.hypot(...way), pace = far > 0 ? Math.min(course ? Infinity : ARM, far / (part / 60)) / far : 0, lead = way.map(v => v * pace) as Vec3;
+    if (hold) law.lead(lead); const lived = law.live(part / 60); if (lived <= 0) return; this.time += lived; if (hold) hold.at = hold.at.map((v, a) => v + lead[a]! * lived) as Vec3;
     coast.load(law.afloat(lived)); solver.frame(encoder, lived * 60);
     this.waits = coast.answer(encoder, solver.warm).then(heard => { if (heard) law.hear(heard); }, () => { /* сцену закрыли раньше, чем пришёл ответ */ }).then(() => { this.waits = null; });
   }

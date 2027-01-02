@@ -1,5 +1,6 @@
 import { spoutOf } from "../laws/flow";
-import { ALUMINIUM, BALL, type Substance } from "../matter/substances";
+import { paddle } from "../laws/waves";
+import { ALUMINIUM, BALL, DYED, type Substance } from "../matter/substances";
 import type { Vec3 } from "../math/vector";
 import type { Body, Recipe, Top } from "./recipe";
 import type { Tool } from "./scene";
@@ -92,5 +93,18 @@ export function ball(stuff: Substance, packs: number): Recipe {
     name: "Шар в жидкости", hint: "Плотнее жидкости – тонет, легче – всплывает. «Бросить» – ещё один такой же. Палец толкает воду.", vessel: [wide, 0.34, wide], cell: 0.01, above: 8, liquid: { stuff, warmth: ROOM, depth }, spare: 0.5, topSpeed: 2.5,
     bodies: [{ stuff: made, radius, at: [wide / 2, y, wide / 2] }], tools: [{ title: "Бросить шар", kind: "throw", stuff: made, radius, speed: 1, warmth: ROOM }],
     view: { look: [0.14, 0.17, 0.14], distance: 0.72, turn: 2.7, tilt: 0.16 },
+  };
+}
+
+/** Сколько метров воды ветер разгонял волну, прежде чем она вошла в бассейн. */
+export const FETCH = 100;
+/** Волновой бассейн: слева плита гонит волны, какие такой ветер нагнал бы на ста метрах пруда, справа берег, сверху тот же ветер. Сам бассейн для разгона короток: своя рябь в нём мельче клетки. */
+export function gale(speed: number): Recipe {
+  const long = 3.6, wide = 0.25, cell = 0.025, depth = 0.4, edge = 0.15, thick = 0.1, steps = 20, shore = long - steps * 0.05, x = 3 * thick, wave = speed ? paddle(speed, FETCH, depth, EARTH) : () => 0;
+  return {
+    name: "Ветер и шторм", hint: "Слева плита гонит волны, какие этот ветер нагнал бы на ста метрах пруда, справа берег. Гребни и брызги срывает ветер в самом бассейне.", vessel: [long, depth + edge, wide], cell, around: 2, above: 12, pane: { thick: 0.01 }, liquid: { stuff: DYED, warmth: ROOM, depth }, topSpeed: 4, wind: [speed, 0, 0],
+    blocks: Array.from({ length: steps }, (_, k) => ({ low: [shore + k * 0.05, 0, 0] as Vec3, high: [shore + (k + 1) * 0.05, (k + 1) * cell, wide] as Vec3 })),
+    bodies: [{ stuff: ALUMINIUM, half: [thick, (depth + edge) / 2, wide / 2], at: [x, (depth + edge) / 2, wide / 2] }], held: { body: 0, down: 0, course: t => [wave(t), 0, 0] },
+    view: { look: [2.1, 0.3, wide / 2], distance: 3, turn: 1, tilt: 0.28 },
   };
 }

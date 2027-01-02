@@ -3,7 +3,7 @@ import type { Substance } from "../../matter/substances";
 import type { Hand, World } from "../../world/world";
 import type { Units } from "./units";
 
-export const PASSPORT_BYTES = 224 + 32 + 8 * 96 + 2 * 16;
+export const PASSPORT_BYTES = 224 + 32 + 8 * 96 + 3 * 16;
 /** Что меняется от кадра к кадру: длина шага, сколько времени идёт обмен, сколько частиц и рука. */
 export interface Now { dt: number; lapse: number; time: number; count: number; warm: boolean; hand: Hand | null; homes: number; /** Бывают ли здесь тела. */ bodies: boolean }
 
@@ -12,6 +12,8 @@ function edgeOf({ tension, wets, leaves }: Substance): [number, number] {
   const a = Math.cos(wets * Math.PI / 180), r = Math.cos(leaves * Math.PI / 180); return [tension * (1 - (a + r) / 2), tension * (r - a) / 2];
 }
 
+/** Дует ли в этом мире ветер. */
+export const blows = (world: World) => world.outside > 0 && world.wind.some(v => v !== 0);
 /** Мир одной записью – так его видит каждая программа. Порядок чисел – в world/layout.wgsl. */
 export function passport(world: World, units: Units, now: Now): ArrayBuffer {
   const raw = new ArrayBuffer(PASSPORT_BYTES), f = new Float32Array(raw), u = new Uint32Array(raw), { hand } = now;
@@ -26,6 +28,6 @@ export function passport(world: World, units: Units, now: Now): ArrayBuffer {
   f.set([units.joule, units.sumKg, units.sumJoule, now.lapse * world.hurry], 48);
   world.kinds.forEach((k, i) => f.set([k.density, k.molar, k.melts, k.boils, k.fusion, k.vaporization, k.heatSolid, k.heatLiquid, k.heatGas, k.conductsSolid, k.conducts, k.conductsGas, k.swells, k.viscosity, k.loosens, emitsOf(k), k.volatile ?? 1, k.packs, ...edgeOf(k), k.tension, k.oily ? 1 : 0], 56 + i * 24));
   f.set(world.air, 56 + 8 * 24);
-  f.set(world.pulls.map(p => p.radius), 256); u.set([now.homes, now.bodies ? 1 : 0], 260);
+  f.set(world.pulls.map(p => p.radius), 256); f.set([...world.wind, blows(world) ? 1 : 0], 260); u.set([now.homes, now.bodies ? 1 : 0], 264);
   return raw;
 }

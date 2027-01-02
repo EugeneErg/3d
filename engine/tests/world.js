@@ -221,6 +221,12 @@ await check("плотность", async () => {
     say(`${name}: успокоилось, мм/с, и осталось частиц, доля`, `${v.rms.toFixed(1)} ${(v.n / v.all).toFixed(4)}`, v.rms < 20 && v.n > .999 * v.all, "< 20 и > 0,999");
   }
 });
+// Кармашек жидкого между бруском и коркой на нём заперт. Давление в нём копилось, корка трескалась, и металл вылетал из формы: когда и насколько – случай, поэтому четыре прогона подряд.
+await check("карман", async () => {
+  const lead = b.SUBSTANCES.find(q => q.name === "Свинец"), left = [], fast = [];
+  for (let k = 0; k < 4; k++) { b.build(b.forge(lead, "dip")); b.stop(); let top = 0; await b.run(180); for (let j = 0; j < 18; j++) { await b.run(15); top = Math.max(top, (await look()).max); } const v = await look(); left.push(v.n / v.all); fast.push(top); }
+  say("свинец стынет на бруске, четыре раза: осталось частиц, доля, и самая быстрая, м/с", `${left.map(v => v.toFixed(3)).join(" ")} и ${fast.map(v => v.toFixed(1)).join(" ")}`, Math.min(...left) > .999 && Math.max(...fast) < 1, "> 0,999 и < 1");
+});
 for (const kind of ["Вода", "Свинец"]) await check(`застывание, ${kind}`, async () => {
   { const s = b.SUBSTANCES.find(q => q.name === kind);
     for (const c of ["melt", "freeze", "dip", "pour", "drop"]) {
@@ -245,6 +251,20 @@ for (const kind of ["Вода", "Свинец"]) await check(`застывани
   }
 });
 // Редкие взрывы видны только в долгом прогоне: пузырёк, который «остыл» до сжижения воздуха, ждёт своего часа минуту.
+// Ветер. Без него вода стоит. Плита гонит волну, какую ветер 12 м/с нагнал бы на ста метрах (JONSWAP: 61 мм), и тот же ветер растит её дальше: не сильнее, чем по Донелану (1999), высота за 1,2 м – до 1,7 раза.
+await check("ветер", async () => {
+  const put = (u, air) => { const s = b.gale(u); if (!air) s.wind = [0, 0, 0]; b.build(s); b.stop(); return s; };
+  const waves = async (s, from, to) => { const [lx, , lz] = s.reach.low, h = s.size, n = 144, rows = 5, one = h ** 2 / s.rest / (.25 / rows), all = []; let count = 0;
+    for (let f = 0; f < to * 60; f += 3) { await b.run(3); if (f < from * 60) continue; const p = await b.read(), e = new Float32Array(n * rows); count = 0; for (let i = 0; i < p.length; i += 4) { const u = (p[i] - lx) / h - .5, t = Math.min(Math.max((p[i + 2] - lz) / .25 * rows - .5, 0), rows - 1), x = Math.floor(u), z = Math.min(Math.floor(t), rows - 2); if (p[i + 1] < -9 || x < 0 || x >= n - 1) continue; count++;
+        // частицу делим между соседними столбиками: целиком она перескакивала бы из одного в другой вместе со всем своим рядом, и тихая вода казалась бы волной
+        for (const [a, wa] of [[x, 1 - u + x], [x + 1, u - x]]) for (const [c, wc] of [[z, 1 - t + z], [z + 1, t - z]]) e[a + n * c] += one * wa * wc; } all.push(e); }
+    return { count, high: x => { const k = Math.round(x / h); let v = 0; for (let q = k - 2; q < k + 3; q++) for (let z = 0; z < rows; z++) { let m = 0, d = 0; for (const e of all) m += e[q + n * z]; m /= all.length; for (const e of all) d += (e[q + n * z] - m) ** 2; v += d / all.length / (5 * rows); } return 4e3 * Math.sqrt(v); } }; };
+  // Штиль. Частицы насыпаны случайно и первые секунды укладываются, от этого рябь в доли частицы (она 12,5 мм). Дальше энергии взяться неоткуда: вода обязана затихать.
+  const pond = put(0, 1), mean = q => [.8, 1.5, 2, 2.4].reduce((a, x) => a + q.high(x) / 4, 0), fresh = mean(await waves(pond, 1, 4)); await b.run(540); const late = mean(await waves(pond, 0, 3));
+  say("штиль: рябь на 1–4 с и на 13–16 с, мм", `${fresh.toFixed(1)} ${late.toFixed(1)}`, late < .6 * fresh && late < 3, "затихает, под конец < 3: четверть частицы");
+  const s = put(12, 1), full = b.count ?? (await b.read()).length / 4, blown = await waves(s, 5, 20), bare = await waves(put(12, 0), 5, 20), near = bare.high(.8), grown = blown.high(2) / blown.high(.8), left = bare.high(2) / near;
+  say("волна от плиты без ветра, мм", near.toFixed(0), Math.abs(near / 61 - 1) < .2, "61 ± 20 %"); say("на метр двадцать дальше, без ветра и с ветром, раз", `${left.toFixed(2)} ${grown.toFixed(2)}`, left < 1.05 && grown > left + .1 && grown < 1.7, "без ветра не растёт, с ветром от +0,1 до 1,7");
+});
 // Шар в густом. Скорость – по Стоксу; стенки квадратного бака тормозят в 1/(1 − 1,903λ + 2,09λ³ − 1,71λ⁵) раз, λ – поперечник шара к ширине бака (Happel и Bart, 1974; старшие члены – Haberman и Sayre, 1958; по памяти). Клетка в четыре десятых радиуса, поэтому ± 20 %.
 await check("шар", async () => {
   const { HONEY, GLYCERIN, WATER } = b.STUFFS, l = .25, walls = 1 / (1 - 1.903 * l + 2.09 * l ** 3 - 1.71 * l ** 5), put = (m, d) => { b.build(b.ball(m, d)); b.stop(); }, high = async () => (await b.things())[0].at[1] - b.scene().reach.low[1];

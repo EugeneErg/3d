@@ -27,6 +27,7 @@ fn bend(q: vec3u) -> f32 {
   let inner = dot(g * g, two) + 2 * (g.x * g.y * xy + g.y * g.z * yz + g.z * g.x * zx);
   return clamp((inner / (l * l) - (two.x + two.y + two.z)) / l, -1f, 1f) / world.size;
 }
+@group(0) @binding(8) var<storage, read_write> gale: array<vec4f>;   // что даёт ветер за шаг, м/с: вдоль поверхности и нажимом на неё (breeze)
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) c: vec3u) {
   if (any(c > world.cells)) { return; }
   let i = node(c); let st = stride(); let me = before[i].w;
@@ -39,12 +40,14 @@ fn bend(q: vec3u) -> f32 {
     if (world.mesh > 0 && ((me == LIQUID && other == OUTSIDE) || (me == OUTSIDE && other == LIQUID))) { continue; }
     // Тяжёлому то же давление даёт меньше скорости. Отсюда плавает и тонет всё само: тяжесть на всех одна.
     e[a] = 1 / between(seen[i].z, seen[j].z); var b = c; b[a] -= 1u;
+    if (world.wind.w > 0) { flow[i][a] += 0.5 * (select(0f, gale[i][a], me == LIQUID) + select(0f, gale[j][a], other == LIQUID)); }
     if ((me == LIQUID) == (other == LIQUID)) { continue; }
     let wet = me == LIQUID;
     // В тонком слое всё давление уже в его энергии (slab), а край знает cling. Сетке остаётся почти ноль: верх слоя к точке давления ближе всего, а бока – как вода.
     // Поддавайся они наравне с верхом, вода, оседая, каждый шаг расталкивала бы себя в стороны мимо сцепления.
     if (seen[select(j, i, wet)].w == 0.5) { if (sole(select(b, c, wet))[a] != 0) { e[a] /= surface(0.5, 0f); } continue; }
     e[a] /= surface(seen[select(j, i, wet)].w, seen[select(i, j, wet)].w);
+    if (world.wind.w > 0) { flow[i][a] += select(-e[a], e[a], wet) * gale[select(j, i, wet)].w; }
     // Выпуклую поверхность натяжение сжимает: внутри давление выше. У твёрдого стягиваться нечему: форму оно держит само.
     if (atomicLoad(&clump[slot(select(j, i, wet), COUNT)]) > 0) { continue; }
     let extra = world.tension * 0.5 * (bend(c) + bend(b)) * world.dt / (world.density * world.size);

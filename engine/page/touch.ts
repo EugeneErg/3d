@@ -22,7 +22,7 @@ export function touch(stage: Stage): (now: number) => void {
   const beside = (e: PointerEvent, at: Vec3): Vec3 => { const d = toward(e); return along(camera.eye, d, dot(sub(at, camera.eye), camera.forward) / dot(d, camera.forward)); };
   /** Попал ли палец в брусок, с запасом в сантиметр. */
   const hits = (e: PointerEvent): boolean => {
-    const hold = stage.way.flows?.hold; if (!hold) return false;
+    const hold = stage.way.flows?.hold; if (!hold || hold.course) return false;
     const d = toward(e), near = [0, 1, 2].map(a => { const one = (hold.at[a]! - hold.half[a]! - 0.01 - camera.eye[a]!) / d[a]!, two = (hold.at[a]! + hold.half[a]! + 0.01 - camera.eye[a]!) / d[a]!; return [Math.min(one, two), Math.max(one, two)]; });
     return Math.max(...near.map(n => n[0]!)) < Math.min(...near.map(n => n[1]!));
   };

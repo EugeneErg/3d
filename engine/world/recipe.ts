@@ -21,6 +21,8 @@ export interface Recipe {
   pane?: { thick: number; warmth?: number }; base?: { stuff: Substance; thick: number; warmth: number };
   /** Плита под дном, Вт/м²; давление снаружи, атм. */
   stove?: number; outside?: number;
+  /** Ветер, м/с. */
+  wind?: Vec3;
   /** Чем поливают и что налито: вещество, его температура, глубина и ширина столба (не сказано – до стенки). */
   liquid?: { stuff?: Substance; warmth: number; depth?: number; wide?: number };
   /** Что налито ещё: вещество и какое место оно занимает, от угла сосуда. */
@@ -31,7 +33,7 @@ export interface Recipe {
   /** Как подробно дробить тела; не сказано – по размеру клетки. */
   shapes?: Fineness;
   /** Какой из кусков держат и на сколько метров его сразу опустить. */
-  held?: { body: number; down: number };
+  held?: { body: number; down: number; /** Ведёт машина, а не палец. */ course?(time: number): Vec3 };
   /** Что случится само: кусок упадёт на таком-то кадре; кран течёт всё время. */
   later?: { frame: number; body: Body }; jet?: { at: Vec3; radius: number; speed: number };
   tools?: Tool[]; hurry?: number;
@@ -43,7 +45,7 @@ export interface Recipe {
 }
 
 /** Что рецепт не сказал. */
-const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, liquid: { warmth: ROOM }, pours: [], blocks: [], bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
+const plain = { around: 3, above: 6, top: "open", pane: { thick: 0.006 }, stove: 0, outside: 1, wind: [0, 0, 0], liquid: { warmth: ROOM }, pours: [], blocks: [], bodies: [], tools: [], hurry: 1, spare: 0, view: {} } satisfies Partial<Recipe>;
 type Whole = Recipe & Required<Pick<Recipe, keyof typeof plain>>;
 /** Где в мире то, о чём рецепт говорит от угла сосуда: внутренность, м, отступ до неё и номер каждого вещества. */
 interface Frame { wide: Vec3; edge: number; high: number; spot: (v: Vec3) => Vec3; kinds: Substance[] }
@@ -59,7 +61,7 @@ export function cook(recipe: Recipe): Scene {
   const fast = Math.max(0, ...tools.map(t => t.kind === "air" ? 0 : t.speed)), far = Math.max(...wide);
   return {
     ...usual(), name: recipe.name, hint: recipe.hint ?? "", hurry, tools, reach: { low: [edge, size, edge], high: [edge + wide[0], (cells[1] - 1) * size, edge + wide[2]] },
-    kinds, air: airOf(kinds), pours: kinds.map((_, k) => k ? 0 : 1), thick: kinds.map((_, k) => k === PANE ? pane.thick : k === BASE && base ? base.thick : 0), warmth: liquid.warmth, stove, outside, mesh: top === "mesh", gap: top === "lid" && outside > 0,
+    kinds, air: airOf(kinds), pours: kinds.map((_, k) => k ? 0 : 1), thick: kinds.map((_, k) => k === PANE ? pane.thick : k === BASE && base ? base.thick : 0), warmth: liquid.warmth, stove, outside, wind: all.wind, mesh: top === "mesh", gap: top === "lid" && outside > 0,
     cells, size, solid, made, heats, gravity: [0, -EARTH, 0], topSpeed: recipe.topSpeed ?? Math.sqrt(fast ** 2 + 2 * EARTH * high), sweeps: recipe.sweeps ?? 40,
     ...grainsOf(all, frame), ...yardOf(all, frame),
     boxes, floor: GROUND, look: view.look ?? [edge + wide[0] / 2, wide[1] * 0.4, edge + wide[2] / 2], distance: view.distance ?? far * 2.1, turn: view.turn ?? 0.4, tilt: view.tilt ?? 0.35,
@@ -77,9 +79,9 @@ const stand = ({ stuff, half, radius, at, speed, warmth = ROOM }: Body, { spot, 
 const warms = ({ half, radius }: Body, size: number) => (half ?? [radius!, radius!, radius!]).reduce((n, h) => n * Math.ceil(4 * h / size - 1e-6), 1);
 
 /** Всё, что в сцене из частиц: налитое, что потечёт само и на сколько частиц завести место. У тел они тоже есть – частицы тепла. */
-function grainsOf({ cell: size, liquid, pours, bodies, later, shapes, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
+function grainsOf({ cell: size, liquid, pours, blocks, bodies, later, shapes, jet, spare }: Whole, { wide, edge, spot, kinds }: Frame): Pick<Scene, "capacity" | "start" | "puts" | "pour"> {
   const puts = pours.map(({ stuff, low, high, warmth = ROOM }): Drops => ({ warmth, made: kinds.indexOf(stuff), drops: block(spot(low), spot(high), size, [0, 0, 0], dice(5)) }));
-  const start = poured(liquid, wide, edge, size, at => bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet, size);
+  const start = poured(liquid, wide, edge, size, at => blocks.some(({ low, high }) => { const from = spot(low), to = spot(high); return at.every((v, a) => v > from[a]! && v < to[a]!); }) || bodies.some(b => within(b, at.map((v, a) => v - spot(b.at)[a]!) as Vec3))), run = jet && tap(spot(jet.at), jet, size);
   const poured_ = start.length / 6 + puts.reduce((n, d) => n + d.drops.length / 6, 0) + Math.ceil(spare / 1000 * PER_CELL / size ** 3 - 1e-6);
   // Ничего не налито, а тела велено дробить – это удар в пустой комнате: греться там не от чего.
   return { capacity: shapes && !poured_ ? 0 : poured_ + [...bodies, ...(later ? [later.body] : [])].reduce((n, b) => n + warms(b, size), 0), start: () => start, puts, pour: (f, g) => run ? { ...run(f, g), warmth: liquid.warmth } : null };
@@ -99,7 +101,7 @@ const FINE = 0.6, ROUGH = 1.6;
 /** Внутри ли тела точка; at – от его середины. */
 const within = ({ half, radius }: Body, at: Vec3) => half ? at.every((v, a) => Math.abs(v) < half[a]!) : Math.hypot(...at) < radius!;
 
-/** Налитое. Там, где уже стоит тело (dry), его нет. */
+/** Налитое. Там, где уже стоит тело или стекло (dry), его нет. */
 function poured({ depth, wide: column }: NonNullable<Recipe["liquid"]>, wide: Vec3, edge: number, size: number, dry: (at: Vec3) => boolean): Float32Array {
   if (!depth) return new Float32Array(0);
   const all = block([edge, size, edge], [edge + Math.min(wide[0], (column ?? wide[0]) + size / 2), size + depth, edge + wide[2]], size, [0, 0, 0], dice(5)), fill: number[] = [];
@@ -108,7 +110,7 @@ function poured({ depth, wide: column }: NonNullable<Recipe["liquid"]>, wide: Ve
 }
 
 /** Держат за середину. Водить можно так, чтобы тело не задело сосуд. */
-function grip({ body, down }: NonNullable<Recipe["held"]>, { half, at: middle }: Body, { spot, wide, high }: Frame, size: number): Grip {
+function grip({ body, down, course }: NonNullable<Recipe["held"]>, { half, at: middle }: Body, { spot, wide, high }: Frame, size: number): Grip {
   const h = half!, at = spot(middle), gap = 0.1 * size, low = spot([h[0] + gap, h[1] + gap, h[2] + gap]), top = spot([wide[0] - h[0] - gap, high - size - h[1] - gap, wide[2] - h[2] - gap]);
-  return { who: body, at, to: [at[0], at[1] - down, at[2]], half: h, low, high: top };
+  return { who: body, at, to: [at[0], at[1] - down, at[2]], half: h, low, high: top, ...(course ? { course } : {}) };
 }

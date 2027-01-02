@@ -26,6 +26,8 @@ import berth from "./berth.wgsl";
 import wind from "./wind.wgsl";
 import drift from "./drift.wgsl";
 import gust from "./gust.wgsl";
+import steady from "./steady.wgsl";
+import breeze from "./breeze.wgsl";
 import strain from "./strain.wgsl";
 import slack from "./ease.wgsl";
 import blow from "./blow.wgsl";
@@ -110,7 +112,7 @@ export class Pipes {
   /** Разметка объёмов газа и делёж газа внутри них. */
   readonly name; readonly unite; readonly flatten; readonly give; readonly tally; readonly grown; readonly even; readonly pool; readonly still;
   /** Газ: место и плотность, перенос скорости, давление, перенос вещества, туман. */
-  readonly berth; readonly drift; readonly gust; readonly strain; readonly slack: GPUComputePipeline[]; readonly blow; readonly outrun; readonly convey; readonly cloud;
+  readonly berth; readonly drift; readonly gust; /** Ветер там, где газ не считаем; ветер толкает воду. */ readonly steady; readonly breeze; readonly strain; readonly slack: GPUComputePipeline[]; readonly blow; readonly outrun; readonly convey; readonly cloud;
   readonly ready: GPUComputePipeline[]; readonly answer: GPUComputePipeline[];
   readonly weigh; readonly spread; readonly reset; readonly chart;
   /** Обмен пишет в книгу, книга применяет к клеткам (enter) и частицам (take). */
@@ -147,7 +149,7 @@ export class Pipes {
     this.name = make("name", pockets + name); this.unite = make("unite", pockets + unite); this.flatten = make("flatten", pockets + flatten);
     this.give = make("yield", cell + air + give); this.tally = make("tally", cell + air + tally); this.grown = make("grown", cell + air + grown); this.even = make("even", pockets + even);
     this.berth = make("berth", cell + air + berth);
-    this.drift = make("drift", wind + drift); this.gust = make("gust", wind + gust); this.strain = make("strain", wind + strain);
+    this.drift = make("drift", wind + drift); this.gust = make("gust", wind + gust); this.steady = make("steady", wind + steady); this.breeze = make("breeze", wind + breeze); this.strain = make("strain", wind + strain);
     this.slack = [0, 1].map(colour => make("ease", wind + slack, { colour })); this.blow = make("blow", wind + blow); this.outrun = make("outrun", wind + outrun, { parts: PARTS });
     this.pool = make("pool", cell + pool); this.still = make("still", cell + still);
     this.convey = make("convey", line(1) + cells + convey, { parts: PARTS }); this.cloud = make("cloud", cell + cloud);

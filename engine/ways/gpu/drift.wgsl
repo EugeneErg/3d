@@ -13,7 +13,7 @@ fn at(x: vec3f, a: u32) -> f32 {
     if (wall(i) || wall(i - stride()[a])) { continue; }
     let j = i - stride()[a];
     if (liquid(i) || liquid(j)) { v[a] = flow[i][a]; continue; }
-    if (before[i].w == OUTSIDE && before[j].w == OUTSIDE) { continue; }
+    if (before[i].w == OUTSIDE && before[j].w == OUTSIDE) { v[a] = world.wind[a]; continue; }
     var x = (vec3f(c) + 0.5) * world.size; x[a] -= 0.5 * world.size;
     let here = vec3f(at(x, 0u), at(x, 1u), at(x, 2u));
     // Середина пути точнее его начала.

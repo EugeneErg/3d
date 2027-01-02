@@ -1,3 +1,4 @@
+import { blows } from "./passport";
 import type { World } from "../../world/world";
 import { BODIES } from "../../world/records";
 import type { Firm } from "./firm";
@@ -53,10 +54,11 @@ export class Strokes {
     if (trades) { this.use(tasks.count); this.run(p.take, crowd); }
   }
 
-  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – тела, rubs – сколько раз обойти грани, чтобы трение слоёв сошлось. */
-  press(firm: Firm | null, rubs: number): void {
+  /** Давление и трение: сетка узнаёт, с какой скоростью ехать жидкости. firm – тела, rubs – сколько раз обойти грани, чтобы трение слоёв сошлось, windy – считаем ли газ: нет – он весь едет, как снаружи. */
+  press(firm: Firm | null, rubs: number, windy: boolean): void {
     const { pipes: p, memory: { tasks }, world } = this;
     if (firm) { firm.stamp(this.pass); this.use(tasks.brace); this.over(p.mould); }
+    if (blows(world)) { this.use(tasks.wind); if (!windy) this.over(p.steady); this.over(p.breeze); }
     this.use(tasks.gas); this.over(p.swirl); this.use(tasks.rub); this.over(p.edges);
     if (firm) { this.use(tasks.brace); this.over(p.brace); }
     this.use(tasks.chart); this.run(p.reset, 1); this.run(p.chart, ...this.tiles);

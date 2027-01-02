@@ -7,7 +7,9 @@ const COUNT = 0u; const KEY = 1u; const TAKES = 2u; const OWNER = 5u; const STIF
 const HOME = 0u; const FIRM = 1u; const COM = 2u; const SPEED = 5u; const SPIN = 8u; const WEIGHT = 14u; const KG = 15u; const LAZY = 16u; const GIVEN = 22u; const LEAN = 28u; const PROP = 34u;
 // Трение ищут для тела целиком (haul): с какой скоростью и вращением оно шло бы без трения, с какими идёт с ним и суммы по граням, каждая двумя числами – крупное и мелочь.
 const START = 37u; const HAUL = 43u; const TIES = 49u; const SUMS_ = 15u;
-const HEAVY = 1000000f; // плотность того, что не поддаётся: приросло к стенке или его держат
+// Плотность того, что не поддаётся: приросло к стенке или его держат. Не бесконечная: кармашек жидкости, запертый между бруском и коркой на нём, выхода не имеет, и давление в нём копилось бы от шага к шагу,
+// а корка треснет – и всё вылетало бы струёй. В тысячу раз тяжелее воды – давление стравливается сквозь такое тело, а сама вода сквозь него заметно не идёт.
+const HEAVY = 1000f;
 fn slot(i: u32, k: u32) -> u32 { return i * WIDTH + k; }
 fn body(r: u32, k: u32) -> u32 { let m = world.cells + 1u; return m.x * m.y * m.z * WIDTH + r * ROW + k; }
 fn float(r: u32, k: u32) -> f32 { return bitcast<f32>(atomicLoad(&clump[body(r, k)])); }

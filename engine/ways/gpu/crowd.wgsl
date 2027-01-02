@@ -25,7 +25,7 @@ fn around(c: vec3u) -> vec2f {
   let i = node(c);
   flow[i] = vec4f(0, 0, 0, flow[i].w);
   // Раздвигаются частицы, а твёрдое стоит: его часть грани не поддаётся. Поддавалась бы – решатель толкал бы в него воду, а оно оставалось бы на месте.
-  if (owner_(i) != 0) { let weight = weightOf(owner_(i)); for (var a = 0u; a < 3u; a++) { let w = min(taken(i, a), 1f); if (weight > 0 && weight != HEAVY && ease[i][a] > 0) { ease[i][a] = max(ease[i][a] - w / weight, 0f); } } }
+  if (owner_(i) != 0) { let weight = weightOf(owner_(i)); for (var a = 0u; a < 3u; a++) { let w = min(taken(i, a), 1f); if (weight > 0 && ease[i][a] > 0) { ease[i][a] = max(ease[i][a] - w / weight, 0f); } } }
   // Начинаем с прошлого ответа, как и с давлением: с нуля решатель за отведённые проходы не доходит,
   // и недосчитанный сдвиг поднимал воду против тяжести – энергия бралась из ниоткуда.
   if (before[i].w != LIQUID) { press[i] = 0; return; }
@@ -38,5 +38,8 @@ fn around(c: vec3u) -> vec2f {
     if (abs(o.x) + abs(o.y) + abs(o.z) > 3 || any(q < vec3i(0)) || any(q >= vec3i(world.cells))) { continue; }
     let j = node(vec3u(q)); if (gassy(before[j].w) && flow[j].w - max(room[j].w, 0f) < 0.5) { inner = false; } // сухой верх плавающего тела – не воздух
   }
-  let a = around(c); ease[i].w = -crowding(a.x, inner, a.y) * world.size / world.dt;
+  // Место даёт только вода, твёрдое не подвинется: клетка просит столько, какая её доля не занята телом. Просила бы за всю – клетка внутри тела, которой взять негде,
+  // копила бы давление и выплёскивала его в воду у своего края: держат ровно по клеткам стену в тихой воде, а вода у неё бежит.
+  let firm = flow[i].w - max(room[i].w, 0f);
+  let a = around(c); ease[i].w = -crowding(a.x, inner, a.y) * clamp(1 - firm, 0f, 1f) * world.size / world.dt;
 }

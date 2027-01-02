@@ -5,7 +5,7 @@ import { names, tests } from "../world/lab";
 import { cook, type Top } from "../world/recipe";
 import { RECIPES } from "../world/recipes";
 import type { Scene } from "../world/scene";
-import { ball, bars, calm, duo, forge, pot, spread, wave, type Case, type Stand } from "../world/trials";
+import { ball, bars, calm, duo, forge, gale, pot, spread, wave, type Case, type Stand } from "../world/trials";
 
 /** Вопрос меню: как зовётся и из чего выбирать. Первый ответ – обычный, если не сказано иначе. */
 export interface Ask { title: string; answers: Record<string, unknown>; usual?: string }
@@ -29,6 +29,8 @@ export const ASKS = {
   ratio: ask<number | null>("Вторая тяжелее или легче", { "Плотность как в жизни": null, "Одинаковая плотность": 1, "Вторая легче на 10 %": 0.9, "Вторая тяжелее на 10 %": 1.1 }),
   /** Плотность шара, кг/м³. */
   ball: ask("Шар", { "Пробка, 240": 240, "Дерево, 600": 600, "Лёд, 917": 917, "Как вода, 998": 998, "Чуть тяжелее воды, 1050": 1050, "Как мёд, 1420": 1420, "Стекло, 2500": 2500, "Сталь, 7870": 7870 }, "Дерево, 600"),
+  /** Ветер, м/с. */
+  wind: ask("Ветер", { "Штиль": 0, "Слабый, 5 м/с": 5, "Сильный, 12 м/с": 12, "Шторм, 25 м/с": 25, "Ураган, 40 м/с": 40 }, "Шторм, 25 м/с"),
   trial: ask("Испытание", Object.fromEntries(tests.map((t, k) => [t.title, k]))), sample: ask<number | null>("Образец", { ...Object.fromEntries(names.map((n, k) => [n, k])), "Все сразу": null }),
 } satisfies Record<string, Ask>;
 export type AskName = keyof typeof ASKS;
@@ -41,6 +43,7 @@ export const CATALOG: Record<string, Entry> = {
   spread: { title: "Вода, масло, глицерин, мёд", make: () => cook(spread([DYED, OIL, GLYCERIN, HONEY], 0.005)) },
   duo: { title: "Две жидкости", asks: ["first", "second", "stand", "ratio"], usual: { first: "Синяя вода" }, make: a => cook(duo(a.first, a.second, a.ratio, a.stand)) },
   ball: { title: "Шар в жидкости", asks: ["first", "ball"], make: a => cook(ball(a.first, a.ball)) },
+  gale: { title: "Ветер и шторм", asks: ["wind"], make: a => cook(gale(a.wind)) },
   calm: { title: "Покой", asks: ["many"], make: a => cook(calm(a.many)) },
   // В кастрюле крышка собирала бы пар. В вакууме пар должен уходить, иначе давление сразу вырастет и кипение кончится.
   pot: { title: "Кипение", asks: ["what", "fire", "top"], usual: { top: "Верх открыт" }, dark: true, make: a => cook(pot(a.what, 1, a.what.boils - 1.5, a.fire, a.top)) },
